@@ -1,0 +1,132 @@
+# The ankka CLI, installed and authenticated for the rest of a job.
+#
+# Held in the ankka repository under action/ and pushed to ankka-cloud/ankka-action by the
+# release workflow — the same arrangement as ankka.g8, marketplace/ and homebrew/, and for the same
+# reason: a workflow can only reference an action as owner/repo@ref.
+#
+# It installs the native build of the CLI for the runner's platform — one executable, needing no JVM —
+# from the GitHub release of the version asked for, and refuses to run it unless it matches the
+# checksum published beside it.
+name: ankka
+description: Install the ankka CLI, point it at a control plane, and authenticate it for the rest of the job.
+author: ankka
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      The ankka CLI version to install. Defaults to the version this action was released with, which
+      is the version of the platform it was released beside.
+    required: false
+    default: "0.0.0"
+  url:
+    description: The control plane's address, for example https://api.example.com.
+    required: true
+  token:
+    description: >-
+      A deploy token from `ankka organizations tokens create`, or any token the control plane
+      accepts. Pass a secret, never a literal.
+    required: true
+  project:
+    description: The project later commands act on. Sets ANKKA_PROJECT.
+    required: false
+    default: ""
+  ca:
+    description: >-
+      PEM text of a certificate authority to trust, for an installation whose certificate is not
+      publicly trusted. Written to a file for the job and named in ANKKA_CA.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install the ankka CLI
+      shell: bash
+      env:
+        ANKKA_VERSION: ${{ inputs.version }}
+        # Overridable so a test can install from a local directory; not an input, because a workflow
+        # has no business fetching the CLI from anywhere else.
+        ANKKA_CLI_BASE_URL: ${{ env.ANKKA_CLI_BASE_URL }}
+      run: |
+        set -euo pipefail
+        # The release carries one native build per platform; RUNNER_OS and RUNNER_ARCH are how
+        # GitHub names the runner's. Decided first, so an unsupported runner fails before anything
+        # is downloaded, naming what it is.
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64)   platform=linux-x64 ;;
+          Linux/ARM64) platform=linux-arm64 ;;
+          macOS/X64)   platform=macos-x64 ;;
+          macOS/ARM64) platform=macos-arm64 ;;
+          *)
+            echo "::error::the ankka CLI has no build for $RUNNER_OS/$RUNNER_ARCH; it runs on Linux and macOS, x64 and ARM64"
+            exit 1 ;;
+        esac
+
+        base="${ANKKA_CLI_BASE_URL:-https://github.com/ankka-cloud/ankka/releases/download/v$ANKKA_VERSION}"
+        archive="ankka-cli-$ANKKA_VERSION-$platform.tar.gz"
+        work="$RUNNER_TEMP/ankka-cli"
+        mkdir -p "$work"
+        cd "$work"
+
+        if ! curl --fail --location --silent --show-error -O "$base/$archive"; then
+          echo "::error::ankka CLI $ANKKA_VERSION for $platform could not be fetched from $base/$archive"
+          exit 1
+        fi
+        if ! curl --fail --location --silent --show-error -O "$base/$archive.sha256"; then
+          echo "::error::no published checksum for $archive at $base — refusing to run an unverified download"
+          exit 1
+        fi
+        # shasum, not sha256sum: macOS runners carry only the first. Both read the same file format.
+        if ! shasum -a 256 --check --status "$archive.sha256"; then
+          echo "::error::the downloaded $archive does not match its published checksum"
+          exit 1
+        fi
+
+        tar -xzf "$archive" ankka
+        test -x "$work/ankka" || { echo "::error::$archive did not contain an executable ankka"; exit 1; }
+        echo "$work" >> "$GITHUB_PATH"
+
+    - name: Configure the CLI for this job
+      shell: bash
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_CA: ${{ inputs.ca }}
+      run: |
+        set -euo pipefail
+        if [ -z "$INPUT_URL" ]; then
+          echo "::error::input 'url' is required: the control plane's address"
+          exit 1
+        fi
+        if [ -z "$INPUT_TOKEN" ]; then
+          echo "::error::input 'token' is required: a deploy token from \`ankka organizations tokens create\`"
+          exit 1
+        fi
+
+        # Masked before it is written anywhere, so no later step can echo it into the log by
+        # accident. GITHUB_ENV lives for this job only and goes with the runner's workspace, which
+        # is what keeps the token out of anything that outlives the job.
+        echo "::add-mask::$INPUT_TOKEN"
+        echo "ANKKA_URL=$INPUT_URL" >> "$GITHUB_ENV"
+        echo "ANKKA_TOKEN=$INPUT_TOKEN" >> "$GITHUB_ENV"
+        if [ -n "$INPUT_PROJECT" ]; then
+          echo "ANKKA_PROJECT=$INPUT_PROJECT" >> "$GITHUB_ENV"
+        fi
+        if [ -n "$INPUT_CA" ]; then
+          ca="$RUNNER_TEMP/ankka-ca.crt"
+          printf '%s\n' "$INPUT_CA" > "$ca"
+          echo "ANKKA_CA=$ca" >> "$GITHUB_ENV"
+        fi
+
+    # The smoke test, so a missing or rejected credential fails here with the CLI's own message
+    # rather than in whatever step happens to run first.
+    - name: Verify the credential
+      shell: bash
+      run: |
+        set -euo pipefail
+        ankka version
+        ankka whoami -o json > /dev/null

@@ -1,0 +1,36 @@
+# Type-check and test on every push and pull request. Needs no secrets, so it is green from the first
+# push — before anything about a control plane has been configured.
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The Python the SDK is tested on. Without it uv takes the runner's own, which moves with the
+      # image (3.14 on Ubuntu 26.04) whether or not the SDK has been tested there.
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.12"
+      - run: uv sync
+      - run: uv run mypy
+      # The integration test starts Postgres and the published sidecar through testcontainers, which a
+      # GitHub-hosted runner can do: Docker is already there.
+      - run: uv run pytest -q -rs
+
+  # Every commit of a pull request, and its title, is a Conventional Commit: the check the commit-msg
+  # hook makes, for a clone that did not enable it. The title matters because the squash merge makes
+  # it the commit on main. README.md, "Commits and pull requests", says what to write.
+  commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      TITLE: ${{ github.event.pull_request.title }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: .githooks/check-commits "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

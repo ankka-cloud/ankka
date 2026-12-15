@@ -1,0 +1,299 @@
+# The documentation site. The source is docs/, plain Markdown with YAML frontmatter; this file only
+# says how MkDocs renders it for people. Everything machine-facing — llms.txt, llms-full.txt, raw
+# Markdown per page, docs-index.json and the agent skill — is rendered from the same tree by
+# tools/docs (`uv run --project tools/docs docs build`). See docs/contributing/documentation.md.
+site_name: ankka
+site_description: A serverless application platform for agentic AI on the actor model, in Scala 3 on Apache Pekko, with services in Scala, Java, Kotlin, Python, TypeScript, Go or Rust.
+site_url: https://docs.ankka.cloud/
+repo_url: https://github.com/ankka-cloud/ankka
+repo_name: ankka-cloud/ankka
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: target/docs-site
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+theme:
+  name: material
+  # The header is black in both schemes, so the logo is the white mark; the favicon sits on a tab bar
+  # that is usually light, so it is the black one.
+  logo: assets/ankka-mark-dark.png
+  favicon: assets/ankka-mark.png
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    # Content tabs, linked: clicking "Python" switches every tab set on the page with that label,
+    # and the choice is remembered in localStorage (scoped to the site) so it holds across pages
+    # and sessions. Material reads it back in partials/javascripts/content.html on every load.
+    - content.tabs.link
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+# Deliberately plain: no admonitions, no snippet syntax. A page must read correctly with no renderer
+# at all, because that is how a model most often receives it.
+#
+# The one exception is the language tabs a component page uses to show the same example in Scala,
+# Python and TypeScript, and it is `pymdownx.blocks.tab` rather than `pymdownx.tabbed` on purpose.
+# `tabbed` indents its content four spaces, which would (a) break tools/docs/snippets.py, whose
+# INCLUDE and OPEN_FENCE patterns are anchored to the start of a line, and (b) leave a model reading
+# the raw Markdown an indented fence. The blocks syntax keeps the fence flush left, so the include
+# machinery is untouched, and `render.py` flattens `/// tab | Python` back to a bold label for every
+# machine-facing rendering — so the plainness rule above still holds off the site.
+# The docs tool's hook: the site names the release `docs build` builds, rewriting each form
+# docs/release-patterns.txt lists, while the sources keep the release written in them.
+hooks:
+  - tools/docs/src/ankka_docs/hooks.py
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - pymdownx.highlight:
+      anchor_linenums: false
+  - pymdownx.superfences
+  - pymdownx.blocks.tab:
+      alternate_style: true
+
+extra:
+  generator: false
+  # What tools/docs needs to know about this repository. The tool is written for any repository whose
+  # documentation follows docs/contributing/documentation.md and finds the repository by this file;
+  # everything that names a path, a vocabulary or a target in *this* one is here rather than in its
+  # code, so another repository can take the tool as a dependency and write its own block.
+  docs:
+    # Frontmatter keys beyond title, description, kind and related, with the values a page may use.
+    facets:
+      languages: [scala, java, kotlin, python, typescript, rust, go]
+      components:
+        - event-sourced-entity
+        - key-value-entity
+        - view
+        - consumer
+        - workflow
+        - timed-action
+        - agent
+        - autonomous-agent
+        - http-endpoint
+        - grpc-endpoint
+        - mcp-endpoint
+    # The curated SKILL.md files, and where the rendered skills are written, committed and checked.
+    # Giter8 reads `$` as template syntax, so the template's copy escapes it.
+    skills:
+      source: tools/docs/skill
+      targets:
+        - path: marketplace/plugins/ankka/skills
+        - path: ankka.g8/src/main/g8/.claude/skills
+          escape: giter8
+    # Who owns each `generated:start <name>` block. `external` blocks are rewritten by Scala suites
+    # (CliReferenceSuite, ControlPlaneRoutesReferenceSuite) under -Dankka.docs.update=true.
+    generated:
+      configuration:
+        kind: hocon
+        files:
+          - { path: modules/runtime/src/main/resources/reference.conf, scope: every service }
+          - { path: modules/http/src/main/resources/reference.conf, scope: every service }
+          - { path: modules/grpc/src/main/resources/reference.conf, scope: a service that serves gRPC }
+          - { path: modules/telemetry-otlp/src/main/resources/reference.conf, scope: a service that exports telemetry }
+          - { path: modules/agent/src/main/resources/reference.conf, scope: a service with agents }
+          - { path: modules/mcp/src/main/resources/reference.conf, scope: a service with an MCP endpoint that admits client keys or signs people in }
+          - { path: modules/runtime/src/main/resources/ankka-cluster-local.conf, scope: local mode }
+          - { path: modules/runtime/src/main/resources/ankka-cluster-kubernetes.conf, scope: kubernetes mode }
+        prefix: ankka.
+        described-on: reference/configuration.md
+      protocol:
+        kind: protobuf
+        directory: protocol/src/main/protobuf/ankka/protocol/v1
+      cli:
+        kind: external
+      control-plane-routes:
+        kind: external
+      # Written by ModelPresetsReferenceSuite from the agent module's presets.
+      model-presets:
+        kind: external
+      # Written by console/package/test/docs-properties.test.ts from src/ui/tokens.ts.
+      console-properties:
+        kind: external
+    # Every code sample is shown in every language the page's `languages` names: a tab per language, in
+    # this order, and no block in one language outside a tab set. A language a feature cannot have is
+    # left out with its reason on the line before: `<!-- languages: scala, java; <reason> -->`.
+    samples:
+      facet: languages
+      fences: {typescript: [ts]}
+      # And each tab's code is an include of a tested file, or says in `<!-- untested: <reason> -->` why not.
+      tested: true
+    # Files outside docs/ that link to the site. A host the site has left goes in `retired-hosts`.
+    site-links:
+      retired-hosts: []
+      files:
+        - README.md
+        - sdks/python/README.md
+        - sdks/python/pyproject.toml
+        - sdks/typescript/README.md
+        - sdks/typescript/package.json
+        - sdks/go/README.md
+        - marketplace/plugins/ankka/.claude-plugin/plugin.json
+        - marketplace/.claude-plugin/marketplace.json
+        - marketplace/README.md
+    # Where a page names a release of ankka, so a build names the release it builds and the check
+    # refuses one written by hand. `tags` are the git tags that are releases of this repository.
+    release:
+      patterns: docs/release-patterns.txt
+      tags: "v*"
+    # The parts of a set-up the docs tool keeps (`docs init`) are not kept here: tools/docs/pyproject.toml
+    # is the tool's own project, and the site is published by release.yml after the libraries, not by
+    # a docs.yml caller of .github/workflows/documentation.yml.
+    kept:
+      settings: false
+      job: false
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Design, then build: get-started/design-and-build.md
+      - Install the tools: get-started/install.md
+      - Your first service in Scala: get-started/first-service-scala.md
+      - Your first service in Java: get-started/first-service-java.md
+      - Your first service in Kotlin: get-started/first-service-kotlin.md
+      - Your first service in Python: get-started/first-service-python.md
+      - Your first service in TypeScript: get-started/first-service-typescript.md
+      - Your first service in Rust: get-started/first-service-rust.md
+      - Your first service in Go: get-started/first-service-go.md
+      - Deploy to a local platform: get-started/deploy-locally.md
+      - Your first interface: get-started/first-interface.md
+      - Work with a coding agent: get-started/coding-agents.md
+  - Concepts:
+      - How ankka works: concepts/architecture.md
+      - Effects are data: concepts/effects.md
+      - Components: concepts/components.md
+      - Designing a service: concepts/designing-services.md
+      - A project of several services: concepts/projects.md
+      - Handlers and wire names: concepts/wire-names.md
+      - Consistency and delivery: concepts/consistency.md
+      - Replicated entities: concepts/replicated-entities.md
+      - Agents and sessions: concepts/agents.md
+      - Designing with agents: concepts/designing-agents.md
+      - Autonomous agents and tasks: concepts/autonomous-agents.md
+      - Clusters and instances: concepts/clustering.md
+      - Services in other languages: concepts/polyglot.md
+      - Desired and observed state: concepts/control-plane.md
+      - Tenancy and access: concepts/tenancy-and-access.md
+      - Observability: concepts/observability.md
+  - Build:
+      - Event sourced entities: build/event-sourced-entities.md
+      - Key value entities: build/key-value-entities.md
+      - Views: build/views.md
+      - Consumers: build/consumers.md
+      - Workflows: build/workflows.md
+      - Timers: build/timers.md
+      - Secrets a service keeps: build/secrets.md
+      - Objects a service keeps: build/object-storage.md
+      - Personal data and erasure: build/personal-data.md
+      - Agents: build/agents.md
+      - Judgments: build/judgments.md
+      - Streaming responses: build/streaming.md
+      - Multi-agent orchestration: build/multi-agent-orchestration.md
+      - Autonomous agents: build/autonomous-agents.md
+      - Blueprints: build/blueprints.md
+      - MCP servers: build/mcp-servers.md
+      - MCP endpoints: build/mcp-endpoints.md
+      - HTTP endpoints: build/http-endpoints.md
+      - OpenAPI documents: build/openapi.md
+      - Calling other services: build/calling-services.md
+      - Build a project of several services: build/projects.md
+      - Run a whole project on one machine: build/local-projects.md
+      - gRPC endpoints: build/grpc-endpoints.md
+      - Calling components: build/component-client.md
+      - Broker topics: build/topics.md
+      - Publish a graph: build/graph.md
+      - Serialization and evolution: build/serialization.md
+      - Testing: build/testing.md
+      - Protocol models: build/protocol-models.md
+      - Document a service: build/documentation.md
+  - Run and deploy:
+      - Run a service locally: deploy/run-locally.md
+      - Run a model on your own machine: deploy/local-models.md
+      - Build an image: deploy/images.md
+      - Deploy a service: deploy/deploy-a-service.md
+      - Expose a service: deploy/expose.md
+      - Serve a service at your own domain: deploy/custom-hostnames.md
+      - Deploy a user interface: deploy/web-hosting.md
+      - Scale and roll out: deploy/scaling-and-rollouts.md
+      - Deploy from GitHub Actions: deploy/ci.md
+      - Fill a graph store: deploy/graph-sink.md
+      - Upgrade ankka: deploy/upgrading.md
+  - Observe and operate:
+      - The local console: operate/local-console.md
+      - The console: operate/console.md
+      - Status and history: operate/status-and-history.md
+      - Logs: operate/logs.md
+      - Telemetry: operate/telemetry.md
+      - Pause, resume, restart and delete: operate/service-lifecycle.md
+      - Backups and recovery: operate/recovery.md
+      - Troubleshooting: operate/troubleshooting.md
+  - Run the platform:
+      - Install a local platform: platform/install-local.md
+      - Install on a cloud cluster: platform/install-cloud.md
+      - Install on GKE: platform/install-gke.md
+      - Organizations, projects and members: platform/organizations.md
+      - Identity and machine accounts: platform/identity.md
+      - The console: platform/console.md
+      - Databases: platform/databases.md
+      - The broker: platform/broker.md
+      - Object storage: platform/object-storage.md
+      - Installation models: platform/installation-models.md
+      - The cloud provider: platform/cloud-provider.md
+      - Secrets on the platform: platform/secrets.md
+      - Erasure on the platform: platform/erasure.md
+      - Cross-project access: platform/cross-project-access.md
+      - Networking and TLS: platform/networking.md
+  - Reference:
+      - CLI: reference/cli.md
+      - Service descriptor: reference/service-descriptor.md
+      - Web hosting: reference/web-hosting.md
+      - Service lifecycle states: reference/lifecycle-states.md
+      - Control plane HTTP API: reference/control-plane-api.md
+      - Runtime configuration: reference/configuration.md
+      - Model providers: reference/model-providers.md
+      - Runtime endpoints: reference/runtime-endpoints.md
+      - Error codes: reference/error-codes.md
+      - Scala SDK: reference/scala-sdk.md
+      - Java SDK: reference/java-sdk.md
+      - Kotlin SDK: reference/kotlin-sdk.md
+      - Python SDK: reference/python-sdk.md
+      - TypeScript SDK: reference/typescript-sdk.md
+      - Rust SDK: reference/rust-sdk.md
+      - Go SDK: reference/go-sdk.md
+      - Console package: reference/console-package.md
+      - Sidecar protocol: reference/sidecar-protocol.md
+      - WebAssembly ABI: reference/wasm-abi.md
+      - Documentation rules: reference/documentation-rules.md
+      - Limitations: reference/limitations.md
+      - Glossary: reference/glossary.md
+  - Contributing:
+      - Writing documentation: contributing/documentation.md
+      - Adding a language SDK: contributing/language-sdks.md
+      - ankka's own protocol models: contributing/protocol-models.md

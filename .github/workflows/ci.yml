@@ -1,0 +1,1003 @@
+# The subset of the build that runs without Docker-in-Docker. The k3s suites (three modules'
+# worth, each starting a Kubernetes node in a container) are not run on a pull request: the `cluster`
+# workflow runs them nightly and on demand, a runner per suite. The Scala template suite runs in its
+# own job, the Java template's in its own, and the Python, TypeScript, Rust and Go template suites
+# in their SDK's job.
+#
+# Only what a change can break is built. The `changes` job maps the files a pull request touched
+# onto the jobs below, and a job whose inputs are untouched is skipped — which GitHub counts as a
+# pass for a required status check, so a Python-only change merges on the Python job alone. A matrix
+# job is the exception: skipped, it never reports its expanded names, so the required check for one
+# is a summary job that always runs (`template-scala`). The map
+# is the whole of that argument, and it errs towards running: a job's inputs are everything the job
+# reads or builds, not only the directory named after it. The Scala job reads `docs/` (the
+# descriptors shown in the docs and the generated reference pages are asserted by suites),
+# `homebrew/` (the formula's placeholders) and `kustomization/` (the DDL and the CRD are symlinked
+# into the modules; the overlays are rendered by a suite); both SDK jobs build the sidecar and the
+# sample images from the Scala tree. A change to this file runs everything.
+#
+# Pushes to `main` are not built. The branch is protected: a pull request merges only when these
+# checks have passed on a head that is up to date with `main`, so the merge commit's tree is the
+# tree that was tested, and a second run of it would be the same minutes spent on the same answer.
+# `workflow_dispatch` runs every job regardless of what changed, for a full build on demand.
+#
+# A push to a pull request cancels the run it supersedes: its answer is about a head nobody will
+# merge, and the run for the new head answers the same question.
+name: ci
+on:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      scala: ${{ steps.filter.outputs.scala == 'true' || github.event_name == 'workflow_dispatch' }}
+      docs: ${{ steps.filter.outputs.docs == 'true' || github.event_name == 'workflow_dispatch' }}
+      sdk-python: ${{ steps.filter.outputs.sdk-python == 'true' || github.event_name == 'workflow_dispatch' }}
+      sdk-typescript: ${{ steps.filter.outputs.sdk-typescript == 'true' || github.event_name == 'workflow_dispatch' }}
+      sdk-rust: ${{ steps.filter.outputs.sdk-rust == 'true' || github.event_name == 'workflow_dispatch' }}
+      sdk-go: ${{ steps.filter.outputs.sdk-go == 'true' || github.event_name == 'workflow_dispatch' }}
+      console: ${{ steps.filter.outputs.console == 'true' || github.event_name == 'workflow_dispatch' }}
+      template-scala: ${{ steps.filter.outputs.template-scala == 'true' || github.event_name == 'workflow_dispatch' }}
+      template-java: ${{ steps.filter.outputs.template-java == 'true' || github.event_name == 'workflow_dispatch' }}
+      template-project: ${{ steps.filter.outputs.template-project == 'true' || github.event_name == 'workflow_dispatch' }}
+      local-up: ${{ steps.filter.outputs.local-up == 'true' || github.event_name == 'workflow_dispatch' }}
+      sdk-kotlin: ${{ steps.filter.outputs.sdk-kotlin == 'true' || github.event_name == 'workflow_dispatch' }}
+      features: ${{ steps.filter.outputs.features == 'true' || github.event_name == 'workflow_dispatch' }}
+      models: ${{ steps.filter.outputs.models == 'true' || github.event_name == 'workflow_dispatch' }}
+      web: ${{ steps.filter.outputs.web == 'true' || github.event_name == 'workflow_dispatch' }}
+      cli-native: ${{ steps.filter.outputs.cli-native == 'true' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      # The map below is only as good as its coverage: a tracked file no filter claims is a file whose
+      # change runs nothing, and a pattern that matches no file can never fire. Both would pass
+      # silently, so this refuses both before the map is used.
+      - uses: actions/checkout@v7
+      - run: python3 .github/ci-coverage.py
+      # The nightly k3s workflow's matrix comes from this script; run here so a change that breaks it
+      # fails on the pull request rather than the next night.
+      - run: python3 .github/cluster-suites.py
+      # What publishes the libraries runs only on a tag; its promises are held here, on a local server.
+      - run: python3 .github/test-maven-repository.py
+      # The code each model describes is marked in the tree; a change inside the markers fails here
+      # until the model has been read beside it (`.claude/rules/models.md`). Python alone, so it
+      # runs on every pull request whatever it touched.
+      - run: python3 models/check.py --mirrors
+      # On a pull request the action lists the changed files through the API against the base
+      # branch; on a manual run there is no diff and every output is true.
+      - uses: dorny/paths-filter@v4
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            workflow: &workflow
+              - '.github/workflows/ci.yml'
+              - '.github/ci-coverage.py'
+              - '.github/actions/maven-central-mirror/**'   # every sbt job resolves through it
+            # Everything that goes into `sbt compile test`, and everything a suite reads back out of
+            # the tree. The sidecar image the SDK jobs build is a subset of the same inputs.
+            scala-build: &scala-build
+              - 'build.sbt'
+              - 'project/**'
+              - '.scalafmt.conf'
+              - '.jvmopts'
+              - 'modules/**'
+              - 'protocol/**'
+              - 'sidecar/**'
+              - 'proxy/**'
+              - 'proxy-core/**'
+              # The keeper beside the installation's model server (feature 053).
+              - 'model-keeper/**'
+              # The installation's keyring (feature 042).
+              - 'keyring/**'
+              - 'samples/**'
+              - 'kustomization/components/postgres/ddl/**'
+            scala:
+              - *workflow
+              - *scala-build
+              - 'controlplane/**'
+              - 'controlplane-api/**'
+              - 'cli/**'
+              - 'crd/**'
+              - 'operator/**'
+              # The image the operator runs to move a service's objects (feature 039).
+              - 'storage-mover/**'
+              - 'kustomization/**'
+              - 'docs/**'
+              - 'homebrew/**'
+              # The GitHub Action, whose placeholders and install script `ActionSuite` runs.
+              - 'action/**'
+              # `RemoteOverlaySuite` checks the compose file runs the release's images.
+              - 'docker-compose.yml'
+              # The wire fixtures the console's client is held to are written by a controlplane-api suite,
+              # and the topology fixtures are run through the local console's rules by a cli suite.
+              - 'console/package/fixtures/**'
+              # The living features and the glossary their steps are written in: `GherkinSuite`s run
+              # the features as tests, each scenario as written, and suites named for a scenario are
+              # held to its words.
+              - 'features/**'
+              - 'GLOSSARY.md'
+              # The design and build extension and the skills, which `DesignAndBuildExtensionSuite` and
+              # `DesignAndBuildDocumentationSuite` hold to each other and to the page.
+              - '.specify/extensions/design-build/**'
+              - '.specify/extensions.yml'
+              # The gate's workflow, whose shape `MergeGateSuite` holds to its contract, and ankka's
+              # own merge policy, which it holds to the tree.
+              - '.github/workflows/gate.yml'
+              - '.specify/merge-policy.json'
+              - '.claude/skills/**'
+              # The design skill's source, whose rules for a project of several services
+              # `ProjectsDocumentationSuite` holds to the scenarios.
+              - 'tools/docs/skill/ankka-design/**'
+            # Pages, the tool, the included samples and the files the generated tables are read from.
+            docs:
+              - *workflow
+              - 'docs/**'
+              - 'tools/docs/**'
+              - 'mkdocs.yml'
+              - 'modules/**'
+              - 'samples/**'
+              - 'sdks/**'
+              - 'protocol/**'
+              - 'cli/**'
+              - 'marketplace/**'
+              - 'ankka.g8/**'
+              - 'console/**'
+              # One of the files outside docs/ whose links to the site the check holds to it.
+              - 'README.md'
+              # The documentation job every set-up repository calls; tools/docs's suites read its
+              # conditions, and the uv the release workflow uses, which it must match.
+              - '.github/workflows/documentation.yml'
+              - '.github/workflows/release.yml'
+              # The kept parts and the report, byte for byte; tools/docs's suites compare with them.
+              - 'specs/068-documentation-setup/contracts/**'
+            # What `ankka init --language` renders, and the suites that run the result: each SDK job
+            # proves its language's template against the SDK and sidecar it has just built.
+            templates: &templates
+              - 'cli/src/main/templates/common/**'
+              - 'cli/src/main/templates/common-service/**'
+              - 'cli/src/main/scala/**/cli/Init.scala'
+              - 'cli/src/main/scala/**/cli/Scaffold.scala'
+              - 'cli/src/main/scala/**/cli/Main.scala'
+              - 'cli/src/test/scala/**/cli/PolyglotTemplateSuite.scala'
+              - 'cli/src/test/scala/**/cli/TemplateSwitch.scala'
+              - 'marketplace/plugins/ankka/skills/**'
+            sdk-python:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'sdks/python/**'
+              - 'cli/src/main/templates/python/**'
+              - 'cli/src/test/scala/**/cli/PythonTemplateSuite.scala'
+            sdk-typescript:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'sdks/typescript/**'
+              - 'samples/shopping-cart/openapi.json'
+              - 'cli/src/main/templates/typescript/**'
+              - 'cli/src/test/scala/**/cli/TypeScriptTemplateSuite.scala'
+            # The host is in `sidecar/`, which `scala-build` covers, so a change to it runs this job
+            # as well as the Scala one: the module mode is proved against the crate that targets it.
+            # The web template and the shopping cart's interface (feature 021): Node projects whose
+            # own checks run, and the template's suite, which renders it through the CLI and runs it
+            # behind `ankka local web`.
+            web:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'cli/src/main/templates/web/**'
+              - 'samples/shopping-cart-web/**'
+              - 'cli/src/test/scala/**/cli/WebTemplateSuite.scala'
+            sdk-rust:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'sdks/rust/**'
+              - 'cli/src/main/templates/rust/**'
+              - 'cli/src/test/scala/**/cli/RustTemplateSuite.scala'
+            # The Kotlin SDK's Gradle build over this commit's Java SDK, the conformance suite against
+            # its reference (hosted in the suite's process), and `ankka init --language kotlin`.
+            sdk-kotlin:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'sdks/kotlin/**'
+              - 'cli/src/main/templates/kotlin/**'
+              - 'cli/src/test/scala/**/cli/KotlinTemplateSuite.scala'
+            sdk-go:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'sdks/go/**'
+              - 'cli/src/main/templates/go/**'
+              - 'cli/src/test/scala/**/cli/GoTemplateSuite.scala'
+            # The console: its workspace, the realm client it signs in as, and the route reference its
+            # parity check reads. Its fakes stand in for the control plane, so no Scala is built.
+            console:
+              - *workflow
+              - 'console/**'
+              - 'kustomization/components/console/**'
+              - 'kustomization/components/keycloak/realm-import.json'
+              - 'docs/reference/control-plane-api.md'
+            # `ankka init` for Scala: the Giter8 template, the command that expands it with `sbt new`,
+            # the suite, and everything the expansion builds against — the modules this commit
+            # publishes locally, and the descriptor rules its service.json is checked with.
+            template-scala:
+              - *workflow
+              - *scala-build
+              - 'ankka.g8/**'
+              - 'controlplane-api/**'
+              - 'cli/src/main/scala/**/cli/Init.scala'
+              - 'cli/src/main/scala/**/cli/Main.scala'
+              - 'cli/src/main/scala/**/mcp/McpInstall.scala'
+              - 'cli/src/test/scala/**/cli/TemplateSuite.scala'
+              - 'cli/src/test/scala/**/cli/TemplateSwitch.scala'
+            # `ankka init <project> --project`: the project template and the Scala service skeleton, the
+            # commands that render them and check the map, the map's rules and the tests module's check
+            # of it, the spec-kit setup a project is given, and everything a project's services build
+            # against (the modules this commit publishes locally).
+            template-project:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'cli/src/main/templates/project/**'
+              # The suite holds the template's gate.yml byte-equal to ankka's own.
+              - '.github/workflows/gate.yml'
+              - 'cli/src/main/templates/project-service-scala/**'
+              - 'controlplane-api/**'
+              - 'cli/src/main/scala/**/cli/Init.scala'
+              - 'cli/src/main/scala/**/cli/Main.scala'
+              - 'cli/src/main/scala/**/cli/Projects.scala'
+              - 'cli/src/main/scala/**/cli/Scaffold.scala'
+              - 'cli/src/main/scala/**/cli/ContextMapCommand.scala'
+              - 'modules/core/src/main/scala/**/core/ContextMap.scala'
+              - 'modules/testkit/src/main/scala/**/testkit/ContextMapCheck.scala'
+              - '.specify/extensions/**'
+              - '.claude/skills/speckit-*/**'
+              - 'cli/src/test/scala/**/cli/ProjectTemplateSuite.scala'
+              - 'cli/src/test/scala/**/cli/TemplateSwitch.scala'
+              # The suite brings the rendered project up with `ankka local up`.
+              - 'cli/src/main/scala/**/cli/local/**'
+              - 'cli/src/main/scala/**/cli/Main.scala'
+              - 'cli/src/main/scala/**/cli/console/LocalSource.scala'
+              - 'cli/src/test/resources/standin/**'
+            # `ankka local up` against a real Docker: the command, the stand-in it runs, the suite, the
+            # topic declarations, and the proxy and sidecar images it starts for the other hostings.
+            local-up:
+              - *workflow
+              - 'build.sbt'
+              - 'cli/src/main/scala/**/cli/local/**'
+              - 'cli/src/test/resources/standin/**'
+              - 'cli/src/test/scala/**/cli/LocalUpSuite.scala'
+              - 'cli/src/test/scala/**/cli/LocalSwitch.scala'
+              - 'modules/core/src/main/scala/**/core/TopicDeclarations.scala'
+              - 'modules/core/src/main/scala/**/core/ContextMap.scala'
+              - 'kustomization/components/postgres/ddl/**'
+              - 'proxy/**'
+              - 'proxy-core/**'
+              - 'sidecar/**'
+            # `ankka init --language java`: the Maven template, the command that renders it, the suite,
+            # and everything the rendered project resolves from ~/.m2 (the JVM modules, the Java SDK
+            # and its test kit, which the build publishes with publishM2 first).
+            template-java:
+              - *workflow
+              - *scala-build
+              - *templates
+              - 'cli/src/main/templates/java/**'
+              - 'controlplane-api/**'
+              - 'cli/src/main/scala/**/cli/Init.scala'
+              - 'cli/src/main/scala/**/cli/Main.scala'
+              - 'cli/src/main/scala/**/cli/Scaffold.scala'
+              - 'cli/src/test/scala/**/cli/PolyglotTemplateSuite.scala'
+              - 'cli/src/test/scala/**/cli/JavaTemplateSuite.scala'
+              - 'cli/src/test/scala/**/cli/TemplateSwitch.scala'
+            # The CLI as a native executable: its module, the modules it is built from, and the files its
+            # jar carries from elsewhere in the tree, the documentation pages `ankka mcp` serves and the
+            # rendered skills `ankka init` writes into a project.
+            cli-native:
+              - *workflow
+              - 'build.sbt'
+              - 'project/**'
+              - 'cli/**'
+              - 'controlplane-api/**'
+              - 'proxy-core/**'
+              - 'modules/core/**'
+              - 'docs/**'
+              - 'marketplace/plugins/ankka/skills/**'
+            # The living features, the glossary their steps are held to, the specs that name their
+            # scenarios, and the config that says where each is and which specs are read.
+            features:
+              - *workflow
+              - '.github/features-check.sh'
+              - 'features/**'
+              - 'GLOSSARY.md'
+              - 'specs/**'
+              - '.specify/extensions/bdd/**'
+            # The models: each Quint file, the checker that reads its header, and the pinned Quint.
+            # A model is not held to the code by this job; `models/README.md` says what holds it.
+            models:
+              - *workflow
+              - 'models/**'
+            # Files no job reads, each for a reason. No job uses this output; it exists so that
+            # `ci-coverage.py` can tell a file left out on purpose from one nobody thought about.
+            unchecked:
+              - '.github/workflows/release.yml'   # runs only on a tag; nothing a pull request builds executes it
+              - '.github/workflows/cluster.yml'   # the k3s suites, nightly and on demand; `changes` runs its matrix script
+              - '.github/workflows/cluster-retry.yml'   # re-runs a cluster run's failed jobs once, after the run
+              - '.github/cluster-suites.py'
+              - '.github/maven-publish.sh'   # release.yml's; `changes` runs the test of these two
+              - '.github/maven-repository.py'
+              - '.github/test-maven-repository.py'
+              - '.github/central-upload.sh'   # release.yml's upload to Maven Central, which only Sonatype can answer
+              - '.github/cluster-sampler.py'   # cluster.yml's resource sampler
+              - '.github/workflows/gcs.yml'   # GcsCompatibilitySuite against a real bucket, nightly and on demand
+              - '.github/workflows/dependency-cache.yml'   # warms main's dependency cache on a push to main; runs no test
+              - '.github/workflows/scala-steward.yml'   # weekly and on demand; its pull requests run the jobs here
+              - '.scala-steward.conf'
+              - '.git-blame-ignore-revs'          # read by git blame and GitHub's blame view, never built
+              - '.github/dependabot.yml'          # read by GitHub, not by a job; its pull requests run the jobs here
+              - '.githooks/**'                    # the pre-commit and commit-msg hooks run on a developer's machine
+              - '.github/pull_request_template.md'   # read by GitHub when a pull request is opened
+              - 'Justfile'                        # thin wrappers over commands the jobs run directly
+              - '.gitignore'
+              - 'LICENSE.md'
+              - 'CONTRIBUTING.md'                 # read by people and by GitHub's contribution prompts; no job runs it
+              - 'SECURITY.md'                     # read by people and by GitHub's Security tab; no job runs it
+              - 'CLAUDE.md'
+              - 'REVIEW.md'                       # the review checklist the pr-review plugin reads; no job runs it
+              - 'assets/**'                       # images for the repository's own pages, not the site's
+              - '.claude/**'                      # the rules and settings for developing ankka; its skills are `scala`'s too
+              - '.specify/**'
+
+  # The Scala build, split across runners because the suites are serialized within one sbt (each
+  # starts its own containers, and overlapping suites contend: see CLAUDE.md). On one runner this
+  # was twenty minutes of tests end to end; separate runners are parallelism without contention.
+  # The two longest modules have a runner each, and `rest` is everything else, defined by subtraction
+  # — their `Test / test` set to nothing — so a new module's suites land in `rest` without anyone
+  # remembering to add them. A module named here must be subtracted in `rest`, or it runs twice.
+  # `rest` also carries the format check and the whole build's `compile`, which the other two need
+  # only for their own dependencies.
+  build:
+    needs: changes
+    if: needs.changes.outputs.scala == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: testkit
+            command: testkit/test
+          - group: sidecar
+            command: sidecar/test
+          # The conformance suite once more, against the reference written through the Java SDK
+          # (feature 058): about three minutes on its own, so a runner of its own rather than a
+          # longer `sidecar`. It re-runs a `sidecar` suite with a switch, so `rest` subtracts nothing.
+          - group: conformance-java
+            command: -Dankka.conformance.reference=java 'sidecar/testOnly *.ConformanceSuite'
+          - group: rest
+            command: >-
+              scalafmtCheckAll scalafmtSbtCheck
+              'set Seq(testkit / Test / test := {}, sidecar / Test / test := {})'
+              compile test
+    name: build (${{ matrix.group }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # sbt-dynver derives the version from tags; a shallow clone sees none
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      # The local console's rules for reading a topology are JavaScript, and `ConsoleTopologyJsSuite`
+      # runs them under Node; with `CI` set it fails, rather than skips, when there is no Node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # LocalUpSuite is the local-up job's: it needs the images that job builds first.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off -Dankka.local.tests=off ${{ matrix.command }}
+
+  # The check branch protection requires for the Scala build, in place of the matrix's own names,
+  # for the reason `template-scala` has one: a matrix skipped by the path filter never reports its
+  # expanded names. Passes when every group passed or the Scala tree was untouched.
+  build-result:
+    name: build
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "changes: ${{ needs.changes.result }}, build: ${{ needs.build.result }}"
+          [ "${{ needs.changes.result }}" = success ] || exit 1
+          case "${{ needs.build.result }}" in
+            success|skipped) ;;
+            *) exit 1 ;;
+          esac
+
+  # The Scala template, the one `ankka init` expands with `sbt new`: this commit's six libraries
+  # published locally, the template expanded by the real command into a directory outside this build,
+  # and the expansion made to pass its own tests and build its image. It runs beside `build` rather
+  # than inside it, because it is minutes of its own. `sbt new` runs outside any build, so the
+  # launcher is the sbt that expands it, and the two launcher lines differ in exactly the way that
+  # once broke `ankka init` for every sbt 2 user: both are run. Naming `scala` in the switch makes a
+  # missing sbt a failure rather than a skipped suite reported green.
+  template-scala:
+    needs: changes
+    if: needs.changes.outputs.template-scala == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        sbt-runner: ["1.12.15", "2.0.9"]
+    name: template-scala (sbt ${{ matrix.sbt-runner }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the published version, and the one the expansion asks for, come from tags
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+        with:
+          sbt-runner-version: ${{ matrix.sbt-runner }}
+      - uses: ./.github/actions/maven-central-mirror
+      - run: sbt --script-version
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=scala 'cli/testOnly ankka.cli.TemplateSuite'
+
+  # The Java template, rendered by `ankka init --language java` and built by its own Maven wrapper
+  # against this commit's SDK, which the switch has the build publish to ~/.m2 first. Naming `java`
+  # makes a missing JDK or Docker a failure rather than a skipped suite reported green. Not a
+  # matrix, so the job's own name is the check branch protection requires.
+  template-java:
+    needs: changes
+    if: needs.changes.outputs.template-java == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the published version, and the one the project pins, come from tags
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=java 'cli/testOnly *JavaTemplateSuite'
+
+  # The project template, rendered by `ankka init --project` into a directory outside this build: its
+  # own sbt test (each service's suites, the test that crosses two services and the map held to the
+  # code), one service's image, its per-service tags, the map check, a Python service added inside
+  # it, and its scripts and workflows. Naming `project` makes a missing sbt or Docker a failure
+  # rather than a skipped suite reported green. Not a matrix, so the job's own name is the check.
+  template-project:
+    needs: changes
+    if: needs.changes.outputs.template-project == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the published version, and the one the project pins, come from tags
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=project 'cli/testOnly *ProjectTemplateSuite'
+
+  # `ankka local up` against the runner's Docker (feature 066): a project of two stand-in services
+  # brought up, asked and brought down, and the process- and web-hosted cases against the sidecar and
+  # proxy images of this commit, built first so those cases run rather than skip. `on` fails the suite
+  # without Docker, and fails a case whose image is missing under `CI`.
+  local-up:
+    needs: changes
+    if: needs.changes.outputs.local-up == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # sbt-dynver derives the version from tags; a shallow clone sees none
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - run: sbt sidecar/Docker/publishLocal proxy/Docker/publishLocal
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off -Dankka.local.tests=on 'cli/testOnly *LocalUpSuite'
+
+  # The Kotlin SDK: its fixtures are the protocol's, its build and tests pass against this commit's
+  # Java SDK (published to ~/.m2 first by the script), the conformance suite passes against the Kotlin
+  # reference, and the Kotlin template builds, tests and makes its image.
+  sdk-kotlin:
+    needs: changes
+    if: needs.changes.outputs.sdk-kotlin == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the published version, and the one the project pins, come from tags
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('sdks/kotlin/**/*.gradle.kts', 'sdks/kotlin/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: diff -r protocol/fixtures sdks/kotlin/fixtures
+      - run: sdks/kotlin/gradlew-this-commit.sh check conformance
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=kotlin 'cli/testOnly *KotlinTemplateSuite'
+
+  # The check branch protection requires for the Scala template, in place of the matrix's own names.
+  # A matrix job skipped by the path filter is skipped before it expands, so it reports once, under
+  # its unexpanded name (`template-scala (sbt ${{ matrix.sbt-runner }})`), and the expanded names
+  # never appear: required by name, they blocked every pull request that did not touch the template.
+  # This job always runs, and passes when both launcher lines passed or the template was untouched.
+  template-scala-result:
+    name: template-scala
+    needs: [changes, template-scala]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "changes: ${{ needs.changes.result }}, template-scala: ${{ needs.template-scala.result }}"
+          # A failed `changes` job skips the template too; that is not a pass.
+          [ "${{ needs.changes.result }}" = success ] || exit 1
+          case "${{ needs.template-scala.result }}" in
+            success|skipped) ;;
+            *) exit 1 ;;
+          esac
+
+  # The CLI as a native executable, built and smoke-tested as the release builds it, so a defect only
+  # the native image has (a resource the image does not carry, a process spawned or a signal handled
+  # differently) fails the pull request rather than the tag. Two of the release's four platforms,
+  # one per operating system and one per architecture; the release still builds all four, because it
+  # publishes them. No expected version is passed: there is no tag to compare with.
+  cli-native:
+    needs: changes
+    if: needs.changes.outputs.cli-native == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04, as the release builds: the binary links the build machine's glibc.
+          - { platform: linux-x64, runner: ubuntu-22.04 }
+          - { platform: macos-arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    name: cli-native (${{ matrix.platform }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # sbt-dynver derives the version from tags; a shallow clone sees none
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: "25"
+          distribution: graalvm-community
+          cache: sbt
+          github-token: ${{ github.token }}
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - run: sbt cli/GraalVMNativeImage/packageBin
+      # A native image builds successfully with a resource missing; this asks the binary for each one.
+      - run: cli/native-smoke.sh cli/target/graalvm-native-image/ankka
+
+  # The check branch protection requires for the native CLI, in place of the matrix's own names, for
+  # the reason `template-scala` has one. Passes when both platforms passed or the CLI was untouched.
+  cli-native-result:
+    name: cli-native
+    needs: [changes, cli-native]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "changes: ${{ needs.changes.result }}, cli-native: ${{ needs.cli-native.result }}"
+          [ "${{ needs.changes.result }}" = success ] || exit 1
+          case "${{ needs.cli-native.result }}" in
+            success|skipped) ;;
+            *) exit 1 ;;
+          esac
+
+  # The documentation: every page's rules, every included sample against its source, every generated
+  # table against the code, the rendered skill, and a strict site build. The JVM-generated reference
+  # pages and the descriptors shown in the docs are checked by the `build` job's suites.
+  # The living features, in the glossary's words, and the specs that name their scenarios, checked
+  # against each other by speckit-bdd: an undefined word, a refused synonym, two scenarios that give
+  # one situation different outcomes, a spec naming a scenario no feature has. The script reads the
+  # extension's own config, so it checks what `/speckit-bdd-check` checks, with the same checker, and
+  # it fails when nothing was read: a check that read no spec and no scenario has found nothing.
+  features:
+    needs: changes
+    if: needs.changes.outputs.features == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: .github/features-check.sh
+
+  # The Quint models: every instance a model's header names is searched or simulated as it says.
+  # The exhaustive searches run on the JVM (TLC), which Quint fetches on first use.
+  models:
+    needs: changes
+    if: needs.changes.outputs.models == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      # quint fetches its Rust evaluator through GitHub's API with no token, so a runner shares the
+      # anonymous rate limit with everyone on its address, and a refusal fails every `violates` check
+      # (QNT516). The evaluator's version follows quint's, which the lockfile pins; `dependency-cache`
+      # keeps it in `main`'s cache, where every pull request can read it.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.quint/rust-evaluator-*
+          key: quint-evaluator-${{ runner.os }}-${{ hashFiles('models/package-lock.json') }}
+      - run: npm ci --prefix models
+      - run: python3 models/check.py
+
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the tags: docs check refuses a release named by hand, and must see them
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv run --project tools/docs pytest tools/docs
+      - run: uv run --project tools/docs docs build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docs-site
+          path: target/docs-site
+
+  # The Python SDK: its own tests (the unit testkits, the encoding fixtures, the sample through the
+  # real sidecar image), and the conformance suite driving the Python reference through the sidecar
+  # — the one definition of a compatible SDK. Docker is on the runner; the sidecar image is built
+  # here so the SDK is tested against the sidecar of the same commit.
+  sdk-python:
+    needs: changes
+    if: needs.changes.outputs.sdk-python == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      # The SDK carries a copy of the protocol artifact so it can be built alone; a drift between
+      # the copy and `protocol/` is a bug in whichever side forgot to run `scripts/proto.py`.
+      - run: diff -r protocol/src/main/protobuf sdks/python/proto/src/main/protobuf
+      - run: diff -r protocol/fixtures sdks/python/proto/fixtures
+      # `tests/test_journal_portable.py` runs the Scala cart on the journal the Python cart wrote,
+      # and the reverse, so it needs the sample's image as well as the sidecar's.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off sidecar/docker:publishLocal shoppingCart/docker:publishLocal
+      - run: uv sync
+        working-directory: sdks/python
+      - run: uv run python scripts/proto.py
+        working-directory: sdks/python
+      # The package as PyPI would receive it: built, then imported from an isolated interpreter with
+      # nothing but the wheel and its declared dependencies, so a stub the wheel does not carry or an
+      # undeclared dependency fails on the commit that introduced it, not on the tag that ships it.
+      - run: |
+          uv build
+          uv run --isolated --no-project --with dist/ankka-0.0.0-py3-none-any.whl python -c "import ankka, ankka.service, ankka.testkit; print(ankka.__file__)"
+        working-directory: sdks/python
+      - run: uv run mypy
+        working-directory: sdks/python
+      - run: uv run pytest -q
+        working-directory: sdks/python
+      - run: uv run conformance
+        working-directory: sdks/python
+      # `ankka init --language python`, rendered and then made to pass its own mypy and pytest against
+      # this SDK and the sidecar image built above. The list form of the switch runs this template's
+      # suite alone, without the Scala template's local publish.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=python 'cli/testOnly *PythonTemplateSuite'
+
+  # The TypeScript SDK: the same proof as the Python job, on the two Node lines the package supports —
+  # the floor (22) and the line the docs show (24) — so `engines.node` is a fact and not a claim. The
+  # fast tests, the fixtures, the typecheck and the packaging smoke run on both; the Docker-backed tests
+  # and the conformance suite, which need the sidecar image built from this commit, run on 24 only.
+  sdk-typescript:
+    needs: changes
+    if: needs.changes.outputs.sdk-typescript == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        if: matrix.node == 24
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+        if: matrix.node == 24
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      # The SDK carries a copy of the protocol artifact so it can be built alone; a drift between the copy
+      # and `protocol/` is a bug in whichever side forgot to run `npm run proto`.
+      - run: diff -r protocol/src/main/protobuf sdks/typescript/proto/src/main/protobuf
+      - run: diff -r protocol/fixtures sdks/typescript/proto/fixtures
+      - run: npm ci
+        working-directory: sdks/typescript
+      - run: npm run proto
+        working-directory: sdks/typescript
+      - run: npm run typecheck
+        working-directory: sdks/typescript
+      # A client typed from the Scala cart's kept OpenAPI document: openapi-typescript's output, and a
+      # fetch wrapper written against it, type-checked. Compiled only; the document's answers are proved
+      # against the running cart by the sample's own OpenApiDocumentSuite.
+      - run: npm run openapi:client
+        working-directory: sdks/typescript
+      - run: npm test
+        working-directory: sdks/typescript
+      # The package as npm would receive it: built, packed, installed into an empty directory with nothing
+      # but the tarball and its declared dependencies, imported from both entry points.
+      - run: |
+          set -euo pipefail
+          npm run build
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke" && npm init -y >/dev/null
+          npm install "$RUNNER_TEMP/ankka-0.0.0.tgz" --no-save --ignore-scripts
+          node --input-type=module -e "import { Ankka, VERSION } from 'ankka'; import { EventSourcedTestKit } from 'ankka/testkit'; console.log('ankka', VERSION, typeof Ankka.service, typeof EventSourcedTestKit.of)"
+        working-directory: sdks/typescript
+      # Docker-backed: the sidecar and the Scala cart of this commit, the slow tests, the conformance suite.
+      # `sidecar/docker:publishLocal` tags the images `:latest`, which is what the testkit's defaults name.
+      - if: matrix.node == 24
+        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off sidecar/docker:publishLocal shoppingCart/docker:publishLocal
+      - if: matrix.node == 24
+        run: npm run test:slow
+        working-directory: sdks/typescript
+      - if: matrix.node == 24
+        run: npm run conformance
+        working-directory: sdks/typescript
+      # `ankka init --language typescript`, rendered and then made to pass its own typecheck and tests
+      # against this SDK (built above) and the sidecar image. See the Python job.
+      - if: matrix.node == 24
+        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=typescript 'cli/testOnly *TypeScriptTemplateSuite'
+
+  # The Go SDK, a process beside the sidecar: the fast tests on the floor and the newest line, then
+  # on the newest the module as the proxy would serve it, the slow tests against the sidecar and the
+  # Scala cart of this commit, the conformance suite against the Go reference, and the template.
+  sdk-go:
+    needs: changes
+    if: needs.changes.outputs.sdk-go == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26", "1.27"]
+    defaults:
+      run:
+        working-directory: sdks/go
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        if: matrix.go == '1.27'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+        if: matrix.go == '1.27'
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: sdks/go/**/go.sum
+      # The module carries a copy of the protocol artifact so the mirror builds alone; the copy is the
+      # original, and the committed stubs are what the copy generates.
+      - run: diff -r ../../protocol/src/main/protobuf protocol/src/main/protobuf
+      - run: diff -r ../../protocol/fixtures protocol/fixtures
+      - run: diff ../../protocol/ENCODING.md protocol/ENCODING.md
+      - run: scripts/proto.sh --check
+      - run: go vet ./... ./examples/shopping-cart/... ./examples/first-service/...
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go test -count=1 ./... ./examples/shopping-cart/... ./examples/first-service/...
+      # The module as the proxy would serve it, built alone, and a stranger's program that imports it
+      # without the test kit's dependencies.
+      - run: scripts/pack-smoke.sh
+      # Docker-backed. `sidecar/docker:publishLocal` tags the images `:latest`, which is what the test
+      # kit names for an unreleased SDK.
+      - if: matrix.go == '1.27'
+        working-directory: .
+        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off sidecar/docker:publishLocal shoppingCart/docker:publishLocal
+      - if: matrix.go == '1.27'
+        run: go test -count=1 ./... ./examples/shopping-cart/... ./examples/first-service/...
+        env:
+          ANKKA_SLOW: "1"
+      - if: matrix.go == '1.27'
+        working-directory: sdks/go/examples/shopping-cart
+        run: go run ./cmd/conformance
+      # The suite against a reference with its refusal broken: exactly the cases reading it fail.
+      - if: matrix.go == '1.27'
+        run: scripts/conformance-broken.sh
+      # `ankka init --language go`, rendered and made to pass its own vet and tests, the slow one
+      # included, against this SDK and the sidecar image.
+      - if: matrix.go == '1.27'
+        working-directory: .
+        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=go 'cli/testOnly *GoTemplateSuite'
+
+  # A user interface deployed as a web-hosted service (feature 021): the shopping cart's interface
+  # passes its own checks, and `ankka init --language web`'s project is rendered, made to pass its
+  # own, and run behind `ankka local web` beside a stand-in backend.
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: samples/shopping-cart-web/package-lock.json
+      - run: npm ci
+        working-directory: samples/shopping-cart-web
+      - run: npm run typecheck
+        working-directory: samples/shopping-cart-web
+      - run: npm test
+        working-directory: samples/shopping-cart-web
+      # Named, so a missing node or npm fails the suite rather than skipping it.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=web 'cli/testOnly *WebTemplateSuite'
+
+  # The Rust crate for the WebAssembly hosting mode: its own tests (the unit testkit, the encoding
+  # fixtures both ways), the example built to a module and run through the runtime image of this
+  # commit, the conformance suite against that module in both guest shapes, the crate as crates.io
+  # would receive it, the template, and the host's own suite where cargo is present to build the
+  # example it drives end to end.
+  sdk-rust:
+    needs: changes
+    if: needs.changes.outputs.sdk-rust == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: sdks/rust
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: dtolnay/rust-toolchain@1.99.1  # as sdks/rust/rust-toolchain.toml pins it
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sdks/rust
+      # The crate carries a copy of the protocol artifact so it builds from crates.io alone; a drift
+      # between the copy and `protocol/` is a bug in whichever side forgot to run `scripts/proto.sh`.
+      - run: |
+          diff -r ../../protocol/src/main/protobuf ankka/protocol/src/main/protobuf
+          diff -r ../../protocol/fixtures ankka/protocol/fixtures
+          diff ../../protocol/ENCODING.md ankka/protocol/ENCODING.md
+          diff ../../protocol/WASM-ABI.md ankka/protocol/WASM-ABI.md
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --features ankka/testkit -- -D warnings
+      - run: cargo test -p ankka
+      # What docs.rs will build for the published crate, held to no warnings.
+      - run: cargo doc -p ankka --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # The runtime image the integration tests run the module in, and the Scala cart the journal
+      # portability test shares a database with, both from this commit.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off sidecar/docker:publishLocal shoppingCart/docker:publishLocal
+        working-directory: .
+      - run: cargo build -p shopping-cart --release --target wasm32-unknown-unknown
+      - run: cargo test -p shopping-cart --features slow
+      - run: ./conformance.sh
+      # The crate as crates.io would receive it, built for the WebAssembly target from an empty
+      # directory with nothing but the package, so an undeclared dependency or a file its `include`
+      # misses fails on the commit that introduced it, not on the tag that ships it.
+      - run: |
+          set -euo pipefail
+          cargo package -p ankka --allow-dirty
+          mkdir "$RUNNER_TEMP/crate" && tar -xzf target/package/ankka-0.0.0.crate -C "$RUNNER_TEMP/crate"
+          cd "$RUNNER_TEMP/crate/ankka-0.0.0" && cargo build --target wasm32-unknown-unknown
+      # `ankka init --language rust`, rendered and made to pass its own clippy, build and slow tests
+      # against this crate and the runtime image above.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=rust 'cli/testOnly *RustTemplateSuite'
+        working-directory: .
+      # The host's own suite, whose end-to-end case builds the example with cargo — skipped, and
+      # saying so, in the Scala job, which has no Rust toolchain.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off 'sidecar/testOnly *WasmHostSuite'
+        working-directory: .
+
+  # The installation's console: the package's unit tests, the host's build, and the Playwright suite
+  # with scripts on and off against the package's own fakes — every acceptance scenario, an axe audit
+  # of every page, and a check that the suite exercised every control plane route. Then the package
+  # as npm would receive it, and the image. The compose-stack run of the same suite is local
+  # (`just test-console-compose`), as the k3s suites are.
+  console:
+    needs: changes
+    if: needs.changes.outputs.console == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # With the package packed and installed into an empty directory, as npm would receive it.
+      - run: npm test
+        env:
+          CONSOLE_PACK: "1"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: console-e2e-report
+          path: |
+            console/e2e/report
+            console/e2e/test-results
+      - run: docker build -t ankka-console:ci .
+      # The image resolves what it serves: the host's server build and the package's server entry are
+      # imported inside the pruned image, as `node server.ts` would import them. A build alone proved
+      # nothing about the run: a lockfile that nested react-router under the workspaces built an image
+      # that crashed on its first import, and only the nightly k3s suite saw it (2026-10-24).
+      - run: docker run --rm ankka-console:ci node --input-type=module -e "await import('./build/server/index.js'); await import('ankka-console/server')"

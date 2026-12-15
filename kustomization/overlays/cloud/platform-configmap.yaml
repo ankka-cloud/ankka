@@ -1,0 +1,84 @@
+# The one place this installation's base domain is written; kustomization.yaml's replacements copy
+# it into the wildcard certificate, the Gateway's listener, both Deployments' environment and the
+# control plane's own route, so the five places that must agree cannot disagree. Same mechanism as
+# overlays/local, different values.
+#
+# `baseDomain` must be a domain whose DNS you control: a service exposed by this platform is
+# reachable at <service>-<project>.<baseDomain>, the gateway serves one wildcard certificate for
+# *.<baseDomain>, and issuing that certificate needs a DNS-01 challenge (see acme-issuer.yaml) —
+# which is only possible for a zone you can write TXT records into.
+#
+# One label deep, and that is load-bearing. An exposed service is `<service>-<project>.example.com`
+# — `cart-checkout.example.com`, not `cart.checkout.example.com` — because a wildcard covers
+# exactly one label, for the certificate and for the Gateway listener alike. `Hostnames` in the
+# `crd` module is the single derivation of that name, and expose-time refuses the two cases it
+# cannot serve: a label over 63 characters, and a collision between hyphenated names.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ankka-platform
+  namespace: ankka-gateway
+data:
+  baseDomain: example.com # SET
+  # 443, unlike the local overlay's 8443: nothing is remapping ports here, the load balancer
+  # listens on the real one. This is what the http->https redirect puts in its Location header, so
+  # a wrong value sends every plain-HTTP caller somewhere that does not answer.
+  httpsPort: "443"
+  # The console's address as a browser reaches it: console.<baseDomain>, with :<httpsPort> unless it
+  # is 443. Written out because a replacement cannot join the two above; RemoteOverlaySuite fails if
+  # it disagrees with them.
+  consoleAuthority: console.example.com # SET
+  # The OpenTelemetry collector every service exports its spans and metrics to:
+  # http://host:4318 or https://host. Empty exports nothing. When the collector wants a credential,
+  # put it as name=value,name=value under the key `headers` of a Secret named ankka-telemetry in
+  # both ankka-operator and ankka-controlplane, out of band; the operator copies it into each
+  # service's own Secret. The platform installs no collector and no store here: they are the
+  # installation's.
+  otlpEndpoint: "" # SET to export
+  # The store new buckets are made in: garage, the component this overlay lists, or gcs, Google Cloud
+  # Storage through the installation's cloud provider. With gcs, Garage may stay installed, and a
+  # bucket made there stays there until a member moves it. objectStorePrefix starts every bucket's
+  # name in Google Cloud Storage, whose names are shared with every other customer of Google's; the
+  # window is how many days, 7 to 90, a new bucket keeps a deleted object.
+  objectStoreBackend: garage # SET
+  objectStorePrefix: "" # SET with gcs
+  objectStoreSoftDeleteDays: "7"
+  # Where service secrets and project secrets are kept: postgres (each service's own database and
+  # the cluster's Secrets) or secret-manager (Google Secret Manager; needs cloudProvider gcp and a
+  # cloudAccount). The installation's to say, once.
+  secretBackend: postgres # SET
+  # A move from postgres to secret-manager, one phase at a time: copy, check, then remove. Each
+  # service performs the phase when it next starts and reports it in its status. Empty: no move.
+  secretMove: ""
+  # On secret-manager, how many versions of a service secret are kept; older ones are destroyed.
+  secretVersionsKept: "2"
+  # How long the record of each read of a secret is kept before it is removed.
+  secretRecordRetention: 365d
+  # The installation's cloud (feature 044). "none" writes no cloud request and serves everything from
+  # the installation itself; a provider's name ("gcp") needs the account and location beside it and
+  # a provider deployed into ankka-cloud-provider (docs/platform/cloud-provider.md). One account
+  # per installation: a brand that needs its own is a second installation.
+  cloudProvider: none # SET to a provider's name, with the three below
+  cloudAccount: "" # SET: the cloud account the installation's cloud resources are made in
+  cloudLocation: "" # SET: where they are made unless a project says otherwise
+  cloudKmsKey: "" # SET to wrap the keyring and encrypt buckets with a key of the account's
+  cloudAcknowledgementBound: 2m
+  cloudRotationGrace: 1h
+  # Erasure of personal data (feature 042). "on" needs components/keyring listed above, after the
+  # backups; off, a descriptor that declares personal fields is refused. The keyring's instances
+  # share its database, so two keeps a service's notices channel through the loss of one.
+  erasure: "off" # SET to "on" with components/keyring
+  keyringInstances: "2"
+  # The broker exposed to machines (feature 040): where a machine's client connects, the
+  # ClusterIssuer of the certificate it presents, and the caps on connections — per client address
+  # on each broker, and new connections a second on the external listener.
+  brokerExternalBootstrap: broker.example.com:9094 # SET: broker.<baseDomain>:9094
+  publicIssuer: letsencrypt-production
+  brokerMaxConnectionsPerIp: "64"
+  brokerExternalConnectionRate: "20"
+  # The ClusterIssuer for custom hostnames (feature 045): letsencrypt-hostnames in acme-issuer.yaml,
+  # HTTP-01 through the Gateway. Empty refuses every custom hostname, naming this setting.
+  hostnameIssuer: letsencrypt-hostnames
+  # The load balancer's address, which an apex custom hostname's A record points at. Empty, an apex
+  # is told that this installation has published no address; every other hostname is a CNAME.
+  gatewayAddress: "" # SET

@@ -1,0 +1,50 @@
+target/
+project/target/
+project/project/
+.bsp/
+.bloop/
+.metals/
+.idea/
+.vscode/
+*.log
+.DS_Store
+.env
+
+# Local-only Claude settings
+.claude/settings.local.json
+
+# Kubernetes: never commit cluster credentials or rendered secrets
+kubeconfig*
+.kube/
+*.secret.yaml
+*.key
+*.crt
+
+# Python (the SDK under sdks/python)
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+sdks/python/src/ankka/_proto/
+.pytest_cache/
+.mypy_cache/
+
+# Claude Code worktrees: other sessions' checkouts, never part of this one
+.claude/worktrees/
+
+# TypeScript (the SDK under sdks/typescript)
+sdks/typescript/node_modules/
+models/node_modules/
+models/_apalache-out/
+sdks/typescript/src/_proto/
+sdks/typescript/dist/
+sdks/typescript/dist-pack/
+
+# Kotlin (the Gradle build under sdks/kotlin)
+sdks/kotlin/.gradle/
+sdks/kotlin/.kotlin/
+sdks/kotlin/**/build/
+
+# Rust (the crate under sdks/rust)
+sdks/rust/target/
+sdks/rust/**/target/

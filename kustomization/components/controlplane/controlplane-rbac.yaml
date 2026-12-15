@@ -1,0 +1,167 @@
+# What the control plane may do in the cluster, and nothing more.
+#
+# It projects desired state into AnkkaService resources and reads their status back. It never
+# creates a workload and never writes a status — so even fully compromised it can only ask for
+# services, not make them. The operator, which does make them, holds credentials the control
+# plane never sees.
+#
+# Since feature 013 it can WRITE one kind of secret and still cannot READ any: a project's
+# registry credential, create and patch only. A compromised control plane can therefore replace
+# a registry credential and never recover one it was given earlier, including one it wrote
+# itself.
+#
+# Since feature 004 it also reads the pods of ITS OWN namespace — a Role at the bottom, not a
+# ClusterRole — so its instances can find each other. That reaches no project namespace, so
+# "cannot touch a workload" stays true.
+#
+# Apply this only when the control plane runs inside the cluster. Outside it, the same
+# permissions should be what its kubeconfig user has.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ankka-controlplane
+  namespace: ankka-controlplane
+  labels:
+    app.kubernetes.io/managed-by: ankka
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ankka-controlplane
+  labels:
+    app.kubernetes.io/managed-by: ankka
+rules:
+  - apiGroups: ["ankka.cloud"]
+    resources: ["ankkaservices"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Read-only on status: the operator writes it, the control plane consumes it.
+  - apiGroups: ["ankka.cloud"]
+    resources: ["ankkaservices/status"]
+    verbs: ["get", "list", "watch"]
+  # A project's declared topics (feature 027): the control plane writes the declarations and reads
+  # how far the operator has got. Nothing is ever deleted: the namespace takes the resource with it.
+  - apiGroups: ["ankka.cloud"]
+    resources: ["ankkaprojects"]
+    verbs: ["get", "create", "patch"]
+  - apiGroups: ["ankka.cloud"]
+    resources: ["ankkaprojects/status"]
+    verbs: ["get"]
+  # A machine registered on an organization (feature 040): written when it is registered or its
+  # byte rates change, and deleted with it. Cluster-scoped, so this rule is the ClusterRole's.
+  - apiGroups: ["ankka.cloud"]
+    resources: ["ankkamachines"]
+    verbs: ["get", "create", "patch", "delete"]
+  # A declared contract's schema (feature 037): written to the project's `ankka-project-schemas`
+  # ConfigMap before the declaration is recorded, and read back when a member fetches it. No list,
+  # no delete: a document, once held, stays.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "patch"]
+  # A project's namespace has to exist before its resource can be written into it, and the
+  # operator cannot create it first — it only learns a project exists by seeing the resource.
+  # Still no workload access: it can make a namespace and ask for a service, not run one.
+  #
+  # "patch" is required, not optional: ensureNamespace uses server-side apply, which always
+  # issues a PATCH under the hood even for an object that does not exist yet. Granting only
+  # "create" here produces a 403 the very first time a project's namespace is missing — which
+  # is every time, since that is the one case this rule exists for.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "create", "patch"]
+  # A project's rehearsal namespace (feature 041) is made as a project's is, and in it the
+  # operator is granted its one delete, of a rehearsal's database cluster. Kubernetes lets a
+  # subject bind a role only if it holds every permission in it, or "bind" on the role itself:
+  # "bind" here names that one ClusterRole and no other, so the control plane can hand the operator
+  # exactly that delete and holds no delete of its own. "patch" for server-side apply, as above.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["bind"]
+    resourceNames: ["ankka-operator-rehearsal"]
+  # A project's registry credential (feature 013): a dockerconfigjson Secret in the project's
+  # namespace that the operator names on every workload in it, so the kubelet can pull a private
+  # image.
+  #
+  # create and patch only, and the omissions are the point. No "get" and no "list", so the control
+  # plane can put a credential where the kubelet will read it and can never read one back — not
+  # even the ones it wrote. No "delete", the same rule that keeps it away from database
+  # credentials, which is why clearing a registry stops naming the Secret rather than removing it.
+  # "patch" is required for the reason it is on namespaces: server-side apply is a PATCH even for
+  # an object that does not exist yet.
+  #
+  # This grants no new power over what runs. The control plane already decides every workload's
+  # image; being able to supply the credential for pulling it adds nothing it could not already
+  # cause.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "patch"]
+  # `ankka services logs`, and nothing more than reading.
+  #
+  # This is a change in what a compromised control plane DISCLOSES, and not in what it can DO.
+  # The invariant that matters — and that buys "a control plane that holds no credential able to
+  # create a workload" — is about mutating verbs, and none are granted here: no create, no update,
+  # no patch, no delete, and pointedly no pods/exec, which would be a shell in every service in
+  # the installation. `get` on pods/log lets it read what an application printed.
+  #
+  # The alternative was to have the operator proxy logs, since it already has the pod access. That
+  # was rejected: the operator has no API surface at all, and is deliberately "a process whose
+  # entire job is to keep working while other things are broken". Giving it an HTTP server and an
+  # auth story to serve a convenience is a large change with a small motivation.
+  #
+  # The developer's own kubeconfig was the other option, and it fails the requirement: logs have
+  # to work on a machine with no cluster credentials, using the same token that deploys a service.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ankka-controlplane
+  labels:
+    app.kubernetes.io/managed-by: ankka
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ankka-controlplane
+subjects:
+  - kind: ServiceAccount
+    name: ankka-controlplane
+    namespace: ankka-controlplane
+---
+# Its instances discover each other through the API server: read-only, on pods, in this
+# namespace only. A Role, so the grant cannot reach a project's workloads — the same three verbs
+# on the same resource the operator gives every service it deploys.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ankka-controlplane-peers
+  namespace: ankka-controlplane
+  labels:
+    app.kubernetes.io/managed-by: ankka
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ankka-controlplane-peers
+  namespace: ankka-controlplane
+  labels:
+    app.kubernetes.io/managed-by: ankka
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ankka-controlplane-peers
+subjects:
+  - kind: ServiceAccount
+    name: ankka-controlplane
+    namespace: ankka-controlplane

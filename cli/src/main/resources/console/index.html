@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ankka local console</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="mark" aria-hidden="true">
+      <!-- The project mark, the same file as assets/ankka-mark.png, in the ink of whichever
+           theme the browser prefers: style.css switches its colours on the same query. -->
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="ankka-mark-dark.png">
+        <img src="ankka-mark.png" alt="ankka" height="26">
+      </picture>
+    </div>
+    <h1>ankka <span class="dim">local console</span></h1>
+    <div class="spacer"></div>
+    <span id="status" class="status"></span>
+  </header>
+
+  <main>
+    <nav id="services-panel">
+      <h2>Services</h2>
+      <div id="services"></div>
+      <p class="empty" id="services-empty" hidden>
+        No ankka services are running on this machine.
+        <span class="dim">Start one with <code>sbt run</code> — it will appear here.</span>
+      </p>
+    </nav>
+
+    <section id="detail">
+      <div class="tabs" role="tablist">
+        <button class="tab" data-panel="components" role="tab">Components</button>
+        <button class="tab" data-panel="topology" role="tab">Topology</button>
+        <button class="tab" data-panel="invoke" role="tab">Invoke</button>
+        <button class="tab" data-panel="traces" role="tab">Traces</button>
+        <button class="tab" data-panel="agents" role="tab">Agents</button>
+      </div>
+
+      <div class="panel" id="panel-components" hidden>
+        <div id="components"></div>
+        <div id="inspect" hidden>
+          <h3 id="inspect-title"></h3>
+          <div class="field">
+            <label for="inspect-id">Entity id</label>
+            <input id="inspect-id" spellcheck="false" placeholder="the id of one instance">
+          </div>
+          <div id="inspect-queries"></div>
+          <div id="inspect-result"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-topology" hidden>
+        <p class="empty" id="topology-none" hidden></p>
+        <div id="topology-body" hidden>
+          <div class="controls" id="topology-controls"></div>
+          <div class="topology">
+            <div class="graph" id="topology-graph"></div>
+            <aside id="topology-detail" hidden></aside>
+          </div>
+          <p class="legend">
+            <span class="swatch declared" aria-hidden="true"></span> a declared connection:
+            what a view or a consumer reads, and what a consumer publishes to
+            <span id="topology-legend-calls" hidden>
+              <br><span class="swatch call" aria-hidden="true"></span> an observed call: one
+              component calling another, as the service saw it happen
+              (<span class="call-mark" aria-hidden="true">!</span> a handler failed, or a call got no answer)
+            </span>
+          </p>
+          <p class="observed" id="topology-observed" hidden></p>
+          <!-- The same facts as the picture, for a reader who cannot see it and for one who
+               would rather read them. Always here, never a fallback. -->
+          <div id="topology-text"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-invoke" hidden>
+        <div id="routes"></div>
+        <p class="empty" id="invoke-none" hidden>
+          This service serves no HTTP routes.
+          <span class="dim">A descriptor with <code>"http": false</code> has nothing to invoke.</span>
+        </p>
+        <div id="invoke-form" hidden>
+          <div class="field">
+            <label for="invoke-path">Path</label>
+            <input id="invoke-path" spellcheck="false">
+            <span class="dim" id="invoke-template"></span>
+          </div>
+          <div class="field" id="invoke-body-field">
+            <label for="invoke-body">Body</label>
+            <textarea id="invoke-body" rows="5" spellcheck="false"></textarea>
+          </div>
+          <div class="field">
+            <label for="invoke-type">Content-Type</label>
+            <input id="invoke-type" value="application/json" spellcheck="false">
+          </div>
+          <button id="invoke-send" class="send">Send</button>
+          <span class="dim" id="invoke-note"></span>
+          <div id="invoke-result"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-traces" hidden>
+        <p class="note" id="traces-note"></p>
+        <div id="traces"></div>
+        <p class="empty" id="traces-empty" hidden>
+          Nothing recorded yet. <span class="dim">Send this service a request and it will appear.</span>
+        </p>
+      </div>
+
+      <div class="panel" id="panel-agents" hidden>
+        <p class="empty" id="agents-none" hidden>
+          This service registers no agents.
+        </p>
+        <div id="agents-form" hidden>
+          <div class="field">
+            <label for="session-id">Session</label>
+            <input id="session-id" spellcheck="false" placeholder="the session id your agent was given">
+            <span class="dim">
+              Sessions are not listed: a session is a sharded entity keyed by an id your
+              application chose, and the platform keeps no index of conversations.
+            </span>
+          </div>
+          <button id="session-open" class="send">Open</button>
+          <div id="session-result"></div>
+        </div>
+      </div>
+
+      <p class="empty" id="detail-empty">Select a service.</p>
+    </section>
+  </main>
+
+  <script src="topology.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
