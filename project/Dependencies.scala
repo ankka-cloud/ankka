@@ -95,7 +95,7 @@ object Dependencies {
      * client: OkHttp is not on the classpath of `runtime` or the control plane, and a sender is one
      * more thing an image would carry for nothing.
      */
-    val openTelemetry = "1.68.0"
+    val openTelemetry = "1.69.0"
 
     /**
      * A full JSON Schema validator (2020-12), for holding a service to its OpenAPI document
