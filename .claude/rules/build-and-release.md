@@ -309,9 +309,17 @@ the version from the build's record of its dependencies, `0.0.0` in a developmen
 never moved and never deleted.** The checksum database records what the proxy first served for a version,
 for ever, so a moved tag fails every later download with a checksum mismatch. A broken version is withdrawn
 by a `retract` directive in a later release's `go.mod`. **Before the first tag that carries the SDK**,
-create `ankka-cloud/ankka-go` (public, empty, default branch `main`) and give
-`TEMPLATE_REPO_TOKEN` push access to it, as for `ankka.g8`, `ankka-action` and `homebrew-tap`. Until then
-the job fails at its push and every other job of the release is unaffected.
+create `ankka-cloud/ankka-go` (public, empty, default branch `main`) and install the
+`ankka-release` app on it, as on `maven`, `ankka.g8`, `ankka-action`, `ankka-marketplace` and `homebrew-tap`.
+
+**A release pushes to other repositories as the `ankka-release` GitHub App**, the organisation's, which holds
+contents: write on those six and nothing else. `RELEASE_APP_CLIENT_ID` is an organisation variable and
+`RELEASE_APP_PRIVATE_KEY` an organisation secret, each given to the repositories that release. A job asks
+`actions/create-github-app-token` for a token to the one repository it pushes to, directly before the push:
+the token lasts an hour, less than a slow build and a push together. `release-access.yml` is the release's
+first job and asks for all of them at once, so a missing grant fails the tag before anything is published;
+run it by hand after changing the app. A new repository to push to is added in three places: the app's
+installation, that workflow's list, and the job that pushes.
 
 **The console ships twice**: as the `ankka-console` image, beside the other images from the `images` job, and
 as the `ankka-console` npm package from the `console-package` job, which a product builds its own host on. The

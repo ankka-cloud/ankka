@@ -1,0 +1,44 @@
+# Whether a release can do everything it is about to do, asked before any of it is done: every secret is
+# set, and the ankka-release GitHub App may write to each repository a release pushes to. `release.yml`
+# calls this first, so a missing grant fails the tag before anything is published. Run it by hand after
+# changing the app, its key or its repositories: `gh workflow run release-access`.
+#
+# The app is the organisation's, installed on the repositories releases push to with contents: write and
+# nothing else. Each job that pushes asks it for a token of its own, for the one repository it pushes to,
+# which lasts an hour at most and is revoked when the job ends. Asking for a permission or a repository
+# the app was not given fails, which is what makes the request below a check.
+name: release-access
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every secret and variable a release needs is set
+        env:
+          PGP_SECRET: ${{ secrets.PGP_SECRET }}
+          PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          RELEASE_APP_CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        run: |
+          missing=0
+          for name in PGP_SECRET PGP_PASSPHRASE RELEASE_APP_PRIVATE_KEY RELEASE_APP_CLIENT_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set, or this repository has not been given it"; missing=1; }
+          done
+          exit "$missing"
+      - name: The app may write to every repository a release pushes to
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ankka-cloud
+          repositories: |
+            maven
+            ankka.g8
+            ankka-action
+            ankka-marketplace
+            homebrew-tap
+            ankka-go
+          permission-contents: write
