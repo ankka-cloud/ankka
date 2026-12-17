@@ -2,7 +2,8 @@
 
 Code review as Claude Code skills. One skill reviews a pull request, a branch, a commit range or
 the working tree against a general checklist and against the repository's own rules; one skill per
-language carries that language's checklist. It needs nothing from ankka.
+language carries that language's checklist. A further skill, `attack-review`, reviews a design or a change
+as someone trying to break it would. It needs nothing from ankka.
 
 ```text
 /plugin marketplace add ankka-cloud/ankka-marketplace
@@ -34,6 +35,41 @@ ask; `/pr-review 123 and post it` posts inline comments on the pull request as a
 A project that ships in several languages is held to showing each documented sample in every language
 that can do it, or naming the reason a language is left out: a feature documented in one language of
 several is not done.
+
+## Reviewing as an attacker
+
+```text
+/attack-review                       the current branch against the default branch
+/attack-review 123                   a pull request
+/attack-review specs/012-x/plan.md   a design, before any code
+```
+
+`attack-review` asks what someone who means harm can do with a change: who may call each new route
+and what proves it, what happens to every value a caller supplies, where each restriction is
+enforced, what a burst costs, and what would show the abuse afterwards. It works on a spec or a plan
+as well as on a diff. Its questions for any system are sorted under the
+[OWASP Top 10:2025](https://top10.owasp.org/2025/). When the change touches anything a model reads,
+decides or does (an agent, a prompt, a tool, a guardrail, a judgment, memory or retrieval, a model
+provider, an MCP server), it also asks a second list, sorted under the
+[OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/); otherwise that list is left
+unread and the report says so. Every question has an id (`CALLER-3`, `TOOL-2`) that never changes,
+so a spec, a task or a pull request can name the one it answers.
+
+An access question is answered by tracing from the entry point to the first read or change worth
+protecting: a check counts only when it ties the thing to the verified caller, runs before that side
+effect, and stands on every path to it. A control (a guardrail, a limit, a validation) is traced
+through every way its check can end.
+
+The report leads with a verdict at one of three levels (blocks merge, fix before release, note).
+Every finding cites `file:line`, and says what the attacker starts as and what they gain, which
+bounds its level; how far it was proven (read in the source, shown by a test, or exploited against
+a test environment); and any condition outside the repository it depends on. It ends with what was
+checked and found sound and what was not checked. It edits nothing.
+
+A repository makes the review its own with an attack playbook: who its attackers start as, where in
+its tree each question is answered, its own questions, and what has been tried against it. The skill
+reads `docs/security/attack-playbook.md` or `.claude/attack-playbook.md`, or the file a
+`## attack-review` section of `REVIEW.md` names with `- playbook: <path>`.
 
 Each skill's `SKILL.md` is the checklist in use; `references/` holds every item with its concrete
 diff signal, its reason and its source.

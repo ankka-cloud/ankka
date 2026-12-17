@@ -1,7 +1,7 @@
 {
   "name": "pr-review",
   "version": "0.0.0",
-  "description": "Code review as skills: the general checklist every pull request is checked against, then the checklist of each language the diff touches (Scala, Java, Kotlin, Go, Python, Rust, TypeScript); findings labelled by severity with a verdict. Needs nothing from ankka.",
+  "description": "Code review as skills: the general checklist every pull request is checked against, then the checklist of each language the diff touches (Scala, Java, Kotlin, Go, Python, Rust, TypeScript); findings labelled by severity with a verdict. And attack-review: a design or a change read as an attacker would, under the OWASP Top 10:2025, and the OWASP Top 10 for LLM Applications when a model is involved. Needs nothing from ankka.",
   "author": {
     "name": "ankka",
     "url": "https://github.com/ankka-cloud/ankka"
@@ -12,6 +12,8 @@
   "keywords": [
     "code-review",
     "pull-request",
+    "security",
+    "owasp",
     "scala",
     "java",
     "kotlin",
