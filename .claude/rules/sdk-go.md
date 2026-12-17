@@ -54,8 +54,8 @@ The release workflow's `sdk-go` job subtree-splits `sdks/go`, force-pushes the s
 `main`, and pushes `v<version>` without force; it asks the proxy for the version and runs a program
 that prints it. **A Go tag is never moved and never deleted**: the checksum database keeps what the
 proxy first served, so a moved tag breaks every later download. A broken version gets a `retract`
-in a later `go.mod`. The mirror, `ankka-cloud/ankka-go`, must exist with `TEMPLATE_REPO_TOKEN`
-able to push to it before the first tag that carries the SDK.
+in a later `go.mod`. The mirror, `ankka-cloud/ankka-go`, must exist with the `ankka-release`
+app installed on it before the first tag that carries the SDK.
 
 ## Traps
 
