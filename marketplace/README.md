@@ -32,7 +32,10 @@ so the review never repeats the compiler or linter, and carries its full sourced
 `references/`. A repository customises the review without forking it: its `CLAUDE.md` and rule files
 are read first and overrule the skills; a `REVIEW.md` is its own review checklist, whose `## pr-review`
 section can skip a bundled checklist or load a further skill; and a project or personal skill named
-`pr-review-<language>` replaces the bundled one.
+`pr-review-<language>` replaces the bundled one. The plugin's `attack-review` skill reads a design or a
+change as someone trying to break it would, with questions sorted under the OWASP Top 10:2025 and,
+when a model is involved, the OWASP Top 10 for LLM Applications 2025, after the repository's own
+attack playbook when it has one.
 
 The `satisfactory` plugin carries the documentation of
 [satisfactory](https://satisfactory.ankka.cloud/), constraint solving as a service built on ankka, as

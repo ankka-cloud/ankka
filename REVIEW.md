@@ -30,3 +30,18 @@ after them.
   is asked for and the moment it is done: the model changes with it, or the pull request says why
   not (`.claude/rules/models.md`).
 - **A plan whose Model check is empty** is unfinished, whichever way the answer goes.
+
+## Security
+
+- **A change an attacker can reach has been attacked on paper.** A pull request that adds or changes
+  an endpoint, an ACL, a grant, a credential, a descriptor field, a caller-supplied value, a
+  dependency or a workflow, or anything a model reads or does (an agent, a tool, a guardrail, a
+  judgment, memory, a model provider, an MCP endpoint), carries the report of `attack-review` on it,
+  and every finding in that report has an answer. A report that is missing, or that skipped the
+  model questions for a change with a model in it, is "Request changes".
+- **A new technique is written down.** A review that met something `.claude/attack-playbook.md` does
+  not list adds the question to it, under a new id.
+
+## attack-review
+
+- playbook: .claude/attack-playbook.md
