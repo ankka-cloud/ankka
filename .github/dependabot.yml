@@ -75,10 +75,14 @@ updates:
       go:
         update-types: [minor, patch]
 
-  # The Kotlin SDK's Gradle build. `cloud.ankka` is this commit's Java SDK, published to `~/.m2`
-  # by the build itself, never a version to look up.
+  # The Kotlin SDK's Gradle build, and the `ankka init --language kotlin` template beside it, in
+  # one group so the two move to a Kotlin or Gradle release together. `cloud.ankka` is this
+  # commit's Java SDK, published to `~/.m2` by the build itself, or in the template the CLI's own
+  # version: never a version to look up.
   - package-ecosystem: gradle
-    directory: /sdks/kotlin
+    directories:
+      - /sdks/kotlin
+      - /cli/src/main/templates/kotlin
     schedule:
       interval: weekly
     labels: [dependencies, kotlin]
