@@ -3,6 +3,8 @@
 # patch updates; a major update gets a pull request of its own. The templates under
 # `cli/src/main/templates/` are not listed: they are rendered by `ankka init` and carry no lockfile.
 # Commit messages and titles are Conventional Commits, `build(deps): ...`, like every commit here.
+# A vulnerable version anywhere, a lockfile's transitive ones included, is Dependabot's security
+# update, which is a repository setting and needs no entry here.
 version: 2
 
 updates:
@@ -25,6 +27,7 @@ updates:
       - /sdks/typescript
       - /console
       - /samples/shopping-cart-web
+      - /models
     schedule:
       interval: weekly
     labels: [dependencies, typescript]
@@ -52,6 +55,40 @@ updates:
       include: scope
     groups:
       cargo:
+        update-types: [minor, patch]
+
+  # The Go SDK's four modules. The examples name the SDK at `v0.0.0` with a `replace` onto `../..`,
+  # so only their other requirements move.
+  - package-ecosystem: gomod
+    directories:
+      - /sdks/go
+      - /sdks/go/tools
+      - /sdks/go/examples/shopping-cart
+      - /sdks/go/examples/first-service
+    schedule:
+      interval: weekly
+    labels: [dependencies, go]
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      go:
+        update-types: [minor, patch]
+
+  # The Kotlin SDK's Gradle build. `cloud.ankka` is this commit's Java SDK, published to `~/.m2`
+  # by the build itself, never a version to look up.
+  - package-ecosystem: gradle
+    directory: /sdks/kotlin
+    schedule:
+      interval: weekly
+    labels: [dependencies, kotlin]
+    commit-message:
+      prefix: build
+      include: scope
+    ignore:
+      - dependency-name: 'cloud.ankka:*'
+    groups:
+      gradle:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

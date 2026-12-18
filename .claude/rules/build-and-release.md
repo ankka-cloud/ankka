@@ -351,7 +351,9 @@ together, and each other major update on its own; and pins that keep the whole P
 (core 2.0.0 is out, its satellites are not; a core-only bump fails resolution, #221), ScalaPB on
 0.11 and sbt on 1.x. It signs in as a GitHub App because a pull
 request opened with `GITHUB_TOKEN` triggers no workflow, so `ci` would never run on it. Dependabot
-(`.github/dependabot.yml`) owns uv, npm, cargo and the workflows' actions. Neither touches the
+(`.github/dependabot.yml`) owns uv, npm, cargo, the Go SDK's modules, the Kotlin SDK's Gradle build
+and the workflows' actions, and opens a security update for a vulnerable version in any lockfile
+(a repository setting, on in every `ankka-cloud` repository since 2026-12-17). Neither touches the
 templates' pins, which follow the CLI's version, nor the Docker base images, whose majors are
 decisions. A Pekko bump merged here is then mirrored across the family (`ankka-brain/family.md`).
 
