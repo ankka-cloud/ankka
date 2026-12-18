@@ -38,7 +38,7 @@ object Dependencies {
     val cucumberExpressions = "20.2.0"
     val testcontainers      = "2.0.5"
     val r2dbcPostgres       = "1.1.3.RELEASE"
-    val fabric8             = "7.9.0"
+    val fabric8             = "7.9.1"
     val decline             = "2.6.2"
     val nimbusJoseJwt       = "10.11.1"
 
@@ -86,7 +86,7 @@ object Dependencies {
      * will break this; `AnkkaServiceCodecSuite` fails immediately and loudly when it does, which is
      * the intended way to find out.
      */
-    val jackson = "2.23.0"
+    val jackson = "2.23.1"
 
     /**
      * The OpenTelemetry SDK's OTLP exporters, in `ankka-telemetry-otlp` only: `runtime` records
@@ -116,7 +116,7 @@ object Dependencies {
      * holds the Scala module. The validator and the parser bring newer Jackson (2.22, 2.23) that
      * the Scala module refuses to load beside, so both take theirs from here instead (feature 067).
      */
-    val pekkoJackson = "2.21.9"
+    val pekkoJackson = "2.21.10"
   }
 
   // ── Pekko ────────────────────────────────────────────────────────────────
