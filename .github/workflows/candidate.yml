@@ -1,0 +1,103 @@
+# A candidate: the platform's images built from any commit, so a cluster made for testing can run a
+# build before it is a release. Run by hand for a ref:
+#
+#   gh workflow run candidate.yml --ref main -f ref=<tag, branch or commit>
+#
+# It publishes images and nothing else. No library, no SDK, no CLI, no template, no plugin and no
+# documentation goes anywhere for a candidate: those are a release's, and only a tag is a release
+# (release.yml).
+#
+# The images are the ones a release publishes, under a path of their own:
+# ghcr.io/ankka-cloud/candidates/<image>, never ghcr.io/ankka-cloud/<image>. The build tags what it
+# publishes with its version and with `latest` (build.sbt, `dockerUpdateLatest`), and it is the
+# build of the commit asked for that runs here, whatever that commit's build says. Under a path of
+# their own, nothing a candidate's build does can move a release's `latest` or replace a release's
+# tag. Each image is tagged twice: with the commit, whole, which is what a cluster is pinned to,
+# and with the version the build gives an untagged commit (0.21.0-14-3f2c1ab9).
+#
+# For linux/amd64 alone: a candidate is run on a test cluster, not on a developer's machine, and
+# the arm64 half of a release's images is most of the time its build takes.
+#
+# A package ghcr.io has never seen is created private. Each `candidates/<image>` package is made
+# public once, by hand, as each release image was; until then a cluster's pull of it is refused.
+name: candidate
+run-name: candidate ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag, branch or commit to build
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write   # publish the images to this repository's packages on ghcr.io
+    env:
+      DOCKER_REPOSITORY: ghcr.io/ankka-cloud/candidates
+      IMAGES: ankka-operator ankka-controlplane ankka-sidecar ankka-proxy ankka-storage-mover ankka-model-keeper ankka-keyring sample-shopping-cart ankka-console
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0   # dynver needs the tags: the version is the last release, the distance and the commit
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - name: The commit and the version, from a clean tree
+        id: build
+        run: |
+          set -euo pipefail
+          git update-index -q --refresh
+          git diff-index --quiet HEAD -- || { echo "::error::working tree is dirty"; git status --porcelain; exit 1; }
+          commit="$(git rev-parse HEAD)"
+          # As a Docker tag, which may not contain '+' (build.sbt, Docker / version).
+          version="$(sbt -batch -error -Dsbt.supershell=false 'print version' | tail -n 1 | tr -d '[:space:]')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "::error::sbt gave '$version' for the version"; exit 1; }
+          {
+            echo "commit=$commit"
+            echo "version=$version"
+            echo "tag=${version//+/-}"
+          } >> "$GITHUB_OUTPUT"
+          echo "candidate $commit, version $version"
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - run: sbt operator/Docker/publish controlPlane/Docker/publish shoppingCart/Docker/publish sidecar/Docker/publish proxy/Docker/publish storageMover/Docker/publish modelKeeper/Docker/publish keyring/Docker/publish
+      - name: Publish the console image
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --push \
+            -t "$DOCKER_REPOSITORY/ankka-console:${{ steps.build.outputs.tag }}" console
+      # The same image under a second tag, made in the registry: nothing is pulled or pushed again.
+      - name: Every image under the commit as well
+        run: |
+          set -euo pipefail
+          for image in $IMAGES; do
+            docker buildx imagetools create \
+              -t "$DOCKER_REPOSITORY/$image:${{ steps.build.outputs.commit }}" \
+              "$DOCKER_REPOSITORY/$image:${{ steps.build.outputs.tag }}"
+          done
+      - name: What was published
+        run: |
+          {
+            echo "### Candidate \`${{ steps.build.outputs.commit }}\`"
+            echo
+            echo "Version \`${{ steps.build.outputs.version }}\`, under \`$DOCKER_REPOSITORY\`:"
+            echo
+            for image in $IMAGES; do echo "- \`$image:${{ steps.build.outputs.commit }}\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"
