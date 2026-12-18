@@ -352,10 +352,12 @@ together, and each other major update on its own; and pins that keep the whole P
 0.11 and sbt on 1.x. It signs in as a GitHub App because a pull
 request opened with `GITHUB_TOKEN` triggers no workflow, so `ci` would never run on it. Dependabot
 (`.github/dependabot.yml`) owns uv, npm, cargo, the Go SDK's modules, the Kotlin SDK's Gradle build
-and the workflows' actions, and opens a security update for a vulnerable version in any lockfile
-(a repository setting, on in every `ankka-cloud` repository since 2026-12-17). Neither touches the
-templates' pins, which follow the CLI's version, nor the Docker base images, whose majors are
-decisions. A Pekko bump merged here is then mirrored across the family (`ankka-brain/family.md`).
+with the Kotlin template's beside it (one group, so the template's Kotlin and Gradle never fall
+behind the SDK's), and the workflows' actions, and opens a security update for a vulnerable version
+in any lockfile (a repository setting, on in every `ankka-cloud` repository since 2026-12-17).
+Neither touches the templates' ankka pins, which follow the CLI's version, nor the Docker base
+images, whose majors are decisions. A Pekko bump merged here is then mirrored across the family
+(`ankka-brain/family.md`).
 
 ## Traps
 
