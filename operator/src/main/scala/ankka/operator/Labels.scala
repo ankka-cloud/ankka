@@ -127,14 +127,15 @@ object Labels:
    * Descriptor labels merged *under* the identity labels.
    *
    * A descriptor must not be able to override its own identity — that would let one service
-   * impersonate another, or disown itself so the operator stopped managing it.
+   * impersonate another, or disown itself so the operator stopped managing it. Nor may it carry the
+   * keys the gateway's policies choose routes by, which would put a route under another service's.
    */
   def merged(
       projectId: String,
       serviceName: String,
       extra: Map[String, String]
   ): Map[String, String] =
-    extra ++ identity(projectId, serviceName)
+    (extra -- Vector(EdgeKey, EdgeRuleKey, EdgeAdmissions.Key)) ++ identity(projectId, serviceName)
 
   /**
    * Binds an object's life to the resource's.

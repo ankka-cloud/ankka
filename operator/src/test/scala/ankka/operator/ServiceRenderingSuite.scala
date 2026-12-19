@@ -133,6 +133,18 @@ class ServiceRenderingSuite extends munit.FunSuite:
     assertEquals(meta.getAnnotations.get(Labels.GenerationKey), "4")
   }
 
+  test("a descriptor's labels cannot take the keys the gateway's policies choose by") {
+    val taken = Map(
+      Labels.EdgeKey     -> "another",
+      Labels.EdgeRuleKey -> "another-edge-0000000000",
+      EdgeAdmissions.Key -> EdgeAdmissions.All,
+      Labels.ServiceKey  -> "another",
+      "team"             -> "payments"
+    )
+    val merged = Labels.merged("checkout", "cart", taken)
+    assertEquals(merged, Labels.identity("checkout", "cart") + ("team" -> "payments"))
+  }
+
   // The service's own address, named `cart`. A service that serves no gRPC also has its headless
   // gRPC address removed if owned, which is a different object and a different case.
   private def removalsOfTheAddress(actions: Vector[Action]) =
