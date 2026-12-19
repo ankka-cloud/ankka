@@ -145,7 +145,7 @@ The descriptor's new object, with the names this spec settles:
   A: Both: a limit's rate, and its number of requests (FR-026). Found by the review.
 - Q: The gateway compares a path after decoding letters, digits, `-`, `.`, `_` and `~` alone, and the
   service's server decodes every character, so `/%40admin` reached a closed `/@admin`. How is it
-  closed? → A: A path rule may hold only those characters and `/` (FR-025). Found by the attack review.
+  closed? → A: A path rule may hold only those characters and `/` (FR-027). Found by the attack review.
 - Q: The wait for a request begins at its first byte, so a connection that sends nothing was held for
   an hour. How long is one kept? → A: 60 seconds with no request in progress (FR-007). Found by the
   attack review.
@@ -471,7 +471,8 @@ both shown as holding; make the gateway reject the policy and read the service a
   applied, with the ceiling in the message.
 - **FR-027**: A descriptor MUST be refused when applied, naming the field and the reason, when: it
   has more than 16 rules; a rule has more than 32 ranges; a path does not start with `/` or holds
-  characters a path cannot; a limit's `requests` is not positive; `per` is not one of the three
+  anything but letters, digits, `-`, `.`, `_`, `~` and `/`, the characters the gateway reads the same
+  however they are written; a limit's `requests` is not positive; `per` is not one of the three
   periods; a rule has neither `rateLimit` nor `allowFrom`; `methods` is stated without a
   `rateLimit`, is empty, or names an unknown method; `allowFrom` is empty or holds something that
   is not a range; two rules have the same path and overlapping methods; or the `edge` object states

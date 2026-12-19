@@ -124,7 +124,7 @@ An installation whose overlay is a copy of `kustomization/overlays/cloud` takes 
 and the base domain and HTTPS port to three new routes, `ankka-keycloak-sign-in`, `ankka-keycloak-closed` and
 `ankka-controlplane-token`. Without them the values reach nothing, and the new routes keep the placeholder
 `BASE_DOMAIN` in their hostnames. Check the render before applying it: `kubectl kustomize <overlay> | grep
-BASE_DOMAIN` prints nothing.
+-w BASE_DOMAIN` prints nothing.
 
 The operator is granted the gateway's policies in the same release, and the gateway moves to an Envoy Gateway
 that needs Kubernetes 1.33 or later. Descriptors already applied stay valid and change nothing.

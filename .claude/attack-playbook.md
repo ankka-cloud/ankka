@@ -66,11 +66,11 @@ Read the rule file for the area first (`CLAUDE.md` lists them). Then, by group:
 **ENFORCE.** The gateway in front refuses three things and no more: an address over a request limit, an
 address outside a closed path's ranges, and one the installation denies (`docs/deploy/protect.md`). It
 authenticates nobody and has no header policy. A change may not lean on any of the three as an access
-check. A limit is per address, per proxy, and per hostname, method and path rule, so an attacker with many
-addresses has as many allowances; and a closed path is asked only at the service's own hostnames, never of
-a request through another service's mount, a call inside the cluster or a local run. NetworkPolicy and mutual TLS are overlay properties
-(`.claude/rules/cluster-and-tls.md`, `kustomization/`); a control that exists only in one overlay is
-said to be so.
+check. A limit is per address, per proxy, and per hostname, method and path rule, so an attacker with
+many addresses has as many allowances; and a closed path is asked only at the service's own hostnames,
+never of a request through another service's mount, a call inside the cluster or a local run.
+NetworkPolicy and mutual TLS are overlay properties (`.claude/rules/cluster-and-tls.md`,
+`kustomization/`); a control that exists only in one overlay is said to be so.
 
 **IDENTITY.** The platform's realm: `kustomization/components/keycloak/realm-import.json`, and what
 `kustomization/deploy-local.sh` and the overlays patch into it (redirect URIs among them). Deploy
@@ -89,10 +89,10 @@ policy (`.specify/merge-policy.json`); a change to one is read by a person. Ever
 channel: `.claude/rules/build-and-release.md`. Only a tag publishes.
 
 **VOLUME.** The gateway holds each client address to the installation's default request limit at every
-exposed service, 1,200 a minute as shipped and all of it at once, unless the descriptor states another. That
-bounds one address, not a service's work: say where the change's own limit lives, or that it has none. Entities are permanent and ids are global to a service, so an anonymous route
-that creates an entity is VOLUME-3 as written. A busy agent session queues 32 requests and then
-refuses.
+exposed service, 1,200 a minute as shipped and all of it at once, unless the descriptor states another.
+That bounds one address, not a service's work: say where the change's own limit lives, or that it has
+none. Entities are permanent and ids are global to a service, so an anonymous route that creates an
+entity is VOLUME-3 as written. A busy agent session queues 32 requests and then refuses.
 
 **NOTICE.** `.claude/rules/observability.md`. Secret reads and changes to tenancy are attributed; a
 new sensitive action is asked where its record is.

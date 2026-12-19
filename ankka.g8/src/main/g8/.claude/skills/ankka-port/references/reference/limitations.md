@@ -305,12 +305,13 @@ feature also says what that feature does not do.
 - **Nothing absorbs abuse before the cluster.** The gateway is where traffic first arrives, so a flood that
   fills the network or the proxies is not stopped by a limit. An installation behind another proxy or a
   content delivery network is not supported: the gateway would see that proxy's address in place of every
-  caller's. Connections are bounded for each proxy and not for each address, so one caller that keeps opening
-  them can use up a proxy's 10,000. The broker's external listener has its own caps on connections and none of these limits.
+  caller's. Connections are bounded for each proxy and not for each address, so one caller that keeps
+  opening them can use up a proxy's 10,000. The broker's external listener has its own caps on connections
+  and none of these limits.
 - **A closed path is open through a mount.** A web-hosted service that mounts another passes the internet's
   requests to it at its own hostname, and only the web-hosted service's own path rules are asked. A path
   closed on the mounted service is closed there only when the web-hosted service closes it too, under the
-  mount.
+  mount. The mounted service's request limits do not hold there either.
 - **The gateway reads a path as ankka's own server does, and not as every program does.** Matching is case
   sensitive, and an encoded semicolon (`%3b`) is part of an element's name. A path rule's limit, unlike a
   closed path, does not cover an element with a `;parameter`. A web-hosted program that ignores case, drops
