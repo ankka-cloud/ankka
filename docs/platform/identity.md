@@ -58,7 +58,10 @@ A request whose token is missing or expired is answered `401`, which the CLI tur
 ## Add people
 
 Self-registration is off: an administrator adds each person in Keycloak's console, at
-`https://auth.<base domain>/admin/`, in the `ankka` realm. Give each user:
+`https://auth.<base domain>/admin/`, in the `ankka` realm. The console answers the installation's trusted
+address ranges alone (`trustedRanges` on the `ankka-platform` ConfigMap); from anywhere else the gateway
+answers `403`. What signing in needs, the `ankka` realm and the files its pages load, answers everyone. Give
+each user:
 
 - a username and an email address, with **Email verified** set, because organization invitations are
   claimed by verified email;

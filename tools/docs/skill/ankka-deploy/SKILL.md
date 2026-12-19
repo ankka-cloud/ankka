@@ -1,6 +1,6 @@
 ---
 name: ankka-deploy
-description: Run, package, deploy, expose, observe and troubleshoot an ankka service with the ankka CLI — the JSON service descriptor and its validation rules, building and loading an image, ankka services apply/get/history/logs/expose/pause/resume/restart/delete, lifecycle states, running locally with the local console and observability endpoints, scaling and rolling updates, CI, upgrading, and the ankka mcp server. Use when the task names the ankka CLI, a service.json descriptor, deploying, an image, a rollout, Ready/Failed/Unavailable states, logs, traces, the local console, or something that does not work after deploying.
+description: Run, package, deploy, expose, observe and troubleshoot an ankka service with the ankka CLI — the JSON service descriptor and its validation rules, building and loading an image, request limits and closed paths at the gateway, ankka services apply/get/history/logs/expose/pause/resume/restart/delete, lifecycle states, running locally with the local console and observability endpoints, scaling and rolling updates, CI, upgrading, and the ankka mcp server. Use when the task names the ankka CLI, a service.json descriptor, deploying, an image, a rollout, Ready/Failed/Unavailable states, logs, traces, the local console, or something that does not work after deploying.
 pages:
   - reference/service-descriptor.md
   - reference/cli.md
@@ -16,6 +16,7 @@ pages:
   - operate/console.md
   - deploy/expose.md
   - deploy/custom-hostnames.md
+  - deploy/protect.md
   - deploy/web-hosting.md
   - deploy/graph-sink.md
   - reference/web-hosting.md

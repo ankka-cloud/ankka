@@ -529,7 +529,30 @@ gains goes in `ErasureReplay.Table` and its own `ALTER`, never in a DDL file.
   route", not fail.** The read-first removal and the status read both run for every service on
   every pass; `Fabric8Executor` treats a 404 on the *type* as absent. Only an exposed service's
   `EnsureHttpRoute` is allowed to fail on a missing CRD, loudly.
-- **Envoy Gateway's CRDs need Kubernetes ≥ 1.32.** Its experimental `xbackends` CRD carries a
+- **What the gateway refuses is Envoy Gateway's own policies, and two reconcilers write them**
+  (2026-12-19, feature 070). `EdgeRendering` makes a service's (`SecurityPolicy` `<service>-edge`, a
+  `BackendTrafficPolicy` per limit, an extra `HTTPRoute` per limited path); `EdgeReconciler` fills
+  `spec.authorization.rules` of every policy a component ships with the label
+  `ankka.cloud/edge-admits`. A component never states `rules`: whatever applies it would take them back.
+  `EdgeProofsClusterSuite` holds what the pinned release does; run it first after moving the pin.
+- **A route's policy replaces the Gateway's whole policy of that kind** (2026-12-19). A service with a
+  `SecurityPolicy` loses the Gateway's denied ranges, so they are repeated first in every one rendered.
+- **A local limit is a bucket refilled continuously, not a count per minute** (2026-12-19). 120 a minute
+  is 120 at once and two a second after: 200 posts over 12 seconds let 144 through. A test sends
+  "at once" and allows for what was given back, or uses 1 a minute when it needs a refusal to last.
+- **A bucket belongs to an entry of the proxy's routes** (2026-12-19): each hostname, each match and
+  each method of one `HTTPRoute` counts apart. And two routes with the same matches are the older one's,
+  so a limit on `/` must go on the service's own route or it never counts.
+- **Writing a policy before its route does not mean the gateway sees it first** (2026-12-19). Its
+  controller lists each kind from a cache of its own watch. A service that closes a path is held, its
+  route with no `backendRefs` (answered 500), until the policy is `Accepted` at its generation with the
+  rules being written (`models/gateway/closedpath.qnt`). A policy with no route has no status at all, so
+  there is nothing to wait for without the route.
+- **A service's bucket routes carry its identity labels** (2026-12-19). Select what belongs to the
+  service's own hostnames by `ankka.cloud/edge`, never by `ankka.cloud/service`.
+- **A process-hosted or web-hosted pod's containers are `<service>` and `<service>-app`** (2026-12-19):
+  the platform's, then the developer's. A test that asks for `process` reads nothing.
+- **Envoy Gateway's CRDs need Kubernetes ≥ 1.32, and the pinned release supports 1.33 to 1.36.** Its experimental `xbackends` CRD carries a
   CEL rule using `format.dns1123Label()`, which a 1.31 API server rejects
   (`CustomResourceDefinition … is invalid: … x-kubernetes-validations[0].rule`) — with `kubectl`
   as much as with fabric8, so it looked like a client bug first. The k3s test image moved from
