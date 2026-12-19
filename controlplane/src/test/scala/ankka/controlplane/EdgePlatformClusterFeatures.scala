@@ -379,6 +379,27 @@ class EdgePlatformClusterFeatures
     )
   }
 
+  test("the sign-in forms are limited as the token endpoint is, and counted apart from it") {
+    // Where a password is posted. No session is behind these posts: the issuer refuses each itself.
+    posts(
+      outside,
+      Auth,
+      "/realms/ankka/login-actions/authenticate",
+      i => s"username=$User&password=guess$i",
+      200
+    )
+    through("120")
+    turnedAway("80")
+    posts(
+      outside,
+      Auth,
+      "/realms/ankka/protocol/openid-connect/token",
+      _ => "grant_type=client_credentials&client_id=nobody&client_secret=wrong",
+      1
+    )
+    assertNotEquals(statuses, Vector(429), "the token endpoint has an allowance of its own")
+  }
+
   /** The limit at once, and what it gave back, two a second, while the posts were being made. */
   private def through(wanted: String): Unit =
     val reached = statuses.count(_ != 429)
