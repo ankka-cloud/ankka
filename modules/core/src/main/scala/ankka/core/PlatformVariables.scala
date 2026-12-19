@@ -97,6 +97,25 @@ private[ankka] object PlatformVariables:
   /** How long a replaced credential goes on working, which a provider honours. */
   val CloudRotationGrace: String = "ANKKA_CLOUD_ROTATION_GRACE"
 
+  /**
+   * The installation's database backend (feature 071): `cluster`, the Postgres the platform runs in
+   * the cluster, or `managed`, one the cloud provider makes in the cloud account. The operator's
+   * and the control plane's, as the four beside it are; never a descriptor's to give.
+   */
+  val DatabaseBackend: String = "ANKKA_DATABASE_BACKEND"
+
+  /** The shared database host's class, in the installation's words; empty for the smallest. */
+  val DatabaseClass: String = "ANKKA_DATABASE_CLASS"
+
+  /** How many replicas the shared database host is asked for. */
+  val DatabaseSharedReplicas: String = "ANKKA_DATABASE_SHARED_REPLICAS"
+
+  /** Whether the shared database host's replicas are synchronous. */
+  val DatabaseSharedSynchronous: String = "ANKKA_DATABASE_SHARED_SYNCHRONOUS"
+
+  /** Whether a project may ask for a database host of its own: `allowed` or `refused`. */
+  val DatabaseOwnHosts: String = "ANKKA_DATABASE_OWN_HOSTS"
+
   /** What `CloudProvider` says when the installation has no cloud provider. */
   val CloudProviderNone: String = "none"
 
@@ -259,6 +278,12 @@ private[ankka] object PlatformVariables:
     CloudKmsKey,
     CloudAcknowledgementBound,
     CloudRotationGrace,
+    // Where the installation's project databases are made (feature 071).
+    DatabaseBackend,
+    DatabaseClass,
+    DatabaseSharedReplicas,
+    DatabaseSharedSynchronous,
+    DatabaseOwnHosts,
     // Which grants name the service, and how it believes a machine's token.
     ProjectGrants,
     MachineIssuer,

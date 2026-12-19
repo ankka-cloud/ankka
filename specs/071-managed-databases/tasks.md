@@ -35,7 +35,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 ## Phase 1: Setup — the words, the names, the settings
 
-- [ ] T001 [P] In `CORE/PlatformVariables.scala` add the five `ANKKA_DATABASE_*` names of R2 and put them in `PlatformOnly`; cases in `CORET/PlatformVariablesSuite.scala` that a descriptor setting one is refused and that `PlatformDeclarationSuite` still finds one copy
+- [X] T001 [P] In `CORE/PlatformVariables.scala` add the five `ANKKA_DATABASE_*` names of R2 and put them in `PlatformOnly`; cases in `CORET/PlatformVariablesSuite.scala` that a descriptor setting one is refused and that `PlatformDeclarationSuite` still finds one copy
 - [ ] T002 [P] In `CRD/CloudResource.scala` add `database-host`, `database`, `database-credential` to `CloudKinds.all` and `Removed` to `CloudKinds.phases`; the same two `enum`s in `KUST/components/crd/cloudresource.yaml`; cases in `CRDT/CloudResourceCodecSuite.scala` and `OPT/CrdSchemaSuite.scala` that the Scala set and the YAML enum are equal (R1)
 - [ ] T003 [P] Create `CRD/Databases.scala`: `name(project, service)` and every request, Secret and ConfigMap name of R5, per line; `CRDT/DatabasesSuite.scala` with cases for 63-byte safety, `-` to `_`, two projects' services of one name differing, and a digest suffix when cut
 - [ ] T004 [P] In `CRD/AnkkaProject.scala` add `host`, `hostClass` to `ProjectDatabaseSpec` and `backend`, `host`, `replicasAsked` to `ProjectDatabaseStatus` (every `Option[Long]`/`Option[Int]` with `contentAs`); in `CRD/AnkkaService.scala` add `databaseCredentialGeneration` and `DatabaseStatus.managed`; the schemas in `KUST/components/crd/ankkaproject.yaml` and `ankkaservice.yaml`; codec round-trip cases

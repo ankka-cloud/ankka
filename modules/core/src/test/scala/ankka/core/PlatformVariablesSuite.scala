@@ -46,6 +46,12 @@ class PlatformVariablesSuite extends munit.FunSuite:
         "ANKKA_CLOUD_KMS_KEY",
         "ANKKA_CLOUD_ACKNOWLEDGEMENT_BOUND",
         "ANKKA_CLOUD_ROTATION_GRACE",
+        // Where the installation's project databases are made (feature 071).
+        "ANKKA_DATABASE_BACKEND",
+        "ANKKA_DATABASE_CLASS",
+        "ANKKA_DATABASE_SHARED_REPLICAS",
+        "ANKKA_DATABASE_SHARED_SYNCHRONOUS",
+        "ANKKA_DATABASE_OWN_HOSTS",
         "ANKKA_PROJECT_GRANTS",
         "ANKKA_MACHINE_ISSUER",
         "ANKKA_MACHINE_JWKS_URL",
