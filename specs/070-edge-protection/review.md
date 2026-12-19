@@ -95,3 +95,91 @@
 
 **Probes:** single throwaway containers, since removed. Keycloak 26.7.4 refuses `;` in a path. Envoy 1.39.6 with the closed-path expression refuses raw non-ASCII bytes over HTTP/1 and HTTP/2, so they do not get past a closed path.
 **Not run:** the k3s suites and the full model search, as asked or for time. Their results are taken from `research.md` and the commit messages, not confirmed here.
+
+
+## Second round
+
+**Verdict:** Approve with comments. Nothing blocks. The two should-fix findings are sentences in `docs/`, expected before merge.
+**Range:** e39812d...b27dd06, ten commits that answer the findings above and those of `attack-review.md`.
+**What it does:** the ceiling also bounds how many requests a limit lets an address send at once; a path rule holds only characters the gateway decodes; a connection with no request is closed after a minute; a descriptor's labels cannot take the keys the gateway's policies choose by; the operator finds a policy no status reported; the pages say what stays open.
+**Read:** in full: every source, test, feature, kustomization, `docs/`, rule-file and playbook hunk, the spec and contract hunks, both reports, and `EdgeRules`, `EdgeRendering`, `EdgeStatus`, `Labels`, `EdgeReconciler` and `ServiceReconciler` whole. Outside the diff: `Executor.observeEdge` and its reads, every use of a descriptor's labels in the operator, the sign-in suite's counting helpers. Not read line by line: the rendered copies under `marketplace/` and `ankka.g8/`, which `docs check` holds to their sources.
+**Size:** 29 files, +275 -65 without the specs and the rendered copies.
+
+### Blocking
+
+None.
+
+### Should fix
+
+- `docs/deploy/upgrading.md:135` — issue (non-blocking): the check the page gives reports a correct render as a broken one. It says `kubectl kustomize <overlay> | grep BASE_DOMAIN` prints nothing. On the shipped `kustomization/overlays/cloud` it prints four lines: three environment variables named `ANKKA_BASE_DOMAIN` and one broker setting that reads it. An installer who did everything right is told the replacements are missing, and learns to disregard the check.
+  Suggestion: `grep -w BASE_DOMAIN`. I ran both cases: nothing on the shipped overlay, and the three unreplaced hostnames (`auth.` twice, `api.` once) with the new targets taken out. Then `just docs-sync` for the rendered copies.
+  Resolved: `grep -w`; the shipped overlay prints nothing, 11cdb40
+- `docs/deploy/protect.md:97`, `docs/reference/limitations.md:278`, `docs/deploy/web-hosting.md:72` — issue (non-blocking): attack finding 2 asked for limits to be named as well as closed paths, and is marked resolved, but all three entries speak of closing alone. With `shop` mounted at `/api/shop`, a limit of 10 on `/login` and the service's own `rateLimit` do not hold at `/api/shop/login`; the mounting service's limit, or the installation's default, does. "Under that service's rules" implies it without telling a reader who protects a sign-in path with a limit.
+  Suggestion: one sentence in each: "Its request limits do not follow it either: state them on the web-hosted service, under the mount."
+  Resolved: request limits named on all three pages, 11cdb40
+
+### Nits
+
+- `docs/platform/networking.md:104` — nitpick (non-blocking): "closes a connection whose request has not arrived in full within ten seconds" is not so for a request with a body. The wait is for the headers, as `kustomization/components/gateway/clients.yaml` says, and an upload may take longer. Say "whose request headers have not arrived".
+  Resolved: the headers, from the first byte, 11cdb40
+- `docs/deploy/protect.md:92` — nitpick (non-blocking): "or close `/`" answers the case of a closed path, not that of `/login;x=1` and a limit. For a limit, the service's own `rateLimit` is what still holds.
+  Resolved: a `rateLimit` for the whole service, 11cdb40
+- `docs/deploy/protect.md:131` — nitpick (non-blocking): `ankka services list` now marks every hostname of such a service, custom ones included; the page says "the hostname".
+  Resolved: every hostname, 11cdb40
+- `specs/070-edge-protection/spec.md:465,473` — nitpick (non-blocking): the Clarifications cite FR-025 for the characters a path rule may hold, and FR-025 does not say it. FR-027 still refuses "characters a path cannot" hold, where `:` and `@` are characters a path can. Put the set in FR-027.
+  Resolved: the characters are in FR-027, which the clarification now names, 11cdb40
+- `operator/src/main/scala/ankka/operator/ServiceReconciler.scala:83` — nitpick (non-blocking): the new test drives `EdgeMemory` by itself. No offline suite would go red if the reconciler went back to reading by the last status. `ServiceReconcilerCloudSuite` builds a reconciler over a stub executor, so one case there could count the calls to `observeEdge`.
+  Left: nit. That suite drives the cloud bucket part of a pass alone; a whole pass reads the cluster through the client, which only the k3s suites have
+- `.claude/attack-playbook.md:71,93`, `docs/reference/limitations.md:277`, `docs/platform/install-local.md:126` — nitpick (non-blocking): edited lines left unwrapped beside wrapped ones.
+  Resolved: wrapped, 11cdb40
+
+### Questions
+
+- `specs/070-edge-protection/sign-off.json` — question: will the design be signed off again? `gate.py check` holds the change for it: the spec, the plan, the tasks, two contracts and several scenarios changed after the sign-off. The answers recorded in the Clarifications are the person's, so a new signature (`/speckit-design --from sign-off`) settles it. Without one, a person merges.
+  Answered: that is the person's to decide; the build asks for no signature, and the pull request says it is held
+
+### Praise
+
+- `controlplane/src/test/scala/ankka/controlplane/EdgeProofsClusterSuite.scala:219` — praise: the reason a path rule refuses `@` is held as a proof of the gateway's behaviour, with both readings side by side and a comment that says what a red line would allow. A later gateway release that decodes `%40` will say so itself.
+- `.claude/attack-playbook.md:143` — praise: ANKKA-8 and ANKKA-9 turn the two techniques this branch met into questions for every later change, as `REVIEW.md` asks.
+
+### The resolutions, one by one
+
+**Of the first review**
+
+| Finding | Holds |
+|---|---|
+| No attack review | yes: `attack-review.md`, every finding answered |
+| A mount opens a closed path | yes, on all three pages, for closed paths; limits are the second should-fix above |
+| Case and `;parameter` in a web-hosted program | yes |
+| The upgrade steps for an overlay of one's own | in part: the replacements and the five keys are right (a missing `deniedRanges` does fail the render, run here); the check is the first should-fix above |
+| A public bucket's limit | yes |
+| The playbook's three stale statements | yes |
+| T025 and T064 | Open: waits for the cluster workflow, not counted |
+| Orphaned leftovers | yes: every service is looked at once by each operator process, forgotten as clear when it states protection, and looked at again until nothing is there. A failed read throws and records nothing, and one operator runs at a time |
+| The local platform's ports | yes: the sentence and the comment are true, and `listenAddress` is the right setting |
+| `!` on custom hostnames | yes, with a test; the page is a nit above |
+| The sign-in forms' limit | yes: the test fails without the limit, and with one count shared with the token endpoint. Not run here |
+| The wording of `networking.md`, wrapping, the contract's rule names | yes |
+| The ceiling and a burst | yes: in code, tests, scenario, contract and pages. `51` an hour is refused under a ceiling of 50 a minute |
+| The marked model regions in the pull request | waits for the pull request. No marked region changed in this round; the mirrors check is clean |
+
+**Of the attack review**
+
+| Finding | Holds |
+|---|---|
+| 1. Percent-encoded characters | yes: the set is RFC 3986's unreserved characters and `/`, checked by the command line and the control plane alike, with each refused character tested |
+| 2. Mounts | in part, as above |
+| 3. Silent connections | yes: `idleTimeout: 60s` counts a connection with no request in progress, so a stream or a WebSocket is not cut; held by an overlay assertion and a scenario that sends nothing. The missing bound for each address is in `limitations.md` |
+| The installation's own addresses | yes. Declining the sign-in limit on the closed route is reasonable: only addresses the installer names reach it, and the page now says whose those are |
+| Descriptor labels | yes: every object that carries a descriptor's labels gets them through `Labels.merged`, which drops the three keys |
+| A service under another's path-rule name | declined with a sound reason: the same project and the same rights |
+| The burst, IPv6, where a refusal is recorded | yes |
+| Found nearby: the local ports | yes |
+
+### Checks applied
+
+**General checklist:** every group; no schema, dependency or workflow changed. **Language skill:** `pr-review-scala` (bundled), all groups. **Project rules:** `CLAUDE.md`, `REVIEW.md`, the gateway entries of `kubernetes.md`, the attack playbook.
+**Every language:** held. `edge` is the descriptor's and no SDK changed, so no tab is missing and none is left out on the limitations page.
+**Tests run**, offline, on JDK 21 with `-Dankka.cluster.tests=off`, all green: `scalafmtCheckAll`; `EdgeRulesSuite` and `DescriptorSuite`; the operator's edge and service rendering suites; `OutputSuite`; `EdgeCeilingSuite` and `RemoteOverlaySuite` (320 tests); `just features` (0 findings), `docs check` (119 pages, no problems), `models/check.py --mirrors`, `ci-coverage.py`.
+**Not run:** the k3s suites, as asked. What the gateway does with `%40`, a silent connection and the sign-in forms is taken from `research.md` and the suites as written, and the log values in `protect.md` from the commit.
