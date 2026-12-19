@@ -337,6 +337,7 @@ request written by hand, to remove a project's host and see it refuse.
 
 - added `features/databases-managed/rehearsals.feature`: a rehearsal of a managed project database restores into a database host of its own, checks it, times it and removes it
 - added `features/databases-managed/rehearsals.feature`: a rehearsal of a managed project database changes nothing of the project's services, database host or backups
+- added `features/databases-managed/rehearsals.feature`: a member who is not an owner rehearses a managed project database once a day, and an owner as they ask
 - added `features/databases-managed/rehearsals.feature`: a database host made for a rehearsal that was not removed is removed when its time to live passes
 - added `features/databases-managed/rehearsals.feature`: the cloud provider removes a database host made for a rehearsal and no other
 - added `features/databases-managed/rehearsals.feature`: a rehearsal of a project on the shared database host is refused as its restore is

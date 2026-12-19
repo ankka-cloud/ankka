@@ -764,6 +764,8 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     assertEquals(foreign.phase, "Failed")
     assert(foreign.detail.exists(_.contains("is not this service's")), foreign.toString)
     assert(!fx.servers.databases("shop-database-host").contains("cloud_admin"))
+    fx.servers.stray("shop-database-host", "left_behind")
+    assertEquals(ask("left_behind", "shop").phase, "Failed", "a database with no owner of its name")
     assertEquals(ask("shop_reports", "shop").phase, "Recovered", "its own is")
     assertEquals(ask("shop_reports", "games").phase, "Failed", "another project's is not")
   }

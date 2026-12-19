@@ -122,6 +122,9 @@ object ScriptedServers:
 
     /** A role that was there before anyone asked: the cloud's, or the provider's own. */
     def foreign(id: String, name: String): Unit = servers(id).owners(name) = ""
+
+    /** A database somebody made by hand, under a role of another name. */
+    def stray(id: String, name: String): Unit = servers(id).databases += name: Unit
     def createDatabase(id: String, name: String, owner: String): Unit =
       servers(id).owners(name) = owner
       servers(id).databases += name: Unit
@@ -388,7 +391,9 @@ final class ScriptedDatabases(
         // cloud's or the provider's own is never adopted, whatever a project calls itself.
         val mine   = s"${spec.subject.project}/${spec.subject.service}"
         val holder = servers.ownedBy(id, name)
-        if holder.exists(_ != mine) then
+        if holder.exists(_ != mine) ||
+          holder.isEmpty && servers.databases(id).contains(name)
+        then
           return base.copy(
             phase = CloudKinds.Failed,
             detail = Some(s"'$name' is already on the host and is not this service's")

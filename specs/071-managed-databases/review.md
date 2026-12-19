@@ -75,3 +75,88 @@
 **Enforced by tooling, not reviewed:** formatting, unused code and warnings (`-Werror`), header style of commits.
 **Run here:** `docs check` (118 pages, no problems); `.github/features-check.sh` (0 findings); `models/check.py` (3 models, 0 problems); `.github/ci-coverage.py` (every file claimed); the collision search.
 **Not run:** any sbt suite, container or k3s suite, by instruction. Every code finding but the collision is from reading. T072, the full cluster run, is still open, and SC-009's half against a real account waits on `ankka-gcp`.
+
+## Second round
+
+**Verdict:** Approve with comments. Nothing blocks the merge. The first three under Should fix are expected before it: two are statements the contract and the docs make that do not hold, the third is a half-finished switch reported as none.
+**What it does:** Answers the first review and the attack review: a 130-bit digest in every database name, a managed project held when its provider is taken away, a restore in use kept as any host is, a shared switch that survives one project's failure, a stricter provider contract, and one hand-asked rehearsal a day for a member.
+**Should it exist:** yes, because each change answers a recorded finding or a decision in `spec.md`'s Clarifications.
+**Read:** In full: the range's diff of `operator`, `crd`, `controlplane`, `controlplane-api`, `models`, `docs`, `.claude` and the specs, tests included. Opened outside it: `ManagedRecovery.restore`, `ManagedDatabases.pass`, `ProjectReconciler.managed`, `DatabaseHostRules`, the database and switch routes, `SharedHostEntity`, `ServiceEntity.switchDatabase`, the operator's grant, the scripted provider's sweep. Skimmed: `marketplace/` and `ankka.g8/` (rendered), the lock files (#29, already on `main`).
+**Size:** 43 hand-written files, +1,114 -203. Large for one review; it is a list of separate answers and needs no split.
+
+### The first round's resolutions
+
+| Finding | Holds? |
+|---|---|
+| The name's digest | Yes. 130 bits, always there, behind `__`, 55 characters at most. |
+| A managed project with no provider | Yes. Both passes observe first; the operator's grant to list requests does not depend on a provider, and a missing type reads as none. |
+| A restore in use is not asked for again | Yes, for a project's own host and for the shared one. Class and location stay as made. |
+| No attack review | Yes for the report. "Are on the pull request" is not true until there is one; the report and the six answers are due when it opens. |
+| A status that cannot be read | In part. The first read refuses; later reads in the same switch, and one case in `ProjectEndpoint`, do not behave (Should fix 3 and 4). |
+| One project's failure stops every switch | Yes. |
+| A first database after the shared switch | Yes, as a stated limit. |
+| A running service held by its host's change | Yes. The provider contract now keeps the outputs in `Waiting` and `Failed`. |
+| `host` and `port` never change | Yes, by contract. |
+| The switch in the project's history | Yes. The step now reads the project's own history. |
+| The misplaced doc comment; `serverName` | Yes; left, with a reason that stands. |
+| Both questions | Answered. |
+
+### The attack review's six findings
+
+| Finding | Answered? |
+|---|---|
+| 1. A name that is already a role | Yes. No name is wholly a member's, and an unmarked role is refused. One nit below on a database with no role. |
+| 2. One tenant uses up or blocks the host | In part. `template0` and the closed `template1` and `postgres` answer the blocking half. The connection limit does not bind the tenant it is for (Should fix 1). |
+| 3. Objects planted in `template1` | Yes: Postgres 15 or newer, `template0`, and no connection to `template1`. |
+| 4. Issuing again does not shut out the old holder | (a) sessions: yes. (c) a second issue: yes, and modelled. (b) grants the login made: no, and nothing says so (Should fix 2). |
+| 5. A copy brings ended logins back | Yes. They end before the host is first `Ready`, so a failed check and a rehearsal are covered. |
+| 6. A member's rehearsals are billed | Yes, as the person decided. The schedule's own are told apart by having no requester, and are dropped from the kept list before one asked by hand is. |
+
+### Should fix
+
+1. `specs/071-managed-databases/contracts/provider.md:40`, `docs/platform/cloud-provider.md:259`, `docs/reference/limitations.md:115`, `operator/src/test/scala/ankka/operator/cloud/PostgresInCluster.scala:260` — issue (non-blocking): the connection limit is one the service can lift. It is set on the database, and every login acts as the database's owner; Postgres lets a database's owner change it, so `ALTER DATABASE "<name>" CONNECTION LIMIT -1` from the service's own session undoes it. The docs say it is there "so that one service cannot take all the host has". It stops an accident and not the tenant of the attack review's finding 2. From Postgres's documented ownership rule, not run here.
+   Suggestion: also ask for a limit on each login (`CREATE ROLE … CONNECTION LIMIT n`), which Postgres counts against the role that logged in, whatever `SET role` says, and which a service's login has no right to change. Have `ScriptedDatabasesClusterSuite` run the `ALTER DATABASE` as the service and show that the limit still holds; today it only reads `datconnlimit`.
+   Resolved: each login has a limit too, which the suite shows a service cannot lift; the contract and the provider page ask for it.
+
+2. `specs/071-managed-databases/contracts/provider.md:61`, `docs/platform/databases.md:212`, `.claude/attack-playbook.md:150` — issue (non-blocking): part (b) of the attack review's finding 4 has no answer. A leaked login acts as the owner, so it can run `GRANT CONNECT ON DATABASE … TO PUBLIC` and grant on the tables; issuing again takes neither back, and on the shared host another tenant's login can then read the data. The clarification, the contract, the limitations page and `research.md` do not mention it. The proposed playbook question said "ends the sessions it opened and the grants it made"; the committed one has lost the second half without a word. `REVIEW.md` asks for an answer to every finding.
+   Suggestion: have a raised generation revoke `CONNECT` on the database from `PUBLIC` and from every role but the owner and its logins, which closes the way in whatever was granted inside. Otherwise say in `databases.md` and on the limitations page that a holder's grants outlive the login. Restore the playbook's words either way.
+   Resolved: `databases.md` and the limitations page say that issuing again undoes nothing its holder did, and what to look for; the playbook asks it again.
+
+3. `controlplane/src/main/scala/ankka/controlplane/api/InstallationDatabaseEndpoint.scala:187`, `:213`, `:124` — issue (non-blocking): a `503` can come after something was moved. `reported` now throws, and `provisionedServices` calls it again for each project inside the loop that switches, and again after `SharedHostEntity.switched` is recorded; a restore calls it in `find(name)` after the restore is recorded. One failed read there leaves some projects switched, or the whole switch without the projects' history, and answers "ask again". `docs/reference/control-plane-api.md:1073` promises "nothing is moved". Asking again finishes the moves, but after line 213 the record's line is already the new one, so each project's history would say it was switched from the restore to the restore; a repeated restore meets "in progress". The new test fails the first read only.
+   Suggestion: read every project's status once, before anything is written, and pass those statuses to `provisionedServices` and `view`. Test it with a reader that fails from its second read of a project.
+   Resolved: every status is read once, before anything is written; a reader that answers once only is a test.
+
+4. `controlplane/src/main/scala/ankka/controlplane/api/ProjectEndpoint.scala:517` — issue (non-blocking) (if-minor): the refusal is skipped when the installation's backend has been turned back to `cluster`. Projects already managed stay managed (FR-001), but `databases.managed` is then false, so an unreadable status is read as a project in the cluster. A member's `PUT …/database` in that moment passes `DatabaseHostRules` as unmanaged and records replicas or a longer retention, which are an owner's to ask and are billed.
+   Suggestion: refuse on an unreadable status whatever the setting says, as `ServiceEndpoint.scala:236` now does, or at least wherever a cloud provider is named.
+   Resolved: refused wherever a cloud provider is named, whatever the backend setting says.
+
+5. `features/databases-managed/rehearsals.feature:2` — issue (non-blocking) (if-minor): the living features do not say the new rule. FR-030 gained a MUST, a member's second rehearsal in 24 hours is refused, and the feature still opens "Any member rehearses a restore" with no scenario for it. `.claude/rules/testing.md` says every spec's acceptance scenarios live in the living features. `ProjectDatabaseSettingsSuite` does hold the behaviour.
+   Suggestion: add one scenario for the member refused and the owner not, named from `spec.md`.
+   Resolved: a scenario in `rehearsals.feature`, named from `spec.md`, run over the routes by `ProjectDatabaseSettingsSuite`.
+
+### Nits
+
+- `operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala:397` — nitpick (non-blocking): the stand-in checks only the role. A database that is there with no role of the name is answered `Recovered`, where the contract says `Failed`. The digest makes it unlikely; checking the database's owner would make the reference match its contract.
+   Resolved: a database with no role of its name is refused.
+- `specs/071-managed-databases/contracts/provider.md:21` — nitpick (non-blocking): "every login the copy carried", read literally, includes the provider's own administrator and the cloud's. The stand-in leaves out superusers; say "every login made for a service or a verification".
+   Resolved: the contract says which logins.
+
+### Questions
+
+- `Description` — question: what is the answer to the attack review's note that any member chooses a project's location, and so where an owner's billed host is made for good? The other notes were fixed or documented; this one is in neither the spec nor the limitations page. It is a note and not one of the six; one line in the pull request would settle it.
+   Answered: it stays any member's, as it is for buckets, and the pull request says so for the person who reads it.
+
+### Praise
+
+- `models/cloud/database-credential.qnt` — praise: the fix for a second issue inside the grace was modelled with both tempting shortcuts as instances that fail, and one of them shows how the obvious fix would cut off running instances.
+- `operator/src/main/scala/ankka/operator/ManagedRecovery.scala:143` — praise: a restore in use takes its `fromHost` from the request already there, so keeping it current cannot ask for it to be made from something else.
+
+### Checks applied
+
+**General groups:** correctness, design, error handling, concurrency, security, data and compatibility (the new event's fields default), tests, observability, API, documentation, commit hygiene. Performance: an installation with no provider now makes up to three more API reads in a service's pass, which is the cost of the fix. Dependencies: only `main`'s own bump.
+**Languages:** `pr-review-scala`. No hand-written TypeScript changed.
+**Project rules:** `CLAUDE.md`, `REVIEW.md`, `.claude/rules/models.md`, parts of `testing.md` and `kubernetes.md`, the playbook.
+**Documentation in every language:** no finding. No SDK surface changed, so there is no sample to show in seven languages; the changed pages describe the operator, the provider and the HTTP API, and the rendered skills changed with them.
+**Models:** the two digests that moved are explained in `research.md`, and the model changed with them; no `violates` instance was removed or weakened.
+**Run here:** `models/check.py` (3 models, 0 problems), `.github/features-check.sh` (0 findings), `docs check` (118 pages, no problems), `.github/ci-coverage.py` (every file claimed).
+**Not run:** sbt, containers and k3s, by instruction. Findings are from reading. T072 is open until the cluster run in CI ends.

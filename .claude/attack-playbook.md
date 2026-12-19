@@ -148,7 +148,8 @@ new sensitive action is asked where its record is.
   next (a template, a default, a public schema), and whether holding something open stops the
   platform's work for the rest. What has no limit is on the limitations page.
 - **ANKKA-10. Does the change end a credential, or copy something that holds credentials?** Ending one
-  ends the sessions it opened, and a later reissue does not put that off. A restore, a rehearsal or a
+  ends the sessions it opened, and a later reissue does not put that off. What it granted or left
+  behind is undone, or is on the limitations page. A restore, a rehearsal or a
   replica carries the credentials of its moment, the ended ones too: show where each stops working
   before the copy can be reached, on the path where the copy's check fails as well.
 

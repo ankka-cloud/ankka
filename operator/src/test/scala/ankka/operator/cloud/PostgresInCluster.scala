@@ -293,7 +293,7 @@ final class PostgresInCluster(k3s: K3sContainer, admin: KubernetesClient) extend
       servers(id).primary,
       "postgres",
       s"""BEGIN;
-         |CREATE ROLE "$login" LOGIN PASSWORD '$password' IN ROLE "$owner";
+         |CREATE ROLE "$login" LOGIN PASSWORD '$password' CONNECTION LIMIT $Connections IN ROLE "$owner";
          |ALTER ROLE "$login" SET role = '$owner';
          |COMMENT ON ROLE "$login" IS '$note';
          |COMMIT;""".stripMargin
@@ -511,7 +511,10 @@ object PostgresInCluster:
   val Namespace: String = "scripted-cloud"
   val Image: String     = "postgres:17-alpine"
 
-  /** What one service may hold open of the 300 a server has. */
+  /**
+   * What one service may hold open of the 300 a server has. On its database and on each login: a
+   * service acts as its database's owner, who may lift the one, and no login may lift its own.
+   */
   val Connections: Int = 60
 
   /** The pretend cloud's own administrator, on a throwaway cluster. */

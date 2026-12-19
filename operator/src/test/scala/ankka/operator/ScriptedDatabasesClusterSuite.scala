@@ -223,6 +223,47 @@ class ScriptedDatabasesClusterSuite extends munit.FunSuite:
         .trim,
       PostgresInCluster.Connections.toString
     )
+    // Its owner may lift that one, and a service acts as the owner; its login's it may not.
+    def as(statement: String) = PkiStack
+      .exec(
+        k3s,
+        60.seconds,
+        "kubectl",
+        "-n",
+        PostgresInCluster.Namespace,
+        "exec",
+        servers.primaryOf("bank-database-host"),
+        "-c",
+        "postgres",
+        "--",
+        "env",
+        s"PGPASSWORD=$secret",
+        "psql",
+        "-h",
+        "127.0.0.1",
+        "-U",
+        cart,
+        "-d",
+        "shop_cart",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-c",
+        "reset role",
+        "-c",
+        statement
+      )
+      .getExitCode
+    assertNotEquals(as(s"""alter role "$cart" connection limit -1"""), 0)
+    assertEquals(
+      servers
+        .query(
+          "bank-database-host",
+          "postgres",
+          s"select rolconnlimit from pg_roles where rolname = '$cart'"
+        )
+        .trim,
+      PostgresInCluster.Connections.toString
+    )
   }
 
   test("ending a login ends the sessions it has") {

@@ -207,7 +207,12 @@ ankka services database reissue cart -p shop
 
 The service is restarted onto the new credential once the cloud provider has it in place. The old one
 goes on working until the installation's rotation grace (`cloudRotationGrace`, an hour as shipped) has passed
-since then, and is refused afterwards. Set a grace longer than your slowest rolling update.
+since then, and is refused afterwards, its open connections ended with it. Set a grace longer than your slowest
+rolling update.
+
+Issuing again shuts out the old credential and does not undo what was done with it. Whoever held a leaked one
+could act as the service in its database: change data, add functions and triggers, or grant others access. Look
+for these, or restore to a moment before the leak, as after any access to a database.
 
 ### What the network refuses, and what it does not
 

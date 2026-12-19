@@ -1,5 +1,6 @@
 Feature: A restore of a managed project database is rehearsed, and its database host is removed
-  Any member rehearses a restore of a project that has a database host of its own. The cloud
+  Any member rehearses a restore of a project that has a database host of its own, once a day, since
+  each rehearsal's database host is billed; an owner rehearses as often as they ask. The cloud
   provider makes a database host for the rehearsal, the platform checks it as a restore is checked
   and times it, and the cloud provider removes that database host, when the rehearsal ends or when
   its time to live passes. It is the one thing a cloud provider removes: a project's database host,
@@ -24,6 +25,13 @@ Feature: A restore of a managed project database is rehearsed, and its database 
     Then no instance of "wallet" is replaced
     And the project database of "bank" is unchanged
     And the status of the project "bank" says of its backups what it said before
+
+  Scenario: a member who is not an owner rehearses a managed project database once a day, and an owner as they ask
+    Given the member has rehearsed a restore of "bank" today
+    When the member rehearses a restore of "bank" again
+    Then the member is refused
+    And the refusal says when the member may ask for the next
+    And an owner is not refused a rehearsal of "bank"
 
   Scenario: a database host made for a rehearsal that was not removed is removed when its time to live passes
     Given a rehearsal of "bank" whose database host was not removed when the rehearsal ended

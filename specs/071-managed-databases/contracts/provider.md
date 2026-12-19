@@ -18,7 +18,8 @@ Secrets `create` and `patch`.
   `class`, `location`, `purpose`, `fromHost` or `moment` on a host already made is `Failed`: the
   platform refuses these before a provider sees them, and a provider must not resize or remake.
 - `restore` and `rehearsal`: make the host from `fromHost` at `moment`, and report `reachedMoment`.
-  **End every login the copy carried before the host is first reported `Ready`**: a restore whose
+  **End every login the copy carried, each made for a service or a verification, before the host is
+  first reported `Ready`**: a restore whose
   check fails and every rehearsal is asked for no `database`, and a login ended since the moment is
   live again in the copy.
 - Run Postgres 15 or newer. Revoke `CONNECT` on `postgres` and `template1` from `PUBLIC` before the
@@ -38,7 +39,8 @@ database, not a role, not a Secret, not a backup. 044's "delete nothing" stands 
 
 Idempotent, in this order: the owner role (no login), marked with the request's `subject`; the
 database, owned by it, made from `template0`, with a limit on its connections; `CONNECT` revoked from
-`PUBLIC`. On a `restore` or `rehearsal` host: end every login the copy carried that is a member of the
+`PUBLIC`. Each login has a limit on its connections as well: a service acts as its database's owner,
+who may lift the database's, and no login may lift its own. On a `restore` or `rehearsal` host: end every login the copy carried that is a member of the
 owner.
 
 A role or a database that is already there under the name is this request's only when it is marked

@@ -231,7 +231,7 @@ What a provider does for one:
 - **Run Postgres 15 or newer, and close what no service may open**: revoke `CONNECT` on `postgres` and
   `template1` from `PUBLIC`. A session held open in a template stops every other service's database from being
   made.
-- **End every login a copy carried before you first report it `Ready`**, on a host made from another. A
+- **End every login a copy carried, your own administrator's aside, before you first report it `Ready`**, on a host made from another. A
   login ended since the moment is live again in the copy, and a rehearsal, or a restore whose check fails,
   is never asked for a database there.
 - **Never change `host` or `port`** once they are reported.
@@ -256,7 +256,8 @@ removed.
 
 For a `database`, a provider makes a role that cannot log in and marks it with the request's `subject`, for
 instance in a comment; makes the database, owned by that role, from `template0` and with a limit on its
-connections, so that one service cannot take all the host has; and revokes `CONNECT` from `PUBLIC`. Each
+connections, so that one service cannot take all the host has (give each login one too: a service acts as
+the owner, who may lift the database's); and revokes `CONNECT` from `PUBLIC`. Each
 step is safe to repeat. **A role or a database already there under the name is refused, unless it is marked
 with the same subject**: it may be the cloud's, yours or another service's, and adopting it would give a
 service its rights.
