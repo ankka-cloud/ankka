@@ -86,7 +86,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 **Independent test**: `-Dankka.features.only=credential.feature`.
 
-- [ ] T027 [P] [US2] `OPT/OperatorClusterSuite.scala` case: with the operator's and the provider's minted tokens, `get` of `<service>-db-login` is 403 for both; the operator's ClusterRole YAML is byte for byte what it was
+- [X] T027 [P] [US2] `OPT/OperatorClusterSuite.scala` case: with the operator's and the provider's minted tokens, `get` of `<service>-db-login` is 403 for both; the operator's ClusterRole YAML is byte for byte what it was
 - [X] T028 [P] [US2] `CPT/ServiceDatabaseCredentialSuite.scala` (offline, `AnkkaTestKit`): red cases for `POST …/database/credential` — a member raises the generation; refused on an in-cluster provisioned database and on a supplied one, each with its reason
 - [X] T029 [US2] `API`, `CP/api/ServiceEndpoint.scala`, the `Service` entity and `CP/deploy/ServiceProjection.scala`: `databaseCredentialGeneration` and the route, until T028 is green; the additive event field keeps old journals readable (a case that an event without it reads as 0)
 - [X] T030 [US2] `OP/ManagedDatabases.scala` and `Rendering`: the pod template's annotation with the credential generation in place, so a new generation restarts the service only once the fulfilment reports it; a case in `ManagedDatabaseRenderingSuite` for each side of that
@@ -154,7 +154,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 - [X] T061 [P] [US7] `ManagedRecoverySuite`: red cases — a `RehearsalEntry` renders the `rehearsal` host request with `expiresAt` = start + the time to live; the verify Job in the rehearsal namespace; `remove: "true"` rendered once the report is kept; `Removed` ends the rehearsal; a scheduled rehearsal renders the same
 - [X] T062 [US7] `OP/ManagedRecovery.scala`: the rehearsal until T061 is green
-- [ ] T063 [US7] `ScriptedCloudProviderSuite`: the outline of `rehearsals.feature` as cases — a request written by hand with `remove` on each of `project`, `restore`, `shared` is `Failed` with the contract's detail and removes nothing; an expired rehearsal is removed with no `remove` asked, after a simulated restart
+- [X] T063 [US7] `ScriptedCloudProviderSuite`: the outline of `rehearsals.feature` as cases — a request written by hand with `remove` on each of `project`, `restore`, `shared` is `Failed` with the contract's detail and removes nothing; an expired rehearsal is removed with no `remove` asked, after a simulated restart
 - [ ] T064 [US7] Implement the steps of `FEAT/rehearsals.feature` and run it on k3s until green; the suite's last assertion is the removal counts: `rehearsal` equals the rehearsals run, every other purpose zero
 
 ---

@@ -892,3 +892,53 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     assertEquals(fx.fulfil("shop.database-host-x1", rehearsal("true"), 3L).phase, "Removed")
     assertEquals(fx.account.removalsByPurpose, Map("rehearsal" -> 1))
   }
+
+  for purpose <- Vector("project", "restore", "shared") do
+    test(s"the cloud provider removes a host made for a rehearsal and no other: $purpose") {
+      val fx = Databases()
+      fx.made()
+      fx.servers.mark("shop-database-host", start)
+      val origin =
+        if purpose != "restore" then Vector.empty
+        else Vector("fromHost" -> "shop-database-host", "moment" -> start.toString)
+      // On a host that is there, and on one only asked for; by either of the two words.
+      val standing = s"hand.database-host-$purpose"
+      val made     = fx.fulfil(standing, fx.hostRequest(purpose, origin*))
+      assertEquals(made.phase, "Ready")
+      val before = fx.account.ids
+      for
+        name  <- Vector(standing, s"never.database-host-$purpose")
+        words <- Vector("remove" -> "true", "expiresAt" -> "2020-01-01T00:00:00Z")
+      do
+        val refused = fx.fulfil(name, fx.hostRequest(purpose, (origin :+ words)*), 2L, Some(made))
+        assertEquals(refused.phase, "Failed", words.toString)
+        assertEquals(
+          refused.detail,
+          Some("only a database host made for a rehearsal is removed")
+        )
+      assertEquals(fx.account.ids, before)
+      assertEquals(fx.account.removalsByPurpose, Map.empty[String, Int])
+    }
+
+  test("an expired rehearsal's host is removed with no removal asked, after a restart") {
+    val fx = Databases()
+    fx.made()
+    fx.servers.mark("shop-database-host", start)
+    val ask = fx.hostRequest(
+      "rehearsal",
+      "fromHost"  -> "shop-database-host",
+      "moment"    -> start.toString,
+      "expiresAt" -> "2026-10-09T13:00:00Z",
+      "remove"    -> "false"
+    )
+    val running = fx.fulfil("shop.database-host-x1", ask)
+    fx.restart()
+    fx.now = Instant.parse("2026-10-09T12:59:59Z")
+    val fresh = running.copy(outputs = running.outputs + ("reportedAt" -> fx.now.toString))
+    assert(!fx.f.again("shop.database-host-x1", ask, fresh), "it has not expired")
+    fx.now = Instant.parse("2026-10-09T13:00:00Z")
+    assert(fx.f.again("shop.database-host-x1", ask, fresh), "it is looked at again unasked")
+    assertEquals(fx.fulfil("shop.database-host-x1", ask, 1L, Some(fresh)).phase, "Removed")
+    assertEquals(fx.account.ids, Set("shop-database-host"))
+    assertEquals(fx.account.removalsByPurpose, Map("rehearsal" -> 1))
+  }

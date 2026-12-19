@@ -2172,6 +2172,102 @@ class OperatorClusterSuite extends munit.FunSuite:
     )
   }
 
+  test("44. a database credential is read by neither process, and the operator's grant is enough") {
+    // Feature 071, credential.feature: "neither the operator nor the cloud provider can read a
+    // database credential back". And every write of the managed path under the operator's own token,
+    // since the suites that run that path run the operator as an administrator.
+    cloudReady
+    val asProvider = cloud.CloudProviderStack.client(client, cloud.CloudProviderStack.token(k3s))
+    val asOperator =
+      cloud.CloudProviderStack.client(client, mintToken("ankka-operator", "ankka-operator"))
+    val login = ankka.crd.Databases.loginSecret("cart", ankka.crd.Databases.Line)
+    try
+      val secret = new io.fabric8.kubernetes.api.model.SecretBuilder()
+        .withMetadata(new ObjectMetaBuilder().withName(login).withNamespace(Namespace).build())
+        .withStringData(Map("ANKKA_DB_USER" -> "u", "ANKKA_DB_PASSWORD" -> "p").asJava)
+        .build()
+      asProvider.secrets().inNamespace(Namespace).resource(secret).create(): Unit
+      refused("the provider's get of a login")(
+        asProvider.secrets().inNamespace(Namespace).withName(login).get()
+      )
+      refused("the operator's get of a login")(
+        asOperator.secrets().inNamespace(Namespace).withName(login).get()
+      )
+      refused("the operator's list of Secrets")(asOperator.secrets().inNamespace(Namespace).list())
+
+      val settings = Settings.default.copy(
+        cloud = Some(
+          CloudSettings("gcp", "acct", "here", None, 30.seconds, 30.seconds)
+        ),
+        databases = ManagedDatabaseSettings(DatabaseBackend.Managed)
+      )
+      val executor = Fabric8Executor(asOperator)
+      val host     = ManagedHost("h", "10.0.0.5", "5432", "PEM", "verify-full")
+      val project  = ankka.crd.AnkkaProject(
+        Namespace,
+        "grant",
+        ankka.crd.AnkkaProjectSpec(projectId = "grant")
+      )
+      project.getMetadata.setUid("00000000-0000-0000-0000-000000000071")
+      val world = ManagedRecovery.World(
+        project,
+        settings,
+        settings.cloud.get,
+        own = true,
+        Vector.empty,
+        (_, _) => None,
+        (_, _) => JobState.Absent,
+        java.time.Instant.now()
+      )
+      val line = "ankka-db-r202612190000"
+      Vector(
+        Action.EnsureCloudResource(ManagedDatabases.sharedHost(settings, settings.cloud.get)),
+        Action.EnsureDatabaseAuthority(
+          ManagedDatabases.authorityConfigMap(Namespace, "grant", line, host)
+        ),
+        Action.EnsureVerifyJob(
+          ManagedRecovery
+            .verifyJob(world, line, "2026-12-19T00:00:00Z", Namespace, None, host)
+        )
+      ).foreach(executor.execute)
+      // And every read the two passes make of them.
+      assert(
+        executor
+          .observeCloudResource(Names.OperatorNamespace, "platform.database-host")
+          .isDefined
+      )
+      assert(executor.observeCloudResources(Names.OperatorNamespace).nonEmpty)
+      assertNotEquals(
+        executor.observeJob(Namespace, ankka.crd.Databases.verifyJob(line)),
+        JobState.Absent
+      )
+      executor.clusterExists(Namespace, "ankka-db"): Unit
+      executor.serviceResources(Namespace): Unit
+      executor.projectResource(Namespace, "grant"): Unit
+      refused("the operator's removal of a database host request")(
+        asOperator
+          .resources(classOf[CloudResource])
+          .inNamespace(Names.OperatorNamespace)
+          .withName("platform.database-host")
+          .delete()
+      )
+    finally
+      client
+        .batch()
+        .v1()
+        .jobs()
+        .inNamespace(Namespace)
+        .withName(ankka.crd.Databases.verifyJob("ankka-db-r202612190000"))
+        .delete(): Unit
+      client
+        .resources(classOf[CloudResource])
+        .inNamespace(Names.OperatorNamespace)
+        .withName("platform.database-host")
+        .delete(): Unit
+      asProvider.close()
+      asOperator.close()
+  }
+
   test("11. deleting the resource cascades to the deployment with no operator involvement") {
     // Owner references, not a sweep. This is the design's central simplification, so it is
     // asserted against a real API server rather than a fake that would simply agree.
