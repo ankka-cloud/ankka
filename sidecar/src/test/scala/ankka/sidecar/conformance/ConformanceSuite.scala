@@ -158,7 +158,7 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   // ── Discovery ──────────────────────────────────────────────────────────────
 
   test("discovery.lists-every-component") {
-    // A module declares no agent that waits for a person: the crate cannot declare one yet. A
+    // A module declares no agent that waits for a person: its reference has one as a process only. A
     // reference that declares no personal field (the Java and Kotlin ones, whose erasure is proven
     // by their own suites) declares no `personal-contact` either.
     val withoutModule =

@@ -752,6 +752,37 @@ class LocalCommandSuite extends munit.FunSuite:
     assert(env.get("ANKKA_KAFKA_BOOTSTRAP_SERVERS").exists(_.startsWith("localhost:")), env)
   }
 
+  test("a Rust service is run from its source as its descriptor's hosting says: a process runs") {
+    assume(cargoOnPath, "cargo is not on PATH")
+    val root = hostedBilling(""","hosting":"process","protocol":"1.0"""")
+    LocalFixtures.write(
+      root,
+      "services/billing/Cargo.toml",
+      "[package]\nname = \"billing\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n"
+    )
+    val file = root.resolve("ran.txt")
+    LocalFixtures.write(
+      root,
+      "services/billing/src/main.rs",
+      s"""fn main() {
+         |    let port = std::env::var("ANKKA_PROCESS_PORT").unwrap();
+         |    std::fs::write("$file", port).unwrap();
+         |}
+         |""".stripMargin
+    )
+    val (code, out, err) = localRun(root, "billing")
+    assertEquals(code, 0, out + err)
+    assertEquals(
+      Files.readString(file, UTF_8),
+      LocalState.read(root).processPorts("billing").toString
+    )
+  }
+
+  private def cargoOnPath: Boolean =
+    sys.env.getOrElse("PATH", "").split(java.io.File.pathSeparator).exists { dir =>
+      Files.isExecutable(Path.of(dir, "cargo"))
+    }
+
   test("a module run from its source is built, then loaded by its runtime read-only") {
     val root               = hostedBilling(""","hosting":"wasm","protocol":"1.0"""")
     val module             = "target/wasm32-unknown-unknown/release/billing.wasm"

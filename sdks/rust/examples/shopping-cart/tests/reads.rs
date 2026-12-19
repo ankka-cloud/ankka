@@ -1,9 +1,10 @@
 //! The test kit reads a workflow's standing and how a copy stands from the running service (protocol
 //! 1.24): the Rust rows of "the test kit reads ... from the running service" in
-//! features/polyglot/standing.feature and features/replication/status.feature. A module reads through
-//! its own handlers, so the test reads through the conformance reference's routes: the module built
-//! with `--features conformance`, run as the installation `kit` beside one, `elsewhere`, it never
-//! reaches, so the replicated vehicle has a home. With `--features slow`.
+//! features/polyglot/standing.feature and features/replication/status.feature. The kit reads through a
+//! service's own handlers, so the test reads through the conformance reference's routes, as the
+//! installation `kit` beside one, `elsewhere`, it never reaches, so the replicated vehicle has a home.
+//! The module with `--features slow`; the process with `--features slow,conformance`, which builds the
+//! reference into this test.
 
 #[cfg(feature = "slow")]
 mod slow {
@@ -11,7 +12,9 @@ mod slow {
     use std::process::Command;
 
     use ankka::serde_json::{Value, json};
-    use ankka::testkit::{AnkkaTestKit, Module};
+    #[cfg(feature = "conformance")]
+    use ankka::testkit::Process;
+    use ankka::testkit::{AnkkaTestKit, Hosted, Module};
 
     /// The conformance reference's module, copied out: every build of the example writes one file.
     fn reference() -> Module {
@@ -37,7 +40,29 @@ mod slow {
     }
 
     #[test]
-    fn the_test_kit_reads_a_standing_and_a_copy_from_the_running_service() {
+    fn the_test_kit_reads_a_standing_and_a_copy_from_the_running_module() {
+        reads_a_standing_and_a_copy(reference().into());
+    }
+
+    #[cfg(feature = "conformance")]
+    #[test]
+    fn the_test_kit_reads_a_standing_and_a_copy_from_the_running_process() {
+        use shopping_cart::conformance::{
+            ConformanceEndpoint, ReplicatedVehicle, VehiclesEndpoint,
+        };
+        // What the test reads, and no more: the whole reference's process asks for an MCP server.
+        let build = || {
+            ankka::Service::new("reads")
+                .register(shopping_cart::entity::ShoppingCart)
+                .register(shopping_cart::checkout_workflow::CheckoutWorkflow)
+                .register(ReplicatedVehicle)
+                .endpoint(ConformanceEndpoint)
+                .endpoint(VehiclesEndpoint)
+        };
+        reads_a_standing_and_a_copy(Process::of(build).into());
+    }
+
+    fn reads_a_standing_and_a_copy(service: Hosted) {
         let env = vec![
             ("ANKKA_INSTALLATION".to_string(), "kit".to_string()),
             (
@@ -58,7 +83,7 @@ mod slow {
             ),
             ("ANKKA_AUTH_STAFF_AUDIENCE".to_string(), "kit".to_string()),
         ];
-        let rt = AnkkaTestKit::start_with(reference(), env).unwrap();
+        let rt = AnkkaTestKit::start_with(service, env).unwrap();
         let http = rt.http();
 
         // A workflow that ended, one that failed past its retries, and one never started.

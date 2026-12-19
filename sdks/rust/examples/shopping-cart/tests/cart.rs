@@ -315,11 +315,17 @@ mod slow {
         survives_a_restart(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
     }
 
+    // docs:end integration-test
+
+    // docs:start module-integration-test
     #[test]
     fn a_module_survives_a_restart() {
         survives_a_restart(AnkkaTestKit::start(Module::build().unwrap()).unwrap());
     }
 
+    // docs:end module-integration-test
+
+    // docs:start integration-test
     fn survives_a_restart(mut rt: AnkkaTestKit) {
         let http = rt.http().clone();
         assert_eq!(

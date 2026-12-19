@@ -721,6 +721,16 @@ abstract class AwaitSteps(features: String) extends GherkinSuite(features) with 
 
   // ── every language ────────────────────────────────────────────────────────
 
+  /** The SDK a row's service is written with; Rust's builds a process and a module. */
+  private val sdkOf: Map[String, String] = Map(
+    "Python"     -> "sdks/python",
+    "TypeScript" -> "sdks/typescript",
+    "Kotlin"     -> "sdks/kotlin",
+    "Go"         -> "sdks/go",
+    "Rust"       -> "sdks/rust",
+    "Rust WASM"  -> "sdks/rust"
+  )
+
   private def languageRow(language: String): Unit =
     assume(
       language == "Scala",
@@ -728,8 +738,7 @@ abstract class AwaitSteps(features: String) extends GherkinSuite(features) with 
         "the Java row is the conformance suite's wf.start-and-await and wf.await-failed against " +
           "the Java reference (modules/sdk-java: sbt -Dankka.conformance.reference=java " +
           "'sidecar/testOnly *.ConformanceSuite')"
-      else
-        s"the $language row is run by the $language SDK's tests (sdks/${language.toLowerCase}/examples)"
+      else s"the $language row is run by the $language SDK's tests (${sdkOf(language)}/examples)"
     )
     if kit == null then startCluster()
 
