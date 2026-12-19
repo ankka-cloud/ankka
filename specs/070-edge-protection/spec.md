@@ -135,6 +135,11 @@ The descriptor's new object, with the names this spec settles:
   design delivers only from first exposure and when the gateway refuses a rule. Narrow it? → A:
   Yes. A path closed on a service that is already exposed is shown as waiting until the gateway
   accepts it, and never as holding (FR-036).
+- Q: The gateway's proofs showed that a limit is not a count for each minute: an address may send the
+  whole limit at once, and it is given back steadily, so 200 posts over 12 seconds have 144 reach
+  the issuer. Halve the figures, or say what it does? → A: Say what it does. The figures stay; a
+  limit is the most an address may send at once, given back evenly over the period, so at most
+  twice the limit in any one period (FR-002, SC-002). Found by the build's first phase.
 - Q: The gateway sees policies and routes through watches of their own, so a policy written before
   its route can still be seen after it, and a path closed at first exposure would be open for a
   moment. How is a service that closes a path first exposed? → A: Its route is made with no backend,
@@ -371,11 +376,12 @@ both shown as holding; make the gateway reject the policy and read the service a
 - **FR-002**: The default request limit MUST be counted for each service separately and for each
   client address separately. The gateway MAY count each hostname of a service, its HTTP requests
   and its gRPC calls, each path rule, and each method a path rule names apart; at any one of them an address is never answered
-  more often than the limit.
+  more often than the limit at once. The limit is given back evenly over its period, so an
+  address is never answered more than twice the limit in any one period.
 - **FR-003**: A request over a limit MUST be refused at the gateway and reach no instance. An HTTP
   request MUST be told that it is over its limit and when it may try again; a gRPC call ends with
   a status that says the service is unavailable to it for now. An address over a limit MUST be
-  answered again once the period has passed; nothing bans it.
+  answered again as the limit is given back, and have the whole of it once the period has passed; nothing bans it.
 - **FR-004**: ankka MUST ship a default request limit of 1,200 requests a minute and a ceiling of
   12,000 a minute. An installation MUST be able to state both, in the same place it states its
   other platform values, and the ceiling MUST NOT be lower than the default.
@@ -530,8 +536,8 @@ both shown as holding; make the gateway reject the policy and read the service a
 - **SC-001**: From an address outside an installation's trusted ranges, no request for the sign-in
   host's administration console, its master realm, or any of a published set of at least 20 path
   spellings written to pass as public is served: 0 answered.
-- **SC-002**: One address posting 200 sign-in attempts in 12 seconds to a gateway of one proxy
-  has exactly 120 reach the identity provider.
+- **SC-002**: One address posting 200 sign-in attempts at once to a gateway of one proxy has 120
+  reach the identity provider, and beyond them only what two a second gave back while it posted.
 - **SC-003**: A member who has never read about this feature exposes a service and it is limited:
   100% of exposed services have a request limit, with no descriptor naming one.
 - **SC-004**: A member takes a service from the default to a limit of its own and one closed path

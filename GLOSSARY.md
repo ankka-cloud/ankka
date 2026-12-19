@@ -3350,8 +3350,9 @@ length, of either family of addresses: "203.0.113.0/24", "2001:db8::/32".
 Avoid: CIDR, subnet, network range
 
 ### request limit
-How many requests and calls one client address may send to one exposed service, or to
-the paths a path rule names, in a period of a second, a minute or an hour. Each proxy of the
+How many requests and calls one client address may send at once to one exposed service, or to
+the paths a path rule names, given back evenly over a period of a second, a minute or an hour. An
+address that never stops is answered at most twice the limit in any one period. Each proxy of the
 gateway counts for itself, and counts each hostname of a service, its gRPC calls and each path
 rule apart. It is not a quota, which counts projects, services and instances, and
 not a byte rate, which is the broker's, nor the rate limit of a model provider.
@@ -3368,10 +3369,10 @@ The highest request limit a descriptor may state in an installation, compared as
 rate whatever the period. The installation states it; the platform's is "12000" requests a minute.
 
 ### over the limit
-Of a client address: having sent as many requests in the period as a request limit
-allows. Of a request or a call: refused by the gateway for that reason, before it reaches an
-instance, and told when to try again. Nothing bans the address: it is answered again once the
-period has passed.
+Of a client address: having sent as many requests as a request limit allows, and not
+yet been given any back. Of a request or a call: refused by the gateway for that reason, before it reaches an
+instance, and told when to try again. Nothing bans the address: it is answered again as the
+limit is given back, and has the whole of it once the period has passed.
 
 Avoid: rate limited, banned
 

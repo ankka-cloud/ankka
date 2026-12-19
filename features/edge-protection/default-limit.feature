@@ -1,8 +1,10 @@
 Feature: A request limit for every exposed service
   Every exposed service has a request limit from the moment it is exposed, without stating one:
   the installation's default request limit, counted for each service and each client address
-  apart; the gateway also counts each hostname of a service, and its gRPC calls, apart. A request over the limit is refused at the gateway and reaches no instance; nothing bans
-  the address, which is answered again once the period has passed. An installation can name
+  apart; the gateway also counts each hostname of a service, and its gRPC calls, apart. The limit is
+  what an address may send at once, and it is given back evenly over the period. A request over the
+  limit is refused at the gateway and reaches no instance; nothing bans the address, which has its
+  whole limit again once the period has passed. An installation can name
   denied ranges, refused at every hostname. Each proxy of the gateway counts for itself, so these
   scenarios hold exactly for a gateway of one proxy.
 
@@ -11,7 +13,7 @@ Feature: A request limit for every exposed service
     And a deployed service "cart" that is exposed and states no protection
 
   Scenario: an address is answered up to the default request limit and refused beyond it
-    When the client address "198.51.100.7" sends "8" requests to the hostname of "cart" within a minute
+    When the client address "198.51.100.7" sends "8" requests to the hostname of "cart" at once
     Then "5" of the requests are answered by "cart"
     And "3" of the requests are refused as over the limit
 
@@ -40,19 +42,19 @@ Feature: A request limit for every exposed service
 
   Scenario: the default request limit holds at a custom hostname
     Given "cart" holds the custom hostname "app.example.com" and it is serving
-    When the client address "198.51.100.7" sends "8" requests to "app.example.com" within a minute
+    When the client address "198.51.100.7" sends "8" requests to "app.example.com" at once
     Then "5" of the requests are answered by "cart"
     And "3" of the requests are refused as over the limit
 
   Scenario: a gRPC call from outside is counted as a request is
     Given "cart" declares gRPC
-    When the client address "198.51.100.7" makes "8" gRPC calls to the hostname of "cart" within a minute
+    When the client address "198.51.100.7" makes "8" gRPC calls to the hostname of "cart" at once
     Then "5" of the calls are answered by "cart"
     And "3" of the calls are refused as over the limit
 
   Scenario: a call between services of the installation is never counted
     Given a deployed service "orders" of the same project
-    When "orders" calls "cart" "8" times within a minute
+    When "orders" calls "cart" "8" times at once
     Then every call is answered by "cart"
 
   Scenario: an address in the installation's denied ranges is refused at every hostname

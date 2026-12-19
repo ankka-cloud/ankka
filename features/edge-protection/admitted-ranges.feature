@@ -45,7 +45,7 @@ Feature: A path of a service closed to all but admitted ranges
 
   Scenario: a path rule with admitted ranges and a request limit applies both
     Given a member has applied a descriptor of "cart" with a path rule for "/admin" whose admitted ranges are "203.0.113.0/24" and that states a request limit of "2" requests a minute
-    When the client address "203.0.113.9" sends "3" requests under "/admin" within a minute
+    When the client address "203.0.113.9" sends "3" requests under "/admin" at once
     Then the third request is refused as over the limit
 
   Scenario: a path rule for the whole service closes every path
