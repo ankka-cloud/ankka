@@ -45,11 +45,15 @@ installation and was rejected in the treatment.
 
 ## R3. What a refusal looks like
 
-**Decision**: over the limit is HTTP 429 with `x-envoy-ratelimited: true` and the
+**Decision**: over the limit is HTTP 429 with the body `local_rate_limited` and the
 `X-RateLimit-Limit`, `-Remaining` and `-Reset` headers Envoy Gateway turns on by default; `-Reset`
 is "when to try again" (FR-003). A gRPC call over the limit ends with status `UNAVAILABLE` on an
 HTTP 200, Envoy's default. Not admitted is HTTP 403. The documentation names all three; no
 `Retry-After` is sent and none is promised.
+
+**A limit is a bucket, refilled continuously** (seen 2026-12-19): the whole limit at once, then
+`requests / period` back, one at a time. At 5 a minute a spent address is answered once every 12
+seconds. In any one period an address gets at most twice the limit.
 
 **To prove (P7)**: the headers on a 429, and the gRPC status. Fallback: none needed; the
 documentation and the scenarios say "refused as over the limit" and the test asserts what is seen.
@@ -311,7 +315,7 @@ the wire type whole, so the agent tool needs only its description changed. `Inst
 | P4 | a Gateway-level limit counts each route apart | the operator writes a policy for every exposed service |
 | P5 | the spellings of a closed path; `targetSelectors` reaches a later route | `targetRefs`, policy first |
 | P6 | every documented sign-in with the three routes; the sign-in host's spellings | add the missing public prefix |
-| P7 | 200 token posts in 12 seconds: 120 reach the issuer; the 429's headers; gRPC's status | assert what is seen; stop if not limited |
+| P7 | 200 token posts at once: 120 reach the issuer; the 429's headers; gRPC's status | assert what is seen; stop if not limited |
 
 P6 needs the sign-in host's three routes and is proved with them, in Phase 4 of the tasks; each
 other is a case of `EdgeProofsClusterSuite`, kept afterwards as a regression of the gateway's
@@ -332,6 +336,24 @@ behaviour at the pinned release.
   shown as waiting) while a path newly closed on an exposed service is programmed.
 - A service that closes a path is held, with no backend, until the gateway accepts its policy.
 - Each method a path rule names, and the sign-in host's two kinds of post, are counted apart.
+- A limit is what an address may send at once, given back evenly; the figures stay.
+
+## Proofs, as run
+
+2026-12-19, by hand on k3s v1.35.1 with Envoy Gateway v1.9.5 and plain HTTP, two client pods and
+`traefik/whoami` as the backend; `EdgeProofsClusterSuite` repeats them behind the platform's own
+Gateway.
+
+| | Seen |
+|---|---|
+| P1 | the access log's `downstream_remote_address` and the backend's `X-Envoy-External-Address` are the client pod's; a client's own `X-Forwarded-For` is passed on and not believed |
+| P2 | a route's policy of 10 answers 10 and the Gateway's 5 does not also apply; `/login` has its own count, `/logins` does not draw on it; a `POST` route is preferred to one for every method; `POST` and `PUT` of one route are counted apart; a second route on `/` for every method is never reached (R4) |
+| P4 | at 5 a minute, 5 of 8 at one route, and the same address is answered at the other route and the other address at the first. No fallback needed |
+| P5 | `/%61dmin`, `//admin`, `/admin//x`, `/items/../admin`, `/items/%2e%2e/admin`, `/admin;x=1/y`, `/./admin`, `/items/..;/admin` are 403; `/admin%2fx` and `/items/..%2fadmin/x` are redirected to `/admin/x`; `/admin%00/x` is 400; `/admin%3bx/y` and `/ADMIN/x` reach the service, whose own first element is then `admin;x` and `ADMIN`. A route made after the policy is covered by `targetSelectors`. A route with no backend is 500 and the policy over it is `Accepted` at its generation; a policy with no route has no status at all |
+| P7 | 120 of 200 posts sent at once; 144 of 200 sent over 12 seconds (R3). 429 carries `x-ratelimit-limit`, `-remaining` and `-reset`; gRPC ends with status 14, message `local_rate_limited`, on HTTP 200 |
+| others | `defaultAction` with no `rules` is admitted and is that action for everyone. A policy made invalid reads `Accepted: False`, reason `Invalid`, at its generation; its route answers 500, and 403 where the rest of the policy still closes it |
+
+P6 is proved with the sign-in host's routes (T025).
 
 ## Design finished
 

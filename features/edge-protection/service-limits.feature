@@ -12,7 +12,7 @@ Feature: A service's own request limits
 
   Scenario: a service that states a request limit is held to it in place of the default
     Given a member has applied a descriptor of "cart" that states a request limit of "10" requests a minute
-    When the client address "198.51.100.7" sends "12" requests to the hostname of "cart" within a minute
+    When the client address "198.51.100.7" sends "12" requests to the hostname of "cart" at once
     Then "10" of the requests are answered by "cart"
     And "2" of the requests are refused as over the limit
 
@@ -35,13 +35,13 @@ Feature: A service's own request limits
 
   Scenario: a path rule's request limit counts only the requests under its path
     Given a member has applied a descriptor of "cart" with a path rule for "/login" that states a request limit of "2" requests a minute
-    When the client address "198.51.100.7" sends "3" requests under "/login" and "3" requests under "/items" within a minute
+    When the client address "198.51.100.7" sends "3" requests under "/login" and "3" requests under "/items" at once
     Then the third request under "/login" is refused as over the limit
     And every other request is answered by "cart"
 
   Scenario: a path rule that names methods counts only requests with those methods
     Given a member has applied a descriptor of "cart" with a path rule for "/login" and the method "POST" that states a request limit of "2" requests a minute
-    When the client address "198.51.100.7" sends "3" requests with the method "POST" and "3" with the method "GET" under "/login" within a minute
+    When the client address "198.51.100.7" sends "3" requests with the method "POST" and "3" with the method "GET" under "/login" at once
     Then the third request with the method "POST" is refused as over the limit
     And every request with the method "GET" is answered by "cart"
 
@@ -61,36 +61,36 @@ Feature: A service's own request limits
 
   Scenario: the path rule with the longest path decides
     Given a member has applied a descriptor of "cart" with a path rule for "/shop" that states a request limit of "1" requests a minute and a path rule for "/shop/orders" that states a request limit of "3" requests a minute
-    When the client address "198.51.100.7" sends "3" requests under "/shop/orders" within a minute
+    When the client address "198.51.100.7" sends "3" requests under "/shop/orders" at once
     Then every request is answered by "cart"
 
   Scenario: a request counted by a path rule is not counted against the service's request limit
     Given a member has applied a descriptor of "cart" that states a request limit of "3" requests a minute and a path rule for "/login" that states a request limit of "3" requests a minute
-    When the client address "198.51.100.7" sends "3" requests under "/login" and "3" requests under "/items" within a minute
+    When the client address "198.51.100.7" sends "3" requests under "/login" and "3" requests under "/items" at once
     Then every request is answered by "cart"
 
   Scenario: a changed request limit holds within a minute and restarts no instance
     Given a member has applied a descriptor of "cart" that states a request limit of "10" requests a minute
     When a member applies a descriptor of "cart" that differs only in stating a request limit of "2" requests a minute
-    Then within "60" seconds the third request in a minute from the client address "198.51.100.7" to the hostname of "cart" is refused as over the limit
+    Then within "60" seconds the third request sent at once from the client address "198.51.100.7" to the hostname of "cart" is refused as over the limit
     And no instance of "cart" is restarted
 
   Scenario: a service's request limits hold at its custom hostnames
     Given "cart" holds the custom hostname "app.example.com" and it is serving
     And a member has applied a descriptor of "cart" that states a request limit of "2" requests a minute
-    When the client address "198.51.100.7" sends "3" requests to "app.example.com" within a minute
+    When the client address "198.51.100.7" sends "3" requests to "app.example.com" at once
     Then the third request is refused as over the limit
 
   Scenario: protection stated for a service that is not exposed holds once it is exposed
     Given a deployed service "orders" that is not exposed
     And a member has applied a descriptor of "orders" that states a request limit of "2" requests a minute
     When a member exposes "orders"
-    Then the third request in a minute from the client address "198.51.100.7" to the hostname of "orders" is refused as over the limit
+    Then the third request sent at once from the client address "198.51.100.7" to the hostname of "orders" is refused as over the limit
 
   Scenario: a service whose descriptor no longer states protection has the default again
     Given a member has applied a descriptor of "cart" that states a request limit of "10" requests a minute
     When a member applies a descriptor of "cart" that states no protection
-    Then within "60" seconds the sixth request in a minute from the client address "198.51.100.7" to the hostname of "cart" is refused as over the limit
+    Then within "60" seconds the sixth request sent at once from the client address "198.51.100.7" to the hostname of "cart" is refused as over the limit
 
   Scenario: an unexposed service leaves nothing of its protection at the gateway
     Given a member has applied a descriptor of "cart" with a path rule for "/login" that states a request limit of "2" requests a minute

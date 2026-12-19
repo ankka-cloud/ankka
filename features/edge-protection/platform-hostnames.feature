@@ -52,16 +52,16 @@ Feature: The platform's own hostnames answer the public only what the public nee
       | the issuer's administration | as what the issuer's pages load and a climbing element    |
 
   Scenario: an address is allowed "120" sign-in attempts a minute and refused beyond them
-    When the client address "198.51.100.7" makes "200" sign-in attempts within "12" seconds
+    When the client address "198.51.100.7" makes "200" sign-in attempts at once
     Then "120" of the sign-in attempts reach the installation's issuer
     And "80" of the sign-in attempts are refused as over the limit
 
   Scenario: the installation's own addresses are held to the sign-in limit as anyone is
-    When the client address "192.0.2.10" makes "200" sign-in attempts within "12" seconds
+    When the client address "192.0.2.10" makes "200" sign-in attempts at once
     Then "120" of the sign-in attempts reach the installation's issuer
 
   Scenario: the token route is limited for each address beside its limit for each client id
-    When the client address "198.51.100.7" asks the token route for "200" machine tokens within "12" seconds, each with a different client id
+    When the client address "198.51.100.7" asks the token route for "200" machine tokens at once, each with a different client id
     Then "120" of the requests reach the control plane
     And "80" of the requests are refused as over the limit
 
