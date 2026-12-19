@@ -205,6 +205,69 @@ class ScriptedDatabasesClusterSuite extends munit.FunSuite:
     assert(!admitted && told.contains("permission denied for database"), told)
   }
 
+  test(
+    "no service can hold open what every other's database is made from, or take every connection"
+  ) {
+    val cart   = held("shop_cart-at-bank-database-host")("ANKKA_DB_USER")
+    val secret = held("shop_cart-at-bank-database-host")("ANKKA_DB_PASSWORD")
+    for shut <- Vector("template1", "postgres") do
+      val (admitted, told) = servers.connect("bank-database-host", cart, secret, shut)
+      assert(!admitted && told.contains("permission denied for database"), s"$shut: $told")
+    assertEquals(
+      servers
+        .query(
+          "bank-database-host",
+          "postgres",
+          "select datconnlimit from pg_database where datname = 'shop_cart'"
+        )
+        .trim,
+      PostgresInCluster.Connections.toString
+    )
+  }
+
+  test("ending a login ends the sessions it has") {
+    database("bank-database-host", "bank_open"): Unit
+    val (_, open, secret) = login("bank-database-host", "bank_open")
+    val held              = java.util.concurrent.CompletableFuture.supplyAsync(() =>
+      PkiStack.exec(
+        k3s,
+        60.seconds,
+        "kubectl",
+        "-n",
+        PostgresInCluster.Namespace,
+        "exec",
+        servers.primaryOf("bank-database-host"),
+        "-c",
+        "postgres",
+        "--",
+        "env",
+        s"PGPASSWORD=$secret",
+        "psql",
+        "-h",
+        "127.0.0.1",
+        "-U",
+        open,
+        "-d",
+        "bank_open",
+        "-c",
+        "select pg_sleep(50)"
+      )
+    )
+    def sessions = servers
+      .query(
+        "bank-database-host",
+        "postgres",
+        s"select count(*) from pg_stat_activity where usename = '$open'"
+      )
+      .trim
+    val until = System.nanoTime() + 20.seconds.toNanos
+    while sessions == "0" && System.nanoTime() < until do Thread.sleep(200)
+    assertEquals(sessions, "1")
+    servers.end("bank-database-host", open)
+    assert(held.get(20, java.util.concurrent.TimeUnit.SECONDS).getExitCode != 0)
+    assertEquals(sessions, "0")
+  }
+
   test("a restore holds what was marked, and the logins it carried are refused there") {
     val (_, cart, secret) =
       (
@@ -226,7 +289,9 @@ class ScriptedDatabasesClusterSuite extends munit.FunSuite:
       servers.query("bank-database-host-r1", "bank_ledger", "select n from event_journal").trim,
       "7"
     )
-    assert(servers.connect("bank-database-host-r1", cart, secret, "shop_cart")._1, "as carried")
+    // Before a database is asked for there, which a failed check and a rehearsal never do.
+    val carried = servers.connect("bank-database-host-r1", cart, secret, "shop_cart")
+    assert(!carried._1 && carried._2.contains("not permitted to log in"), carried._2)
     assertEquals(database("bank-database-host-r1", "shop_cart").phase, CloudKinds.Recovered)
     val (admitted, told) = servers.connect("bank-database-host-r1", cart, secret, "shop_cart")
     assert(!admitted && told.contains("not permitted to log in"), told)

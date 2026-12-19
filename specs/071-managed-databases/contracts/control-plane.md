@@ -25,6 +25,10 @@ Refusals, each a `403` or `409` problem that says what and why, in this order:
 
 `rehearsalSchedule` keeps 041's rule (any member) and is refused on the shared host as a rehearsal is.
 
+A rehearsal of a managed project asked by a member who is not an owner is refused with `409` within 24
+hours of the last one asked by hand, with when the next may be asked: each makes a billed database host.
+An owner, the schedule and a project in the cluster are not limited.
+
 ## Restore, switch, rehearsal
 
 The routes of 041 are unchanged. On a managed project on the shared host, `POST …/restores`,

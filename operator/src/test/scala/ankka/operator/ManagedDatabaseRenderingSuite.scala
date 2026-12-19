@@ -27,6 +27,8 @@ import scala.jdk.CollectionConverters.*
  */
 class ManagedDatabaseRenderingSuite extends munit.FunSuite:
 
+  private def named(project: String, service: String) = ankka.crd.Databases.name(project, service)
+
   private val now   = Instant.parse("2026-12-19T12:00:00Z")
   private val cloud =
     CloudSettings("gcp", "acct", "london", Some("keys/ankka"), 2.minutes, 1.hour)
@@ -199,7 +201,7 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     assertEquals(names(actions), Vector("platform.database-host", "cart-database"))
     assertEquals(
       requested(actions).last.getSpec.parameters,
-      Map("host" -> "h-1", "name" -> "shop_cart")
+      Map("host" -> "h-1", "name" -> named("shop", "cart"))
     )
     val secrets = actions.collect { case Action.EnsureCredentials(s) => s }
     assertEquals(secrets.map(_.getMetadata.getName), Vector("cart-db"))
@@ -208,7 +210,7 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
       Map(
         "ANKKA_DB_HOST" -> "10.0.0.5",
         "ANKKA_DB_PORT" -> "5433",
-        "ANKKA_DB_NAME" -> "shop_cart",
+        "ANKKA_DB_NAME" -> named("shop", "cart"),
         // What makes a message's id the event's own, which a service in the cluster has from its host.
         "ANKKA_DB_LINE" -> "ankka-db"
       ),
@@ -230,7 +232,7 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
       asked.getSpec.parameters,
       Map(
         "host"       -> "h-1",
-        "database"   -> "shop_cart",
+        "database"   -> named("shop", "cart"),
         "access"     -> "own",
         "secretName" -> "cart-db-login"
       )
@@ -573,7 +575,7 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     )
     val seen   = pass(World(Map(making))).get
     val status =
-      LifecycleRules.databaseStatus(seen.plan, seen.line, "shop_cart", managed = true).get
+      LifecycleRules.databaseStatus(seen.plan, seen.line, named("shop", "cart"), managed = true).get
     assertEquals(status.phase, "Waiting")
     assertEquals(status.detail, Some("waiting for its database host: making the host"))
     assert(status.managed)

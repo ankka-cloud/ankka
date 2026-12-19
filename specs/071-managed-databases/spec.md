@@ -109,6 +109,16 @@ it. Any cloud but the one a provider exists for.
 - Q: Do the nine proposed glossary terms stand? → A: All accepted: database backend, managed,
   database host, shared database host, class, database host request, database request, database
   credential request, database credential; and purpose extended to database hosts.
+- Q: (attack review, 2026-12-19) The provider contract says too little of a Postgres that tenants
+  share. Is it tightened? → A: Yes, before anything implements it. What is already there under a name
+  is refused unless it is marked as the service's own; each database has a connection limit, no tenant
+  connects to `postgres` or `template1`, and Postgres is 15 or newer; ending a login ends its
+  sessions and issuing again does not postpone it; a restored or rehearsal host has every login it
+  carried ended before it is reported ready; a host's address never changes. Every database's name
+  ends in a digest of its project and service.
+- Q: (attack review, 2026-12-19) Any member may rehearse, and each rehearsal of a managed project is a
+  billed database host. Is that bounded? → A: A member who is not an owner may ask for one a day. An
+  owner and the project's schedule are not limited.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -507,7 +517,8 @@ request written by hand, to remove a project's host and see it refuse.
 **Rehearsal**
 
 - **FR-030**: Any member MUST be able to rehearse a restore of a project with a host of its own, and
-  to schedule rehearsals, as 041 FR-023 to FR-025 say. The host made for it MUST be removed when the
+  to schedule rehearsals, as 041 FR-023 to FR-025 say; a member who is not an owner MUST be refused a
+  second one asked by hand within 24 hours, since each is billed. The host made for it MUST be removed when the
   rehearsal ends, and by its time to live at the latest, by the cloud provider and by nothing else.
 
 **Local, testing and documentation**

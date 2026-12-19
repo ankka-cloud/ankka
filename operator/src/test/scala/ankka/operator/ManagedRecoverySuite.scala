@@ -28,6 +28,8 @@ import scala.jdk.CollectionConverters.*
  */
 class ManagedRecoverySuite extends munit.FunSuite:
 
+  private def named(project: String, service: String) = ankka.crd.Databases.name(project, service)
+
   private val now      = Instant.parse("2026-12-19T12:00:00Z")
   private val line     = "ankka-db-r202612191155"
   private val moment   = "2026-12-19T11:50:00Z"
@@ -117,7 +119,7 @@ class ManagedRecoverySuite extends munit.FunSuite:
     gzip.close()
     JobState.Succeeded(Base64.getEncoder.encodeToString(bytes.toByteArray))
 
-  private val read = report("bank_wallet|12|1|2|3|4|9|stripe,other")
+  private val read = report(s"${named("bank", "wallet")}|12|1|2|3|4|9|stripe,other")
 
   // ── A restore ─────────────────────────────────────────────────────────────
 
@@ -170,7 +172,7 @@ class ManagedRecoverySuite extends munit.FunSuite:
       asked.getSpec.parameters,
       Map(
         "host"       -> "h-2",
-        "database"   -> "bank_rewards,bank_wallet",
+        "database"   -> Vector("rewards", "wallet").map(named("bank", _)).mkString(","),
         "access"     -> "read",
         "secretName" -> "platform.verify-db-login-r202612191155",
         "expiresAt"  -> "2026-12-19T13:00:00Z"
@@ -205,7 +207,7 @@ class ManagedRecoverySuite extends munit.FunSuite:
     val env       = container.getEnv.asScala.map(e => e.getName -> e.getValue).toMap
     assertEquals(env("PGHOST"), "h-2.example")
     assertEquals(env("PGSSLMODE"), "verify-full")
-    assertEquals(env("DATABASES"), "bank_rewards bank_wallet")
+    assertEquals(env("DATABASES"), Vector("rewards", "wallet").map(named("bank", _)).mkString(" "))
     assertEquals(
       container.getEnvFrom.asScala.map(_.getSecretRef.getName).toVector,
       Vector("platform.verify-db-login-r202612191155")
@@ -236,7 +238,7 @@ class ManagedRecoverySuite extends munit.FunSuite:
     val asked = requested(pass.actions)
     assertEquals(
       asked("wallet-database-r202612191155").getSpec.parameters,
-      Map("host" -> "h-2", "name" -> "bank_wallet")
+      Map("host" -> "h-2", "name" -> named("bank", "wallet"))
     )
     assert(!asked.contains("rewards-database-r202612191155"))
     // Kept afterwards, when the Job is gone and nothing is read again.
@@ -379,7 +381,7 @@ class ManagedRecoverySuite extends munit.FunSuite:
     val pass  = onShared("shop", Map(shared, sharedMade))
     val asked = requested(pass.actions)(s"shop.database-verify-$line")
     assertEquals(asked.getSpec.parameters("host"), "h-s2")
-    assertEquals(asked.getSpec.parameters("database"), "shop_cart")
+    assertEquals(asked.getSpec.parameters("database"), named("shop", "cart"))
   }
 
   test("a project with a host of its own takes no part in a restore of the shared one") {

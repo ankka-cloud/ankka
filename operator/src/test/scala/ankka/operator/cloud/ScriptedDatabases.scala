@@ -47,8 +47,20 @@ trait ScriptedServers:
 
   def databases(id: String): Set[String]
 
-  /** The owner, who cannot log in, then the database it owns, which nobody else may connect to. */
-  def createDatabase(id: String, name: String): Unit
+  /** Whose a role says it is; `None` when there is no such role, `""` when it does not say. */
+  def ownedBy(id: String, name: String): Option[String]
+
+  /** What no service may open on a host, though Postgres opens it to everyone. */
+  def close(id: String): Unit
+
+  /**
+   * The owner, who cannot log in and says whose it is, then the database it owns, which nobody else
+   * may connect to and which may hold only so many connections of the host's.
+   */
+  def createDatabase(id: String, name: String, owner: String): Unit
+
+  /** Every login on a server, whatever it is a member of. */
+  def everyLogin(id: String): Vector[Login]
 
   /** The logins that are members of an owner. */
   def logins(id: String, owner: String): Vector[Login]
@@ -60,7 +72,7 @@ trait ScriptedServers:
   def createReader(id: String, login: String, password: String, databases: Vector[String]): Unit
   def note(id: String, login: String, note: String): Unit
 
-  /** The login logs in no more; it is not removed. */
+  /** The login logs in no more and its sessions are over; it is not removed. */
   def end(id: String, login: String): Unit
 
 object ScriptedServers:
@@ -71,7 +83,8 @@ object ScriptedServers:
         var instances: Int,
         databases: mutable.Set[String] = mutable.Set.empty,
         logins: mutable.LinkedHashMap[String, (String, Boolean, String)] =
-          mutable.LinkedHashMap.empty
+          mutable.LinkedHashMap.empty,
+        owners: mutable.Map[String, String] = mutable.Map.empty
     )
     private val servers = mutable.Map.empty[String, Server]
     private val marks   = mutable.Map.empty[String, Vector[(Instant, Server)]]
@@ -83,8 +96,9 @@ object ScriptedServers:
     def make(id: String, instances: Int, sync: Boolean, from: Option[(String, Instant)]): Unit =
       val held = from.flatMap((s, at) => marks.getOrElse(s, Vector.empty).findLast(_._1 == at))
       servers(id) = held match
-        case Some((_, was)) => Server(instances, was.databases.clone(), was.logins.clone())
-        case None           => Server(instances)
+        case Some((_, was)) =>
+          Server(instances, was.databases.clone(), was.logins.clone(), was.owners.clone())
+        case None => Server(instances)
     def resize(id: String, instances: Int, sync: Boolean): Unit =
       servers(id).instances = instances
     def state(id: String): ServerState        = ServerState.Up(servers(id).instances)
@@ -94,11 +108,25 @@ object ScriptedServers:
     def mark(id: String, at: Instant): Unit   =
       val now = servers(id)
       marks(id) = marks.getOrElse(id, Vector.empty) :+
-        (at -> Server(now.instances, now.databases.clone(), now.logins.clone()))
+        (at -> Server(
+          now.instances,
+          now.databases.clone(),
+          now.logins.clone(),
+          now.owners.clone()
+        ))
     def markBefore(id: String, moment: Instant): Option[Instant] =
       marks.getOrElse(id, Vector.empty).map(_._1).filterNot(_.isAfter(moment)).lastOption
-    def databases(id: String): Set[String]               = servers(id).databases.toSet
-    def createDatabase(id: String, name: String): Unit   = servers(id).databases += name: Unit
+    def databases(id: String): Set[String]                = servers(id).databases.toSet
+    def ownedBy(id: String, name: String): Option[String] = servers(id).owners.get(name)
+    def close(id: String): Unit                           = ()
+
+    /** A role that was there before anyone asked: the cloud's, or the provider's own. */
+    def foreign(id: String, name: String): Unit = servers(id).owners(name) = ""
+    def createDatabase(id: String, name: String, owner: String): Unit =
+      servers(id).owners(name) = owner
+      servers(id).databases += name: Unit
+    def everyLogin(id: String): Vector[Login] =
+      servers(id).logins.toVector.map { case (name, (_, live, note)) => Login(name, live, note) }
     def logins(id: String, owner: String): Vector[Login] =
       servers(id).logins.toVector.collect { case (name, (`owner`, live, note)) =>
         Login(name, live, note)
@@ -296,6 +324,11 @@ final class ScriptedDatabases(
           outputs = previous.fold(Map.empty[String, String])(_.outputs)
         )
       case ServerState.Up(ready) =>
+        // Before anyone is told where it is, not when a database is first asked for on it: a restore
+        // that fails its check, and every rehearsal, is never asked for one.
+        if !previous.exists(s => Set(CloudKinds.Ready, CloudKinds.Recovered)(s.phase)) then
+          servers.close(id)
+          endCarried(id, made, servers.everyLogin(id))
         val (instances, sync) = asked(p)
         val (address, port)   = servers.address(id)
         val recovered         = previous.fold(made.madeAt.isBefore(now))(_.recovered)
@@ -351,18 +384,19 @@ final class ScriptedDatabases(
     cloud.hosts.get(id) match
       case None       => base.copy(phase = CloudKinds.Failed, detail = Some(unknownHost(id)))
       case Some(made) =>
+        // What is already there under the name is this service's only if it says so: a role of the
+        // cloud's or the provider's own is never adopted, whatever a project calls itself.
+        val mine   = s"${spec.subject.project}/${spec.subject.service}"
+        val holder = servers.ownedBy(id, name)
+        if holder.exists(_ != mine) then
+          return base.copy(
+            phase = CloudKinds.Failed,
+            detail = Some(s"'$name' is already on the host and is not this service's")
+          )
         val before = servers.databases(id).contains(name)
-        if !before then servers.createDatabase(id, name)
-        // A copy holds the logins of the moment it is of. Told apart by the host they were made on,
-        // which is on each: one made here since is a service's now.
-        if made.purpose == "restore" || made.purpose == "rehearsal" then
-          servers
-            .logins(id, name)
-            .filter(l => l.live && !l.note.startsWith(s"$id "))
-            .foreach { l =>
-              servers.end(id, l.name)
-              endings += Ended(l.name, 0L, clock(), "carried")
-            }
+        if !before then servers.createDatabase(id, name, mine)
+        // Again, and of this service's alone: the others' checks may still be reading the copy.
+        endCarried(id, made, servers.logins(id, name))
         val recovered = previous.map(_.recovered).getOrElse(before)
         base.copy(
           phase = if recovered then CloudKinds.Recovered else CloudKinds.Ready,
@@ -370,6 +404,17 @@ final class ScriptedDatabases(
           outputs = Map(Keys.Database -> name, Keys.Owner -> name)
         )
   }
+
+  /**
+   * A copy holds the logins of the moment it is of, the ended ones live again. Told apart by the
+   * host they were made on, which is on each: one made here since is a service's now.
+   */
+  private def endCarried(id: String, made: cloud.Host, of: Vector[Login]): Unit =
+    if made.purpose == "restore" || made.purpose == "rehearsal" then
+      of.filter(l => l.live && !l.note.startsWith(s"$id ")).foreach { l =>
+        servers.end(id, l.name)
+        endings += Ended(l.name, 0L, clock(), "carried")
+      }
 
   // ── a login ───────────────────────────────────────────────────────────────
 
@@ -438,15 +483,42 @@ final class ScriptedDatabases(
             SecretWrites.Outcome.Created
       if written then
         reached(Step.Written)
-        before.foreach(l => servers.note(id, l.name, s"$id made"))
+        before.filter(_.live).foreach(l => replaced(id, l, wanted, previous))
         servers.note(id, login, s"$id written $wanted")
       else
         // Which of them the Secret holds, nothing here can say: so none is ended but this one.
-        before.filter(_.live).foreach(l => servers.note(id, l.name, s"$id made"))
+        before
+          .filter(l => l.live && !l.note.startsWith(s"$id until "))
+          .foreach(l => servers.note(id, l.name, s"$id made"))
         servers.end(id, login)
         endings += Ended(secretName, wanted, clock(), "conflict")
       reached(Step.Marked)
       ready(base, secretName, wanted, clock())
+
+  /**
+   * What a login not in the Secret says of itself: which generation replaced it, and once that
+   * one's report is known, when it ends. Written before another report takes the place of that one,
+   * so issuing again puts nothing off. One whose replacement was never reported is not timed: its
+   * instances have not been told of another.
+   */
+  private def replaced(
+      id: String,
+      login: Login,
+      wanted: Long,
+      previous: Option[CloudResourceStatus]
+  ): Unit =
+    val by       = login.note.stripPrefix(s"$id replaced ").toLongOption
+    val reported = previous.flatMap(_.credentialGeneration).getOrElse(0L)
+    if !login.note.startsWith(s"$id until ") then
+      servers.note(
+        id,
+        login.name,
+        by.filter(_ <= reported)
+          .flatMap(_ => instant(previous.flatMap(_.credentialReportedAt)))
+          .fold(s"$id replaced ${by.getOrElse(wanted)}")(at =>
+            s"$id until ${at.plusMillis(grace.toMillis)}"
+          )
+      )
   // model:end credential.provider
 
   /**
@@ -474,6 +546,13 @@ final class ScriptedDatabases(
       status: CloudResourceStatus,
       now: Instant
   ): Unit =
+    // Its own time first, with whatever has been asked and reported since.
+    for
+      l  <- servers.logins(id, owner) if l.live && l.note.startsWith(s"$id until ")
+      at <- instant(Some(l.note.stripPrefix(s"$id until "))) if !now.isBefore(at)
+    do
+      servers.end(id, l.name)
+      endings += Ended(secretName, 0L, now, "rotated")
     val reported = status.credentialGeneration
     val passed   =
       instant(status.credentialReportedAt).exists(at =>

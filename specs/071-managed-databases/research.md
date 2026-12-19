@@ -97,7 +97,7 @@ plane is where 041 already checks owner against member for a restore.
 | a rehearsal's host's request | `<project>.database-host-x<yyyymmddhhmm>` |
 | a service's database request on a host | `<service>-database`, and `<service>-database-r<…>` on a restore |
 | a service's credential request on a host | `<service>-database-credential`, and `-r<…>` on a restore |
-| the database and its owning role | `Databases.name(project, service)`: `<project>_<service>` with `-` as `_`, cut to 55 characters and ending in `__` and 26 characters (130 bits) of a digest of the two when longer or when cutting could collide (seven at first, as `Buckets.derived` has; see *Found during implementation*) |
+| the database and its owning role | `Databases.name(project, service)`: the first 27 characters of `<project>_<service>` with `-` as `_`, then `__` and 26 characters (130 bits) of a digest of the two, always (seven at first, and only where two could collide; see *Found during implementation*) |
 | where the service reads the non-secret half | Secret `<service>-db`, as today, written by the operator: `ANKKA_DB_HOST`, `ANKKA_DB_PORT`, `ANKKA_DB_NAME` |
 | where the service reads the secret half | Secret `<service>-db-login` (and `<service>-db-login-r<…>`), written by the provider: `ANKKA_DB_USER`, `ANKKA_DB_PASSWORD` |
 | the host's authority | ConfigMap `ankka-db-authority-<host line>` in the project's namespace, written by the operator from the fulfilment |
@@ -449,8 +449,8 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   Found by `restoring.feature`'s last scenario on k3s, and by nothing offline.
 - **A database's name is a boundary, so its digest is long (the review).** Seven hexadecimal characters
   are found again in under a minute, and both names are a member's to choose: the second project would have
-  been given the first one's database on the shared host. It is 130 bits, joined by `__`, which no name
-  without a digest holds, so a service named as a digest is no other's either.
+  been given the first one's database on the shared host. It is 130 bits, and always
+  there, so no pair of names spells a role of the cloud's or the provider's either (the attack review).
 - **Taking the cloud provider away moves nothing (the review).** What a project is on is read whether or
   not a provider is named; a managed one is held, saying so, and reported as it was.
 - **A host in use is a host (the review).** A restore that services are on is asked the project's, or the
@@ -460,6 +460,12 @@ Found while building, 2026-12-19 on, each beside what it bears on.
 - **One project's failed check does not stop the shared host's switch (the review).** The restore is
   `Verified` when some project's is; the failed ones are named in `notSwitched` and stay. A project whose
   status cannot be read stops both, since it can be neither moved nor reported.
+- **Issuing again put off the end of the login before it (the attack review).** The scripted provider
+  timed every replaced login by the newest report, so two in a row kept a leaked one alive. When a
+  generation is written over one that was reported, each login that one replaced says when it ends,
+  which no later report moves. The model has both shortcuts as instances that fail: `aReissuePutsItOff`,
+  and `timedByTheLastReport`, which times the login just replaced too and cuts off instances that were
+  never told of another.
 
 ## Declined remediations
 

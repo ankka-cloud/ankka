@@ -728,6 +728,46 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     assert(fx.admits("shop_reports_g2"))
   }
 
+  test("a login issued again inside the grace does not put off the end of the one before it") {
+    // Two in a row is what a member does who knows one has leaked.
+    val fx = Databases()
+    fx.made()
+    val first = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+    fx.now = start.plusSeconds(60)
+    val second = fx.fulfil("reports-database-credential", fx.loginRequest(2), 2L, Some(first))
+    fx.now = start.plusSeconds(70)
+    val third = fx.fulfil("reports-database-credential", fx.loginRequest(3), 3L, Some(second))
+    fx.restart()
+    fx.now = start.plusSeconds(79)
+    fx.f.tend(fx.loginRequest(3), third)
+    assert(fx.admits("shop_reports_g1"), "the grace of the report that replaced it has not passed")
+    fx.now = start.plusSeconds(80)
+    fx.f.tend(fx.loginRequest(3), third)
+    assert(!fx.admits("shop_reports_g1"), "it has, whatever was reported since")
+    assert(fx.admits("shop_reports_g2"), "and the second has its own")
+    fx.now = start.plusSeconds(90)
+    fx.f.tend(fx.loginRequest(3), third)
+    assert(!fx.admits("shop_reports_g2"))
+    assert(fx.admits("shop_reports_g3"))
+  }
+
+  test("a role that is already there is refused unless it is this service's, and never adopted") {
+    val fx = Databases()
+    fx.made()
+    fx.servers.foreign("shop-database-host", "cloud_admin")
+    def ask(name: String, project: String) = fx.fulfil(
+      s"$name-database",
+      spec(CloudKinds.Database, "host" -> "shop-database-host", "name" -> name)
+        .copy(subject = CloudSubject(project, "reports"))
+    )
+    val foreign = ask("cloud_admin", "shop")
+    assertEquals(foreign.phase, "Failed")
+    assert(foreign.detail.exists(_.contains("is not this service's")), foreign.toString)
+    assert(!fx.servers.databases("shop-database-host").contains("cloud_admin"))
+    assertEquals(ask("shop_reports", "shop").phase, "Recovered", "its own is")
+    assertEquals(ask("shop_reports", "games").phase, "Failed", "another project's is not")
+  }
+
   test("a provider that stopped before it reported leaves a login that works in the Secret") {
     // models/cloud/database-credential.qnt, `namedByGeneration`: making the same login again
     // changes the password of the one the Secret holds.
@@ -782,7 +822,7 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     fx.made()
     fx.fulfil("reports-database-credential", fx.loginRequest(1)): Unit
     fx.servers.mark("shop-database-host", start.plusSeconds(10))
-    fx.servers.createDatabase("shop-database-host", "shop_later")
+    fx.servers.createDatabase("shop-database-host", "shop_later", "shop/later")
     fx.now = start.plusSeconds(60)
     val restore =
       fx.hostRequest(
@@ -794,7 +834,10 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     assertEquals(made.phase, "Ready")
     assertEquals(made.outputs("reachedMoment"), start.plusSeconds(10).toString)
     assertEquals(fx.servers.databases("shop-database-host-r1"), Set("shop_reports"))
-    assert(fx.admits("shop_reports_g1", "shop-database-host-r1"), "as the copy carried it")
+    assert(
+      !fx.admits("shop_reports_g1", "shop-database-host-r1"),
+      "ended before the host is said to be ready: a failed check and a rehearsal ask for no database"
+    )
     val db = fx.fulfil("reports-database-r1", fx.databaseRequest("shop-database-host-r1"))
     assertEquals(db.phase, "Recovered")
     assert(!fx.admits("shop_reports_g1", "shop-database-host-r1"))

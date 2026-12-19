@@ -16,16 +16,19 @@
 // Bounds: three generations, six logins, two instances.
 //
 // mirrors: credential.decide in operator/src/main/scala/ankka/operator/ManagedDatabases.scala a6f90509d109
-// mirrors: credential.provider in operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala 14e3c835d438
-// mirrors: credential.sweep in operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala f2f51f6c6a76
+// mirrors: credential.provider in operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala ad2a5c402a50
+// mirrors: credential.sweep in operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala be410ea583b0
 //
 // check: asBuilt holds neverStartsEnded
 // check: asBuilt holds replacedIsEnded
 // check: asBuilt holds oneLoginPerGeneration
 // check: asBuilt holds onlyRehearsalsRemoved
 // check: asBuilt holds worksThroughTheGrace
+// check: asBuilt holds notPutOff
 // check: namedByGeneration violates neverStartsEnded
 // check: endedAtTheWrite violates worksThroughTheGrace
+// check: aReissuePutsItOff violates notPutOff
+// check: timedByTheLastReport violates worksThroughTheGrace
 // check: removesWhatIsAsked violates onlyRehearsalsRemoved
 module credential {
   // A login's name is its generation's alone, so making it again after a restart is making it anew:
@@ -35,13 +38,22 @@ module credential {
   const ENDS_AT_WRITE: bool
   // A provider that removes whatever host a request asks it to.
   const REMOVES_ANY: bool
+  // A login replaced is timed by the newest report alone, so issuing again before its grace has passed
+  // begins the wait afresh: a leaked login is kept alive by the very command that should end it.
+  const PUTS_OFF: bool
+  // Every login not in the Secret is timed by the report that stands when the next is written, the
+  // one just replaced included, whose instances have not been told of another yet.
+  const TIMES_ALL: bool
 
   pure val Generations = 3
   pure val Logins = 6
   pure val Instances = Set(1, 2)
 
   // `marked`: the provider wrote on the login, in the database, that the Secret holds it.
-  type Login = { id: int, gen: int, live: bool, marked: bool }
+  // `by`: the generation that replaced it, written beside it when that one was marked; 0 is none.
+  // `timer`: once the report of the generation that replaced it is known and another is to be
+  // reported over it, when it ends is written on the login: no later report moves it.
+  type Login = { id: int, gen: int, live: bool, marked: bool, by: int, timer: str }
 
   // What the operator asks, on the request.
   var asked: int
@@ -102,7 +114,7 @@ module credential {
       // One made under the same name has its password changed, so the one before it is no login.
       logins' = logins
         .map(l => if (NAMED_BY_GENERATION and l.gen == asked) { ...l, live: false } else l)
-        .union(Set({ id: id, gen: asked, live: true, marked: false })),
+        .union(Set({ id: id, gen: asked, live: true, marked: false, by: 0, timer: "No" })),
       place' = { step: "Made", login: id, gen: asked },
     },
     secret' = secret, replaced' = replaced, asked' = asked,
@@ -129,10 +141,22 @@ module credential {
     keepService, keepHosts,
   }
 
-  /// The login written is marked as the one in the Secret, and no other is.
+  /// The login written is marked as the one in the Secret, and no other is. Each other says which
+  /// generation replaced it, and one whose replacement was reported already says when it ends.
   action mark = all {
     place.step == "Written",
-    logins' = logins.map(l => { ...l, marked: l.id == place.login }),
+    logins' = logins.map(l =>
+      if (l.id == place.login) { ...l, marked: true }
+      else {
+        val timed = or { l.by > 0 and l.by <= reported, TIMES_ALL and reported > 0 }
+        {
+          ...l,
+          marked: false,
+          by: if (l.by == 0) place.gen else l.by,
+          timer: if (timed and l.timer == "No" and not(PUTS_OFF))
+            (if (gracePassed) "Passed" else "Running") else l.timer,
+        }
+      }),
     place' = { ...place, step: "Marked" },
     secret' = secret, replaced' = replaced, asked' = asked,
     keepReport, keepService, keepHosts,
@@ -178,6 +202,23 @@ module credential {
     keepService, keepHosts,
   }
 
+  /// The time written on a login passes, whatever has been reported since.
+  action timePassed = all {
+    logins.exists(l => l.timer == "Running"),
+    logins' = logins.map(l => if (l.timer == "Running") { ...l, timer: "Passed" } else l),
+    place' = place, secret' = secret, replaced' = replaced, asked' = asked,
+    keepReport, keepService, keepHosts,
+  }
+
+  /// A login whose own time has passed is ended, with another report's grace running or not.
+  action endTimed = all {
+    place.step == "Idle",
+    logins.exists(l => l.live and l.timer == "Passed"),
+    logins' = logins.map(l => if (l.timer == "Passed") { ...l, live: false } else l),
+    place' = place, secret' = secret, replaced' = replaced, asked' = asked,
+    keepReport, keepService, keepHosts,
+  }
+
   /// The operator's pass: the pod template carries the generation in place, however late.
   action roll = all {
     reported > rolled,
@@ -206,7 +247,7 @@ module credential {
   }
 
   action step = any {
-    ask, make, write, mark, report, restart, time, sweep, roll, start, removal
+    ask, make, write, mark, report, restart, time, sweep, timePassed, endTimed, roll, start, removal
   }
 
   /// No instance starts with a login that has been ended.
@@ -219,6 +260,11 @@ module credential {
   /// Held by features/databases-managed/credential.feature, "issued again".
   val worksThroughTheGrace =
     (reported > 0 and not(gracePassed) and replaced != 0) implies isLive(replaced)
+  /// Before another generation is reported, every login whose replacement was reported already has its
+  /// own time to end, which the new report does not move.
+  /// Held by ScriptedCloudProviderSuite, "issued again inside the grace".
+  val notPutOff = (place.step == "Marked") implies logins.forall(l =>
+    (l.live and l.by > 0 and l.by <= reported) implies l.timer != "No")
   /// Two reports of one generation name one login.
   /// Held by ScriptedCloudProviderSuite, "a provider that stopped before it reported".
   val oneLoginPerGeneration = reports.forall(a => reports.forall(b => a.gen == b.gen implies a.login == b.login))
@@ -228,17 +274,25 @@ module credential {
 }
 
 module asBuilt {
-  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = false, REMOVES_ANY = false).*
+  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = false, REMOVES_ANY = false, PUTS_OFF = false, TIMES_ALL = false).*
 }
 
 module namedByGeneration {
-  import credential(NAMED_BY_GENERATION = true, ENDS_AT_WRITE = false, REMOVES_ANY = false).*
+  import credential(NAMED_BY_GENERATION = true, ENDS_AT_WRITE = false, REMOVES_ANY = false, PUTS_OFF = false, TIMES_ALL = false).*
 }
 
 module endedAtTheWrite {
-  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = true, REMOVES_ANY = false).*
+  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = true, REMOVES_ANY = false, PUTS_OFF = false, TIMES_ALL = false).*
 }
 
 module removesWhatIsAsked {
-  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = false, REMOVES_ANY = true).*
+  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = false, REMOVES_ANY = true, PUTS_OFF = false, TIMES_ALL = false).*
+}
+
+module aReissuePutsItOff {
+  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = false, REMOVES_ANY = false, PUTS_OFF = true, TIMES_ALL = false).*
+}
+
+module timedByTheLastReport {
+  import credential(NAMED_BY_GENERATION = false, ENDS_AT_WRITE = false, REMOVES_ANY = false, PUTS_OFF = false, TIMES_ALL = true).*
 }

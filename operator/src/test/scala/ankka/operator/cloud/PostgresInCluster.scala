@@ -223,19 +223,55 @@ final class PostgresInCluster(k3s: K3sContainer, admin: KubernetesClient) extend
   def databases(id: String): Set[String] =
     lines(sql(servers(id).primary, "postgres", "select datname from pg_database")).toSet
 
-  def createDatabase(id: String, name: String): Unit =
+  def ownedBy(id: String, name: String): Option[String] =
+    lines(
+      sql(
+        servers(id).primary,
+        "postgres",
+        "select 'is ' || coalesce(shobj_description(oid, 'pg_authid'), '') from pg_roles " +
+          s"where rolname = '$name'"
+      )
+    ).headOption.map(_.stripPrefix("is").trim)
+
+  def close(id: String): Unit =
+    // A session held open in the template stops every other service's database from being made.
+    sql(
+      servers(id).primary,
+      "postgres",
+      "REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC"
+    ): Unit
+
+  def createDatabase(id: String, name: String, owner: String): Unit =
     val pod = servers(id).primary
+    // Made and marked in one statement, so a role with no mark is never one left half made.
     sql(
       pod,
       "postgres",
       s"""DO $$$$ BEGIN
          |  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$name') THEN
          |    CREATE ROLE "$name" NOLOGIN;
+         |    COMMENT ON ROLE "$name" IS '$owner';
          |  END IF;
          |END $$$$""".stripMargin
     ): Unit
-    sql(pod, "postgres", s"""CREATE DATABASE "$name" OWNER "$name""""): Unit
+    sql(
+      pod,
+      "postgres",
+      s"""CREATE DATABASE "$name" OWNER "$name" TEMPLATE template0 CONNECTION LIMIT $Connections"""
+    ): Unit
     sql(pod, "postgres", s"""REVOKE CONNECT ON DATABASE "$name" FROM PUBLIC"""): Unit
+
+  def everyLogin(id: String): Vector[Login] =
+    lines(
+      sql(
+        servers(id).primary,
+        "postgres",
+        "select rolname, rolcanlogin, coalesce(shobj_description(oid, 'pg_authid'), '') " +
+          "from pg_roles where rolcanlogin and not rolsuper order by oid"
+      )
+    ).map(_.split("\\|", -1)).collect { case Array(name, live, note) =>
+      Login(name, live == "t", note)
+    }
 
   def logins(id: String, owner: String): Vector[Login] =
     lines(
@@ -276,6 +312,7 @@ final class PostgresInCluster(k3s: K3sContainer, admin: KubernetesClient) extend
          |ALTER ROLE "$login" LOGIN PASSWORD '$password';
          |ALTER ROLE "$login" SET default_transaction_read_only = on;""".stripMargin
     ): Unit
+    sql(pod, "postgres", s"""GRANT CONNECT ON DATABASE postgres TO "$login""""): Unit
     // A service newer than the moment has no database in the copy: there is nothing to read there.
     val held = databases(id)
     dbs
@@ -286,7 +323,14 @@ final class PostgresInCluster(k3s: K3sContainer, admin: KubernetesClient) extend
     sql(servers(id).primary, "postgres", s"""COMMENT ON ROLE "$login" IS '$note'"""): Unit
 
   def end(id: String, login: String): Unit =
-    sql(servers(id).primary, "postgres", s"""ALTER ROLE "$login" NOLOGIN"""): Unit
+    val pod = servers(id).primary
+    sql(pod, "postgres", s"""ALTER ROLE "$login" NOLOGIN"""): Unit
+    // It stops the next session and not the ones there are.
+    sql(
+      pod,
+      "postgres",
+      s"select count(pg_terminate_backend(pid)) from pg_stat_activity where usename = '$login'"
+    ): Unit
 
   // ── the cluster ───────────────────────────────────────────────────────────
 
@@ -466,6 +510,9 @@ final class PostgresInCluster(k3s: K3sContainer, admin: KubernetesClient) extend
 object PostgresInCluster:
   val Namespace: String = "scripted-cloud"
   val Image: String     = "postgres:17-alpine"
+
+  /** What one service may hold open of the 300 a server has. */
+  val Connections: Int = 60
 
   /** The pretend cloud's own administrator, on a throwaway cluster. */
   private val AdminPassword: String = "scripted"
