@@ -364,7 +364,10 @@ class EdgeProtectionClusterFeatures
       .toVector
       .filter(_.getMetadata.getDeletionTimestamp == null)
 
-  /** Each request the process printed, as `GET /path`, the platform's own probes left out. */
+  /**
+   * Each request the process printed, from its own container beside the proxy's, as `GET /path`,
+   * the platform's own probes left out.
+   */
   private def printed(name: String): Vector[String] =
     podOf(name).flatMap { pod =>
       kubectl(
@@ -373,7 +376,7 @@ class EdgeProtectionClusterFeatures
         "logs",
         pod.getMetadata.getName,
         "-c",
-        "process",
+        s"$name-app",
         "--tail=-1"
       ).linesIterator
         .filter(_.startsWith("request "))
@@ -632,7 +635,7 @@ class EdgeProtectionClusterFeatures
       "exec",
       pod,
       "-c",
-      "process",
+      s"$caller-app",
       "--",
       "sh",
       "-c",
