@@ -1325,6 +1325,50 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       Files.delete(probe)
   }
 
+  // ── The database backend (feature 071) ────────────────────────────────────
+
+  private val DatabaseVariables = Vector(
+    ("databaseBackend", "ANKKA_DATABASE_BACKEND", "cluster"),
+    ("databaseClass", "ANKKA_DATABASE_CLASS", ""),
+    ("databaseSharedReplicas", "ANKKA_DATABASE_SHARED_REPLICAS", "0"),
+    ("databaseSharedSynchronous", "ANKKA_DATABASE_SHARED_SYNCHRONOUS", "false"),
+    ("databaseOwnHosts", "ANKKA_DATABASE_OWN_HOSTS", "allowed")
+  )
+
+  test("both overlays give the operator and the control plane all five database settings") {
+    for (render, name) <- Vector(remote -> "cloud", local -> "local") do
+      for process <- Vector("ankka-operator", "ankka-controlplane") do
+        val env = containerEnv(render, process)
+        for (_, variable, shipped) <- DatabaseVariables do
+          assertEquals(env.get(variable), Some(shipped), s"$name: $process: $variable")
+  }
+
+  test("a database setting written once in ankka-platform reaches both processes") {
+    // As for the cloud settings: the shipped values equal the components' literals, so only a
+    // render with other values proves each replacement.
+    val probe =
+      repoRoot.resolve(s"kustomization/overlays/.database-probe-${ProcessHandle.current.pid}")
+    val source = repoRoot.resolve("kustomization/overlays/local")
+    Files.createDirectories(probe)
+    try
+      Files.list(source).iterator.asScala.foreach(f => Files.copy(f, probe.resolve(f.getFileName)))
+      val configMap = probe.resolve("platform-configmap.yaml")
+      val rewritten = Files.readString(configMap).linesIterator.map { line =>
+        DatabaseVariables
+          .collectFirst { case (k, _, _) if line.startsWith(s"  $k:") => s"  $k: \"probe-$k\"" }
+          .getOrElse(line)
+      }
+      Files.writeString(configMap, rewritten.mkString("\n") + "\n")
+      val rendered = Process(Seq("kubectl", "kustomize", probe.toString)).!!
+      for process <- Vector("ankka-operator", "ankka-controlplane") do
+        val env = containerEnv(rendered, process)
+        for (key, variable, _) <- DatabaseVariables do
+          assertEquals(env(variable), s"probe-$key", s"$process: $variable")
+    finally
+      Files.list(probe).iterator.asScala.foreach(Files.delete)
+      Files.delete(probe)
+  }
+
   test("the cloud provider's grant has no delete and cannot read a Secret") {
     for (render, name) <- Vector(remote -> "cloud", local -> "local") do
       val role = documentsOfKind(render, "ClusterRole")

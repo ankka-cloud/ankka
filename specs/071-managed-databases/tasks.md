@@ -40,7 +40,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T003 [P] Create `CRD/Databases.scala`: `name(project, service)` and every request, Secret and ConfigMap name of R5, per line; `CRDT/DatabasesSuite.scala` with cases for 63-byte safety, `-` to `_`, two projects' services of one name differing, and a digest suffix when cut
 - [X] T004 [P] In `CRD/AnkkaProject.scala` add `host`, `hostClass` to `ProjectDatabaseSpec` and `backend`, `host`, `replicasAsked` to `ProjectDatabaseStatus` (every `Option[Long]`/`Option[Int]` with `contentAs`); in `CRD/AnkkaService.scala` add `databaseCredentialGeneration` and `DatabaseStatus.managed`; the schemas in `KUST/components/crd/ankkaproject.yaml` and `ankkaservice.yaml`; codec round-trip cases
 - [X] T005 [P] Reserve the Secret name forms `<x>-db-login` and `<x>-db-login-r<digits>` in the platform's reserved names (`ProjectSecrets`) with cases in `ReservedSecretNamesSuite` that a `secretKeyRef` to either is refused
-- [ ] T006 Add the five ConfigMap keys of R2 to `KUST/overlays/{local,cloud}/platform-configmap.yaml` with their shipped values, and the env that copies each to the operator and the control plane in `KUST/components/operator/operator.yaml` and `KUST/components/controlplane/deployment.yaml`; a case in `CPT/RemoteOverlaySuite.scala` that both processes are given all five
+- [X] T006 Add the five ConfigMap keys of R2 to `KUST/overlays/{local,cloud}/platform-configmap.yaml` with their shipped values, and the env that copies each to the operator and the control plane in `KUST/components/operator/operator.yaml` and `KUST/components/controlplane/deployment.yaml`; a case in `CPT/RemoteOverlaySuite.scala` that both processes are given all five
 
 ---
 

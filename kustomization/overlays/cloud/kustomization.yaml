@@ -759,3 +759,80 @@ replacements:
           name: ankka-cloud
         fieldPaths:
           - data.ANKKA_CLOUD_ROTATION_GRACE
+  # Where project databases are made (feature 071): the operator and the control plane read the same
+  # five.
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.databaseBackend
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_DATABASE_BACKEND].value
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DATABASE_BACKEND].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.databaseClass
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_DATABASE_CLASS].value
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DATABASE_CLASS].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.databaseSharedReplicas
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_DATABASE_SHARED_REPLICAS].value
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DATABASE_SHARED_REPLICAS].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.databaseSharedSynchronous
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_DATABASE_SHARED_SYNCHRONOUS].value
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DATABASE_SHARED_SYNCHRONOUS].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.databaseOwnHosts
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_DATABASE_OWN_HOSTS].value
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DATABASE_OWN_HOSTS].value
