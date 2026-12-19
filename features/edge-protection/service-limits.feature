@@ -27,6 +27,7 @@ Feature: A service's own request limits
       | 51       | minute |
       | 1        | second |
       | 3001     | hour   |
+      | 51       | hour   |
 
   Scenario: a path rule's request limit above the limit ceiling is refused when applied
     When a member applies a descriptor of "cart" with a path rule for "/login" that states a request limit of "51" requests a minute

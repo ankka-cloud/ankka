@@ -36,8 +36,8 @@ Public. This is what `docs/reference/service-descriptor.md` documents and what
 - The longest matching path decides which rule's limit counts a request; a rule that names the
   request's method is preferred to one for every method. A request a rule's limit counts is not
   counted by the service's limit.
-- Every limit is at most the installation's ceiling (`ankka installation` shows it), compared as a
-  rate. Above it, `apply` is refused with the ceiling in the message.
+- Every limit is at most the installation's ceiling (`ankka installation` shows it), as a rate and as
+  the number of requests it lets an address send at once. Above it, `apply` is refused with the ceiling in the message.
 - A limit is the most an address may send at once, given back evenly over `per`: at 300 a minute, 300
   at once and then five a second. In any one period an address is answered at most twice the limit.
 - A request over a limit is answered `429` with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and

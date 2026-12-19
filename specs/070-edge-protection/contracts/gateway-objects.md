@@ -79,9 +79,9 @@ spec:
     defaultAction: Allow
     rules:
       - { name: denied-0, action: Deny, principal: { clientCIDRs: [198.51.100.0/24] } }
-      - { name: admit-0,  action: Allow, operation: { path: { type: PathPrefix, value: /admin } },
+      - { name: admit-<id>, action: Allow, operation: { path: { type: PathPrefix, value: /admin } },
           principal: { clientCIDRs: [203.0.113.0/24] } }
-      - { name: close-0,  action: Deny,  operation: { path: { type: PathPrefix, value: /admin } },
+      - { name: close-<id>, action: Deny,  operation: { path: { type: PathPrefix, value: /admin } },
           principal: { clientCIDRs: [0.0.0.0/0, "::/0"] } }
 ---
 kind: BackendTrafficPolicy
