@@ -113,10 +113,10 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 **Independent test**: `-Dankka.features.only=backups.feature`.
 
-- [ ] T040 [P] [US4] `OPT/ManagedBackupStatusSuite.scala`: red cases mapping a host's outputs onto `LineStatus` and `ProjectDatabaseStatus` (R9): `on`, `failing` with its detail, empty lag, and a `reportedAt` older than 15 minutes becoming `Failing` with "the cloud provider last reported at <time>"
-- [ ] T041 [US4] `OP/ProjectReconciler.scala`: read each managed line's host fulfilment into `status.backups.lines[]` and `status.database` until T040 is green; a project on the shared host reports the shared host's facts
+- [X] T040 [P] [US4] `OPT/ManagedBackupStatusSuite.scala`: red cases mapping a host's outputs onto `LineStatus` and `ProjectDatabaseStatus` (R9): `on`, `failing` with its detail, empty lag, and a `reportedAt` older than 15 minutes becoming `Failing` with "the cloud provider last reported at <time>"
+- [X] T041 [US4] `OP/ProjectReconciler.scala`: read each managed line's host fulfilment into `status.backups.lines[]` and `status.database` until T040 is green; a project on the shared host reports the shared host's facts
 - [ ] T042 [US4] `CP/BackupViews.scala` and `ProjectStatus.backedUp`: a managed project is backed up when every line says `on`, whatever `ANKKA_BACKUP_TARGET` is, and the five `ankka.backups.*` gauges are fed from managed lines; no backup bucket request is rendered for a managed project (a rendering case)
-- [ ] T043 [US4] Retention: `retentionDays` on the host request is the larger of the floor and the project's; the refusal on the shared host is T034's; a rendering case
+- [X] T043 [US4] Retention: `retentionDays` on the host request is the larger of the floor and the project's; the refusal on the shared host is T034's; a rendering case
 - [ ] T044 [US4] Implement the steps of `FEAT/backups.feature` and run it on k3s until green, with the scripted provider made to report a failure and the status and gauge read within the shortened bound
 
 ---
@@ -144,8 +144,8 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 ## Phase 8: User Story 6 — replicas (P2)
 
-- [ ] T058 [P] [US6] Rendering cases: `replicas` and `synchronous` on a project's own host request from `spec.database`; on the shared host's from the installation's settings; `replicasAsked` on the status beside what the fulfilment says was made
-- [ ] T059 [US6] `OP`: those renders and the status until T058 is green; the owner-only rule and the shared-host refusal are T034's
+- [X] T058 [P] [US6] Rendering cases: `replicas` and `synchronous` on a project's own host request from `spec.database`; on the shared host's from the installation's settings; `replicasAsked` on the status beside what the fulfilment says was made
+- [X] T059 [US6] `OP`: those renders and the status until T058 is green; the owner-only rule and the shared-host refusal are T034's
 - [ ] T060 [US6] Implement the steps of `FEAT/replicas.feature` and run it on k3s until green: a lost primary of the scripted host while a loop writes, every acknowledged write present, no instance replaced by a member; "3 were asked for and 1 was made" on the status
 
 ---
