@@ -8,6 +8,7 @@ finds the orders nobody wrote a test for.
 | Model | Covers | Found |
 |---|---|---|
 | `replication/handover.qnt` | a replicated entity's home, followers, replication set and handover | issue #311 |
+| `gateway/closedpath.qnt` | a closed path of an exposed service: the operator's two objects, the gateway's controller reading between its writes, and what a member is shown | the three orders it is kept to find: the route before its policy, the policy removed before its route, an acceptance read without its generation |
 | `examples/checkout.qnt` | nothing of ankka's: the example a reader of `docs/build/protocol-models.md` is shown, a checkout workflow and a timer sharing an order | the fault it is written to show |
 
 ## Running

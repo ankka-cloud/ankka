@@ -62,7 +62,7 @@ The decisions the design fixed, which this spec holds:
 - **The installation supplies addresses and nothing else.** The limits on the platform's own
   hostnames are the platform's, the same on every installation at the same release; an
   installation states its trusted ranges, its own addresses, its denied ranges, and may change the
-  default request limit and the ceiling.
+  default request limit and the ceiling, each once, as a platform value.
 - **A member can tighten, and loosen within the installation's ceiling, but cannot switch the
   limit off.** A service that states nothing has the default.
 - **Admitting a range is not authentication.** The service's ACL still decides who a caller is.
@@ -126,6 +126,15 @@ The descriptor's new object, with the names this spec settles:
   there comes from the developer's machine, so the local platform states a default and a ceiling
   of 60,000 a minute; the mechanism is the same and is tested with low limits a test sets
   (FR-017).
+- Q: How do an installation's address lists reach the gateway's policies? → A: The operator
+  fills them in. An installation states trusted ranges, own addresses and denied ranges once, as
+  platform values; the platform's components ship their policies closed and the operator writes
+  the address rules into them and into every service's policy. The operator may therefore write
+  the gateway's policy kinds, the installation-wide denied ranges included.
+- Q: Are the installation's own addresses exempt from the sign-in limit? → A: No. They are
+  admitted to the closed paths and held to the sign-in limit like any address; the gateway applies
+  the strictest limit that matches, and nothing of the platform's own posts sign-in attempts
+  through the public name (FR-013).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -157,7 +166,7 @@ the excess refused.
 - added `features/edge-protection/platform-hostnames.feature`: the sign-in host's closed paths answer the installation's own addresses
 - added `features/edge-protection/platform-hostnames.feature`: no way of writing a path makes a closed path of the sign-in host public
 - added `features/edge-protection/platform-hostnames.feature`: an address is allowed "120" sign-in attempts a minute and refused beyond them
-- added `features/edge-protection/platform-hostnames.feature`: the installation's own addresses are not held to the sign-in limit
+- added `features/edge-protection/platform-hostnames.feature`: the installation's own addresses are held to the sign-in limit as anyone is
 - added `features/edge-protection/platform-hostnames.feature`: the token route is limited for each address beside its limit for each client id
 - added `features/edge-protection/platform-hostnames.feature`: the telemetry store refuses an address that is not trusted
 - added `features/edge-protection/platform-hostnames.feature`: the telemetry store answers a trusted address
@@ -192,7 +201,7 @@ second service, and a second address, are still answered.
 - added `features/edge-protection/default-limit.feature`: an address over the limit at one service is answered by another service
 - added `features/edge-protection/default-limit.feature`: one address over the limit leaves another address answered
 - added `features/edge-protection/default-limit.feature`: an address over the limit is answered again once the minute has passed
-- added `features/edge-protection/default-limit.feature`: a custom hostname and the derived hostname of a service count an address together
+- added `features/edge-protection/default-limit.feature`: the default request limit holds at a custom hostname
 - added `features/edge-protection/default-limit.feature`: a gRPC call from outside is counted as a request is
 - added `features/edge-protection/default-limit.feature`: a call between services of the installation is never counted
 - added `features/edge-protection/default-limit.feature`: an address in the installation's denied ranges is refused at every hostname
@@ -305,9 +314,13 @@ both shown as holding; make the gateway reject the policy and read the service a
   actor with more than that outruns the limit. Stated in the limitations.
 - **Several proxies.** Each counts for itself, so the effective limit is up to the limit times the
   number of proxies. Stated in the limitations.
+- **Several hostnames.** The gateway counts each hostname of a service apart, and its gRPC calls
+  apart from its HTTP requests, so a service with custom hostnames answers an address up to the
+  limit at each. Stated in the limitations.
 - **The installation calls its own public names.** A workload that reaches the sign-in host
   through the public name arrives from the installation's own addresses, all in one allowance; they
-  are exempt from the sign-in limits and admitted to the closed paths. A remote cluster's control
+  are admitted to the closed paths, and share the sign-in limit, which nothing of the platform's
+  own comes near: the control plane and the console reach the issuer inside the cluster. A remote cluster's control
   plane fetches the home cluster's keys the same way, so the home cluster's own addresses include
   every remote cluster's.
 - **The gateway must see the caller's address.** Every limit and every admitted range is worthless
@@ -323,8 +336,9 @@ both shown as holding; make the gateway reject the policy and read the service a
   unaffected.
 - **A web-hosted service** has the default and may state rules like any other; its mounts are paths
   of its hostname and a rule's path is matched against the path the caller sent.
-- **A service on a remote cluster** is protected by that cluster's gateway with that cluster's
-  default and ceiling.
+- **A service on a remote cluster** is protected by that cluster's gateway. The ceiling is the
+  installation's, checked by the control plane; the default a remote cluster's gateway applies is
+  the one that cluster's own platform values state, and an installation keeps them the same.
 - **An installation upgraded from a release without this feature** gains the default limit and the
   closed paths at the upgrade; a member's existing descriptors remain valid.
 - **The local development stack without a cluster** (`ankka local up`) has no gateway and none of
@@ -339,8 +353,9 @@ both shown as holding; make the gateway reject the policy and read the service a
 - **FR-001**: Every exposed service MUST have a request limit per client address from the moment
   it is exposed, without stating one: the installation's default request limit.
 - **FR-002**: The default request limit MUST be counted for each service separately and for each
-  client address separately. A service's derived hostname and its custom hostnames share one
-  count per address.
+  client address separately. The gateway MAY count each hostname of a service, its HTTP requests
+  and its gRPC calls, and each path rule apart; at any one of them an address is never answered
+  more often than the limit.
 - **FR-003**: A request over a limit MUST be refused at the gateway, reach no instance, and be
   told that it is over its limit and when it may try again. An address over a limit MUST be
   answered again once the period has passed; nothing bans it.
@@ -373,7 +388,9 @@ both shown as holding; make the gateway reject the policy and read the service a
 - **FR-012**: Posts to the sign-in host's token endpoint and sign-in forms, password reset included,
   MUST be limited to 120 a minute per client address. The limit is the platform's and is the same on
   every installation at the same release.
-- **FR-013**: The installation's own addresses MUST be exempt from the sign-in host's limits.
+- **FR-013**: The installation's own addresses MUST be admitted to the sign-in host's closed
+  paths and MUST be held to its sign-in limit as any client address is: nothing is exempt from a
+  limit.
 - **FR-014**: The control plane's token route MUST be limited to 120 requests a minute per client
   address at the gateway, beside the control plane's own limit per client id, which is unchanged.
 - **FR-015**: The telemetry store's hostname, wherever an installation includes the telemetry
@@ -476,7 +493,7 @@ both shown as holding; make the gateway reject the policy and read the service a
 - **Trusted ranges**: the installation's statement of where its staff work from; what the closed
   paths of the platform's own hostnames answer.
 - **The installation's own addresses**: the addresses the installation's clusters reach its public
-  names from; admitted to the closed paths and exempt from the sign-in limits.
+  names from; admitted to the closed paths.
 - **Denied ranges**: the installation's statement of addresses refused at every hostname.
 - **Edge status**: for one service, whether the gateway has accepted its limits and its rules, and
   its reason when it has not.

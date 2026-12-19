@@ -56,9 +56,9 @@ Feature: The platform's own hostnames answer the public only what the public nee
     Then "120" of the sign-in attempts reach the installation's issuer
     And "80" of the sign-in attempts are refused as over the limit
 
-  Scenario: the installation's own addresses are not held to the sign-in limit
+  Scenario: the installation's own addresses are held to the sign-in limit as anyone is
     When the client address "192.0.2.10" makes "200" sign-in attempts within "12" seconds
-    Then every sign-in attempt reaches the installation's issuer
+    Then "120" of the sign-in attempts reach the installation's issuer
 
   Scenario: the token route is limited for each address beside its limit for each client id
     When the client address "198.51.100.7" asks the token route for "200" machine tokens within "12" seconds, each with a different client id

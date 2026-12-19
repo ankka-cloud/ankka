@@ -1,7 +1,7 @@
 Feature: A request limit for every exposed service
   Every exposed service has a request limit from the moment it is exposed, without stating one:
   the installation's default request limit, counted for each service and each client address
-  apart. A request over the limit is refused at the gateway and reaches no instance; nothing bans
+  apart; the gateway also counts each hostname of a service, and its gRPC calls, apart. A request over the limit is refused at the gateway and reaches no instance; nothing bans
   the address, which is answered again once the period has passed. An installation can name
   denied ranges, refused at every hostname. Each proxy of the gateway counts for itself, so these
   scenarios hold exactly for a gateway of one proxy.
@@ -38,11 +38,11 @@ Feature: A request limit for every exposed service
     When a minute has passed
     Then a request from the client address "198.51.100.7" to the hostname of "cart" is answered by "cart"
 
-  Scenario: a custom hostname and the derived hostname of a service count an address together
+  Scenario: the default request limit holds at a custom hostname
     Given "cart" holds the custom hostname "app.example.com" and it is serving
-    And the client address "198.51.100.7" is over the limit at the hostname of "cart"
-    When the client address "198.51.100.7" sends a request to "app.example.com"
-    Then the request is refused as over the limit
+    When the client address "198.51.100.7" sends "8" requests to "app.example.com" within a minute
+    Then "5" of the requests are answered by "cart"
+    And "3" of the requests are refused as over the limit
 
   Scenario: a gRPC call from outside is counted as a request is
     Given "cart" declares gRPC
