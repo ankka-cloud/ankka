@@ -72,8 +72,8 @@ hosting (FR-032).
 (server, client, object store, keyring, process-only API, kit) and the conversion of every calling
 handler and client method to `async`; the reference's roughly 150 calling handlers gain `async`
 and `.await`; two templates; about 12 Scala files in `cli`, 4 in `operator`, 8 test suites; 34
-documentation pages carrying `rust`, one new concept page, 7 skills, 4 rule files; 127 changed and
-17 added living scenarios (already written by the spec stage).
+documentation pages carrying `rust`, one new concept page, 7 skills, 4 rule files; the living scenarios
+the spec names, already written by the spec stage.
 
 ## Constitution Check
 

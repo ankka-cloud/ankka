@@ -89,7 +89,7 @@ passes against the Rust reference as a process for everything a module is also a
 
 **Independent Test**: quickstart 2 (without the process-only cases) and 3.
 
-### Tests for User Story 1 (written first; they fail until the implementation exists)
+### Dependencies, then tests for User Story 1 (the tests are written first and fail until the implementation exists)
 
 - [ ] T025 [US1] `CR/Cargo.toml`, `CR/build.rs`, `SRC/proto.rs` (R1): add the optional, target-gated dependencies at the versions T003 recorded and wire them to `process`; with `CARGO_FEATURE_PROCESS` set, `build.rs` also generates the gRPC services (servers for every service but `Client`, a client for `Client`) from the same `protox` descriptors; `cargo build -p ankka` compiles natively and `RS/module-dependencies.txt` is unchanged
 - [ ] T026 [P] [US1] `CR/tests/process_conversations.rs`: an in-process gRPC client driving a served test service through each conversation, mirroring `GO/*_test.go`'s servicer tests: `EventSourced` (init with a snapshot, events, three commands, a refusal that records nothing, a query), `KeyValue`, `Workflow` (a `status` query answered "started" while a step is held open; a second concurrent step is a `Failure`; a step that panics is a `Failure` and not `StepOutcome.fail`), the unary kinds, discovery, and an unknown component answered `NotFound`
@@ -160,12 +160,12 @@ cluster and release cover both hostings.
 
 - [ ] T058 [US3] `CLI/Init.scala`, `CLI/Scaffold.scala`, `CLI/Main.scala`, `CLI/Projects.scala` (R11, platform contract): `Language.hostings` as data-model.md's table; `--hosting` parsed, defaulting to the list's head, refused with `a <language> service is hosted as <list>; not as <hosting>`; the template id from the pair; help text, next steps for a Rust process, `Projects.addSteps`; remove T023's interim mapping
 - [ ] T059 [US3] `TPL/rust/` (a process): `Cargo.toml` (a `[[bin]]`, `ankka` with default features, dev-dependency `ankka` with `testkit`, the `slow` feature, release profile unwinding), `src/main.rs`, `src/{api,domain,item_entity,item_rows}.rs` (the same service as `TPL/rust-wasm`, routes `async`), `tests/item.rs` (component kit) and `tests/integration.rs` (`Process::of`, feature `slow`), `service.json` with `"hosting": "process"` and `"protocol": "{{protocol_version}}"`, `rust-toolchain.toml` with the musl targets, `.dockerignore`, `.gitignore`, `README.md`, `.github/workflows/{ci,deploy}.yml` mirroring `TPL/go`'s, and `Dockerfile`: the pinned `rust` image building `--release --target $(uname -m)-unknown-linux-musl`, then `gcr.io/distroless/static:nonroot`, `ENV ANKKA_PROCESS_PORT=9010`, the one executable as entrypoint (per T003's answer)
-- [ ] T060 [US3] `cli/src/test/scala/ankka/cli/RustTemplateSuite.scala`, `PolyglotTemplateSuite.scala`, `ProjectTemplateSuite.scala`, `cli/native-smoke.sh`, `build.sbt`: the Rust suite renders the process template, runs clippy, `cargo test --features slow` with none ignored, and builds the image, asserting it holds the executable and no shell (`features/wasm/installing.feature` "a Rust process's image holds its one executable and no language runtime", as `GO`'s `TestTheImageHoldsTheExecutableAndNoRuntime`); `PolyglotTemplateSuite`'s hosting assertion reads the template's pair; the smoke script renders both; `-Dankka.template.tests` accepts `rust` and `rust-wasm`
+- [ ] T060 [US3] `cli/src/test/scala/ankka/cli/RustTemplateSuite.scala`, `PolyglotTemplateSuite.scala`, `ProjectTemplateSuite.scala`, `cli/native-smoke.sh`, `build.sbt`: the Rust suite renders the process template, runs clippy, `cargo test --features slow` with none ignored, and builds the image, for `linux/amd64` and for `linux/arm64` (`docker buildx build --platform`, FR-020), asserting each holds the executable and no shell (`features/wasm/installing.feature` "a Rust process's image holds its one executable and no language runtime", as `GO`'s `TestTheImageHoldsTheExecutableAndNoRuntime`); `PolyglotTemplateSuite`'s hosting assertion reads the template's pair; the smoke script renders both; `-Dankka.template.tests` accepts `rust` and `rust-wasm`
 - [ ] T061 [P] [US3] `CLI/local/SourceCommands.scala`, `CLI/local/LocalRun.scala`, `CLI/local/LocalPlan.scala`, `CLI/mcp/AnkkaTools.scala`: what a Rust project builds and runs follows the descriptor's hosting (platform contract, local run); the two tool descriptions stop saying a Rust service is a module; `cli/src/test/scala/ankka/cli/LocalPlanSuite.scala` and `LocalCommandSuite.scala` gain a Rust process project
 - [ ] T062 [P] [US3] `EX/Dockerfile` (the process), `EX/Dockerfile.module` (today's copier), `EX/service.json` (`process`), `EX/service.module.json` (`wasm`), `EX/README.md`, `docker-compose.yml`'s `wasm` profile pointed at the renamed files
 - [ ] T063 [P] [US3] `CR/tests/installing.rs` and `RS/scripts/pack-smoke.sh` (`features/wasm/installing.feature`, the three SDK scenarios): the packaged crate, extracted and built alone, builds a process with nothing asked and a module with the module features; the module's dependency list equals `RS/module-dependencies.txt`; its imports equal T002's baseline
 - [ ] T064 [US3] `OP/ClusterSnapshot.scala`, `OP/LifecycleRules.scala`, `OP/Rendering.scala` (R12, per T004): `PodProblem.of` reports `ModuleNotHandedOver` for a `<service>-module` init container running past `ModuleHandoverSeconds` (60), read from the container's `startedAt` against the snapshot's clock; `LifecycleRules` rewrites an app container's problem whose message names `/ankka/module`; the app container's termination message policy; T057 green
-- [ ] T065 [US3] `sidecar/src/test/scala/ankka/sidecar/SidecarClusterSuite.scala`, `sidecar/src/test/resources/rust-released/Dockerfile` (R15): a Rust process image built inside Docker from `RS` with the crate's version rewritten to `1.4.0`; the eight cases named "… (Rust)" mirroring the Go set at lines 1640 to 1830; two mismatch cases (the Rust process image applied as `wasm`; the Rust module image applied as `process`) asserting the report's detail; skipped without cargo locally and failing under `CI`
+- [ ] T065 [US3] `sidecar/src/test/scala/ankka/sidecar/SidecarClusterSuite.scala`, `sidecar/src/test/resources/rust-released/Dockerfile` (R15): a Rust process image built inside Docker from `RS` with the crate's version rewritten to `1.4.0`; the cases named "… (Rust)", one for each outline of `features/polyglot/deploying.feature` that has a "Rust" row (ready only when both are; which SDK; the installation's version; scales; restarted one instance at a time with no read refused, SC-008; exposed, paused and resumed; the trace; a process that stops is started again) and one that it is not given the secret key, mirroring the Go set at lines 1640 to 1830; two mismatch cases (the Rust process image applied as `wasm`; the Rust module image applied as `process`) asserting the report's detail; skipped without cargo locally and failing under `CI`
 - [ ] T066 [P] [US3] `controlplane/src/test/scala/**/StorageClientClusterFeatures.scala`, `ObjectStorageClusterFeatures.scala`: `ranElsewhere` texts name the Rust process's tests for the "Rust" rows and the module's for "Rust WASM"
 - [ ] T067 [US3] `.github/workflows/ci.yml` (job `sdk-rust` and its filter), `.github/ci-coverage.py` if a pattern needs a home: the eleven steps of the platform contract, in order. **Protected path**: the pull request is held for a person; say so in its description
 - [ ] T068 [US3] `.github/workflows/release.yml` (job `sdk-rust`): the packaged crate built both ways before publishing (platform contract, Release). **Protected path**
@@ -203,14 +203,14 @@ untouched; no page gains a feature that another language must also show.
 
 ## Phase 7: User Story 5 - A second module language is an SDK's work, and what is known is written down (Priority: P5)
 
-**Goal**: the five measurements of module-languages.md, made through the platform's own host.
+**Goal**: the measurements module-languages.md lists, made through the platform's own host.
 
 **Independent Test**: quickstart 8.
 
 - [ ] T081 [US5] `sidecar/src/test/scala/ankka/sidecar/wasm/WasmHostSpike.scala` and `sidecar/src/test/resources/spike-guests/` (sources only; built modules are not committed): guests for the cart round trip of module-languages.md in Rust, TinyGo `wasm-unknown` (leaking and conservative), TinyGo and standard Go `wasip1` (loaded through a spike-only loader that admits Chicory's WASI functions with empty options, never `ModuleLoader`), each built by the spike when its tool is on `PATH` and reported "not measured: <tool> not found" otherwise; three runs each on JDK 21; µs per KB, size, compile and build time printed as a table
 - [ ] T082 [US5] The same spike: a command handled with the module holding its state (016's 40 µs case) for both Go routes; TinyGo at its current release with a code-generated codec in place of `encoding/json`
 - [ ] T083 [P] [US5] The same spike, guarded by whether its artifact resolves: the modules of T081 under Endive at its current release; record "not measured: coordinates not found" if it does not resolve
-- [ ] T084 [P] [US5] The same spike: a Javy module that round-trips the cart through its documented I/O, measured for instantiate cost with and without pre-initialisation, and whether Chicory compiles it whole or falls back to the interpreter
+- [ ] T084 [P] [US5] The same spike: a Javy module that does one command's work (decode the cart, add a line, encode it) through its documented I/O, measured per command and for instantiate cost with and without pre-initialisation, and whether Chicory compiles it whole or falls back to the interpreter; and the same for Python (SC-009): CPython's WASI build run as a command under the spike-only WASI loader, start cost and one command's work; where no CPython build for a WASI the host admits can be fetched, record "not measured" with what was tried, and T085's recommendation says a reader would have to repeat that step
 - [ ] T085 [US5] `specs/072-hosting-choice/module-languages.md`: replace "To measure" with the results and their date and machine; revise each recommendation to build, wait or decline with the measured reason; state for FR-031 whether the WASI list is recommended and what it would contain; `docs/concepts/hosting.md`'s sentence on other languages agrees with it (`features/documentation/hosting.feature` "the documentation says which languages can be hosted as a module today")
 
 **Checkpoint**: FR-030 to FR-032 and SC-009 hold.
@@ -228,6 +228,29 @@ untouched; no page gains a feature that another language must also show.
 - [ ] T092 Run quickstart.md's nine proofs in order and tick each in the file with the date; `just gate` and report what it says
 
 ---
+
+## Requirements and the tasks that hold them
+
+| Requirement | Tasks |
+|---|---|
+| FR-001, FR-002, FR-019, FR-032 | T056, T058, T070, T071 |
+| FR-003 | T043, T054 (a case that needs a platform change stops the build) |
+| FR-004, FR-004a | T001, T007 to T020, T031, T052 |
+| FR-005, FR-006 | T026, T033 to T035, T037, T043 |
+| FR-007 | T028, T036 |
+| FR-008 | T027, T037 |
+| FR-009 | T030, T038, T051, T055 |
+| FR-010 | T030, T039 |
+| FR-011 | T040, T065 |
+| FR-012, FR-013 | T046 to T053 |
+| FR-014 | T042, T043, T054 |
+| FR-015 | T045, T066, T079, T091 |
+| FR-016, FR-016a, FR-017 | T005, T006, T022 to T024, T063, T068, T089 |
+| FR-018, FR-020, FR-021 | T041, T059, T060, T061 |
+| FR-022, FR-023, FR-033 | T057, T064, T065, T067, T069 |
+| FR-024 to FR-029 | T070 to T080 (the glossary's words were written by the spec stage and are held by `just features`) |
+| FR-030, FR-031 | T081 to T085 |
+| SC-001, SC-002 | T054 · SC-003: T024, T063 · SC-004: T072 · SC-005: T091 · SC-006: T070 · SC-007: T028 · SC-008: T065 · SC-009: T081 to T085 · SC-010: T029 · SC-011: T057, T065 |
 
 ## Dependencies & Execution Order
 
