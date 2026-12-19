@@ -57,9 +57,17 @@ pub extern "C" fn guest_roundtrip(ptr: u32, len: u32, times: u32) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn guest_add(ptr: u32, len: u32) -> u64 {
     let line: Line = serde_json::from_slice(taken(ptr, len)).unwrap();
-    let event = serde_json::to_vec(&Added { r#type: "ItemAdded", item: &line }).unwrap();
+    let event = serde_json::to_vec(&Added {
+        r#type: "ItemAdded",
+        item: &line,
+    })
+    .unwrap();
     HELD.with_borrow_mut(|cart| {
-        match cart.items.iter_mut().find(|held| held.product_id == line.product_id) {
+        match cart
+            .items
+            .iter_mut()
+            .find(|held| held.product_id == line.product_id)
+        {
             Some(held) => held.quantity = held.quantity.wrapping_add(line.quantity),
             None => cart.items.push(line),
         }

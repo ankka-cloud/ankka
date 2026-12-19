@@ -7,16 +7,19 @@ sidecar or a cluster is. Each proof names what it holds and what going red looks
 
 ```bash
 cd sdks/rust
-cargo build -p shopping-cart --profile module --no-default-features --features module \
+cargo build -p shopping-cart --release --no-default-features --features module \
   --target wasm32-unknown-unknown
-wasm-objdump -j Import -x target/wasm32-unknown-unknown/module/shopping_cart.wasm   # same imports as main
-cargo tree -p ankka --no-default-features --features module | diff - module-dependencies.txt
+wasm-objdump -j Import -x target/wasm32-unknown-unknown/release/shopping_cart.wasm   # same imports as main
+scripts/pack-smoke.sh         # the packed crate, each hosting; a module's dependencies against module-dependencies.txt
 cargo build -p ankka --target wasm32-unknown-unknown    # must FAIL, with the Cargo.toml line to write
 cd ../.. && sbt 'sidecar/testOnly *WasmHostSuite'
 ```
 
 Holds FR-016, FR-016a, FR-017, SC-003. Red: an import the module did not have; a dependency only a
 process needs; a wasm32 build with default features that compiles.
+
+**2026-12-19.** The module imports from `ankka1` alone, the 10 imports it had; `pack-smoke.sh` passes; the build
+with default features is refused with the lines to write; WasmHostSuite 39 of 39.
 
 ## 2. A Rust process passes the conformance suite (US1, US2)
 
@@ -75,7 +78,9 @@ ankka init shop3 --language python --hosting wasm                               
 Holds FR-018 to FR-020, SC-004.
 
 **2026-12-19.** RustTemplateSuite 9 of 9, its images for both architectures included; RustWasmTemplateSuite
-8 of 8; `cli/test` passes. The walk by hand needs a published crate that has the `process` feature, so
+8 of 8; SourceCommandsSuite 10 of 10. The whole of `cli/test` did not pass on the laptop: 12 cases of the Java,
+Kotlin and project template suites failed, in code this feature does not change, and the pull request's checks
+decide them. The walk by hand needs a published crate that has the `process` feature, so
 SC-004's fifteen minutes is for the first release that carries it: what the suite does is the page's steps,
 on a project whose crate is this commit's.
 
@@ -88,6 +93,10 @@ gh workflow run cluster --ref 072-hosting-choice -f suite=SidecarClusterSuite
 
 Holds FR-022, FR-033, SC-008, SC-011. Red: a report that stays without a detail for a process's
 image described `wasm`; a detail that does not name the hosting.
+
+**2026-12-19.** The operator's suites pass: 10, 12 and 16 cases. SidecarClusterSuite on `b635bd9`
+([run 50524504396](https://github.com/ankka-cloud/ankka/actions/runs/50524504396)): 46 of 46 on amd64 and on
+arm64, both mismatch cases included.
 
 ## 7. Said once (US4)
 
