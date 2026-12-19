@@ -419,6 +419,7 @@ Options and flags:
 ```text
 Usage:
     ankka installation restore
+    ankka installation database
     ankka installation [--url <string>] [--token <string>] [--project <string>] [--output <string>]
 
 Show the installation: its version, its cloud, and where it keeps its secrets.
@@ -438,6 +439,8 @@ Options and flags:
 Subcommands:
     restore
         Show whether the control plane is held after its database was restored, and what differs.
+    database
+        Restore the shared database host, for every project on it (platform administrators).
 ```
 
 ### `ankka installation restore`
@@ -452,6 +455,97 @@ Options and flags:
         Display this help text.
     --release
         Release the hold, so the control plane projects again (admins).
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka installation database`
+
+```text
+Usage:
+    ankka installation database restore
+    ankka installation database restores
+    ankka installation database switch
+
+Restore the shared database host, for every project on it (platform administrators).
+
+Options and flags:
+    --help
+        Display this help text.
+
+Subcommands:
+    restore
+        Restore the shared database host to a moment: a new host beside it, which changes nothing.
+    restores
+        List the shared database host's restores, or show one, with what each project holds in it.
+    switch
+        Switch every project on the shared database host to a restore of it, together, or back.
+```
+
+### `ankka installation database restore`
+
+```text
+Usage: ankka installation database restore --to <string> [--url <string>] [--token <string>] [--project <string>] [--output <string>]
+
+Restore the shared database host to a moment: a new host beside it, which changes nothing.
+
+Options and flags:
+    --help
+        Display this help text.
+    --to <string>
+        The moment, such as 2026-12-19T12:00:00Z.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka installation database restores`
+
+```text
+Usage: ankka installation database restores [--url <string>] [--token <string>] [--project <string>] [--output <string>] [<name>]
+
+List the shared database host's restores, or show one, with what each project holds in it.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka installation database switch`
+
+```text
+Usage:
+    ankka installation database switch --to <string> [--url <string>] [--token <string>] [--project <string>] [--output <string>]
+    ankka installation database switch --back [--url <string>] [--token <string>] [--project <string>] [--output <string>]
+
+Switch every project on the shared database host to a restore of it, together, or back.
+
+Options and flags:
+    --help
+        Display this help text.
+    --to <string>
+        The restore to switch every project on the host to.
+    --back
+        Switch every project back to the host it left.
     --url <string>
         Control plane base URL. Defaults to the configured value.
     --token <string>
@@ -1497,7 +1591,7 @@ Options and flags:
 ### `ankka projects database set`
 
 ```text
-Usage: ankka projects database set [--replicas <integer>] [--synchronous] [--retention-days <integer>] [--rehearse <string>] [--url <string>] [--token <string>] [--project <string>] [--output <string>] <id>
+Usage: ankka projects database set [--replicas <integer>] [--synchronous] [--retention-days <integer>] [--rehearse <string>] [--host <string>] [--class <string>] [--url <string>] [--token <string>] [--project <string>] [--output <string>] <id>
 
 Set what the project asks of its database, whole; anything not given is the default.
 
@@ -1512,6 +1606,10 @@ Options and flags:
         Days the project's backups are kept.
     --rehearse <string>
         Rehearse a restore daily or weekly.
+    --host <string>
+        shared, the installation's database host, or own, one of the project's own, asked for before its first database. Managed installations; owners only.
+    --class <string>
+        How large a database host of the project's own is, in a word the cloud provider knows.
     --url <string>
         Control plane base URL. Defaults to the configured value.
     --token <string>
@@ -2523,6 +2621,7 @@ Usage:
     ankka services resume
     ankka services restart
     ankka services storage
+    ankka services database
     ankka services rollback
     ankka services switch
     ankka services logs
@@ -2556,6 +2655,8 @@ Subcommands:
         Replace a service's instances.
     storage
         Act on a service's bucket and its credential.
+    database
+        Act on a service's managed database credential.
     rollback
         Apply the descriptor of an earlier generation again, as a new generation.
     switch
@@ -2793,6 +2894,42 @@ Options and flags:
 Usage: ankka services storage reapply-settings [--url <string>] [--token <string>] [--project <string>] [--output <string>] <name>
 
 Apply the installation's current soft-delete window and key to the bucket in Google Cloud Storage.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka services database`
+
+```text
+Usage: ankka services database reissue
+
+Act on a service's managed database credential.
+
+Options and flags:
+    --help
+        Display this help text.
+
+Subcommands:
+    reissue
+        Issue the service's database credential again; the old one ends after the rotation grace.
+```
+
+### `ankka services database reissue`
+
+```text
+Usage: ankka services database reissue [--url <string>] [--token <string>] [--project <string>] [--output <string>] <name>
+
+Issue the service's database credential again; the old one ends after the rotation grace.
 
 Options and flags:
     --help

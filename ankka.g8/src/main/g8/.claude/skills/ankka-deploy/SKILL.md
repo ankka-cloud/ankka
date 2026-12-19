@@ -76,7 +76,8 @@ pausing and restarting are commands, not descriptor fields.
 containers) → the console's traces locally. Common shapes: `UpdateInProgress` with "no operator has
 reported" means the operator is not running; `Unavailable` with a version detail means `runtime` is out
 of range; `Failed` after the rollout deadline with an image that runs means the port never opened (or
-`"http": false` is missing); `waiting for database` for a minute after a first deploy is normal; a
+`"http": false` is missing); `waiting for database` for a minute after a first deploy is normal, and `waiting
+for its database host` for several on an installation whose databases are managed in a cloud account; a
 `route rejected` reason is the gateway's own. Two services that lose timers share a database.
 
 ## Mistakes to check for

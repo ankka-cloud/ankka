@@ -1,14 +1,15 @@
 ---
 title: The cloud provider
-description: How an installation names its one cloud account, the provider process that makes buckets, identities and keys there so the operator never holds that power, the six cloud requests, and how a credential is written once.
+description: How an installation names its one cloud account, the provider process that makes buckets, databases, identities and keys there so the operator never holds that power, the nine cloud requests, and how a credential is written once.
 kind: guide
-related: [platform/object-storage.md, platform/install-cloud.md, platform/secrets.md, reference/configuration.md]
+related: [platform/object-storage.md, platform/databases.md, platform/install-cloud.md, platform/secrets.md, reference/configuration.md]
 ---
 
 # The cloud provider
 
 Some of what the platform gives a service lives in a cloud account rather than in the cluster: a
-bucket in the cloud's object store, an identity the cloud knows the service as, a key the cloud keeps.
+bucket in the cloud's object store, a database on a Postgres the cloud runs, an identity the cloud
+knows the service as, a key the cloud keeps.
 Making those needs power over the cloud account, close to an owner's, and the operator is never given
 it. Instead the installation runs a **cloud provider**: a process of its own, in its own namespace,
 under its own identity, that does what the operator asks and nothing else.
@@ -140,7 +141,7 @@ provider grants a wrapping key only to an identity it made for the same subject.
 Every parameter and output is a string. A list is comma-separated, a boolean is `"true"` or `"false"`,
 and a number is its decimal text.
 
-## The six kinds
+## The nine kinds
 
 | Kind | Asks | Answers |
 |---|---|---|
@@ -150,6 +151,9 @@ and a number is its decimal text.
 | `bucket` | `purpose` (`service` or `backup`), `location`, `versioning`, `softDeleteDays`, `corsOrigins`, `kmsKey`, `namePrefix`, `noncurrentVersionDays` (empty for none); for a bucket a service names, `name` and `public` (`"true"` or `"false"`, absent meaning `"false"`) | `bucket`, `endpoint`, `region`; `publicUrl` when `public` is `"true"` |
 | `bucket-credential` | `bucket` for one bucket or `buckets` for several (comma-separated, never both), `identity`, `secretName`, and a credential generation | `secretName` |
 | `wrapping-key` | `identity`, `key`: that the identity may wrap with the installation's key | `key` |
+| `database-host` | a Postgres the cloud runs; [its parameters and outputs](#a-database-host) | where it is, what its certificate is checked against, what was made, and its backups' facts |
+| `database` | `host`, `name`: one service's database on a host, and the role of that name which owns it | `database`, `owner` |
+| `database-credential` | `host`, `database`, `access` (`own` or `read`), `secretName`, `expiresAt` for `read`, and a credential generation | `secretName` |
 
 A service with `provisionObjectStorage` on an installation whose object store is its cloud account's
 asks for an `identity`, a `bucket` and, once both are answered, a `bucket-credential` naming what they
@@ -188,6 +192,85 @@ The operator copies `serviceAccountAnnotations` onto the service's Kubernetes Se
 are, so a provider says how its cloud binds a workload to an identity and the platform needs no
 cloud's annotation keys.
 
+## A database host
+
+A `database-host` is asked for by an installation whose project databases are
+[managed](databases.md#managed-databases). The shared one is asked for by the platform itself, in the
+operator's namespace, as `platform.database-host`, and owned by nothing; a project's own is
+`<project>.database-host`, owned by the project.
+
+| Parameter | Meaning |
+|---|---|
+| `purpose` | `shared`, `project`, `restore` or `rehearsal` |
+| `location` | where it is made, in the installation's or the project's words |
+| `class` | how large it is, in a word of the installation's the provider knows; empty for the provider's smallest |
+| `replicas`, `synchronous` | how many replicas are asked for, and whether a write waits for one |
+| `retentionDays` | how far back it must be restorable |
+| `kmsKey` | the installation's wrapping key, or empty for the cloud's own encryption |
+| `fromHost`, `moment` | for a `restore` and a `rehearsal`: the `hostId` it is made from, and the moment, RFC 3339 |
+| `expiresAt`, `remove` | for a `rehearsal` alone: when it is removed unasked, and `"true"` once it is asked to go |
+
+| Output | Meaning |
+|---|---|
+| `hostId` | what the provider knows the host as; other requests name it, and nobody is shown it as an address |
+| `host`, `port` | where a service connects, on the installation's private network only |
+| `authority` | the PEM the host's certificate is checked against |
+| `serverName` | the name on the certificate when it is not `host`, else empty |
+| `verification` | `verify-full` or `verify-ca`: what a client can check of this host when it connects to `host` |
+| `encryptedWith` | the wrapping key in use, or empty |
+| `instances`, `readyInstances`, `synchronous` | what was made and what of it is ready, the primary included |
+| `backups`, `backupDetail` | `on` or `failing`, and why |
+| `lastBaseBackup`, `firstRestorable`, `lastRestorable`, `archiveLagSeconds` | the backups' facts; empty where the cloud does not say |
+| `reachedMoment` | for a `restore` and a `rehearsal`: the moment it was made at |
+| `reportedAt` | when the provider last wrote these outputs |
+
+What a provider does for one:
+
+- **Make it with a private address only**, encrypted, with backups and an archive on, and report what was
+  made rather than what was asked. Report `Waiting` with a detail a member can read while it is being made.
+- **Keep the outputs current**: write them again at least every five minutes, and on any change it learns
+  of, with the request's generation unchanged. The operator reads a `reportedAt` older than fifteen
+  minutes as a provider that has stopped, and reports the project's backups as failing.
+- **Apply a change** of `replicas`, `synchronous` or `retentionDays`; answer `Failed` to a change of
+  anything else on a host already made.
+- **Refuse** a class it does not know, a `fromHost` it did not make, and a moment that cannot be reached,
+  naming the earliest and latest that can.
+- **Report `verify-full` only when the certificate names `host`**, since `host` is what a service
+  connects to.
+
+**The one thing a provider removes** is a host whose purpose is `rehearsal`, when `remove` is `"true"` or
+`expiresAt` has passed, whichever is first; it then reports `Removed`. It works the expiry out from the
+request and not from memory, so a restart still removes it. A request of any other purpose that carries
+either parameter is `Failed` with `only a database host made for a rehearsal is removed`, and nothing is
+removed.
+
+## A database and its login
+
+For a `database`, a provider makes a role that cannot log in, the database owned by it, and revokes
+`CONNECT` from `PUBLIC`, in that order; each step is safe to repeat. On a host whose purpose is `restore` or
+`rehearsal` it also ends every login the copy carried for that database, before it answers. It tells a
+login the copy carried from one made on that host since, for instance by a comment on the role naming the
+host it was made on.
+
+A `database-credential` with `access: own` is a login to one database, written as any credential is, with
+`ANKKA_DB_USER` and `ANKKA_DB_PASSWORD`. A role has one password, so a replaced credential can go on
+working through the rotation grace only if it is another role. The arrangement that works:
+
+- each login is a role of its own, a member of the owner, with `ALTER ROLE <login> SET role = <owner>`,
+  so everything a session makes is the owner's and the next login can use it;
+- each is **a name never used before**: `<owner>_g<generation>`, then `<owner>_g<generation>_2`. A provider
+  that stops after it wrote the Secret and before it reported finds the request unanswered and makes a
+  login again; under the same name that would change the password of the one the Secret already holds;
+- a login written into the Secret is marked as such, for instance in the role's comment, and a grace after
+  the report every other login is ended with `NOLOGIN`. A provider that was told the Secret is already
+  there does not know which login it holds, and ends only the one it just made.
+
+A database's name is at most 55 characters, which leaves room for the suffix under Postgres's limit of 63.
+
+A `database-credential` with `access: read` is the platform's, to verify a restore: one login that may read
+every database `database` lists and write nothing. It is made only on a `restore` or a `rehearsal`, skips a
+listed database the host does not hold, and is ended when `expiresAt` passes.
+
 ## The answer
 
 A provider sets `observedGeneration` to the request's `metadata.generation` before it reports any phase,
@@ -196,7 +279,7 @@ decides whether a request is answered from the request as the API server holds i
 not from the copy a watch event delivered: the operator applies a request more than once and a watch
 resyncs, so a copy queued behind the provider's own answer still reads as unanswered, and a provider
 that trusts it issues a credential twice for one request. The phase is one
-of four:
+of five:
 
 | Phase | Meaning |
 |---|---|
@@ -204,11 +287,12 @@ of four:
 | `Ready` | done; `outputs` is the answer |
 | `Recovered` | done, and the thing already existed for this subject; `recovered` is `true` |
 | `Failed` | it cannot; `detail` says why, in words a member can read and with nothing secret in them |
+| `Removed` | a database host made for a rehearsal is gone, as asked or because it expired; no other thing is ever reported so |
 
 A provider refuses, with `Failed`, a kind it does not implement (naming the kind and its version), and a
 request whose account or location is no longer the one its thing was made in (`made in another account
 or location`): it never moves or remakes anything. It deletes nothing, in the cloud or in the cluster,
-when a request is removed.
+when a request is removed, and the only thing it ever removes is a rehearsal's database host.
 
 The operator folds each answer into the status of the service or project that asked, under the part of
 it the request is for: a bucket's answer is the service's object storage, and `ankka services get` shows
@@ -220,7 +304,8 @@ provider said. A request nobody has acknowledged for the acknowledgement bound i
 ## A credential is written once
 
 A provider never reads a Secret: its grant does not allow it. It offers a credential as a `create` of
-the named Secret, with `ANKKA_S3_ACCESS_KEY` and `ANKKA_S3_SECRET_KEY`:
+the named Secret, with `ANKKA_S3_ACCESS_KEY` and `ANKKA_S3_SECRET_KEY` for a bucket, or
+`ANKKA_DB_USER` and `ANKKA_DB_PASSWORD` for a database:
 
 - the Secret was not there: the credential is in it, and the answer is `Ready`;
 - the Secret was there: what is in it stays, the credential just made is in no Secret and is ended at
@@ -230,13 +315,15 @@ A new credential is asked for by raising the request's credential generation. Th
 `patch`es it into the same Secret, reports the new generation in place with the time it did, and ends
 the previous credential no sooner than the rotation grace after that report, counting from the status so
 that a provider that restarts still ends it. The operator puts the generation on the service's pod
-template, so its instances are replaced and start with the new credential. A service's storage credential
-generation is set on its `AnkkaService` resource; there is no command for it yet.
+template, so its instances are replaced and start with the new credential. A member raises it with
+`ankka services storage reissue <service>` or `ankka services database reissue <service>`.
 
 ## Testing a provider
 
 The platform's own tests run a **scripted cloud provider** that answers every kind with made-up values
-and made-up Secrets, reaches no cloud, and records every credential it issues and ends. It runs under
+and made-up Secrets, reaches no cloud, and records every credential it issues and ends. Its database hosts
+are real Postgres servers in the test cluster, so a service connects, is refused, is restored and is
+switched; they are restored to a moment the test marked, where a cloud restores to any. It runs under
 the same ServiceAccount and grant as any provider, so whatever it may do, every provider may.
 
 The same scenarios run against a real provider: point the cloud provider suite at a cluster that runs
@@ -248,4 +335,5 @@ ANKKA_CLOUD_PROVIDER=gcp ANKKA_CLOUD_ACCOUNT=acme-test ANKKA_CLOUD_LOCATION=euro
   'controlPlane/testOnly *CloudProviderClusterFeatures'
 ```
 
-A step that reads the scripted provider's records, or scripts a refusal, is skipped there.
+`ManagedDatabaseClusterFeatures` runs the same way for the three database kinds. A step that reads the
+scripted provider's records, or scripts a refusal, is skipped there.

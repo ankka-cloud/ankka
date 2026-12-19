@@ -55,6 +55,24 @@ the internet by anyone holding a valid signature, whether or not its descriptor 
 `exposeObjectStorage`; exposure decides only the public address the service is told and the CORS rule
 that admits a browser's origins. See [Object storage](object-storage.md#on-google-cloud-storage).
 
+## Managed databases
+
+With `databaseBackend: managed`, project databases are made in the Google Cloud project rather than in the
+cluster ([Managed databases](databases.md#managed-databases)). It needs an `ankka-gcp` that implements the
+database requests; until it does, a service deployed on such an installation reports the kind as not
+implemented and is given no database.
+
+A database host has a private address only, so the cluster must reach it before the first one is asked for:
+
+- the cluster's VPC network has **private services access**: an allocated address range, peered with
+  Google's service network;
+- the cluster is VPC-native, and no firewall rule or egress policy refuses its pods that range on 5432.
+
+Nothing in ankka makes either. Without them a host is made, and every service waits to connect to it.
+
+A host is billed while it exists, a rehearsal's included. `databaseOwnHosts: refused` keeps every project on
+the one shared host.
+
 ## Keeping documents
 
 Every bucket keeps versions, with the installation's soft-delete window, and has no retention policy: the

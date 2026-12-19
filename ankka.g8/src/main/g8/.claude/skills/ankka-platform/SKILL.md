@@ -1,6 +1,6 @@
 ---
 name: ankka-platform
-description: Install, configure and operate the ankka platform itself — a local kind installation with deploy-local.sh, a production kustomize overlay on a real cluster (load balancer, DNS-01 wildcard certificate, base domain, registry images), the control plane and operator, Keycloak identity (users, platform administrators, machine accounts, the issuer), organizations, projects, members and roles, per-service CloudNativePG databases and object storage buckets, and the gateway, routes, ports and TLS. Use when the task is about running or administering the platform rather than a service on it — kustomize overlays, Keycloak, CNPG, Envoy Gateway, cert-manager, organizations, invitations, or the control plane's HTTP API.
+description: Install, configure and operate the ankka platform itself — a local kind installation with deploy-local.sh, a production kustomize overlay on a real cluster (load balancer, DNS-01 wildcard certificate, base domain, registry images), the control plane and operator, Keycloak identity (users, platform administrators, machine accounts, the issuer), organizations, projects, members and roles, per-service databases in the cluster (CloudNativePG) or managed in a cloud account, object storage buckets, and the gateway, routes, ports and TLS. Use when the task is about running or administering the platform rather than a service on it — kustomize overlays, Keycloak, CNPG, Envoy Gateway, cert-manager, organizations, invitations, or the control plane's HTTP API.
 ---
 
 # The ankka platform
@@ -45,7 +45,12 @@ shared by every installation and one overlay per cluster carrying only what diff
    secret is absent, so a reconcile never rotates a password under a running service. A `Database` can
    briefly fail with `role does not exist` and a secret can briefly be `forbidden` while CNPG catches up:
    both are in-progress, not failures. Cross-namespace references get no status at all, which is why
-   capacity is per project. The platform never destroys data on deletion.
+   capacity is per project. The platform never destroys data on deletion. With `databaseBackend: managed`
+   the cloud provider makes it instead, on the installation's shared database host or one an owner asked
+   for before the project's first database (`ankka projects database set <p> --host own --class <c>`): no
+   certificate but a login in `<service>-db-login`, issued again with `ankka services database reissue`, and
+   never moved afterwards. The shared host is restored for every project at once by a platform administrator
+   (`ankka installation database restore|restores|switch`).
 7. **One gateway, one wildcard, one label.** `*.<base>` covers `cart-checkout.<base>` and not
    `cart.checkout.<base>`, so an exposed hostname is `<service>-<project>` and the control plane answers at
    `api.<base>`. A cert-manager `ClusterIssuer` resolves its secret in cert-manager's namespace, so the
@@ -124,6 +129,7 @@ Open the one a task needs; each is one topic and stands alone.
 ### Observe and operate
 
 - `references/operate/console.md` — Use an installation's web console at console.<base domain> to sign in, manage organizations, projects, members and deploy tokens, and deploy, operate and watch services without the CLI.
+- `references/operate/recovery.md` — See whether a project is backed up, restore a project's database to a moment into a new cluster, switch one service to it and back, reclaim a cluster nobody uses, and back up and restore the keyring's database, as a platform administrator.
 
 ### Run the platform
 
@@ -133,11 +139,11 @@ Open the one a task needs; each is one topic and stands alone.
 - `references/platform/organizations.md` — Create organizations and projects, invite members by email, manage roles, and disable or delete an organization, with the rules the control plane enforces on each.
 - `references/platform/identity.md` — How people and machines authenticate to the ankka control plane through the installation's Keycloak — logging in with the CLI, adding users, platform administrators, machine accounts and the realm.
 - `references/platform/console.md` — Install the web console at console.<base domain>, give it its realm client and secrets, add it to an installation whose realm predates it, run it locally, or leave it out.
-- `references/platform/databases.md` — How the platform provisions a Postgres database for every service with CloudNativePG, why each service must have its own, how data survives deletion, and how to bring your own database instead.
+- `references/platform/databases.md` — How the platform provisions a Postgres database for every service, in the cluster or managed in a cloud account, why each has its own, how data survives deletion, and how to bring your own instead.
 - `references/platform/broker.md` — The Kafka an installation provides for every project — what the component installs, how a service is known by its certificate, why a project's topics are its own, what is kept, sizing it, and running without it.
 - `references/platform/object-storage.md` — How the platform gives a service a bucket of its own, the variables any S3 client needs to reach it, why buckets are never deleted, how a bucket is made reachable for signed URLs, and how to bring your own store.
 - `references/platform/installation-models.md` — The model server an installation can run for its services — what it is and is not, declaring the models it serves, how a service names one, who may call it, what a member is told when a model is not served, and its status.
-- `references/platform/cloud-provider.md` — How an installation names its one cloud account, the provider process that makes buckets, identities and keys there so the operator never holds that power, the six cloud requests, and how a credential is written once.
+- `references/platform/cloud-provider.md` — How an installation names its one cloud account, the provider process that makes buckets, databases, identities and keys there so the operator never holds that power, the nine cloud requests, and how a credential is written once.
 - `references/platform/secrets.md` — Where an installation keeps secrets (each service's database or Google Secret Manager), the secret key, project secrets a descriptor takes by secretKeyRef, the record of every read, and moving to Secret Manager.
 - `references/platform/erasure.md` — The keyring that holds every data subject's key apart from project databases, its root key, how an erasure is held, applied and certified, restores, and what reaches other projects.
 - `references/platform/cross-project-access.md` — Grants — how a project opens one route, gRPC method or topic to a service of another project or a registered machine, made and revoked as data by an owner; machines, their tokens, and the broker exposed to them.

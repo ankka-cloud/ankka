@@ -414,6 +414,11 @@ The installation's cloud is named for the platform's own processes and set on no
 control plane and the cloud provider, and a descriptor that sets one is refused. See
 [The cloud provider](../platform/cloud-provider.md).
 
+So is where its project databases are made: `ANKKA_DATABASE_BACKEND`, `ANKKA_DATABASE_CLASS`,
+`ANKKA_DATABASE_SHARED_REPLICAS`, `ANKKA_DATABASE_SHARED_SYNCHRONOUS` and `ANKKA_DATABASE_OWN_HOSTS` are read by
+the operator and the control plane, and a descriptor that sets one is refused. See
+[Databases](../platform/databases.md#managed-databases).
+
 In `kubernetes` mode the remoting port is fixed at 17355, the management port at 7626 and the readiness
 port at 7627, and every one of them but readiness is mutual TLS with certificates the platform mounts under
 `/var/run/secrets/ankka/`. See [Runtime endpoints](runtime-endpoints.md) and

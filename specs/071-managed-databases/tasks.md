@@ -161,10 +161,10 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 ## Phase 10: Polish — documentation, the whole, the hand-over
 
-- [ ] T065 [P] `DOCS/platform/databases.md`: the "Managed databases" section of R19; `languages` and samples unchanged (no SDK surface)
-- [ ] T066 [P] `DOCS/platform/cloud-provider.md`: nine kinds, the three tables, `Removed`, the kept-current rule, the one removal; front matter's "six" becomes "nine"
-- [ ] T067 [P] `DOCS/operate/recovery.md` (the managed procedure and the shared host's restore by a platform administrator, FR-027) and `DOCS/platform/install-gke.md` (the private network prerequisite)
-- [ ] T068 [P] `DOCS/reference/limitations.md`: every line of R19's list; `DOCS/reference/configuration.md`: the five variables; `just docs-reference` for the CLI and route pages
+- [X] T065 [P] `DOCS/platform/databases.md`: the "Managed databases" section of R19; `languages` and samples unchanged (no SDK surface)
+- [X] T066 [P] `DOCS/platform/cloud-provider.md`: nine kinds, the three tables, `Removed`, the kept-current rule, the one removal; front matter's "six" becomes "nine"
+- [X] T067 [P] `DOCS/operate/recovery.md` (the managed procedure and the shared host's restore by a platform administrator, FR-027) and `DOCS/platform/install-gke.md` (the private network prerequisite)
+- [X] T068 [P] `DOCS/reference/limitations.md`: every line of R19's list; `DOCS/reference/configuration.md`: the five variables; `just docs-reference` for the CLI and route pages
 - [X] T069 [P] The `ankka-platform` and `ankka-deploy` skills' `pages:` and text in `tools/docs/skill/`; `just docs-sync`; the console's Database section shows `managed` and the host (`console/`), with its Playwright case
 - [ ] T070 `.claude/rules/kubernetes.md`: the traps this build found, dated; `research.md` *Verified during implementation* with each verify-first item's outcome and the measured times of SC-002, SC-004 and SC-006
 - [ ] T071 `just features`, `just models`, `sbt scalafmtAll scalafmtSbt`, then `sbt -Dankka.cluster.tests=off buildAll`
