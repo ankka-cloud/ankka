@@ -6,7 +6,8 @@ class DatabasesSuite extends munit.FunSuite:
   private val restore = "ankka-db-r202612191200"
 
   test("a database is named for its project and its service") {
-    assertEquals(Databases.name("shop", "cart"), "shop_cart")
+    val name = Databases.name("shop", "cart")
+    assert(name.matches("shop_cart__[a-z2-7]{26}"), name)
   }
 
   test("a hyphen becomes an underscore, which an identifier needs no quotes for") {
@@ -48,9 +49,15 @@ class DatabasesSuite extends munit.FunSuite:
     val victim = Databases.name("p" * 50, "ledger")
     assert(victim.matches("p{27}__[a-z2-7]{26}"), victim)
     val digest = victim.takeRight(26)
-    assertEquals(Databases.name("p" * 27, digest), s"${"p" * 27}_$digest")
-    assertNotEquals(Databases.name("p" * 27, digest), victim)
-    assertNotEquals(Databases.name("p" * 27, s"-$digest"), victim)
+    for service <- Vector(digest, s"-$digest", s"--$digest") do
+      assertNotEquals(Databases.name("p" * 27, service), victim)
+  }
+
+  test("no pair of names is a role somebody else made") {
+    for (project, service) <- Vector("rds" -> "superuser", "ankka" -> "admin", "pg" -> "monitor") do
+      val name = Databases.name(project, service)
+      assert(!name.endsWith(service), name)
+      assert(name.contains("__"), name)
   }
 
   test("no name begins as Postgres's own roles do") {

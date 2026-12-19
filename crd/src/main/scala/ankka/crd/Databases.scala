@@ -33,20 +33,16 @@ object Databases:
   private val Base32       = "abcdefghijklmnopqrstuvwxyz234567"
 
   /**
-   * The database's name, and its owning role's: `<project>_<service>`, each `-` an `_`. A shared
-   * host holds every project's, so two pairs must never share one: a name in which a hyphen became
-   * an underscore (`a-b` in `c`, `b` in `c-a`), or that had to be cut, ends in a digest of the two.
-   * A member chooses both names, so the digest is too long to search for a second pair of, and is
-   * joined by two underscores, which a name with no digest never holds: otherwise a service named
-   * as another's digest, in a project named as the start of its name, would be given its database.
-   * `pg_` begins a role's name Postgres keeps for itself.
+   * The database's name, and its owning role's: the start of `<project>_<service>`, each `-` an
+   * `_`, then two underscores and a digest of the two. A shared host holds every project's, and a
+   * member chooses both names, so the digest is always there and is too long to search for a second
+   * pair of: no pair reads as another once joined, and none spells a role the cloud, the provider
+   * or Postgres already has. `pg_` begins a role's name Postgres keeps for itself.
    */
   def name(projectId: String, serviceName: String): String =
-    val joined   = s"${projectId}_$serviceName".replace('-', '_')
-    val reserved = joined.startsWith("pg_")
-    val whole    = if reserved then s"p_$joined" else joined
-    if !reserved && whole.length <= MaxName && !s"$projectId$serviceName".contains('-') then whole
-    else s"${whole.take(MaxName - DigestLength - 2)}__${digest(projectId, serviceName)}"
+    val joined = s"${projectId}_$serviceName".replace('-', '_')
+    val whole  = if joined.startsWith("pg_") then s"p_$joined" else joined
+    s"${whole.take(MaxName - DigestLength - 2)}__${digest(projectId, serviceName)}"
 
   private def digest(projectId: String, serviceName: String): String =
     val bytes =
