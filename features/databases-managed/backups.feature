@@ -41,12 +41,12 @@ Feature: A managed project database is backed up by the cloud, and a failure is 
 
   Scenario: a project that asks for a longer retention window has it on a database host of its own
     Given a project "bank" on a database host of its own
-    When a member sets the retention window of "bank" to "90 days"
+    When an owner sets the retention window of "bank" to "90 days"
     Then the database host request for "bank" asks for a retention window of "90 days"
     And the status of the project "bank" says the earliest moment it can be restored to as the cloud provider reports it
 
   Scenario: a project on the shared database host cannot ask for a retention window of its own
     Given a project "shop" on the shared database host
-    When a member sets the retention window of "shop" to "90 days"
-    Then the member is refused
+    When an owner sets the retention window of "shop" to "90 days"
+    Then the owner is refused
     And the refusal says that the shared database host keeps the retention window of the installation

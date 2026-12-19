@@ -94,6 +94,15 @@ it. Any cloud but the one a provider exists for.
   database host it made for a rehearsal, and nothing else.
 - Q: Is moving a project between backends or hosts in this feature? → A: No. The backend and the
   host are chosen when a project's first database is provisioned and stay.
+- Q: Who may ask for a database host of a project's own, its class, its replicas and its retention
+  window? → A: An owner of the project's organization; a member who is not one is refused. A host
+  of a project's own is a billed thing in the cloud account.
+- Q: What of a project that names a location of its own? → A: Its project database is in that
+  location, so it must have a database host of its own, made there; its first database is not
+  provisioned on a shared host in another location, and its status says why.
+- Q: Do the nine proposed glossary terms stand? → A: All accepted: database backend, managed,
+  database host, shared database host, class, database host request, database request, database
+  credential request, database credential; and purpose extended to database hosts.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -163,7 +172,7 @@ see both refused.
 
 ### User Story 3 - A project asks for a database host of its own (Priority: P1)
 
-A member creates a project and, before its first service is deployed, asks for a database host of
+An owner creates a project and, before its first service is deployed, asks for a database host of
 its own, with a class if the installation's default does not suit it. The project's databases are
 made on that host and no other project's are. A project that asks for nothing is on the shared
 host. Once a project has a provisioned database, where it is cannot be changed.
@@ -183,6 +192,9 @@ its own for the project already on the shared host and see the refusal.
 - added `features/databases-managed/hosts.feature`: the shared database host is asked for once, however many projects are on it
 - added `features/databases-managed/hosts.feature`: a project with a provisioned database cannot change its database host
 - added `features/databases-managed/hosts.feature`: an installation that allows no database host of a project's own refuses one
+- added `features/databases-managed/hosts.feature`: a member who is not an owner is refused a database host of a project's own
+- added `features/databases-managed/hosts.feature`: a project that names a location of its own is given a database host of its own in that location
+- added `features/databases-managed/hosts.feature`: a project that names a location of its own is refused a database on the shared database host
 - added `features/databases-managed/hosts.feature`: a class the cloud provider does not know fails the database host request in the provider's words
 - added `features/databases-managed/hosts.feature`: a database host is encrypted with the installation's wrapping key when it names one
 - added `features/databases-managed/hosts.feature`: the status of a project says which database host its project database is on
@@ -255,7 +267,7 @@ read the refusal.
 
 ### User Story 6 - A project with a host of its own asks for replicas and survives losing its primary (Priority: P2)
 
-A member asks for replicas for a project with a database host of its own. The cloud runs them and
+An owner asks for replicas for a project with a database host of its own. The cloud runs them and
 promotes one when the primary is lost, the services connect to the new primary on their own, and
 the status says how many copies are ready. The cloud decides how a replica is kept; the fulfilment
 says what was made, and the status says it as the cloud provider reported it, including when a
@@ -273,11 +285,12 @@ present and the gap in writes bounded.
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/databases-managed/replicas.feature`: a member asks for replicas and the database host of the project runs them
+- added `features/databases-managed/replicas.feature`: an owner asks for replicas and the database host of the project runs them
 - added `features/databases-managed/replicas.feature`: a lost primary of a database host is replaced by a promoted replica and the services go on writing without a redeploy
 - added `features/databases-managed/replicas.feature`: the status says the replicas the cloud provider made when they are not the replicas the project asked for
 - added `features/databases-managed/replicas.feature`: a project on the shared database host cannot ask for replicas of its own
 - added `features/databases-managed/replicas.feature`: the shared database host runs the replicas the installation asks for
+- added `features/databases-managed/replicas.feature`: a member who is not an owner is refused replicas for a database host
 
 ---
 
@@ -411,13 +424,16 @@ request written by hand, to remove a project's host and see it refuse.
 - **FR-016**: A managed installation MUST have one shared database host, asked for once, when the
   first project that has no host of its own first needs a database. Its class and replicas are the
   installation's settings.
-- **FR-017**: A member MUST be able to ask for a database host of a project's own, and for its class,
-  before the project's first database is provisioned; the installation MUST be able to allow or
+- **FR-017**: An owner of the project's organization MUST be able to ask for a database host of the
+  project's own, and for its class, before the project's first database is provisioned, and a
+  member who is not an owner MUST be refused; the installation MUST be able to allow or
   refuse hosts of a project's own (allowed as shipped). A project with a provisioned database MUST
   be refused any change of host or backend, with a refusal that says a move is not available.
 - **FR-018**: A database host MUST have no address outside the installation's network, MUST be
   encrypted with the installation's wrapping key when one is named, and MUST be made in the
-  installation's location. The platform MUST state that on a managed backend a workload of another
+  installation's location, or in the project's when a project with a host of its own names one. A
+  project that names a location other than the shared host's and has no host of its own MUST NOT be
+  given a database on the shared host, and its status MUST say that it needs a host of its own. The platform MUST state that on a managed backend a workload of another
   project on the same host is refused by the login and not by the network.
 
 **Backups**
@@ -430,7 +446,7 @@ request written by hand, to remove a project's host and see it refuse.
 - **FR-020**: A project's status MUST report, for a managed project database, the same things 041
   FR-005 requires, said of its database host, and MUST name the host and whether it is shared. A
   failure MUST appear on the status and the metric within the bound of 041 FR-006.
-- **FR-021**: The retention window MUST be the installation's floor on every host. A project with a
+- **FR-021**: The retention window MUST be the installation's floor on every host. An owner of a project with a
   host of its own MAY set a longer one; a project on the shared host MUST be refused one of its own.
 - **FR-022**: A managed project database MUST need no backup target and MUST have no backup bucket;
   an installation whose every project database is managed and that names no backup target MUST NOT
@@ -458,8 +474,10 @@ request written by hand, to remove a project's host and see it refuse.
 
 **Replicas**
 
-- **FR-028**: A member MUST be able to ask for replicas, and for synchronous ones, for a project
-  with a host of its own, as 041 FR-026 says; a project on the shared host MUST be refused. The
+- **FR-028**: An owner MUST be able to ask for replicas, and for synchronous ones, for a project
+  with a host of its own (041 FR-026 lets any member ask of a project database in the cluster,
+  where a replica is not a billed thing in a cloud account; a member who is not an owner MUST be
+  refused here); a project on the shared host MUST be refused. The
   project's status MUST report what the fulfilment says was made, and MUST say plainly when that is
   not what was asked.
 - **FR-029**: With at least one replica made, losing the primary MUST NOT need a redeploy or any
@@ -546,9 +564,10 @@ request written by hand, to remove a project's host and see it refuse.
 - 042's erasure log and its replay on a switch are as specified there.
 - The control plane's own database, the keyring's and the identity provider's stay where the
   installation put them; this feature provisions project databases only.
-- A member may ask for a host of a project's own because a member may already ask for replicas; an
-  installation that must gate the cost turns the allowance off, and the hosted product decides for
-  its own customers outside this feature.
+- An owner decides what is billed in the cloud account: a host of a project's own, its class, its
+  replicas and a longer retention window. An installation that must gate the cost further turns
+  hosts of a project's own off, and the hosted product decides for its own customers outside this
+  feature.
 - Keyless login, a move between backends or hosts, and per-project restore on the shared host are
   later features and are named on the limitations page.
 

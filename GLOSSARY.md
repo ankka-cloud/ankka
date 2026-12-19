@@ -2759,48 +2759,48 @@ fulfilment said the new one is in place.
 working: "1 hour".
 
 ### database backend
-*Proposed.* Where an installation's project databases are made: "in the cluster", by the platform,
+Where an installation's project databases are made: "in the cluster", by the platform,
 or "managed". An installation names one; it holds for project databases made afterwards, and a
 project database stays where it was made.
 
 ### managed
-*Proposed.* Of a project database or a provisioned database: made by the cloud provider in the
+Of a project database or a provisioned database: made by the cloud provider in the
 cloud account, on a database host the cloud runs, and not in the cluster.
 
 Avoid: hosted database, external database
 
 ### database host
-*Proposed.* A Postgres the cloud runs in the cloud account, which holds managed project databases:
+A Postgres the cloud runs in the cloud account, which holds managed project databases:
 the shared database host, a project's own, or one made for a restore or a rehearsal. The cloud
 backs it up and restores it as a whole. It is not a host, which serves the console.
 
 Avoid: Cloud SQL instance, database instance
 
 ### shared database host
-*Proposed.* The one database host of an installation that holds the project database of every
+The one database host of an installation that holds the project database of every
 project that asked for none of its own. Its class and its replicas are the installation's, and a
 platform administrator restores it, outside the platform.
 
 ### class
-*Proposed.* What an installation or a project says of how large a database host is, in its own
+What an installation or a project says of how large a database host is, in its own
 words; the cloud provider says what they mean in its cloud.
 
 Avoid: machine type
 
 ### database host request
-*Proposed.* A cloud request for a database host with a purpose, a class, replicas and a retention
+A cloud request for a database host with a purpose, a class, replicas and a retention
 window; for a restore or a rehearsal it names the database host and the moment to make it from.
 
 ### database request
-*Proposed.* A cloud request for one service's database on a database host, which no other
+A cloud request for one service's database on a database host, which no other
 service's database credential logs in to.
 
 ### database credential request
-*Proposed.* A cloud request for a database credential for one service's database, written once
+A cloud request for a database credential for one service's database, written once
 into a named secret.
 
 ### database credential
-*Proposed.* What a service logs in to its managed database with, and to no other: made by the
+What a service logs in to its managed database with, and to no other: made by the
 cloud provider, written once where a starting instance is given it, and read back by nobody. It is
 issued again as a storage credential is. A provisioned database in the cluster has none: a service
 shows its certificate there.

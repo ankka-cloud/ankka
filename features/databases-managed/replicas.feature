@@ -7,9 +7,9 @@ Feature: A managed project database asks for replicas and survives losing its pr
   Background:
     Given an installation whose database backend is managed
 
-  Scenario: a member asks for replicas and the database host of the project runs them
+  Scenario: an owner asks for replicas and the database host of the project runs them
     Given a project "bank" on a database host of its own
-    When a member asks for "1" replica for "bank"
+    When an owner asks for "1" replica for "bank"
     Then the database host request for "bank" asks for "1" replica
     And the status of the project "bank" says how many of the primary and its replicas are ready, as the fulfilment reports
 
@@ -23,16 +23,22 @@ Feature: A managed project database asks for replicas and survives losing its pr
 
   Scenario: the status says the replicas the cloud provider made when they are not the replicas the project asked for
     Given a project "bank" on a database host of its own
-    When a member asks for "3" replicas for "bank" and the fulfilment says "1" was made
+    When an owner asks for "3" replicas for "bank" and the fulfilment says "1" was made
     Then the status of the project "bank" says that "3" were asked for and "1" was made, as the cloud provider said it
 
   Scenario: a project on the shared database host cannot ask for replicas of its own
     Given a project "shop" on the shared database host
-    When a member asks for "1" replica for "shop"
-    Then the member is refused
+    When an owner asks for "1" replica for "shop"
+    Then the owner is refused
     And the refusal says that the shared database host runs the replicas the installation asks for
 
   Scenario: the shared database host runs the replicas the installation asks for
     Given the installation asks for "1" replica for the shared database host
     When the shared database host is made
     Then the database host request with the purpose "shared" asks for "1" replica
+
+  Scenario: a member who is not an owner is refused replicas for a database host
+    Given a project "bank" on a database host of its own
+    And a member of the organization "bank" who is not an owner is in
+    When the member asks for "1" replica for "bank"
+    Then the member is refused
