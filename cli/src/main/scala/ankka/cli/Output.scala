@@ -602,11 +602,12 @@ object Output:
    * serving (feature 045) and after the derived one while the service's protection does not hold.
    */
   private def hostnames(row: ServiceStatus): String =
-    val custom =
-      row.customHostnames.map(h => if h.state == "serving" then h.hostname else s"${h.hostname}!")
     // Nor one whose protection the gateway has not accepted (feature 070): a closed path may not be.
     val unprotected =
       row.edge.exists(e => e.state == EdgeStatus.Pending || e.state == EdgeStatus.Rejected)
+    val custom = row.customHostnames.map(h =>
+      if h.state == "serving" && !unprotected then h.hostname else s"${h.hostname}!"
+    )
     val all = row.hostname.toVector.map(h => if unprotected then s"$h!" else h) ++ custom
     if all.isEmpty then "-" else all.mkString(", ")
 

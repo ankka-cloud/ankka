@@ -942,4 +942,9 @@ class OutputSuite extends munit.FunSuite:
     for state <- Vector("pending", "rejected") do
       assert(listed(state).contains("cart-checkout.example.test!"), listed(state))
     assert(!listed("holding").contains("!"), listed("holding"))
+    // Its custom hostnames are no better protected than the derived one.
+    val custom = protectedBy(stated.copy(state = "pending"))
+      .copy(customHostnames = Vector(CustomHostname("app.example.com", "serving")))
+    val rendered = Output.services(Vector(custom), Format.Table)
+    assert(rendered.contains("app.example.com!"), rendered)
   }
