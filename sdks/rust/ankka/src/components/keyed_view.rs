@@ -19,20 +19,22 @@
 //! [`Context::rows`].
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::view::{DeclaredQuery, Source, change_context};
-use super::{ComponentOf, Registered, Shape, kinds};
+use super::{ComponentOf, Registered, Running, Shape, kinds};
 use crate::codec::Auto;
 use crate::context::Context;
 use crate::effects::keyed_view::{KeyedViewEffect, RowChange};
 use crate::proto::{self, Kind};
 use crate::start_from;
 
-type Change<Row> = Box<dyn Fn(&[u8], &Context) -> Result<KeyedViewEffect<Row>, String>>;
-type Deleted<Row> = Box<dyn Fn(&Context) -> KeyedViewEffect<Row>>;
+type Change<Row> =
+    Box<dyn for<'a> Fn(&'a [u8], &'a Context) -> Running<'a, Result<KeyedViewEffect<Row>, String>>>;
+type Deleted<Row> = Box<dyn for<'a> Fn(&'a Context) -> Running<'a, KeyedViewEffect<Row>>>;
 
 /// One source of a keyed view, with what the view does with each of its changes and with its
 /// entity's deletion.
@@ -64,20 +66,24 @@ impl<C: KeyedView> Sources<C> {
     }
 
     /// Reads `source`, an entity's events or states, decoding each as `E` and handing it to
-    /// `handler`. When the entity is deleted the view does nothing unless [`Sources::on_deleted`]
+    /// `handler`, an `async fn`, since it may read the view's own rows. When the entity is deleted the view does nothing unless [`Sources::on_deleted`]
     /// says otherwise.
     pub fn on<E: DeserializeOwned + 'static>(
         mut self,
         source: Source,
-        handler: fn(E, &Context) -> KeyedViewEffect<C::Row>,
+        handler: impl AsyncFn(E, &Context) -> KeyedViewEffect<C::Row> + 'static,
     ) -> Sources<C> {
+        let handler = Rc::new(handler);
         self.entries.push(SourceOf {
             source,
             change: Box::new(move |bytes, ctx| {
-                let change = Auto::<E>::new()
-                    .decode_value(bytes)
-                    .map_err(|e| format!("a change does not decode: {e}"))?;
-                Ok(handler(change, ctx))
+                let handler = handler.clone();
+                Box::pin(async move {
+                    let change = Auto::<E>::new()
+                        .decode_value(bytes)
+                        .map_err(|e| format!("a change does not decode: {e}"))?;
+                    Ok(handler(change, ctx).await)
+                })
             }),
             deleted: None,
         });
@@ -88,10 +94,16 @@ impl<C: KeyedView> Sources<C> {
     pub fn on_deleted(
         mut self,
         source: Source,
-        handler: fn(&Context) -> KeyedViewEffect<C::Row>,
+        handler: impl AsyncFn(&Context) -> KeyedViewEffect<C::Row> + 'static,
     ) -> Sources<C> {
+        let handler = Rc::new(handler);
         match self.entries.iter_mut().find(|e| e.source == source) {
-            Some(entry) => entry.deleted = Some(Box::new(handler)),
+            Some(entry) => {
+                entry.deleted = Some(Box::new(move |ctx| {
+                    let handler = handler.clone();
+                    Box::pin(async move { handler(ctx).await })
+                }))
+            }
             None => self.problems.push(format!(
                 "view '{}' says what to do when {source:?} is deleted, and does not read it",
                 C::COMPONENT_ID
@@ -194,8 +206,7 @@ impl<C: KeyedView> Registered for Registration<C> {
                     .map(|q| proto::DeclaredQuery {
                         name: q.name,
                         statement: q.statement,
-                        // A module reads a view whole: it never declares a query watched.
-                        watched: false,
+                        watched: q.watched,
                     })
                     .collect(),
             })),
@@ -235,7 +246,13 @@ impl<C: KeyedView> Registered for Registration<C> {
         problems
     }
 
-    fn view(&self, request: proto::ViewRequest) -> Option<proto::ViewEffect> {
+    fn view(&self, request: proto::ViewRequest) -> Option<Running<'_, proto::ViewEffect>> {
+        Some(Box::pin(Self::effect_of(request)))
+    }
+}
+
+impl<C: KeyedView> Registration<C> {
+    async fn effect_of(request: proto::ViewRequest) -> proto::ViewEffect {
         let view = C::COMPONENT_ID;
         let source_id = request.source_id.clone().unwrap_or_else(|| {
             panic!("keyed view '{view}' was sent a change that names no source")
@@ -260,11 +277,12 @@ impl<C: KeyedView> Registered for Registration<C> {
             );
         let effect = match request.event.filter(|_| !request.deleted) {
             Some(event) => (entry.change)(&event.data, &ctx)
+                .await
                 .unwrap_or_else(|e| panic!("keyed view '{view}', source '{source_id}': {e}")),
-            None => entry
-                .deleted
-                .as_ref()
-                .map_or_else(KeyedViewEffect::ignore, |deleted| deleted(&ctx)),
+            None => match &entry.deleted {
+                Some(deleted) => deleted(&ctx).await,
+                None => KeyedViewEffect::ignore(),
+            },
         };
         let codec = C::row_codec();
         let changes = effect
@@ -285,10 +303,10 @@ impl<C: KeyedView> Registered for Registration<C> {
                 },
             })
             .collect();
-        Some(proto::ViewEffect {
+        proto::ViewEffect {
             effect: Some(proto::view_effect::Effect::Rows(proto::RowChanges {
                 changes,
             })),
-        })
+        }
     }
 }

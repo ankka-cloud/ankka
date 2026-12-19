@@ -16,6 +16,8 @@ pub mod view;
 pub mod workflow;
 
 use std::any::Any;
+use std::future::Future;
+use std::pin::Pin;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -36,6 +38,11 @@ pub use mcp_endpoint::{McpEndpoint, McpRequest, McpTools};
 pub use timed_action::{Actions, TimedAction};
 pub use view::{DeclaredQuery, Source, TopicSource, View, query, table_of};
 pub use workflow::{Recovery, Steps, Workflow, WorkflowHandlers, WorkflowSettings};
+
+/// A handler that has been called and not yet finished. It is not `Send`: a handler runs where its
+/// service was built, in a module's instance or on one of a process's worker threads, and stays there.
+#[doc(hidden)]
+pub type Running<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
 /// Whether a component's module instance keeps its state between calls.
 ///
@@ -146,46 +153,58 @@ pub trait Registered {
     }
 
     /// One workflow step.
-    fn run_step(&self, request: proto::StepRequest) -> proto::StepReply {
-        proto::StepReply {
-            reply: None,
-            state: request.state,
-            failure: Some(unsupported(self.id(), "steps")),
-        }
+    fn run_step(&self, request: proto::StepRequest) -> Running<'_, proto::StepReply> {
+        let failure = unsupported(self.id(), "steps");
+        Box::pin(async move {
+            proto::StepReply {
+                reply: None,
+                state: request.state,
+                failure: Some(failure),
+            }
+        })
     }
 
     /// One change to a view's source. `None`: this component is not a view.
-    fn view(&self, request: proto::ViewRequest) -> Option<proto::ViewEffect> {
+    fn view(&self, request: proto::ViewRequest) -> Option<Running<'_, proto::ViewEffect>> {
         let _ = request;
         None
     }
 
     /// One message to a consumer. `None`: this component is not a consumer.
-    fn consumer(&self, request: proto::ConsumerRequest) -> Option<proto::ConsumerEffect> {
+    fn consumer(
+        &self,
+        request: proto::ConsumerRequest,
+    ) -> Option<Running<'_, proto::ConsumerEffect>> {
         let _ = request;
         None
     }
 
     /// A timer firing on a timed action. `None`: this component is not a timed action.
-    fn timed_action(&self, request: proto::TimedActionRequest) -> Option<proto::TimedActionEffect> {
+    fn timed_action(
+        &self,
+        request: proto::TimedActionRequest,
+    ) -> Option<Running<'_, proto::TimedActionEffect>> {
         let _ = request;
         None
     }
 
     /// An agent request, planned. `None`: this component is not an agent.
-    fn plan(&self, request: proto::PlanRequest) -> Option<proto::PlanReply> {
+    fn plan(&self, request: proto::PlanRequest) -> Option<Running<'_, proto::PlanReply>> {
         let _ = request;
         None
     }
 
     /// One of an agent's tools, run. `None`: this component is not an agent.
-    fn invoke_tool(&self, request: proto::ToolRequest) -> Option<proto::ToolResult> {
+    fn invoke_tool(&self, request: proto::ToolRequest) -> Option<Running<'_, proto::ToolResult>> {
         let _ = request;
         None
     }
 
     /// One of an agent's guardrails, checked. `None`: this component is not an agent.
-    fn check_guardrail(&self, request: proto::GuardrailRequest) -> Option<proto::GuardrailResult> {
+    fn check_guardrail(
+        &self,
+        request: proto::GuardrailRequest,
+    ) -> Option<Running<'_, proto::GuardrailResult>> {
         let _ = request;
         None
     }
@@ -195,7 +214,7 @@ pub trait Registered {
     fn check_task_result(
         &self,
         request: proto::TaskResultRequest,
-    ) -> Option<proto::TaskResultVerdict> {
+    ) -> Option<Running<'_, proto::TaskResultVerdict>> {
         let _ = request;
         None
     }
@@ -208,9 +227,72 @@ pub trait Registered {
 pub struct HeldState {
     states: std::collections::HashMap<String, Box<dyn Any>>,
     encoded: std::collections::HashMap<String, proto::Payload>,
+    conversation: bool,
+}
+
+/// The state a command is being run from, lent by a [`HeldState`]. Dropped with the state still in
+/// it, because the handler panicked or the command came to nothing, it puts the state back, so
+/// the next command starts from what this one did.
+pub(crate) struct Lent<'h, S: 'static> {
+    held: &'h mut HeldState,
+    entity_id: &'h str,
+    state: Option<S>,
+}
+
+impl<'h, S: 'static> Lent<'h, S> {
+    pub(crate) fn new(held: &'h mut HeldState, entity_id: &'h str, state: S) -> Lent<'h, S> {
+        Lent {
+            held,
+            entity_id,
+            state: Some(state),
+        }
+    }
+
+    /// The state, for a handler to read.
+    pub(crate) fn state(&self) -> &S {
+        self.state
+            .as_ref()
+            .expect("the state is lent until it is taken")
+    }
+
+    /// The state, to go on from: it is no longer put back.
+    pub(crate) fn take(mut self) -> S {
+        self.state.take().expect("the state is taken once")
+    }
+}
+
+impl<S: 'static> Drop for Lent<'_, S> {
+    fn drop(&mut self) {
+        if let Some(state) = self.state.take()
+            && self.held.conversation
+        {
+            self.held.put(self.entity_id, state);
+        }
+    }
 }
 
 impl HeldState {
+    /// What one conversation of a process holds: its instance's state, by value and never encoded
+    /// for its own sake, since the platform keeps the journal and asks for what it needs.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub(crate) fn for_conversation() -> HeldState {
+        HeldState {
+            conversation: true,
+            ..HeldState::default()
+        }
+    }
+
+    /// Whether this is a process's conversation.
+    pub(crate) fn is_conversation(&self) -> bool {
+        self.conversation
+    }
+
+    /// Whether a state is held for `entity_id`.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub(crate) fn holds(&self, entity_id: &str) -> bool {
+        self.states.contains_key(entity_id)
+    }
+
     /// The state kept for `entity_id`, if it is of type `S`.
     pub fn get<S: 'static>(&self, entity_id: &str) -> Option<&S> {
         self.states.get(entity_id).and_then(|s| s.downcast_ref())
@@ -292,15 +374,25 @@ impl<S: Serialize + DeserializeOwned + 'static> Stateful<'_, S> {
                 .codec
                 .decode_value(&payload.data)
                 .map_err(|e| format!("the state does not decode: {e}")),
-            None if self.shape == Shape::Stateful => {
+            None if self.shape == Shape::Stateful || held.is_conversation() => {
                 Ok(held.take::<S>(self.entity_id).unwrap_or_else(empty))
             }
             None => Ok(empty()),
         }
     }
 
-    /// The state after a call, encoded; kept too in the stateful shape.
-    pub(crate) fn keep(&self, state: S, held: &mut HeldState) -> Result<Payload, String> {
+    /// The state after a call, encoded; kept too in the stateful shape. In a process's conversation
+    /// it is kept, and encoded only when the call wrote it.
+    pub(crate) fn keep(
+        &self,
+        state: S,
+        written: bool,
+        held: &mut HeldState,
+    ) -> Result<Payload, String> {
+        if held.is_conversation() && !written {
+            held.put(self.entity_id, state);
+            return Ok(Payload::default());
+        }
         let encoded = self
             .codec
             .to_payload(&state)
@@ -308,6 +400,8 @@ impl<S: Serialize + DeserializeOwned + 'static> Stateful<'_, S> {
         if self.shape == Shape::Stateful {
             held.put(self.entity_id, state);
             held.put_encoded(self.entity_id, encoded.clone());
+        } else if held.is_conversation() {
+            held.put(self.entity_id, state);
         }
         Ok(encoded)
     }

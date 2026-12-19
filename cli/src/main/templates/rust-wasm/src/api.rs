@@ -1,6 +1,7 @@
 //! The HTTP surface. The module never binds a port: the runtime serves these routes, applies the
 //! endpoint's access rule, and hands each request here. `request.client()` is already scoped to the
-//! request, which is what makes an entity call a child of the request in a trace.
+//! request, which is what makes an entity call a child of the request in a trace. A route may call, so
+//! it is an `async fn`.
 //!
 //! `acl` is required. `Acl::AllowAll` is right for a public API and wrong for anything else — and
 //! once this service is *exposed* (`ankka services expose`), an `AllowAll` endpoint is reachable from
@@ -15,23 +16,23 @@ use crate::item_rows::{ItemRow, ItemRows};
 pub struct ItemApi;
 
 impl ItemApi {
-    fn list(request: &Request) -> Result<Vec<ItemRow>, HttpProblem> {
-        Ok(request.client().query(ItemRows, "all", ())?)
+    async fn list(request: &Request) -> Result<Vec<ItemRow>, HttpProblem> {
+        Ok(request.client().query(ItemRows, "all", ()).await?)
     }
 
-    fn get(request: &Request) -> Result<Item, HttpProblem> {
-        Ok(request.client().invoke(ItemEntity, request.path("id"), "get-item", ())?)
+    async fn get(request: &Request) -> Result<Item, HttpProblem> {
+        Ok(request.client().invoke(ItemEntity, request.path("id"), "get-item", ()).await?)
     }
 
-    fn add(request: &Request, body: AddItem) -> Result<Done, HttpProblem> {
+    async fn add(request: &Request, body: AddItem) -> Result<Done, HttpProblem> {
         if body.name.is_empty() {
             return Err(HttpProblem::new(400, "an item needs a name"));
         }
-        Ok(request.client().invoke(ItemEntity, request.path("id"), "add-item", body)?)
+        Ok(request.client().invoke(ItemEntity, request.path("id"), "add-item", body).await?)
     }
 
-    fn remove(request: &Request, body: RemoveItem) -> Result<Done, HttpProblem> {
-        Ok(request.client().invoke(ItemEntity, request.path("id"), "remove-item", body)?)
+    async fn remove(request: &Request, body: RemoveItem) -> Result<Done, HttpProblem> {
+        Ok(request.client().invoke(ItemEntity, request.path("id"), "remove-item", body).await?)
     }
 }
 

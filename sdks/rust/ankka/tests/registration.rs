@@ -53,7 +53,7 @@ impl Endpoint for Open {
     }
 
     fn routes() -> Routes<Open> {
-        Routes::new().get("/", |_: &Request| Ok(Done))
+        Routes::new().get("/", async |_: &Request| Ok(Done))
     }
 }
 
@@ -130,7 +130,7 @@ impl Consumer for Notifier {
     fn source() -> Source {
         Source::topic("orders")
     }
-    fn on_message(_: Message, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: Message, _: &Context) -> ConsumerEffect {
         effects::consumer::done()
     }
 }
@@ -145,7 +145,7 @@ impl Consumer for LatestNotifier {
     fn start_from() -> Option<StartFrom> {
         Some(StartFrom::Latest)
     }
-    fn on_message(_: Message, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: Message, _: &Context) -> ConsumerEffect {
         effects::consumer::done()
     }
 }
@@ -233,7 +233,7 @@ impl Consumer for VersionedConsumerOverEntity {
     fn version() -> Option<u32> {
         Some(2)
     }
-    fn on_message(_: Message, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: Message, _: &Context) -> ConsumerEffect {
         effects::consumer::done()
     }
 }

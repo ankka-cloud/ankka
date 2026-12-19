@@ -48,17 +48,18 @@ impl CheckoutWorkflow {
         effects::reply(checkout.clone())
     }
 
-    fn reserve(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
+    async fn reserve(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
         // `hold`: a step held where the platform records it running; the scripted service answers
         // when the case lets it.
         if checkout.mode == "hold" {
             let services = ctx.services().expect("a step calls other services");
-            let _ = services.service("scripted").get_text("/hold");
+            let _ = services.service("scripted").get_text("/hold").await;
         }
         // A client call from a step: what the cart holds.
         let total: i32 = ctx
             .client()
             .invoke(ShoppingCart, &checkout.cart_id, "total-quantity", ())
+            .await
             .expect("the cart answers");
         let next = if checkout.mode == "pause" {
             "wait"
@@ -73,7 +74,7 @@ impl CheckoutWorkflow {
         step_effects::update_state(reserved).then_transition_to(next)
     }
 
-    fn wait(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
+    async fn wait(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
         let waiting = Checkout {
             status: "waiting".into(),
             ..checkout.clone()
@@ -81,7 +82,7 @@ impl CheckoutWorkflow {
         step_effects::update_state(waiting).then_pause_for(Duration::of_millis(1500), "charge")
     }
 
-    fn charge(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
+    async fn charge(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
         if matches!(checkout.mode.as_str(), "fail" | "abort" | "drop" | "doomed") {
             panic!("payment declined");
         }
@@ -91,6 +92,7 @@ impl CheckoutWorkflow {
             let _: Cart = ctx
                 .client()
                 .invoke(ShoppingCart, &checkout.cart_id, "checkout", ())
+                .await
                 .expect("the cart checks out");
         }
         let charged = Checkout {
@@ -100,7 +102,7 @@ impl CheckoutWorkflow {
         step_effects::update_state(charged).then_end()
     }
 
-    fn compensate(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
+    async fn compensate(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
         let declined = || CommandError::new(ErrorCode::Internal, "payment declined");
         match checkout.mode.as_str() {
             "abort" => {

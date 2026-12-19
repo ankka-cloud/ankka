@@ -15,116 +15,128 @@ use crate::entity::ShoppingCart;
 pub struct CartApi;
 
 impl CartApi {
-    fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
+    async fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "get-cart", ())?)
+            .invoke(ShoppingCart, cart_id, "get-cart", ())
+            .await?)
     }
 
-    fn total(request: &Request) -> Result<i32, HttpProblem> {
+    async fn total(request: &Request) -> Result<i32, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "total-quantity", ())?)
+            .invoke(ShoppingCart, cart_id, "total-quantity", ())
+            .await?)
     }
 
-    fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
+    async fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "add-item", item)?)
+            .invoke(ShoppingCart, cart_id, "add-item", item)
+            .await?)
     }
 
-    fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
         let (cart_id, product_id) = (request.path("cartId"), request.path("productId"));
-        let removed = request.client().invoke(
-            ShoppingCart,
-            cart_id,
-            "remove-item",
-            product_id.to_string(),
-        )?;
+        let removed = request
+            .client()
+            .invoke(ShoppingCart, cart_id, "remove-item", product_id.to_string())
+            .await?;
         Ok(removed)
     }
 
-    fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
+    async fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "checkout", ())?)
+            .invoke(ShoppingCart, cart_id, "checkout", ())
+            .await?)
     }
 
-    fn discard(request: &Request) -> Result<Done, HttpProblem> {
+    async fn discard(request: &Request) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "discard", ())?)
+            .invoke(ShoppingCart, cart_id, "discard", ())
+            .await?)
     }
 }
 // docs:end endpoint
 
 impl CartApi {
     // docs:start problem
-    fn row(request: &Request) -> Result<CartRow, HttpProblem> {
+    async fn row(request: &Request) -> Result<CartRow, HttpProblem> {
         let cart_id = request.path("cartId");
         let rows: Vec<CartRow> = request
             .client()
-            .query(CartRows, "by-id", cart_id.to_string())?;
+            .query(CartRows, "by-id", cart_id.to_string())
+            .await?;
         rows.into_iter()
             .next()
             .ok_or_else(|| HttpProblem::new(404, format!("no row for cart '{cart_id}'")))
     }
     // docs:end problem
 
-    fn rows(request: &Request) -> Result<Vec<CartRow>, HttpProblem> {
-        Ok(request.client().query(CartRows, "all", ())?)
+    async fn rows(request: &Request) -> Result<Vec<CartRow>, HttpProblem> {
+        Ok(request.client().query(CartRows, "all", ()).await?)
     }
 
     // docs:start start-workflow
     /// `mode` is the body: `ok`, `fail` or `pause`.
-    fn start_checkout(request: &Request, mode: String) -> Result<Done, HttpProblem> {
+    async fn start_checkout(request: &Request, mode: String) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(CheckoutWorkflow, cart_id, "start", mode)?)
+            .invoke(CheckoutWorkflow, cart_id, "start", mode)
+            .await?)
     }
     // docs:end start-workflow
 
-    fn checkout_status(request: &Request) -> Result<Checkout, HttpProblem> {
+    async fn checkout_status(request: &Request) -> Result<Checkout, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(CheckoutWorkflow, cart_id, "status", ())?)
+            .invoke(CheckoutWorkflow, cart_id, "status", ())
+            .await?)
     }
 
     /// The assistant answers whole: a module cannot stream a reply.
-    fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
+    async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
-        Ok(request.client().invoke_by_name(
-            ankka::proto::Kind::Agent,
-            "assistant",
-            session,
-            "ask",
-            question,
-        )?)
+        Ok(request
+            .client()
+            .invoke_by_name(
+                ankka::proto::Kind::Agent,
+                "assistant",
+                session,
+                "ask",
+                question,
+            )
+            .await?)
     }
 
     // docs:start call-key-value
-    fn checkout_log(request: &Request) -> Result<CheckoutRecord, HttpProblem> {
+    async fn checkout_log(request: &Request) -> Result<CheckoutRecord, HttpProblem> {
         let cart_id = request.path("cartId");
-        Ok(request.client().invoke(CheckoutLog, cart_id, "get", ())?)
+        Ok(request
+            .client()
+            .invoke(CheckoutLog, cart_id, "get", ())
+            .await?)
     }
     // docs:end call-key-value
 
     // docs:start refusal
     /// A refused command is an `Err` carrying the entity's code and message, whichever node the
     /// entity ran on; nothing was persisted. Here one code is handled and the rest passed on.
-    fn add_item_or_explain(request: &Request, item: LineItem) -> Result<String, HttpProblem> {
+    async fn add_item_or_explain(request: &Request, item: LineItem) -> Result<String, HttpProblem> {
         let cart_id = request.path("cartId");
-        let added: Result<Done, CommandError> =
-            request
-                .client()
-                .invoke(ShoppingCart, cart_id, "add-item", item);
+        let added: Result<Done, CommandError> = request
+            .client()
+            .invoke(ShoppingCart, cart_id, "add-item", item)
+            .await;
         match added {
             Ok(Done) => Ok("added".to_string()),
             Err(e) if e.code == ErrorCode::BadRequest => Ok(format!("not added: {}", e.message)),
@@ -152,7 +164,7 @@ impl Endpoint for CartApi {
             .post("/{cartId}/checkout", CartApi::checkout)
             .delete("/{cartId}", CartApi::discard)
             // A literal beside a parameter: the router must prefer it over `/{cartId}`.
-            .get("/awkward", |_: &Request| Ok("literal".to_string()))
+            .get("/awkward", async |_: &Request| Ok("literal".to_string()))
             .get("/{cartId}/rows", CartApi::row)
             .get("/rows", CartApi::rows)
             .post("/{cartId}/checkouts", CartApi::start_checkout)

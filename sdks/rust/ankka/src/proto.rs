@@ -12,3 +12,12 @@ pub mod ankka {
 }
 
 pub use ankka::protocol::v1::*;
+
+/// The protocol's services, for a process: the servers the platform's own program calls, and the
+/// client back to it.
+#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+#[allow(missing_docs, clippy::all, rustdoc::all)]
+#[doc(hidden)]
+pub mod services {
+    include!(concat!(env!("OUT_DIR"), "/services/ankka.protocol.v1.rs"));
+}

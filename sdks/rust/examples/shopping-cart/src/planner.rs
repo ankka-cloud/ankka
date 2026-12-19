@@ -101,7 +101,7 @@ pub struct AgentSelection {
 pub struct SelectorAgent;
 
 impl SelectorAgent {
-    fn select(request: String, _: &Context) -> AgentEffect {
+    async fn select(request: String, _: &Context) -> AgentEffect {
         if request.trim().is_empty() {
             return agent::error(ErrorCode::BadRequest, "nothing to plan");
         }
@@ -133,7 +133,7 @@ impl Agent for SelectorAgent {
 pub struct WeatherAgent;
 
 impl WeatherAgent {
-    fn consult(destination: String, _: &Context) -> AgentEffect {
+    async fn consult(destination: String, _: &Context) -> AgentEffect {
         agent::system_message(
             "You are a concise weather specialist. Say what to pack, in one sentence.",
         )
@@ -162,16 +162,16 @@ pub struct ActivityRequest {
 pub struct ActivityAgent;
 
 impl ActivityAgent {
-    fn consult(request: ActivityRequest, ctx: &Context) -> AgentEffect {
+    async fn consult(request: ActivityRequest, ctx: &Context) -> AgentEffect {
         // The client is the context's; no constructor plumbing needed.
-        let preferences: Preferences =
-            match ctx
-                .client()
-                .invoke(PreferencesEntity, &request.user_id, "get", ())
-            {
-                Ok(preferences) => preferences,
-                Err(e) => return agent::error(e.code, e.message),
-            };
+        let preferences: Preferences = match ctx
+            .client()
+            .invoke(PreferencesEntity, &request.user_id, "get", ())
+            .await
+        {
+            Ok(preferences) => preferences,
+            Err(e) => return agent::error(e.code, e.message),
+        };
 
         agent::system_message(
             "You are a concise activity specialist. Suggest two activities, in one sentence.",
@@ -196,7 +196,7 @@ impl Agent for ActivityAgent {
 pub struct BudgetAgent;
 
 impl BudgetAgent {
-    fn consult(destination: String, _: &Context) -> AgentEffect {
+    async fn consult(destination: String, _: &Context) -> AgentEffect {
         agent::system_message(
             "You are a concise budget specialist. Estimate a daily cost, in one sentence.",
         )
@@ -217,7 +217,7 @@ impl Agent for BudgetAgent {
 pub struct SummaryAgent;
 
 impl SummaryAgent {
-    fn summarise(destination: String, _: &Context) -> AgentEffect {
+    async fn summarise(destination: String, _: &Context) -> AgentEffect {
         agent::system_message(
             "You write short trip briefs. Combine what the specialists said into two sentences.",
         )
@@ -315,17 +315,20 @@ impl PlannerWorkflow {
 
     // docs:start select
     /// Asks the selector which specialists this request needs.
-    fn select_specialists(
+    async fn select_specialists(
         plan: &PlanState,
         destination: String,
         ctx: &Context,
     ) -> StepEffect<PlanState> {
-        let asked: Result<String, CommandError> = ctx.client().invoke(
-            SelectorAgent,
-            PlannerWorkflow::session(ctx),
-            "select",
-            format!("Plan a trip to {destination}"),
-        );
+        let asked: Result<String, CommandError> = ctx
+            .client()
+            .invoke(
+                SelectorAgent,
+                PlannerWorkflow::session(ctx),
+                "select",
+                format!("Plan a trip to {destination}"),
+            )
+            .await;
         // The agent's reply is the model's text; the selector asked for JSON, so decode it.
         let selection: AgentSelection = match asked.and_then(|text| {
             ankka::serde_json::from_str(&text).map_err(|e| {
@@ -364,7 +367,7 @@ impl PlannerWorkflow {
     // docs:start consult
     /// Consults every chosen specialist, one after another. A module's calls wait for their
     /// answer, so the step takes the sum of the model calls; each is journalled with the step.
-    fn consult_specialists(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
+    async fn consult_specialists(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
         let session = PlannerWorkflow::session(ctx);
         let client = ctx.client();
         let chosen = plan
@@ -377,17 +380,23 @@ impl PlannerWorkflow {
         for specialist in chosen {
             let answer: Result<String, CommandError> = match specialist.as_str() {
                 specialist::WEATHER => {
-                    client.invoke(WeatherAgent, session, "consult", plan.destination.clone())
+                    client
+                        .invoke(WeatherAgent, session, "consult", plan.destination.clone())
+                        .await
                 }
                 specialist::ACTIVITY => {
                     let request = ActivityRequest {
                         user_id: plan.user_id.clone(),
                         destination: plan.destination.clone(),
                     };
-                    client.invoke(ActivityAgent, session, "consult", request)
+                    client
+                        .invoke(ActivityAgent, session, "consult", request)
+                        .await
                 }
                 specialist::BUDGET => {
-                    client.invoke(BudgetAgent, session, "consult", plan.destination.clone())
+                    client
+                        .invoke(BudgetAgent, session, "consult", plan.destination.clone())
+                        .await
                 }
                 other => Ok(format!("no specialist named '{other}'")),
             };
@@ -407,13 +416,17 @@ impl PlannerWorkflow {
 
     // docs:start summarise
     /// Combines the contributions, reading them back from the shared session.
-    fn summarise(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
-        let brief: String = match ctx.client().invoke(
-            SummaryAgent,
-            PlannerWorkflow::session(ctx),
-            "summarise",
-            plan.destination.clone(),
-        ) {
+    async fn summarise(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
+        let brief: String = match ctx
+            .client()
+            .invoke(
+                SummaryAgent,
+                PlannerWorkflow::session(ctx),
+                "summarise",
+                plan.destination.clone(),
+            )
+            .await
+        {
             Ok(brief) => brief,
             Err(e) => return step_effects::fail(e),
         };
@@ -469,12 +482,12 @@ impl Workflow for PlannerWorkflow {
 /// A run read two ways: the plan the workflow keeps, from its own `plan` query, and the engine's
 /// standing of the run, which runs no handler. They are separate on purpose: the plan says what the
 /// workflow decided, the standing whether it is running, paused, completed or failed.
-pub fn observe(
+pub async fn observe(
     client: &ankka::Client,
     plan_id: &str,
 ) -> Result<(PlanState, Lifecycle), CommandError> {
-    let state: PlanState = client.invoke(PlannerWorkflow, plan_id, "plan", ())?; // the domain state
-    let lifecycle = client.lifecycle(PlannerWorkflow, plan_id)?; // the engine's state
+    let state: PlanState = client.invoke(PlannerWorkflow, plan_id, "plan", ()).await?; // the domain state
+    let lifecycle = client.lifecycle(PlannerWorkflow, plan_id).await?; // the engine's state
     Ok((state, lifecycle))
 }
 // docs:end observe

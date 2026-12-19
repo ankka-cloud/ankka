@@ -22,7 +22,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::event_sourced::EncodedReply;
-use super::{ComponentOf, HeldState, Registered, Shape, Stateful, failure, kinds, name_problem};
+use super::{
+    ComponentOf, HeldState, Lent, Registered, Shape, Stateful, failure, kinds, name_problem,
+};
 use crate::codec::{Auto, decode_payload, encode_payload};
 use crate::context::{Context, Metadata};
 use crate::effects::key_value::{KeyValueEffect, materialise_key_value};
@@ -279,11 +281,12 @@ impl<C: KeyValueEntity> Registration<C> {
                 fault,
             );
         };
-        let effect = match (entry.run)(&state, &command.payload.unwrap_or_default(), &ctx) {
+        let lent = Lent::new(held, stateful.entity_id, state);
+        let effect = match (entry.run)(lent.state(), &command.payload.unwrap_or_default(), &ctx) {
             Ok(effect) => effect,
             Err(message) => return fault(command.id, message),
         };
-        let m = materialise_key_value(state, effect);
+        let m = materialise_key_value(lent.take(), effect);
         let outcome = match m.outcome {
             Answer::Reply(Ok(payload), metadata) => {
                 proto::outcome::Outcome::Reply(proto::outcome::Reply {
@@ -328,7 +331,7 @@ impl<C: KeyValueEntity> Registration<C> {
         } else {
             state
         };
-        let encoded = match stateful.keep(state, held) {
+        let encoded = match stateful.keep(state, written, held) {
             Ok(encoded) => encoded,
             // A personal field refused is the caller's refusal, with its code and details.
             Err(message) => {

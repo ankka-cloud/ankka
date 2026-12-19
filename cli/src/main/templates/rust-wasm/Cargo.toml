@@ -10,20 +10,20 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ankka = { version = "{{ankka_version}}" }
+# `module`: this project builds a WebAssembly module. The crate builds a process unless told so.
+ankka = { version = "{{ankka_version}}", default-features = false, features = ["module"] }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-ankka = { version = "{{ankka_version}}", features = ["testkit"] }
+ankka = { version = "{{ankka_version}}", default-features = false, features = ["module", "testkit"] }
 
 [features]
 # The tests that start Postgres and the runtime in Docker: `cargo test --features slow`.
 slow = []
 
-# What the module is built with: small and fast, and a panic is a trap the runtime reports.
+# What the module is built with: small and fast. A panic is a trap the runtime reports.
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true

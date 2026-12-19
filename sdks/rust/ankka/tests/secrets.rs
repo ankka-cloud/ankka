@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use ankka::effects::{consumer, view, workflow};
 use ankka::prelude::*;
 use ankka::secrets::{name_problem, value_problem};
-use ankka::testkit::{ConsumerTestKit, KeyValueEntityTestKit, ViewTestKit, WorkflowTestKit};
+use ankka::testkit::{
+    ConsumerTestKit, KeyValueEntityTestKit, ViewTestKit, WorkflowTestKit, block_on,
+};
 
 thread_local! {
     static VIEW_HAD_SECRETS: Cell<Option<bool>> = const { Cell::new(None) };
@@ -65,23 +67,28 @@ fn every_name_and_value_in_the_fixture_gets_its_verdict() {
 
 #[test]
 fn the_unit_test_store_keeps_reads_and_refuses_what_the_runtime_refuses() {
-    let secrets = store();
-    secrets.put("provider/acme", "sk-1").unwrap();
-    assert_eq!(secrets.get("provider/acme"), Ok(Some("sk-1".to_string())));
-    assert_eq!(secrets.get("never"), Ok(None));
-    let refused = secrets.put("provider acme", "sk-1").unwrap_err();
-    assert_eq!(refused.code, ErrorCode::BadRequest);
-    assert!(
-        refused.message.contains("'.', '_', '-' or '/'"),
-        "{}",
-        refused.message
-    );
-    assert_eq!(
-        secrets.put("empty", "").unwrap_err().code,
-        ErrorCode::BadRequest
-    );
-    secrets.delete("provider/acme").unwrap();
-    assert_eq!(secrets.get("provider/acme"), Ok(None));
+    block_on(async {
+        let secrets = store();
+        secrets.put("provider/acme", "sk-1").await.unwrap();
+        assert_eq!(
+            block_on(secrets.get("provider/acme")),
+            Ok(Some("sk-1".to_string()))
+        );
+        assert_eq!(block_on(secrets.get("never")), Ok(None));
+        let refused = secrets.put("provider acme", "sk-1").await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadRequest);
+        assert!(
+            refused.message.contains("'.', '_', '-' or '/'"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(
+            secrets.put("empty", "").await.unwrap_err().code,
+            ErrorCode::BadRequest
+        );
+        secrets.delete("provider/acme").await.unwrap();
+        assert_eq!(block_on(secrets.get("provider/acme")), Ok(None));
+    })
 }
 
 // ── who is given a store ──
@@ -138,10 +145,11 @@ impl Consumer for Keeper {
         Source::topic("seen")
     }
 
-    fn on_message(message: Seen, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(message: Seen, ctx: &Context) -> ConsumerEffect {
         let secrets = ctx.secrets().expect("a consumer has a secret store");
         secrets
             .put(&format!("seen/{}", message.id), "kept")
+            .await
             .unwrap();
         consumer::ignore()
     }
@@ -174,7 +182,7 @@ impl Workflow for Charges {
     }
 
     fn steps() -> Steps<Charges> {
-        Steps::new().step("charge", |run: &Run, _: (), ctx: &Context| {
+        Steps::new().step("charge", async |run: &Run, _: (), ctx: &Context| {
             STEP_HAD_SECRETS.with(|c| c.set(Some(ctx.secrets().is_some())));
             step_effects::update_state(run.clone()).then_end()
         })
@@ -198,7 +206,10 @@ fn an_entity_or_a_view_is_given_no_secret_store() {
 fn a_consumer_is_given_one() {
     let kit = ConsumerTestKit::<Keeper>::new();
     kit.on_message("k1", Seen { id: "k1".into() });
-    assert_eq!(store().get("seen/k1"), Ok(Some("kept".to_string())));
+    assert_eq!(
+        block_on(store().get("seen/k1")),
+        Ok(Some("kept".to_string()))
+    );
 }
 
 #[test]

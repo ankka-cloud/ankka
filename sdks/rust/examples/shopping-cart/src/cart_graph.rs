@@ -24,7 +24,7 @@ impl GraphConsumer for CartGraph {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
         let id = ctx.entity_id();
         match event {
             ShoppingCartEvent::ItemAdded { .. } | ShoppingCartEvent::ItemRemoved { .. } => {
@@ -49,7 +49,7 @@ impl GraphConsumer for CartGraph {
 
     /// A discarded cart is deleted, and its node is marked deleted: a tombstone, above every
     /// delta the cart published before it.
-    fn on_deleted(ctx: &Context) -> GraphEffect {
+    async fn on_deleted(ctx: &Context) -> GraphEffect {
         graph::publish([graph::tombstone_node(format!("cart:{}", ctx.entity_id()))])
     }
 }

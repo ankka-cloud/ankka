@@ -443,22 +443,24 @@ pub struct ViewRows {
 
 impl ViewRows {
     /// The row under `key`, or `None`.
-    pub fn get<R: serde::de::DeserializeOwned + 'static>(&self, key: &str) -> Option<R> {
+    pub async fn get<R: serde::de::DeserializeOwned + 'static>(&self, key: &str) -> Option<R> {
         let rows: Vec<R> = self
             .client
             .query_by_name(&self.view, "get", key.to_string())
+            .await
             .unwrap_or_else(|e| panic!("view '{}' could not read row '{key}': {e}", self.view));
         rows.into_iter().next()
     }
 
     /// The rows of the view's declared query `name`, asked with `values`.
-    pub fn ask<R: serde::de::DeserializeOwned + 'static>(
+    pub async fn ask<R: serde::de::DeserializeOwned + 'static>(
         &self,
         name: &str,
         values: &[(&str, &str)],
     ) -> Vec<R> {
         self.client
             .ask_by_name(&self.view, name, values, None)
+            .await
             .unwrap_or_else(|e| panic!("view '{}' could not ask '{name}': {e}", self.view))
     }
 }

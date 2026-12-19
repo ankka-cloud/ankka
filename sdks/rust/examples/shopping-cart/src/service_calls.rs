@@ -47,10 +47,11 @@ fn asked(ask: Ask) -> AskEvent {
 }
 
 /// The call itself, from wherever it is made: the answer, or why there was none.
-fn call(services: ankka::Services, service: &str, path: &str) -> Answer {
+async fn call(services: ankka::Services, service: &str, path: &str) -> Answer {
     match services
         .service(service)
         .request("GET", path, RequestOptions::default())
+        .await
     {
         Ok(response) => Answer {
             status: i32::from(response.status),
@@ -85,15 +86,16 @@ impl ServiceAsks {
     }
 
     /// A command that calls another service, which a command may not: its context offers no
-    /// client, so it builds one for itself. Nothing in the crate stops that. The runtime does: the
-    /// call does not return, and the command is answered with a fault.
+    /// client and it is not asynchronous, so it builds one for itself and runs the call by hand.
+    /// Nothing in the crate stops that. In a module the runtime does: the call does not return, and
+    /// the command is answered with a fault.
     fn ask_in_command(_: &Asks, ask: Ask, ctx: &Context) -> Effect<AskEvent, Done> {
         assert!(
             ctx.services().is_none(),
             "a command is offered no client for other services"
         );
         let round_the_context = ankka::Services::with_metadata(ctx.metadata().clone());
-        let answer = call(round_the_context, &ask.service, &ask.path);
+        let answer = ankka::abi::block_on(call(round_the_context, &ask.service, &ask.path));
         effects::persist_all([
             asked(ask),
             AskEvent::Answered {
@@ -168,7 +170,7 @@ impl Consumer for ServiceRelay {
         Source::of(ServiceAsks)
     }
 
-    fn on_message(event: AskEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: AskEvent, ctx: &Context) -> ConsumerEffect {
         let AskEvent::Asked { service, path } = event else {
             return consumer::ignore();
         };
@@ -177,26 +179,26 @@ impl Consumer for ServiceRelay {
         // A consumer may call another service; an entity's context answers `None` here. The call
         // is made by the runtime as this service, so the other service's ACL can admit it by name.
         let services = ctx.services().expect("a consumer may call another service");
-        let answer =
-            match services
-                .service(&service)
-                .request("GET", &path, RequestOptions::default())
-            {
-                // Whatever the service answered, a refusal included: its status and its body.
-                Ok(response) => Answer {
-                    status: i32::from(response.status),
-                    body: String::from_utf8_lossy(&response.body).into_owned(),
-                },
-                // No answer came: the service was not found, was not the one named, or did not
-                // answer in time. What that means here is the handler's to decide.
-                Err(error) => Answer {
-                    status: 0,
-                    body: error.to_string(),
-                },
-            };
+        let answer = match services
+            .service(&service)
+            .request("GET", &path, RequestOptions::default())
+            .await
+        {
+            // Whatever the service answered, a refusal included: its status and its body.
+            Ok(response) => Answer {
+                status: i32::from(response.status),
+                body: String::from_utf8_lossy(&response.body).into_owned(),
+            },
+            // No answer came: the service was not found, was not the one named, or did not
+            // answer in time. What that means here is the handler's to decide.
+            Err(error) => Answer {
+                status: 0,
+                body: error.to_string(),
+            },
+        };
         // docs:end service-call
         let recorded: Result<Done, CommandError> =
-            ctx.client().invoke(ServiceAsks, id, "answer", answer);
+            ctx.client().invoke(ServiceAsks, id, "answer", answer).await;
         // A panic sends the event again, which is what a consumer that could not record wants.
         recorded.expect("the entity records the answer");
         consumer::done()
@@ -236,10 +238,10 @@ impl ServiceSteps {
     // docs:start step-calls-service
     /// Asks the other service, from a step: a step may call another service, as this service,
     /// and goes on with the answer.
-    fn call(stepped: &Stepped, _: (), ctx: &Context) -> StepEffect<Stepped> {
+    async fn call(stepped: &Stepped, _: (), ctx: &Context) -> StepEffect<Stepped> {
         let at = ctx.now().epoch_millis();
         let services = ctx.services().expect("a step may call another service");
-        let answer = call(services, &stepped.service, &stepped.path);
+        let answer = call(services, &stepped.service, &stepped.path).await;
         step_effects::update_state(Stepped {
             status: answer.status,
             body: answer.body,
@@ -277,43 +279,51 @@ pub struct ServiceCallsEndpoint;
 
 impl ServiceCallsEndpoint {
     /// Sends `command` to the asks of `id`: `ask`, `answer` or `ask-in-command`.
-    fn command(request: &Request, ask: Ask) -> Result<Done, HttpProblem> {
+    async fn command(request: &Request, ask: Ask) -> Result<Done, HttpProblem> {
         let (id, command) = (request.path("id"), request.path("command"));
-        Ok(request.client().invoke(ServiceAsks, id, command, ask)?)
-    }
-
-    fn asks(request: &Request) -> Result<Asks, HttpProblem> {
         Ok(request
             .client()
-            .invoke(ServiceAsks, request.path("id"), "get", ())?)
+            .invoke(ServiceAsks, id, command, ask)
+            .await?)
     }
 
-    fn time_in_a_command(request: &Request) -> Result<i64, HttpProblem> {
+    async fn asks(request: &Request) -> Result<Asks, HttpProblem> {
         Ok(request
             .client()
-            .invoke(ServiceAsks, request.path("id"), "now", ())?)
+            .invoke(ServiceAsks, request.path("id"), "get", ())
+            .await?)
     }
 
-    fn fills(request: &Request) -> Result<Vec<String>, HttpProblem> {
+    async fn time_in_a_command(request: &Request) -> Result<i64, HttpProblem> {
         Ok(request
             .client()
-            .invoke(ServiceAsks, request.path("id"), "fill", ())?)
+            .invoke(ServiceAsks, request.path("id"), "now", ())
+            .await?)
     }
 
-    fn start_steps(request: &Request, ask: Ask) -> Result<Done, HttpProblem> {
+    async fn fills(request: &Request) -> Result<Vec<String>, HttpProblem> {
         Ok(request
             .client()
-            .invoke(ServiceSteps, request.path("id"), "start", ask)?)
+            .invoke(ServiceAsks, request.path("id"), "fill", ())
+            .await?)
     }
 
-    fn steps(request: &Request) -> Result<Stepped, HttpProblem> {
+    async fn start_steps(request: &Request, ask: Ask) -> Result<Done, HttpProblem> {
         Ok(request
             .client()
-            .invoke(ServiceSteps, request.path("id"), "status", ())?)
+            .invoke(ServiceSteps, request.path("id"), "start", ask)
+            .await?)
+    }
+
+    async fn steps(request: &Request) -> Result<Stepped, HttpProblem> {
+        Ok(request
+            .client()
+            .invoke(ServiceSteps, request.path("id"), "status", ())
+            .await?)
     }
 
     /// The time, read in a route.
-    fn time(request: &Request) -> Result<i64, HttpProblem> {
+    async fn time(request: &Request) -> Result<i64, HttpProblem> {
         Ok(request.context().now().epoch_millis())
     }
 }
@@ -346,13 +356,17 @@ impl Endpoint for ServiceCallsEndpoint {
 pub struct NeighbourEndpoint;
 
 impl NeighbourEndpoint {
-    fn call(request: &Request) -> Result<String, HttpProblem> {
+    async fn call(request: &Request) -> Result<String, HttpProblem> {
         let path = request.query("path").unwrap_or("/callers/whoami");
         let services = request
             .context()
             .services()
             .ok_or_else(|| HttpProblem::new(500, "a route may call another service"))?;
-        match services.service(request.path("service")).get_text(path) {
+        match services
+            .service(request.path("service"))
+            .get_text(path)
+            .await
+        {
             Ok(answer) => Ok(answer),
             Err(e @ ServiceError::Unresolvable { .. }) => Err(HttpProblem::new(503, e.to_string())),
             Err(e) => Err(HttpProblem::new(502, e.to_string())),

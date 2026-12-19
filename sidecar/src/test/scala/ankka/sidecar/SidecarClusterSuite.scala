@@ -334,8 +334,9 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
           "--release",
           "--target",
           "wasm32-unknown-unknown",
+          "--no-default-features",
           "--features",
-          "conformance"
+          "module,conformance"
         ).directory(rust.toFile).inheritIO().start().waitFor() == 0
       catch case _: java.io.IOException => false
     if rustBuilt then

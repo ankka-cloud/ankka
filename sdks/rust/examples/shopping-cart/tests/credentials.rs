@@ -29,7 +29,7 @@ fn the_keeper_keeps_a_warehouses_credential_the_first_time_it_sees_it() {
         },
     );
     assert_eq!(
-        store().get("warehouse/w9"),
+        ankka::testkit::block_on(store().get("warehouse/w9")),
         Ok(Some("token-w9".to_string()))
     );
 }
@@ -64,7 +64,7 @@ fn the_endpoint_keeps_reads_and_removes_a_credential() {
 
 #[test]
 fn the_charge_step_reads_the_credential_and_records_only_that_it_charged() {
-    store().put("provider/adyen", "adyen-secret").unwrap();
+    ankka::testkit::block_on(store().put("provider/adyen", "adyen-secret")).unwrap();
     let mut kit = WorkflowTestKit::<ChargeWorkflow>::new("ch-1");
     let charge = Charge {
         provider: "adyen".into(),

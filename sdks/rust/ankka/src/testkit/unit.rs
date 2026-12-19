@@ -15,12 +15,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use prost::Message;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::TestResponse;
+use crate::abi::block_on;
 use crate::abi::imports::{Import, NativeHost, with_native_host};
 use crate::codec::time::Duration;
 use crate::codec::{Codec, decode_payload, encode_payload};
@@ -823,10 +825,10 @@ impl<E: Endpoint> TestRequest<'_, E> {
         };
         let registration = &self.kit.registration;
         let reply = match &self.kit.runtime {
-            Some(runtime) => {
-                with_native_host(Shared(runtime.clone()), || registration.handle(request))
-            }
-            None => registration.handle(request),
+            Some(runtime) => with_native_host(Shared(runtime.clone()), || {
+                block_on(registration.handle(request))
+            }),
+            None => block_on(registration.handle(request)),
         };
         match reply.message {
             Some(proto::http_reply::Message::Response(r)) => TestResponse {
@@ -895,6 +897,10 @@ struct Kept {
 struct Buckets {
     /// The named buckets the service declares, and how each is reached.
     declared: HashMap<String, crate::storage::BucketExposure>,
+    /// Whether bodies of any size are kept, as a process's store keeps them.
+    unbounded: bool,
+    /// Whether the service has no unnamed bucket.
+    nameless: bool,
     /// Every object, by bucket (`""` for the unnamed one: no bucket name is empty) and name.
     objects: HashMap<(String, String), Kept>,
 }
@@ -914,7 +920,7 @@ struct Buckets {
 /// of this kind that belongs to the test's thread. Clones share the objects.
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryStorage {
-    buckets: Rc<RefCell<Buckets>>,
+    buckets: Arc<Mutex<Buckets>>,
 }
 
 /// The most entries one page of a listing holds, as the runtime pages them.
@@ -926,6 +932,21 @@ impl InMemoryStorage {
         InMemoryStorage::default()
     }
 
+    /// The store of a process told to keep its objects in memory: bodies of any size, and no
+    /// unnamed bucket when `unnamed` says so.
+    #[cfg(feature = "process")]
+    pub(crate) fn for_process(unnamed: bool) -> InMemoryStorage {
+        let store = InMemoryStorage::new();
+        let mut buckets = store.lock();
+        (buckets.unbounded, buckets.nameless) = (true, !unnamed);
+        drop(buckets);
+        store
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Buckets> {
+        self.buckets.lock().expect("no test panics while it looks")
+    }
+
     /// This store with a named bucket `name`, reached as `exposure` says.
     ///
     /// # Panics
@@ -935,10 +956,7 @@ impl InMemoryStorage {
         if let Some(problem) = crate::storage::bucket_name_problem(name) {
             panic!("{problem}");
         }
-        self.buckets
-            .borrow_mut()
-            .declared
-            .insert(name.to_string(), exposure);
+        self.lock().declared.insert(name.to_string(), exposure);
         self
     }
 
@@ -950,7 +968,7 @@ impl InMemoryStorage {
             body: body.to_vec(),
             last_kept: crate::codec::time::Instant::from_epoch_millis(crate::abi::imports::now()),
         };
-        self.buckets.borrow_mut().objects.insert(
+        self.lock().objects.insert(
             (bucket.unwrap_or_default().to_string(), name.to_string()),
             kept,
         );
@@ -958,8 +976,7 @@ impl InMemoryStorage {
 
     /// The object under `name` in `bucket`, with its content type, or `None`.
     pub fn get(&self, bucket: Option<&str>, name: &str) -> Option<(String, Vec<u8>)> {
-        self.buckets
-            .borrow()
+        self.lock()
             .objects
             .get(&(bucket.unwrap_or_default().to_string(), name.to_string()))
             .map(|k| (k.content_type.clone(), k.body.clone()))
@@ -969,8 +986,7 @@ impl InMemoryStorage {
     pub fn names(&self, bucket: Option<&str>) -> Vec<String> {
         let bucket = bucket.unwrap_or_default();
         let mut names: Vec<String> = self
-            .buckets
-            .borrow()
+            .lock()
             .objects
             .keys()
             .filter(|(b, _)| b == bucket)
@@ -980,9 +996,15 @@ impl InMemoryStorage {
         names
     }
 
+    /// Whether bodies are unbounded, and what is kept under `key`.
+    fn get_kept(&self, key: &(String, String)) -> (bool, Option<Kept>) {
+        let buckets = self.lock();
+        (buckets.unbounded, buckets.objects.get(key).cloned())
+    }
+
     /// Forgets every object; the declared buckets stay.
     pub fn clear(&self) {
-        self.buckets.borrow_mut().objects.clear();
+        self.lock().objects.clear();
     }
 
     /// Answers one request as the runtime's `storage` import does.
@@ -1007,9 +1029,12 @@ impl InMemoryStorage {
         let bad = |message: String| (ErrorCode::BadRequest, message);
         let done = || Reply::Done(proto::Empty {});
         let exposure = match &r.bucket {
+            None if self.lock().nameless => {
+                return Err((ErrorCode::Unavailable, refusals::no_bucket()));
+            }
             None => BucketExposure::Signed,
             Some(name) => {
-                let buckets = self.buckets.borrow();
+                let buckets = self.lock();
                 *buckets.declared.get(name).ok_or_else(|| {
                     (
                         ErrorCode::Unavailable,
@@ -1034,7 +1059,7 @@ impl InMemoryStorage {
         match op {
             Op::Put => {
                 let body = r.body.unwrap_or_default();
-                if body.len() > MAX_BODY_BYTES {
+                if body.len() > MAX_BODY_BYTES && !self.lock().unbounded {
                     return Err(bad(refusals::too_large(
                         "an object kept",
                         body.len() as u64,
@@ -1043,21 +1068,21 @@ impl InMemoryStorage {
                 self.seed(r.bucket.as_deref(), &r.name, &body, &r.content_type);
                 Ok(done())
             }
-            Op::Get => match self.buckets.borrow().objects.get(&key) {
-                None => Ok(done()),
-                Some(k) if k.body.len() > MAX_BODY_BYTES => Err(bad(refusals::too_large(
+            Op::Get => match self.get_kept(&key) {
+                (_, None) => Ok(done()),
+                (false, Some(k)) if k.body.len() > MAX_BODY_BYTES => Err(bad(refusals::too_large(
                     "an object read",
                     k.body.len() as u64,
                 ))),
-                Some(k) => Ok(Reply::Object(proto::StoredObject {
-                    content_type: k.content_type.clone(),
-                    body: k.body.clone(),
+                (_, Some(k)) => Ok(Reply::Object(proto::StoredObject {
                     length: k.body.len() as u64,
+                    content_type: k.content_type,
+                    body: k.body,
                     last_kept: k.last_kept.to_string(),
                 })),
             },
             Op::Delete => {
-                self.buckets.borrow_mut().objects.remove(&key);
+                self.lock().objects.remove(&key);
                 Ok(done())
             }
             Op::List => {
@@ -1065,7 +1090,7 @@ impl InMemoryStorage {
                     return Err(bad(problem));
                 }
                 let after = r.continuation.unwrap_or_default();
-                let buckets = self.buckets.borrow();
+                let buckets = self.lock();
                 let mut found: Vec<(&String, &Kept)> = buckets
                     .objects
                     .iter()
@@ -1091,7 +1116,7 @@ impl InMemoryStorage {
                         .collect(),
                 }))
             }
-            Op::Stat => Ok(match self.buckets.borrow().objects.get(&key) {
+            Op::Stat => Ok(match self.lock().objects.get(&key) {
                 None => done(),
                 Some(k) => Reply::Info(proto::ObjectInfo {
                     name: r.name.clone(),
@@ -1132,7 +1157,7 @@ impl InMemoryStorage {
                     Err(e) => return Err(bad(e.0)),
                 };
                 let prefix = crate::storage::subject_prefix(&subject);
-                let mut buckets = self.buckets.borrow_mut();
+                let mut buckets = self.lock();
                 let before = buckets.objects.len();
                 buckets
                     .objects

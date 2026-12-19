@@ -28,6 +28,11 @@ pub use crate::effects::{
 pub use crate::erasure::{ErasureReport, Finality};
 pub use crate::erasures::{AskErasure, ErasureAsked, Erasures};
 pub use crate::graph::{self, GraphConsumer, GraphEffect};
+#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+pub use crate::live::{
+    ApprovalRequest, Decision, EventSink, Live, McpServer, Notification, ObjectStream, RowChange,
+    Socket, TextSink, Token,
+};
 pub use crate::personal::{DataSubject, Personal};
 pub use crate::reads::{Lifecycle, ReplicationStatus, WorkflowStatus};
 pub use crate::service::Service;

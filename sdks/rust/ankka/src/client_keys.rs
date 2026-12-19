@@ -21,11 +21,10 @@
 
 use std::collections::BTreeMap;
 
-use prost::Message;
-
-use crate::abi::imports::{Import, call_client_key};
+use crate::abi::imports::Import;
 use crate::codec::time::{Duration, Instant};
 use crate::effects::{CommandError, ErrorCode};
+use crate::host;
 use crate::proto;
 
 /// When an issued key stops admitting its holder. Required: a key that never expires is a
@@ -193,22 +192,17 @@ fn refusal(error: proto::Error) -> CommandError {
     CommandError::new(ErrorCode::from_proto(error.code), error.message)
 }
 
-fn answer<T: Message + Default>(import: Import, request: impl Message) -> T {
-    let reply = call_client_key(import, &request.encode_to_vec());
-    T::decode(reply.as_slice())
-        .unwrap_or_else(|e| panic!("the runtime's answer to {import:?} does not decode: {e}"))
-}
-
 impl ClientKeys {
     pub(crate) fn with_metadata(metadata: crate::context::Metadata) -> ClientKeys {
         ClientKeys { metadata }
     }
 
     /// Issues a key, answering its id and the key itself.
-    pub fn issue(&self, key: IssueClientKey) -> Result<IssuedClientKey, CommandError> {
+    pub async fn issue(&self, key: IssueClientKey) -> Result<IssuedClientKey, CommandError> {
         let mut request = key.to_proto();
         request.metadata = Some(self.metadata.to_proto());
-        let reply: proto::IssueClientKeyReply = answer(Import::IssueClientKey, request);
+        let reply: proto::IssueClientKeyReply =
+            host::client_key(Import::IssueClientKey, request).await?;
         match reply.reply {
             Some(proto::issue_client_key_reply::Reply::Issued(issued)) => Ok(IssuedClientKey {
                 id: issued.id,
@@ -223,13 +217,14 @@ impl ClientKeys {
     }
 
     /// Every key the service has issued, revoked ones included.
-    pub fn list(&self) -> Result<Vec<ClientKeySummary>, CommandError> {
-        let reply: proto::ListClientKeysReply = answer(
+    pub async fn list(&self) -> Result<Vec<ClientKeySummary>, CommandError> {
+        let reply: proto::ListClientKeysReply = host::client_key(
             Import::ListClientKeys,
             proto::ListClientKeysRequest {
                 metadata: Some(self.metadata.to_proto()),
             },
-        );
+        )
+        .await?;
         match reply.error {
             Some(e) => Err(refusal(e)),
             None => Ok(reply
@@ -241,14 +236,15 @@ impl ClientKeys {
     }
 
     /// Revokes the key `id`: it admits nobody from now on.
-    pub fn revoke(&self, id: &str) -> Result<(), CommandError> {
-        let reply: proto::RevokeClientKeyReply = answer(
+    pub async fn revoke(&self, id: &str) -> Result<(), CommandError> {
+        let reply: proto::RevokeClientKeyReply = host::client_key(
             Import::RevokeClientKey,
             proto::RevokeClientKeyRequest {
                 id: id.to_string(),
                 metadata: Some(self.metadata.to_proto()),
             },
-        );
+        )
+        .await?;
         reply.error.map_or(Ok(()), |e| Err(refusal(e)))
     }
 }

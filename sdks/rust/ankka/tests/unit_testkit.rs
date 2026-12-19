@@ -77,16 +77,18 @@ impl EventSourcedEntity for Counter {
 struct CounterApi;
 
 impl CounterApi {
-    fn get(request: &Request) -> Result<Tally, HttpProblem> {
+    async fn get(request: &Request) -> Result<Tally, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Counter, request.path("name"), "get", ())?)
+            .invoke(Counter, request.path("name"), "get", ())
+            .await?)
     }
 
-    fn add(request: &Request, amount: i64) -> Result<i64, HttpProblem> {
+    async fn add(request: &Request, amount: i64) -> Result<i64, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Counter, request.path("name"), "add", amount)?)
+            .invoke(Counter, request.path("name"), "add", amount)
+            .await?)
     }
 }
 
@@ -102,7 +104,10 @@ impl Endpoint for CounterApi {
         Routes::new()
             .get("/{name}", CounterApi::get)
             .post("/{name}", CounterApi::add)
-            .get("/top", |_: &Request| Ok("the top counter".to_string()))
+            .get(
+                "/top",
+                async |_: &Request| Ok("the top counter".to_string()),
+            )
     }
 }
 
@@ -226,14 +231,14 @@ impl Consumer for Echo {
         Some("echoes")
     }
 
-    fn on_message(_: TallyEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(_: TallyEvent, ctx: &Context) -> ConsumerEffect {
         consumer::produce_all([
             consumer::message(ctx.sequence()),
             consumer::message(ctx.sequence()).key(format!("seq:{}", ctx.entity_id())),
         ])
     }
 
-    fn on_deleted(ctx: &Context) -> ConsumerEffect {
+    async fn on_deleted(ctx: &Context) -> ConsumerEffect {
         consumer::produce(ctx.sequence())
     }
 }
@@ -272,11 +277,12 @@ impl GraphConsumer for TallyGraph {
         Source::of(Counter)
     }
 
-    fn on_message(_: TallyEvent, ctx: &Context) -> GraphEffect {
+    async fn on_message(_: TallyEvent, ctx: &Context) -> GraphEffect {
         let name = ctx.entity_id();
         let tally: Tally = ctx
             .client()
             .invoke(Counter, name, "get", ())
+            .await
             .expect("the counter answers");
         graph::publish([graph::node(format!("tally:{name}"))
             .label("Tally")
@@ -284,7 +290,7 @@ impl GraphConsumer for TallyGraph {
             .property("total", tally.total)])
     }
 
-    fn on_deleted(ctx: &Context) -> GraphEffect {
+    async fn on_deleted(ctx: &Context) -> GraphEffect {
         graph::publish([graph::tombstone_node(format!("tally:{}", ctx.entity_id()))])
     }
 }
@@ -370,22 +376,25 @@ impl KeyValueEntity for Nicknames {
 struct NicknameApi;
 
 impl NicknameApi {
-    fn get(request: &Request) -> Result<String, HttpProblem> {
+    async fn get(request: &Request) -> Result<String, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Nicknames, request.path("id"), "get", ())?)
+            .invoke(Nicknames, request.path("id"), "get", ())
+            .await?)
     }
 
-    fn set(request: &Request, body: Nickname) -> Result<String, HttpProblem> {
+    async fn set(request: &Request, body: Nickname) -> Result<String, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Nicknames, request.path("id"), "set", body.name)?)
+            .invoke(Nicknames, request.path("id"), "set", body.name)
+            .await?)
     }
 
-    fn forget(request: &Request) -> Result<Done, HttpProblem> {
+    async fn forget(request: &Request) -> Result<Done, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Nicknames, request.path("id"), "forget", ())?)
+            .invoke(Nicknames, request.path("id"), "forget", ())
+            .await?)
     }
 }
 
@@ -464,7 +473,7 @@ impl Workflow for Plans {
     }
 
     fn steps() -> Steps<Plans> {
-        Steps::new().step("consult", |plan: &Plan, _: (), _: &Context| {
+        Steps::new().step("consult", async |plan: &Plan, _: (), _: &Context| {
             if plan.goal == "impossible" {
                 step_effects::fail(CommandError::new(
                     ErrorCode::BadRequest,
@@ -507,8 +516,11 @@ impl EventSourcedEntity for Vehicle {
 struct ReadsApi;
 
 impl ReadsApi {
-    fn standing(request: &Request) -> Result<String, HttpProblem> {
-        let read = request.client().lifecycle(Plans, request.path("id"))?;
+    async fn standing(request: &Request) -> Result<String, HttpProblem> {
+        let read = request
+            .client()
+            .lifecycle(Plans, request.path("id"))
+            .await?;
         Ok(format!(
             "{:?} {} {}",
             read.status,
@@ -517,11 +529,12 @@ impl ReadsApi {
         ))
     }
 
-    fn copy(request: &Request) -> Result<String, HttpProblem> {
+    async fn copy(request: &Request) -> Result<String, HttpProblem> {
         let component = request.path("component");
         let read = request
             .client()
-            .replication_by_name(component, request.path("id"))?;
+            .replication_by_name(component, request.path("id"))
+            .await?;
         Ok(format!(
             "{} {} {}",
             read.home.unwrap_or_default(),
@@ -530,10 +543,11 @@ impl ReadsApi {
         ))
     }
 
-    fn add(request: &Request, amount: i64) -> Result<i64, HttpProblem> {
+    async fn add(request: &Request, amount: i64) -> Result<i64, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Vehicle, request.path("id"), "add", amount)?)
+            .invoke(Vehicle, request.path("id"), "add", amount)
+            .await?)
     }
 }
 

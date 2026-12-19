@@ -14,7 +14,7 @@ use ankka::storage::{
 };
 use ankka::testkit::{
     ConsumerTestKit, EndpointTestKit, InMemoryStorage, KeyValueEntityTestKit, ViewTestKit,
-    WorkflowTestKit, with_storage,
+    WorkflowTestKit, block_on, with_storage,
 };
 
 thread_local! {
@@ -87,20 +87,22 @@ fn every_name_prefix_and_bucket_name_in_the_fixture_gets_its_verdict_and_its_wor
 fn the_client_refuses_through_the_store_with_the_fixtures_words() {
     let store = InMemoryStorage::new();
     with_storage(&store, || {
-        let bucket = storage().default();
-        for row in rules().object_names.iter().filter(|r| !r.accepted) {
-            let name = row.unit.repeat(row.repeat);
-            let refused = bucket.stat(&name).unwrap_err();
-            assert!(
-                matches!(&refused, StorageError::BadRequest(m) if m.contains(&row.says)),
-                "{}: {refused}",
-                row.why
-            );
-        }
-        for row in rules().prefixes.iter() {
-            let listed = bucket.list(&row.unit.repeat(row.repeat));
-            assert_eq!(listed.is_ok(), row.accepted, "{}: {listed:?}", row.why);
-        }
+        block_on(async {
+            let bucket = storage().default();
+            for row in rules().object_names.iter().filter(|r| !r.accepted) {
+                let name = row.unit.repeat(row.repeat);
+                let refused = bucket.stat(&name).await.unwrap_err();
+                assert!(
+                    matches!(&refused, StorageError::BadRequest(m) if m.contains(&row.says)),
+                    "{}: {refused}",
+                    row.why
+                );
+            }
+            for row in rules().prefixes.iter() {
+                let listed = bucket.list(&row.unit.repeat(row.repeat)).await;
+                assert_eq!(listed.is_ok(), row.accepted, "{}: {listed:?}", row.why);
+            }
+        })
     });
 }
 
@@ -121,17 +123,28 @@ fn photos() -> InMemoryStorage {
 fn an_object_kept_is_read_back_with_its_content_type_and_length() {
     let store = photos();
     with_storage(&store, || {
-        let bucket = storage().default();
-        bucket.put("notes/a.jpg", b"hello", "image/jpeg").unwrap();
-        let got = bucket.get("notes/a.jpg").unwrap().expect("kept");
-        assert_eq!(
-            (got.content_type.as_str(), got.body.as_slice(), got.length),
-            ("image/jpeg", &b"hello"[..], 5)
-        );
-        assert_eq!(bucket.get("notes/never").unwrap(), None);
-        // Replaced whole.
-        bucket.put("notes/a.jpg", b"bye", "text/plain").unwrap();
-        assert_eq!(bucket.get("notes/a.jpg").unwrap().unwrap().body, b"bye");
+        block_on(async {
+            let bucket = storage().default();
+            bucket
+                .put("notes/a.jpg", b"hello", "image/jpeg")
+                .await
+                .unwrap();
+            let got = bucket.get("notes/a.jpg").await.unwrap().expect("kept");
+            assert_eq!(
+                (got.content_type.as_str(), got.body.as_slice(), got.length),
+                ("image/jpeg", &b"hello"[..], 5)
+            );
+            assert_eq!(bucket.get("notes/never").await.unwrap(), None);
+            // Replaced whole.
+            bucket
+                .put("notes/a.jpg", b"bye", "text/plain")
+                .await
+                .unwrap();
+            assert_eq!(
+                bucket.get("notes/a.jpg").await.unwrap().unwrap().body,
+                b"bye"
+            );
+        })
     });
     assert_eq!(
         store.get(None, "notes/a.jpg"),
@@ -143,18 +156,21 @@ fn an_object_kept_is_read_back_with_its_content_type_and_length() {
 fn a_listing_answers_the_names_under_a_prefix_in_order() {
     let store = photos();
     with_storage(&store, || {
-        let bucket = storage().default();
-        for n in ["listed/b", "listed/a", "elsewhere/c"] {
-            bucket.put(n, b"x", "image/jpeg").unwrap();
-        }
-        let names: Vec<String> = bucket
-            .list("listed/")
-            .unwrap()
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
-        assert_eq!(names, vec!["listed/a", "listed/b"]);
-        assert_eq!(bucket.list("").unwrap().len(), 3);
+        block_on(async {
+            let bucket = storage().default();
+            for n in ["listed/b", "listed/a", "elsewhere/c"] {
+                bucket.put(n, b"x", "image/jpeg").await.unwrap();
+            }
+            let names: Vec<String> = bucket
+                .list("listed/")
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect();
+            assert_eq!(names, vec!["listed/a", "listed/b"]);
+            assert_eq!(bucket.list("").await.unwrap().len(), 3);
+        })
     });
 }
 
@@ -166,36 +182,42 @@ fn a_listing_longer_than_a_page_is_every_page_joined() {
     }
     store.seed(None, "other", b"x", "text/plain");
     with_storage(&store, || {
-        let listed = storage().default().list("many/").unwrap();
-        assert_eq!(listed.len(), 2500);
-        assert_eq!(listed.first().unwrap().name, "many/00000");
-        assert_eq!(listed.last().unwrap().name, "many/02499");
-        assert!(listed.windows(2).all(|w| w[0].name < w[1].name));
+        block_on(async {
+            let listed = storage().default().list("many/").await.unwrap();
+            assert_eq!(listed.len(), 2500);
+            assert_eq!(listed.first().unwrap().name, "many/00000");
+            assert_eq!(listed.last().unwrap().name, "many/02499");
+            assert!(listed.windows(2).all(|w| w[0].name < w[1].name));
+        })
     });
 }
 
 #[test]
 fn a_stat_answers_the_length_and_content_type_and_nothing_for_no_object() {
     with_storage(&photos(), || {
-        let bucket = storage().default();
-        bucket.put("stat/one", b"four", "image/png").unwrap();
-        let info = bucket.stat("stat/one").unwrap().expect("kept");
-        assert_eq!(
-            (info.name.as_str(), info.content_type.as_str(), info.length),
-            ("stat/one", "image/png", 4)
-        );
-        assert_eq!(bucket.stat("stat/never").unwrap(), None);
+        block_on(async {
+            let bucket = storage().default();
+            bucket.put("stat/one", b"four", "image/png").await.unwrap();
+            let info = bucket.stat("stat/one").await.unwrap().expect("kept");
+            assert_eq!(
+                (info.name.as_str(), info.content_type.as_str(), info.length),
+                ("stat/one", "image/png", 4)
+            );
+            assert_eq!(bucket.stat("stat/never").await.unwrap(), None);
+        })
     });
 }
 
 #[test]
 fn a_second_deletion_removes_nothing_and_is_not_an_error() {
     with_storage(&photos(), || {
-        let bucket = storage().default();
-        bucket.put("gone/one", b"x", "image/jpeg").unwrap();
-        bucket.delete("gone/one").unwrap();
-        bucket.delete("gone/one").unwrap();
-        assert_eq!(bucket.get("gone/one").unwrap(), None);
+        block_on(async {
+            let bucket = storage().default();
+            bucket.put("gone/one", b"x", "image/jpeg").await.unwrap();
+            bucket.delete("gone/one").await.unwrap();
+            bucket.delete("gone/one").await.unwrap();
+            assert_eq!(bucket.get("gone/one").await.unwrap(), None);
+        })
     });
 }
 
@@ -203,23 +225,27 @@ fn a_second_deletion_removes_nothing_and_is_not_an_error() {
 fn a_named_bucket_keeps_its_own_objects() {
     let store = photos();
     with_storage(&store, || {
-        let storage = storage();
-        storage
-            .bucket("photos")
-            .put("front.jpg", b"named", "image/jpeg")
-            .unwrap();
-        assert_eq!(
+        block_on(async {
+            let storage = storage();
             storage
                 .bucket("photos")
-                .get("front.jpg")
-                .unwrap()
-                .unwrap()
-                .body,
-            b"named"
-        );
-        assert_eq!(storage.default().get("front.jpg").unwrap(), None);
-        assert_eq!(storage.bucket("photos").name(), Some("photos"));
-        assert_eq!(storage.default().name(), None);
+                .put("front.jpg", b"named", "image/jpeg")
+                .await
+                .unwrap();
+            assert_eq!(
+                storage
+                    .bucket("photos")
+                    .get("front.jpg")
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .body,
+                b"named"
+            );
+            assert_eq!(storage.default().get("front.jpg").await.unwrap(), None);
+            assert_eq!(storage.bucket("photos").name(), Some("photos"));
+            assert_eq!(storage.default().name(), None);
+        })
     });
     assert_eq!(store.names(Some("photos")), vec!["front.jpg"]);
     assert!(store.names(None).is_empty());
@@ -228,68 +254,79 @@ fn a_named_bucket_keeps_its_own_objects() {
 #[test]
 fn a_bucket_the_service_does_not_have_is_unavailable_naming_its_own() {
     with_storage(&photos(), || {
-        let refused = storage().bucket("videos").get("x").unwrap_err();
-        let StorageError::Unavailable(message) = &refused else {
-            panic!("{refused}")
-        };
-        assert!(
-            message.contains("'videos'") && message.contains("'photos'"),
-            "{message}"
-        );
-        assert_eq!(CommandError::from(refused).code, ErrorCode::Unavailable);
+        block_on(async {
+            let refused = storage().bucket("videos").get("x").await.unwrap_err();
+            let StorageError::Unavailable(message) = &refused else {
+                panic!("{refused}")
+            };
+            assert!(
+                message.contains("'videos'") && message.contains("'photos'"),
+                "{message}"
+            );
+            assert_eq!(CommandError::from(refused).code, ErrorCode::Unavailable);
+        })
     });
 }
 
 #[test]
 fn a_public_bucket_answers_an_address_and_the_unnamed_bucket_refuses_one() {
     with_storage(&photos(), || {
-        let storage = storage();
-        let url = storage
-            .bucket("photos")
-            .url("listings/42/front.jpg")
-            .unwrap();
-        assert!(url.ends_with("/listings/42/front.jpg"), "{url}");
-        let refused = storage.default().url("front.jpg").unwrap_err();
-        assert!(
-            matches!(&refused, StorageError::BadRequest(m) if m.contains("public bucket")),
-            "{refused}"
-        );
+        block_on(async {
+            let storage = storage();
+            let url = storage
+                .bucket("photos")
+                .url("listings/42/front.jpg")
+                .await
+                .unwrap();
+            assert!(url.ends_with("/listings/42/front.jpg"), "{url}");
+            let refused = storage.default().url("front.jpg").await.unwrap_err();
+            assert!(
+                matches!(&refused, StorageError::BadRequest(m) if m.contains("public bucket")),
+                "{refused}"
+            );
+        })
     });
 }
 
 #[test]
 fn a_signed_url_is_made_for_a_signed_bucket_within_seven_days() {
     with_storage(&photos(), || {
-        let storage = storage();
-        let url = storage
-            .default()
-            .signed_url("a b.jpg", SignedAccess::Keep, Duration::of_minutes(5))
-            .unwrap();
-        assert!(url.contains("/a%20b.jpg?access=keep&expires="), "{url}");
-        let public = storage
-            .bucket("photos")
-            .signed_url("a.jpg", SignedAccess::Read, Duration::of_minutes(5))
-            .unwrap_err();
-        assert!(
-            matches!(&public, StorageError::BadRequest(m) if m.contains("signed bucket")),
-            "{public}"
-        );
-        for span in [Duration::ZERO, Duration::of_hours(24 * 7 + 1)] {
-            let refused = storage
+        block_on(async {
+            let storage = storage();
+            let url = storage
                 .default()
-                .signed_url("a.jpg", SignedAccess::Read, span)
+                .signed_url("a b.jpg", SignedAccess::Keep, Duration::of_minutes(5))
+                .await
+                .unwrap();
+            assert!(url.contains("/a%20b.jpg?access=keep&expires="), "{url}");
+            let public = storage
+                .bucket("photos")
+                .signed_url("a.jpg", SignedAccess::Read, Duration::of_minutes(5))
+                .await
                 .unwrap_err();
             assert!(
-                matches!(&refused, StorageError::BadRequest(m) if m.contains("signed URL")),
-                "{refused}"
+                matches!(&public, StorageError::BadRequest(m) if m.contains("signed bucket")),
+                "{public}"
             );
-        }
-        assert!(
-            storage
-                .default()
-                .signed_url("a.jpg", SignedAccess::Read, Duration::of_hours(24 * 7))
-                .is_ok()
-        );
+            for span in [Duration::ZERO, Duration::of_hours(24 * 7 + 1)] {
+                let refused = storage
+                    .default()
+                    .signed_url("a.jpg", SignedAccess::Read, span)
+                    .await
+                    .unwrap_err();
+                assert!(
+                    matches!(&refused, StorageError::BadRequest(m) if m.contains("signed URL")),
+                    "{refused}"
+                );
+            }
+            assert!(
+                storage
+                    .default()
+                    .signed_url("a.jpg", SignedAccess::Read, Duration::of_hours(24 * 7))
+                    .await
+                    .is_ok()
+            );
+        })
     });
 }
 
@@ -299,26 +336,30 @@ fn a_signed_url_is_made_for_a_signed_bucket_within_seven_days() {
 fn a_put_above_the_bound_is_too_large_and_nothing_reaches_the_store() {
     let store = InMemoryStorage::new();
     with_storage(&store, || {
-        let bucket = storage().default();
-        let refused = bucket
-            .put(
-                "big",
-                &vec![0u8; MAX_BODY_BYTES + 1],
-                "application/octet-stream",
-            )
-            .unwrap_err();
-        let StorageError::TooLarge(message) = &refused else {
-            panic!("{refused}")
-        };
-        assert!(message.contains("4000000"), "{message}");
-        assert_eq!(refused.code(), ErrorCode::BadRequest);
-        bucket
-            .put(
-                "exact",
-                &vec![1u8; MAX_BODY_BYTES],
-                "application/octet-stream",
-            )
-            .unwrap();
+        block_on(async {
+            let bucket = storage().default();
+            let refused = bucket
+                .put(
+                    "big",
+                    &vec![0u8; MAX_BODY_BYTES + 1],
+                    "application/octet-stream",
+                )
+                .await
+                .unwrap_err();
+            let StorageError::TooLarge(message) = &refused else {
+                panic!("{refused}")
+            };
+            assert!(message.contains("4000000"), "{message}");
+            assert_eq!(refused.code(), ErrorCode::BadRequest);
+            bucket
+                .put(
+                    "exact",
+                    &vec![1u8; MAX_BODY_BYTES],
+                    "application/octet-stream",
+                )
+                .await
+                .unwrap();
+        })
     });
     assert_eq!(store.names(None), vec!["exact"]);
 }
@@ -335,11 +376,14 @@ impl ankka::abi::imports::NativeHost for Untouchable {
 #[test]
 fn a_put_above_the_bound_makes_no_call() {
     ankka::abi::imports::with_native_storage(Untouchable, || {
-        let refused = storage()
-            .default()
-            .put("big", &vec![0u8; MAX_BODY_BYTES + 1], "image/jpeg")
-            .unwrap_err();
-        assert!(matches!(refused, StorageError::TooLarge(_)), "{refused}");
+        block_on(async {
+            let refused = storage()
+                .default()
+                .put("big", &vec![0u8; MAX_BODY_BYTES + 1], "image/jpeg")
+                .await
+                .unwrap_err();
+            assert!(matches!(refused, StorageError::TooLarge(_)), "{refused}");
+        })
     });
 }
 
@@ -349,21 +393,26 @@ fn a_get_of_an_object_above_the_bound_is_too_large_naming_it() {
     store.seed(None, "big", &vec![0u8; MAX_BODY_BYTES + 1], "image/jpeg");
     store.seed(None, "exact", &vec![0u8; MAX_BODY_BYTES], "image/jpeg");
     with_storage(&store, || {
-        let bucket = storage().default();
-        let refused = bucket.get("big").unwrap_err();
-        let StorageError::TooLarge(message) = &refused else {
-            panic!("{refused}")
-        };
-        assert!(
-            message.contains("4000000") && message.contains(&(MAX_BODY_BYTES + 1).to_string()),
-            "{message}"
-        );
-        assert_eq!(bucket.get("exact").unwrap().unwrap().length, 4_000_000);
-        // A stat reads no bytes, so it is not bounded.
-        assert_eq!(
-            bucket.stat("big").unwrap().unwrap().length,
-            MAX_BODY_BYTES as u64 + 1
-        );
+        block_on(async {
+            let bucket = storage().default();
+            let refused = bucket.get("big").await.unwrap_err();
+            let StorageError::TooLarge(message) = &refused else {
+                panic!("{refused}")
+            };
+            assert!(
+                message.contains("4000000") && message.contains(&(MAX_BODY_BYTES + 1).to_string()),
+                "{message}"
+            );
+            assert_eq!(
+                bucket.get("exact").await.unwrap().unwrap().length,
+                4_000_000
+            );
+            // A stat reads no bytes, so it is not bounded.
+            assert_eq!(
+                bucket.stat("big").await.unwrap().unwrap().length,
+                MAX_BODY_BYTES as u64 + 1
+            );
+        })
     });
 }
 
@@ -421,11 +470,12 @@ impl Consumer for Archivist {
         Source::topic("seen")
     }
 
-    fn on_message(message: Seen, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(message: Seen, ctx: &Context) -> ConsumerEffect {
         let storage = ctx.storage().expect("a consumer has the buckets");
         storage
             .default()
             .put(&format!("seen/{}", message.id), b"kept", "text/plain")
+            .await
             .unwrap();
         consumer::ignore()
     }
@@ -458,7 +508,7 @@ impl Workflow for Upload {
     }
 
     fn steps() -> Steps<Upload> {
-        Steps::new().step("keep", |run: &Run, _: (), ctx: &Context| {
+        Steps::new().step("keep", async |run: &Run, _: (), ctx: &Context| {
             STEP_HAD_STORAGE.with(|c| c.set(Some(ctx.storage().is_some())));
             step_effects::update_state(run.clone()).then_end()
         })
@@ -468,7 +518,7 @@ impl Workflow for Upload {
 struct Photos;
 
 impl Photos {
-    fn keep(request: &Request, _: String) -> Result<String, HttpProblem> {
+    async fn keep(request: &Request, _: String) -> Result<String, HttpProblem> {
         let storage = request
             .context()
             .storage()
@@ -476,8 +526,9 @@ impl Photos {
         let name = request.path("name");
         storage
             .bucket("photos")
-            .put(name, request.body(), request.content_type())?;
-        Ok(storage.bucket("photos").url(name)?)
+            .put(name, request.body(), request.content_type())
+            .await?;
+        Ok(storage.bucket("photos").url(name).await?)
     }
 }
 
@@ -509,16 +560,24 @@ fn an_entity_or_a_view_is_given_no_buckets() {
 
 #[test]
 fn a_consumer_is_given_them_and_with_none_given_keeps_in_the_threads_own_store() {
-    let kit = ConsumerTestKit::<Archivist>::new();
-    kit.on_message("k1", Seen { id: "k1".into() });
-    assert_eq!(
-        storage().default().get("seen/k1").unwrap().unwrap().body,
-        b"kept"
-    );
+    block_on(async {
+        let kit = ConsumerTestKit::<Archivist>::new();
+        kit.on_message("k1", Seen { id: "k1".into() });
+        assert_eq!(
+            storage()
+                .default()
+                .get("seen/k1")
+                .await
+                .unwrap()
+                .unwrap()
+                .body,
+            b"kept"
+        );
 
-    let store = InMemoryStorage::new();
-    with_storage(&store, || kit.on_message("k2", Seen { id: "k2".into() }));
-    assert_eq!(store.names(None), vec!["seen/k2"]);
+        let store = InMemoryStorage::new();
+        with_storage(&store, || kit.on_message("k2", Seen { id: "k2".into() }));
+        assert_eq!(store.names(None), vec!["seen/k2"]);
+    })
 }
 
 #[test]

@@ -1,0 +1,8 @@
+error[E0728]: `await` is only allowed inside `async` functions and blocks
+  --> tests/compile_fail/sync_handler_awaits.rs:20:10
+   |
+16 | fn add(_: &Count, id: String, ctx: &Context) -> Effect<Added, i32> {
+   | ------------------------------------------------------------------ this is not `async`
+...
+20 |         .await
+   |          ^^^^^ only allowed inside `async` functions and blocks

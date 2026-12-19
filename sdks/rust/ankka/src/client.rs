@@ -1,11 +1,12 @@
 //! Calling other components: an entity's command, a workflow's, an agent's; a view's query; a
-//! timer. Every call blocks the calling handler until the runtime answers it, which in a module is
-//! free — the runtime parks the thread it runs the module on, and nothing else waits.
+//! timer. Every call is awaited. In a module it is answered before the await returns: the runtime
+//! parks the thread it runs the module on, and nothing else waits. In a process a handler that
+//! waits holds no thread.
 //!
 //! A component is named by its value, so its kind and id come from its declaration:
 //!
 //! ```ignore
-//! let cart: Cart = ctx.client().invoke(ShoppingCart, "cart-1", "get-cart", ())?;
+//! let cart: Cart = ctx.client().invoke(ShoppingCart, "cart-1", "get-cart", ()).await?;
 //! ```
 //!
 //! Autonomous agents and their tasks have calls of their own, in [`autonomous`]:
@@ -13,18 +14,16 @@
 
 pub mod autonomous;
 
-use prost::Message;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::abi::imports::{
-    Import, call, call_await, call_lifecycle, call_replication, call_schedule_recurring,
-};
+use crate::abi::imports::Import;
 use crate::codec::time::Duration;
 use crate::codec::{EncodingError, decode_payload, encode_payload};
 use crate::components::{ComponentOf, kinds};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode};
+use crate::host;
 use crate::personal::DataSubject;
 use crate::proto::{self, Kind};
 use crate::reads::{Lifecycle, ReplicationStatus};
@@ -38,7 +37,7 @@ pub use autonomous::{
 /// call's metadata on.
 #[derive(Debug, Clone, Default)]
 pub struct Client {
-    metadata: Metadata,
+    pub(crate) metadata: Metadata,
     /// The data subject its calls to an agent's session name (feature 042).
     subject: Option<DataSubject>,
 }
@@ -48,6 +47,41 @@ pub const DATA_SUBJECT_KEY: &str = "ankka-data-subject";
 
 fn encoding(e: EncodingError) -> CommandError {
     CommandError::new(ErrorCode::BadRequest, e.0)
+}
+
+/// A call's reply as `R`.
+pub(crate) fn answered<R: DeserializeOwned + 'static>(
+    reply: proto::InvokeReply,
+) -> Result<R, CommandError> {
+    match reply.result {
+        Some(proto::invoke_reply::Result::Reply(reply)) => {
+            let payload = reply.payload.unwrap_or_default();
+            decode_payload(&payload).map_err(|e| CommandError::new(ErrorCode::Internal, e.0))
+        }
+        Some(proto::invoke_reply::Result::Error(error)) => Err(CommandError::from_proto(&error)),
+        Some(proto::invoke_reply::Result::Approval(awaited)) => Err(approval(awaited)),
+        None => Err(CommandError::new(
+            ErrorCode::Internal,
+            "the runtime answered an invoke with nothing",
+        )),
+    }
+}
+
+/// Why a call to an agent whose turn waits for a person has no reply. A process is told what the
+/// person is asked; a module, which cannot decide, only that they are.
+pub(crate) fn approval(awaited: proto::ApprovalAwaited) -> CommandError {
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    {
+        crate::live::approval_awaited(&crate::live::ApprovalRequest::all(awaited))
+    }
+    #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
+    {
+        let _ = awaited;
+        CommandError::new(
+            ErrorCode::Conflict,
+            "the agent's turn is awaiting an approval decision, which a module cannot make",
+        )
+    }
 }
 
 /// The longest period a recurring timer may have, in days: a century.
@@ -64,12 +98,6 @@ fn period_problem(timer_id: &str, period: Duration) -> Option<String> {
     } else {
         None
     }
-}
-
-fn answer<T: Message + Default>(import: Import, request: impl Message) -> T {
-    let reply = call(import, &request.encode_to_vec());
-    T::decode(reply.as_slice())
-        .unwrap_or_else(|e| panic!("the runtime's answer to {import:?} does not decode: {e}"))
 }
 
 impl Client {
@@ -91,7 +119,7 @@ impl Client {
     ///
     /// ```ignore
     /// let about = DataSubject::new("player/8c1f")?;
-    /// let answer: String = ctx.client().with_data_subject(about).invoke(Support, session, "ask", q)?;
+    /// let answer: String = ctx.client().with_data_subject(about).invoke(Support, session, "ask", q).await?;
     /// ```
     pub fn with_data_subject(&self, subject: DataSubject) -> Client {
         Client {
@@ -101,7 +129,7 @@ impl Client {
     }
 
     /// Calls handler `name` of `entity_id` of `component`, answering its reply as `R`.
-    pub fn invoke<C, M, R, P>(
+    pub async fn invoke<C, M, R, P>(
         &self,
         component: C,
         entity_id: &str,
@@ -115,6 +143,7 @@ impl Client {
     {
         let _ = component;
         self.invoke_by_name(C::kind(), C::component_id(), entity_id, name, payload)
+            .await
     }
 
     /// Waits for the end of the workflow `workflow_id` of `component`, for at most `timeout`, and
@@ -123,7 +152,7 @@ impl Client {
     /// `reason` and `deleted`; a wait not answered in time is `Timeout`, and the workflow runs on. A
     /// paused workflow has not ended. The instance waits for as long as the wait does: wait from a
     /// step, a route or a tool, not a command. Needs a runtime at protocol 1.18.
-    pub fn await_end<C, S>(
+    pub async fn await_end<C, S>(
         &self,
         component: C,
         workflow_id: &str,
@@ -135,12 +164,13 @@ impl Client {
     {
         let _ = component;
         self.await_end_by_name(C::component_id(), workflow_id, timeout)
+            .await
     }
 
     /// Sends handler `name` of the workflow `workflow_id` its payload and then waits for the
     /// workflow's end, as one call, within `timeout` of the send. A refusal of the command is answered
     /// at once and no wait begins; the command's own reply is not kept.
-    pub fn invoke_then_await_end<C, S, P>(
+    pub async fn invoke_then_await_end<C, S, P>(
         &self,
         component: C,
         workflow_id: &str,
@@ -156,29 +186,34 @@ impl Client {
         let _ = component;
         let started = crate::abi::imports::now();
         let request = self.request(C::kind(), C::component_id(), workflow_id, name, &payload)?;
-        let reply: proto::InvokeReply = answer(Import::Invoke, request);
+        let reply: proto::InvokeReply = host::call(Import::Invoke, request).await?;
         if let Some(proto::invoke_reply::Result::Error(error)) = reply.result {
             return Err(CommandError::from_proto(&error));
         }
         let spent = (crate::abi::imports::now() - started).max(0);
         let left = (timeout.to_millis() - spent).max(1);
         self.await_end_by_name(C::component_id(), workflow_id, Duration::of_millis(left))
+            .await
     }
 
     /// The standing of the workflow `workflow_id` of `component`: the runtime's own read, which runs
     /// no handler and journals nothing. A workflow never started answers `NotStarted`. Needs a
     /// runtime at protocol 1.24: a module that calls it imports `lifecycle`, and an older runtime
     /// refuses to load it.
-    pub fn lifecycle<C>(&self, component: C, workflow_id: &str) -> Result<Lifecycle, CommandError>
+    pub async fn lifecycle<C>(
+        &self,
+        component: C,
+        workflow_id: &str,
+    ) -> Result<Lifecycle, CommandError>
     where
         C: ComponentOf<kinds::Workflow>,
     {
         let _ = component;
-        self.lifecycle_by_name(C::component_id(), workflow_id)
+        self.lifecycle_by_name(C::component_id(), workflow_id).await
     }
 
     /// The standing of a workflow named by its component id.
-    pub fn lifecycle_by_name(
+    pub async fn lifecycle_by_name(
         &self,
         component_id: &str,
         workflow_id: &str,
@@ -187,12 +222,7 @@ impl Client {
             component_id: component_id.to_string(),
             workflow_id: workflow_id.to_string(),
         };
-        let reply =
-            proto::LifecycleReply::decode(call_lifecycle(&request.encode_to_vec()).as_slice())
-                .unwrap_or_else(|e| {
-                    panic!("the runtime's answer to Lifecycle does not decode: {e}")
-                });
-        match reply.result {
+        match host::lifecycle(request).await?.result {
             Some(proto::lifecycle_reply::Result::Lifecycle(l)) => Lifecycle::from_proto(&l),
             Some(proto::lifecycle_reply::Result::Error(e)) => Err(CommandError::from_proto(&e)),
             None => Err(CommandError::new(
@@ -205,7 +235,7 @@ impl Client {
     /// How the copy at this installation of the replicated entity `entity_id` of `component` stands:
     /// the runtime's own read. An entity that is not replicated is refused. Needs a runtime at
     /// protocol 1.24, as [`Client::lifecycle`] does.
-    pub fn replication<C>(
+    pub async fn replication<C>(
         &self,
         component: C,
         entity_id: &str,
@@ -214,11 +244,11 @@ impl Client {
         C: ComponentOf<kinds::EventSourced>,
     {
         let _ = component;
-        self.replication_by_name(C::component_id(), entity_id)
+        self.replication_by_name(C::component_id(), entity_id).await
     }
 
     /// How a copy stands, of an entity named by its component id.
-    pub fn replication_by_name(
+    pub async fn replication_by_name(
         &self,
         component_id: &str,
         entity_id: &str,
@@ -227,12 +257,7 @@ impl Client {
             component_id: component_id.to_string(),
             entity_id: entity_id.to_string(),
         };
-        let reply =
-            proto::ReplicationReply::decode(call_replication(&request.encode_to_vec()).as_slice())
-                .unwrap_or_else(|e| {
-                    panic!("the runtime's answer to Replication does not decode: {e}")
-                });
-        match reply.result {
+        match host::replication(request).await?.result {
             Some(proto::replication_reply::Result::Status(s)) => {
                 Ok(ReplicationStatus::from_proto(&s))
             }
@@ -245,7 +270,7 @@ impl Client {
     }
 
     /// Waits for the end of a workflow named by its component id.
-    pub fn await_end_by_name<S: DeserializeOwned + 'static>(
+    pub async fn await_end_by_name<S: DeserializeOwned + 'static>(
         &self,
         component_id: &str,
         workflow_id: &str,
@@ -265,10 +290,7 @@ impl Client {
             timeout_millis: timeout.to_millis(),
             metadata: Some(self.metadata.to_proto()),
         };
-        let reply = call_await(&request.encode_to_vec());
-        let reply = proto::InvokeReply::decode(reply.as_slice())
-            .unwrap_or_else(|e| panic!("the runtime's answer to AwaitEnd does not decode: {e}"));
-        match reply.result {
+        match host::await_end(request).await?.result {
             Some(proto::invoke_reply::Result::Reply(reply)) => {
                 let payload = reply.payload.unwrap_or_default();
                 decode_payload(&payload).map_err(|e| CommandError::new(ErrorCode::Internal, e.0))
@@ -286,7 +308,7 @@ impl Client {
     /// Sends handler `name` of `entity_id` of `component` its payload and carries on, without
     /// waiting for an answer: the way to call a handler that never replies. Nothing it answers,
     /// a refusal included, comes back; the `Err` is only for a payload that cannot be encoded.
-    pub fn send<C, M, P>(
+    pub async fn send<C, M, P>(
         &self,
         component: C,
         entity_id: &str,
@@ -299,12 +321,12 @@ impl Client {
     {
         let _ = component;
         let request = self.request(C::kind(), C::component_id(), entity_id, name, &payload)?;
-        let _ = call(Import::Send, &request.encode_to_vec());
+        let _: proto::Empty = host::call(Import::Send, request).await?;
         Ok(())
     }
 
     /// Calls a component named by its kind and id, for one this service does not declare.
-    pub fn invoke_by_name<R, P>(
+    pub async fn invoke_by_name<R, P>(
         &self,
         kind: Kind,
         component_id: &str,
@@ -317,29 +339,13 @@ impl Client {
         P: Serialize + 'static,
     {
         let request = self.request(kind, component_id, entity_id, name, &payload)?;
-        let reply: proto::InvokeReply = answer(Import::Invoke, request);
-        match reply.result {
-            Some(proto::invoke_reply::Result::Reply(reply)) => {
-                let payload = reply.payload.unwrap_or_default();
-                decode_payload(&payload).map_err(|e| CommandError::new(ErrorCode::Internal, e.0))
-            }
-            Some(proto::invoke_reply::Result::Error(error)) => {
-                Err(CommandError::from_proto(&error))
-            }
-            Some(proto::invoke_reply::Result::Approval(_)) => Err(CommandError::new(
-                ErrorCode::Conflict,
-                "the agent's turn is awaiting an approval decision, which a module cannot make",
-            )),
-            None => Err(CommandError::new(
-                ErrorCode::Internal,
-                "the runtime answered an invoke with nothing",
-            )),
-        }
+        answered(host::call(Import::Invoke, request).await?)
     }
 
+    #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
     /// Calls a streaming handler, answering its tokens once the stream has ended: a module is
     /// handed a streaming reply whole.
-    pub fn invoke_stream<C, M, P>(
+    pub async fn invoke_stream<C, M, P>(
         &self,
         component: C,
         entity_id: &str,
@@ -352,7 +358,7 @@ impl Client {
     {
         let _ = component;
         let request = self.request(C::kind(), C::component_id(), entity_id, name, &payload)?;
-        let reply: proto::StreamTokens = answer(Import::InvokeStream, request);
+        let reply: proto::StreamTokens = host::call(Import::InvokeStream, request).await?;
         let mut tokens = Vec::new();
         for token in reply.tokens {
             match token.token {
@@ -364,11 +370,8 @@ impl Client {
                 Some(proto::stream_token::Token::Failed(error)) => {
                     return Err(CommandError::from_proto(&error));
                 }
-                Some(proto::stream_token::Token::Approval(_)) => {
-                    return Err(CommandError::new(
-                        ErrorCode::Conflict,
-                        "the agent's turn is awaiting an approval decision, which a module cannot make",
-                    ));
+                Some(proto::stream_token::Token::Approval(awaited)) => {
+                    return Err(approval(awaited));
                 }
             }
         }
@@ -376,18 +379,23 @@ impl Client {
     }
 
     /// Asks view `view` its query `name`, answering the rows as `R`.
-    pub fn query<V, M, R, P>(&self, view: V, name: &str, payload: P) -> Result<R, CommandError>
+    pub async fn query<V, M, R, P>(
+        &self,
+        view: V,
+        name: &str,
+        payload: P,
+    ) -> Result<R, CommandError>
     where
         V: ComponentOf<M>,
         R: DeserializeOwned + 'static,
         P: Serialize + 'static,
     {
         let _ = view;
-        self.query_by_name(V::component_id(), name, payload)
+        self.query_by_name(V::component_id(), name, payload).await
     }
 
     /// Asks a view named by its id.
-    pub fn query_by_name<R, P>(
+    pub async fn query_by_name<R, P>(
         &self,
         view_id: &str,
         name: &str,
@@ -405,12 +413,12 @@ impl Client {
             values: Default::default(),
             limit: None,
         };
-        Self::rows(answer(Import::Query, request))
+        Self::rows(host::call(Import::Query, request).await?)
     }
 
     /// Asks view `view` its declared query `name` with `values`, by name, answering the rows as `R`:
     /// at most the runtime's default number of them.
-    pub fn ask<V, M, R>(
+    pub async fn ask<V, M, R>(
         &self,
         view: V,
         name: &str,
@@ -422,11 +430,12 @@ impl Client {
     {
         let _ = view;
         self.ask_by_name(V::component_id(), name, values, None)
+            .await
     }
 
     /// Asks a view named by its id its declared query `name`, reading at most `limit` rows when one
     /// is given.
-    pub fn ask_by_name<R>(
+    pub async fn ask_by_name<R>(
         &self,
         view_id: &str,
         name: &str,
@@ -447,7 +456,7 @@ impl Client {
                 .collect(),
             limit,
         };
-        Self::rows(answer(Import::Query, request))
+        Self::rows(host::call(Import::Query, request).await?)
     }
 
     fn rows<R: DeserializeOwned + 'static>(reply: proto::QueryReply) -> Result<R, CommandError> {
@@ -466,7 +475,7 @@ impl Client {
     /// Schedules a call to handler `name` of `component` — of `entity_id` for a kind that has
     /// instances — after `delay`, under `timer_id`. Scheduling the same id again replaces the timer.
     #[allow(clippy::too_many_arguments)]
-    pub fn schedule<C, M, P>(
+    pub async fn schedule<C, M, P>(
         &self,
         timer_id: &str,
         delay: Duration,
@@ -489,11 +498,12 @@ impl Client {
             name,
             payload,
         )
+        .await
     }
 
     /// Schedules a call to a component named by its kind and id.
     #[allow(clippy::too_many_arguments)]
-    pub fn schedule_by_name<P: Serialize + 'static>(
+    pub async fn schedule_by_name<P: Serialize + 'static>(
         &self,
         timer_id: &str,
         delay: Duration,
@@ -512,7 +522,7 @@ impl Client {
             name: name.to_string(),
             payload: Some(encode_payload(&payload).map_err(encoding)?),
         };
-        let _: proto::Empty = answer(Import::Schedule, request);
+        let _: proto::Empty = host::call(Import::Schedule, request).await?;
         Ok(())
     }
 
@@ -523,7 +533,7 @@ impl Client {
     /// from 1 millisecond to 36,500 days is accepted; any other is refused with `BadRequest`
     /// before anything is sent. A delay of zero or less is due at once.
     #[allow(clippy::too_many_arguments)]
-    pub fn schedule_recurring<C, P>(
+    pub async fn schedule_recurring<C, P>(
         &self,
         timer_id: &str,
         delay: Duration,
@@ -538,10 +548,11 @@ impl Client {
     {
         let _ = component;
         self.schedule_recurring_by_name(timer_id, delay, period, C::component_id(), name, payload)
+            .await
     }
 
     /// Schedules a recurring call to a timed action named by its id.
-    pub fn schedule_recurring_by_name<P: Serialize + 'static>(
+    pub async fn schedule_recurring_by_name<P: Serialize + 'static>(
         &self,
         timer_id: &str,
         delay: Duration,
@@ -561,30 +572,27 @@ impl Client {
             name: name.to_string(),
             payload: Some(encode_payload(&payload).map_err(encoding)?),
         };
-        let reply = call_schedule_recurring(&request.encode_to_vec());
-        let reply = proto::ScheduleRecurringReply::decode(reply.as_slice()).unwrap_or_else(|e| {
-            panic!("the runtime's answer to ScheduleRecurring does not decode: {e}")
-        });
-        match reply.error {
+        match host::schedule_recurring(request).await?.error {
             Some(error) => Err(CommandError::from_proto(&error)),
             None => Ok(()),
         }
     }
 
     /// Cancels the timer `timer_id`, if it has not fired.
-    pub fn cancel(&self, timer_id: &str) -> Result<(), CommandError> {
-        let _: proto::Empty = answer(
+    pub async fn cancel(&self, timer_id: &str) -> Result<(), CommandError> {
+        let _: proto::Empty = host::call(
             Import::Cancel,
             proto::CancelRequest {
                 timer_id: timer_id.to_string(),
             },
-        );
+        )
+        .await?;
         Ok(())
     }
 
     /// Calls a handler with a payload already encoded, answering the reply's payload as it came:
     /// what a reference tool of an MCP endpoint does, which knows no types.
-    pub(crate) fn invoke_payload(
+    pub(crate) async fn invoke_payload(
         &self,
         kind: Kind,
         component_id: &str,
@@ -600,7 +608,7 @@ impl Client {
             payload: Some(payload),
             metadata: Some(self.metadata.to_proto()),
         };
-        let reply: proto::InvokeReply = answer(Import::Invoke, request);
+        let reply: proto::InvokeReply = host::call(Import::Invoke, request).await?;
         match reply.result {
             Some(proto::invoke_reply::Result::Reply(reply)) => {
                 Ok(reply.payload.unwrap_or_default())
@@ -608,10 +616,7 @@ impl Client {
             Some(proto::invoke_reply::Result::Error(error)) => {
                 Err(CommandError::from_proto(&error))
             }
-            Some(proto::invoke_reply::Result::Approval(_)) => Err(CommandError::new(
-                ErrorCode::Conflict,
-                "the agent's turn is awaiting an approval decision, which a module cannot make",
-            )),
+            Some(proto::invoke_reply::Result::Approval(awaited)) => Err(approval(awaited)),
             None => Err(CommandError::new(
                 ErrorCode::Internal,
                 "the runtime answered an invoke with nothing",
@@ -619,7 +624,7 @@ impl Client {
         }
     }
 
-    fn request<P: Serialize + 'static>(
+    pub(crate) fn request<P: Serialize + 'static>(
         &self,
         kind: Kind,
         component_id: &str,
@@ -639,7 +644,7 @@ impl Client {
 
     /// The metadata a call to a component of `kind` carries: the handler's, and to an agent the
     /// data subject this client names.
-    fn metadata_for(&self, kind: Kind) -> Metadata {
+    pub(crate) fn metadata_for(&self, kind: Kind) -> Metadata {
         match (&self.subject, kind) {
             (Some(subject), Kind::Agent) => self
                 .metadata

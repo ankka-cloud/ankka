@@ -14,11 +14,12 @@
 //! ```
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{ComponentOf, Registered, Shape, failure, kinds, name_problem};
+use super::{ComponentOf, Registered, Running, Shape, failure, kinds, name_problem};
 use crate::codec::decode_payload;
 use crate::context::{Context, Metadata};
 use crate::effects::ErrorCode;
@@ -50,6 +51,12 @@ pub trait Agent: Sized + 'static {
     /// The guardrails a request may be checked by, by name.
     fn guardrails() -> Guardrails<Self> {
         Guardrails::new()
+    }
+
+    /// The MCP servers whose tools are offered beside the agent's own (protocol 1.11).
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    fn mcp_servers() -> Vec<crate::live::McpServer> {
+        Vec::new()
     }
 }
 
@@ -158,13 +165,18 @@ pub enum Stage {
     Output,
 }
 
-type Plan = Box<dyn Fn(&Payload, &Context) -> Result<AgentEffect, String>>;
-type ToolRun = Box<dyn Fn(&str, &Context) -> Result<String, String>>;
-type Check = Box<dyn Fn(Stage, &str, &Context) -> Result<(), String>>;
+type Plan =
+    Box<dyn for<'a> Fn(&'a Payload, &'a Context) -> Running<'a, Result<AgentEffect, String>>>;
+type ToolRun = Box<dyn for<'a> Fn(&'a str, &'a Context) -> Running<'a, Result<String, String>>>;
+/// A check of what an MCP server's tool answered: the tool, and its text.
+#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+type ResultCheck =
+    Box<dyn for<'a> Fn(&'a str, &'a str, &'a Context) -> Running<'a, Result<(), String>>>;
+type Check = Box<dyn for<'a> Fn(Stage, &'a str, &'a Context) -> Running<'a, Result<(), String>>>;
 
 /// An agent's request handlers, by wire name.
 pub struct AgentHandlers<C: Agent> {
-    entries: Vec<(String, Plan)>,
+    entries: Vec<(String, bool, Plan)>,
     problems: Vec<String>,
     marker: PhantomData<fn() -> C>,
 }
@@ -185,30 +197,53 @@ impl<C: Agent> AgentHandlers<C> {
         }
     }
 
-    /// A request handler under wire name `name`: it plans the request, and the runtime runs it.
-    pub fn command<In, F>(mut self, name: &str, handler: F) -> AgentHandlers<C>
+    /// A request handler under wire name `name`, an `async fn`: it plans the request, and the runtime runs it.
+    pub fn command<In, F>(self, name: &str, handler: F) -> AgentHandlers<C>
     where
         In: DeserializeOwned + 'static,
-        F: Fn(In, &Context) -> AgentEffect + 'static,
+        F: AsyncFn(In, &Context) -> AgentEffect + 'static,
     {
-        let taken = self.entries.iter().any(|(n, _)| n == name);
+        self.handler(name, false, handler)
+    }
+
+    /// A request handler whose reply the caller reads as the model writes it, with
+    /// [`Client::invoke_stream`](crate::Client::invoke_stream).
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub fn streaming<In, F>(self, name: &str, handler: F) -> AgentHandlers<C>
+    where
+        In: DeserializeOwned + 'static,
+        F: AsyncFn(In, &Context) -> AgentEffect + 'static,
+    {
+        self.handler(name, true, handler)
+    }
+
+    fn handler<In, F>(mut self, name: &str, streaming: bool, handler: F) -> AgentHandlers<C>
+    where
+        In: DeserializeOwned + 'static,
+        F: AsyncFn(In, &Context) -> AgentEffect + 'static,
+    {
+        let taken = self.entries.iter().any(|(n, ..)| n == name);
         if let Some(problem) = name_problem("agent", C::COMPONENT_ID, name, taken) {
             self.problems.push(problem);
             if taken {
                 return self;
             }
         }
+        let handler = Rc::new(handler);
         let plan: Plan = Box::new(move |payload, ctx| {
-            let input: In = decode_payload(payload).map_err(|e| {
-                format!(
-                    "the input to '{}' is not a {}: {e}",
-                    ctx.component_id(),
-                    std::any::type_name::<In>()
-                )
-            })?;
-            Ok(handler(input, ctx))
+            let handler = handler.clone();
+            Box::pin(async move {
+                let input: In = decode_payload(payload).map_err(|e| {
+                    format!(
+                        "the input to '{}' is not a {}: {e}",
+                        ctx.component_id(),
+                        std::any::type_name::<In>()
+                    )
+                })?;
+                Ok(handler(input, ctx).await)
+            })
         });
-        self.entries.push((name.to_string(), plan));
+        self.entries.push((name.to_string(), streaming, plan));
         self
     }
 }
@@ -217,6 +252,8 @@ impl<C: Agent> AgentHandlers<C> {
 /// [`AutonomousAgent`](super::AutonomousAgent)'s.
 pub struct Tools<C> {
     pub(super) entries: Vec<(String, String, Schema, ToolRun)>,
+    /// The tools that wait for a person, and for how long.
+    approvals: Vec<(String, proto::Approval)>,
     problems: Vec<Declared>,
     marker: PhantomData<fn() -> C>,
 }
@@ -253,12 +290,13 @@ impl<C> Tools<C> {
     pub fn new() -> Tools<C> {
         Tools {
             entries: Vec::new(),
+            approvals: Vec::new(),
             problems: Vec::new(),
             marker: PhantomData,
         }
     }
 
-    /// Tool `name`: the model decides whether to call it by `description`, and is shown `schema`.
+    /// Tool `name`, an `async fn`: the model decides whether to call it by `description`, and is shown `schema`.
     /// `Err` is a message for the model, which carries on; a panic fails the request.
     pub fn tool<Args, F>(
         mut self,
@@ -269,7 +307,7 @@ impl<C> Tools<C> {
     ) -> Tools<C>
     where
         Args: DeserializeOwned + 'static,
-        F: Fn(Args, &Context) -> Result<String, String> + 'static,
+        F: AsyncFn(Args, &Context) -> Result<String, String> + 'static,
     {
         if name.is_empty() {
             self.problems.push(Declared::NoName("tool"));
@@ -284,19 +322,45 @@ impl<C> Tools<C> {
             self.problems
                 .push(Declared::NoDescription(name.to_string()));
         }
+        let tool = Rc::new(tool);
         let run: ToolRun = Box::new(move |arguments, ctx| {
-            let arguments = if arguments.trim().is_empty() {
-                "{}"
-            } else {
-                arguments
-            };
-            let args: Args = serde_json::from_str(arguments)
-                .map_err(|e| format!("the arguments do not match the tool's schema: {e}"))?;
-            tool(args, ctx)
+            let tool = tool.clone();
+            Box::pin(async move {
+                let arguments = if arguments.trim().is_empty() {
+                    "{}"
+                } else {
+                    arguments
+                };
+                let args: Args = serde_json::from_str(arguments)
+                    .map_err(|e| format!("the arguments do not match the tool's schema: {e}"))?;
+                tool(args, ctx).await
+            })
         });
         self.entries
             .push((name.to_string(), description.to_string(), schema, run));
         self
+    }
+
+    /// Tool `name`, as [`tool`](Tools::tool) declares one, that runs only once a person has approved
+    /// the call ([`Client::decide`](crate::Client::decide)): refused when nobody has decided `within` a
+    /// time, or waiting for as long as it takes when none is given. Needs a runtime speaking
+    /// protocol 1.11.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub fn tool_requiring_approval<Args, F>(
+        mut self,
+        name: &str,
+        description: &str,
+        schema: Schema,
+        within: Option<crate::Duration>,
+        tool: F,
+    ) -> Tools<C>
+    where
+        Args: DeserializeOwned + 'static,
+        F: AsyncFn(Args, &Context) -> Result<String, String> + 'static,
+    {
+        let approval = crate::live::approval_within(within);
+        self.approvals.push((name.to_string(), approval));
+        self.tool(name, description, schema, tool)
     }
 
     /// What is wrong with the tools, each naming `owner` (`agent 'assistant'`).
@@ -312,14 +376,21 @@ impl<C> Tools<C> {
                 name: name.clone(),
                 description: description.clone(),
                 input_schema_json: schema.to_json(),
-                // A module's tool runs when the model calls it: approvals are not offered to modules.
-                approval: None,
+                approval: self
+                    .approvals
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, approval)| *approval),
             })
             .collect()
     }
 
     /// Runs one tool for `owner`, answering what the model is told.
-    pub(super) fn invoke(&self, owner: &str, request: &proto::ToolRequest) -> proto::ToolResult {
+    pub(super) async fn invoke(
+        &self,
+        owner: &str,
+        request: &proto::ToolRequest,
+    ) -> proto::ToolResult {
         use proto::tool_result::Result as R;
         // What the runtime says about the tool's run: its trace, and the agent's handler as the
         // caller of whatever the tool calls. A runtime before 1.3 sends none.
@@ -330,7 +401,7 @@ impl<C> Tools<C> {
         );
         let result = match self.entries.iter().find(|(n, ..)| *n == request.tool) {
             None => R::Error(format!("{owner} has no tool '{}'", request.tool)),
-            Some((.., run)) => match run(&request.arguments_json, &ctx) {
+            Some((.., run)) => match run(&request.arguments_json, &ctx).await {
                 Ok(text) => R::Ok(text),
                 Err(text) => R::Error(text),
             },
@@ -345,6 +416,8 @@ impl<C> Tools<C> {
 /// [`AutonomousAgent`](super::AutonomousAgent)'s.
 pub struct Guardrails<C> {
     pub(super) entries: Vec<(String, Check)>,
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    results: Vec<(String, ResultCheck)>,
     problems: Vec<Declared>,
     marker: PhantomData<fn() -> C>,
 }
@@ -360,15 +433,17 @@ impl<C> Guardrails<C> {
     pub fn new() -> Guardrails<C> {
         Guardrails {
             entries: Vec::new(),
+            #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+            results: Vec::new(),
             problems: Vec::new(),
             marker: PhantomData,
         }
     }
 
-    /// Guardrail `name`: `Err` blocks the text, and the reason is what the caller is told.
+    /// Guardrail `name`, an `async fn`: `Err` blocks the text, and the reason is what the caller is told.
     pub fn guardrail<F>(mut self, name: &str, check: F) -> Guardrails<C>
     where
-        F: Fn(Stage, &str, &Context) -> Result<(), String> + 'static,
+        F: AsyncFn(Stage, &str, &Context) -> Result<(), String> + 'static,
     {
         if name.is_empty() {
             self.problems.push(Declared::NoName("guardrail"));
@@ -379,8 +454,51 @@ impl<C> Guardrails<C> {
                 .push(Declared::Twice("guardrail", name.to_string()));
             return self;
         }
-        self.entries.push((name.to_string(), Box::new(check)));
+        let check = Rc::new(check);
+        let run: Check = Box::new(move |stage, text, ctx| {
+            let check = check.clone();
+            Box::pin(async move { check(stage, text, ctx).await })
+        });
+        self.entries.push((name.to_string(), run));
         self
+    }
+
+    /// Guardrail `name` over what an [`McpServer`](crate::live::McpServer)'s tool answered, before the
+    /// model reads it: the check is given the tool's name and its text, and `Err` keeps the text from
+    /// the model, which is told the reason. Needs a runtime speaking protocol 1.11.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub fn result_guardrail<F>(mut self, name: &str, check: F) -> Guardrails<C>
+    where
+        F: AsyncFn(&str, &str, &Context) -> Result<(), String> + 'static,
+    {
+        if name.is_empty() {
+            self.problems.push(Declared::NoName("result guardrail"));
+            return self;
+        }
+        if self.results.iter().any(|(n, _)| n == name) {
+            let twice = Declared::Twice("result guardrail", name.to_string());
+            self.problems.push(twice);
+            return self;
+        }
+        let check = Rc::new(check);
+        let run: ResultCheck = Box::new(move |tool, text, ctx| {
+            let check = check.clone();
+            Box::pin(async move { check(tool, text, ctx).await })
+        });
+        self.results.push((name.to_string(), run));
+        self
+    }
+
+    /// The result guardrails' names, as discovery lists them.
+    pub(super) fn result_names(&self) -> Vec<String> {
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        {
+            self.results.iter().map(|(n, _)| n.clone()).collect()
+        }
+        #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
+        {
+            Vec::new()
+        }
     }
 
     /// What is wrong with the guardrails, each naming `owner`.
@@ -394,7 +512,7 @@ impl<C> Guardrails<C> {
     }
 
     /// Checks one guardrail for `owner`.
-    pub(super) fn check(
+    pub(super) async fn check(
         &self,
         owner: &str,
         request: &proto::GuardrailRequest,
@@ -407,6 +525,20 @@ impl<C> Guardrails<C> {
             &request.session_id,
             request.metadata.as_ref(),
         );
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        if request.stage == proto::guardrail_request::Stage::Result as i32 {
+            let named = self.results.iter().find(|(n, _)| *n == request.guardrail);
+            let result = match named {
+                None => R::Block(format!("{owner} has no guardrail '{}'", request.guardrail)),
+                Some((_, check)) => match check(request.tool(), &request.text, &ctx).await {
+                    Ok(()) => R::Pass(proto::Empty {}),
+                    Err(reason) => R::Block(reason),
+                },
+            };
+            return proto::GuardrailResult {
+                result: Some(result),
+            };
+        }
         let stage = if request.stage == proto::guardrail_request::Stage::Output as i32 {
             Stage::Output
         } else {
@@ -414,7 +546,7 @@ impl<C> Guardrails<C> {
         };
         let result = match self.entries.iter().find(|(n, _)| *n == request.guardrail) {
             None => R::Block(format!("{owner} has no guardrail '{}'", request.guardrail)),
-            Some((_, check)) => match check(stage, &request.text, &ctx) {
+            Some((_, check)) => match check(stage, &request.text, &ctx).await {
                 Ok(()) => R::Pass(proto::Empty {}),
                 Err(reason) => R::Block(reason),
             },
@@ -479,13 +611,17 @@ impl<C: Agent> Registered for Registration<C> {
             .handlers
             .entries
             .iter()
-            .map(|(name, _)| proto::Handler {
+            .map(|(name, streaming, _)| proto::Handler {
                 name: name.clone(),
                 read_only: false,
-                streaming: false,
+                streaming: *streaming,
             })
             .collect();
         handlers.sort_by(|a, b| a.name.cmp(&b.name));
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        let mcp_servers = C::mcp_servers().iter().map(|s| s.to_proto()).collect();
+        #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
+        let mcp_servers = Vec::new();
         proto::Component {
             kind: Kind::Agent as i32,
             id: C::COMPONENT_ID.to_string(),
@@ -495,8 +631,8 @@ impl<C: Agent> Registered for Registration<C> {
                 max_tool_call_steps: C::max_tool_call_steps() as i32,
                 tools: self.tools.to_proto(),
                 guardrails: self.guardrails.names(),
-                mcp_servers: Vec::new(),
-                result_guardrails: Vec::new(),
+                mcp_servers,
+                result_guardrails: self.guardrails.result_names(),
             })),
         }
     }
@@ -506,6 +642,8 @@ impl<C: Agent> Registered for Registration<C> {
         let mut problems = self.handlers.problems.clone();
         problems.extend(self.tools.problems(&owner));
         problems.extend(self.guardrails.problems(&owner));
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        problems.extend(crate::live::mcp_problems(&owner, &C::mcp_servers()));
         if C::COMPONENT_ID.is_empty() {
             problems.push("an agent has an empty component id".to_string());
         }
@@ -518,7 +656,30 @@ impl<C: Agent> Registered for Registration<C> {
         problems
     }
 
-    fn plan(&self, request: proto::PlanRequest) -> Option<proto::PlanReply> {
+    fn plan(&self, request: proto::PlanRequest) -> Option<Running<'_, proto::PlanReply>> {
+        Some(Box::pin(self.planned(request)))
+    }
+
+    fn invoke_tool(&self, request: proto::ToolRequest) -> Option<Running<'_, proto::ToolResult>> {
+        Some(Box::pin(async move {
+            let owner = format!("agent '{}'", C::COMPONENT_ID);
+            self.tools.invoke(&owner, &request).await
+        }))
+    }
+
+    fn check_guardrail(
+        &self,
+        request: proto::GuardrailRequest,
+    ) -> Option<Running<'_, proto::GuardrailResult>> {
+        Some(Box::pin(async move {
+            let owner = format!("agent '{}'", C::COMPONENT_ID);
+            self.guardrails.check(&owner, &request).await
+        }))
+    }
+}
+
+impl<C: Agent> Registration<C> {
+    async fn planned(&self, request: proto::PlanRequest) -> proto::PlanReply {
         use proto::plan_reply::Message;
         let ctx = session_context(
             C::COMPONENT_ID,
@@ -529,7 +690,7 @@ impl<C: Agent> Registered for Registration<C> {
             .handlers
             .entries
             .iter()
-            .find(|(n, _)| *n == request.name)
+            .find(|(n, ..)| *n == request.name)
         {
             None => Message::Failure(failure(
                 0,
@@ -540,27 +701,13 @@ impl<C: Agent> Registered for Registration<C> {
                     request.name
                 ),
             )),
-            Some((_, plan)) => match plan(&request.payload.unwrap_or_default(), &ctx) {
+            Some((.., plan)) => match plan(&request.payload.unwrap_or_default(), &ctx).await {
                 Ok(effect) => Message::Plan(effect.to_proto()),
                 Err(message) => Message::Failure(failure(0, ErrorCode::Internal, message)),
             },
         };
-        Some(proto::PlanReply {
+        proto::PlanReply {
             message: Some(message),
-        })
-    }
-
-    fn invoke_tool(&self, request: proto::ToolRequest) -> Option<proto::ToolResult> {
-        Some(
-            self.tools
-                .invoke(&format!("agent '{}'", C::COMPONENT_ID), &request),
-        )
-    }
-
-    fn check_guardrail(&self, request: proto::GuardrailRequest) -> Option<proto::GuardrailResult> {
-        Some(
-            self.guardrails
-                .check(&format!("agent '{}'", C::COMPONENT_ID), &request),
-        )
+        }
     }
 }

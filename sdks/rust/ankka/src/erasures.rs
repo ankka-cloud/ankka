@@ -2,7 +2,7 @@
 //!
 //! ```ignore
 //! let erasures = ctx.erasures().expect("an endpoint may ask for an erasure");
-//! let asked = erasures.ask(AskErasure::of(subject).reason("the player closed their account"))?;
+//! let asked = erasures.ask(AskErasure::of(subject).reason("the player closed their account")).await?;
 //! // asked.id names the request in its project; asked.state is held, applying or applied.
 //! ```
 //!
@@ -11,12 +11,9 @@
 //! refused [`ErrorCode::Forbidden`]. It is offered where a call to another service is — endpoints,
 //! workflow steps, consumers, timed actions, agents and the erasure handler — and
 //! [`Context::erasures`](crate::Context::erasures) answers `None` anywhere else. Each ask is one
-//! `erasure_ask` import and blocks the handler until the control plane answers. A module that never
+//! `erasure_ask` import, awaited until the control plane answers. A module that never
 //! asks does not import the function, and so runs on a runtime that predates it.
 
-use prost::Message;
-
-use crate::abi::imports::call_erasure_ask;
 use crate::codec::time::LocalDate;
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode};
@@ -112,16 +109,9 @@ impl Erasures {
     /// Asks for the erasure `ask` describes: a [`DataSubject`] alone, or an [`AskErasure`]. Answers
     /// the request's id and where it stands; a refusal is a [`CommandError`] with the control
     /// plane's code and words, [`ErrorCode::Forbidden`] without the `erasure` grant.
-    pub fn ask(&self, ask: impl Into<AskErasure>) -> Result<ErasureAsked, CommandError> {
+    pub async fn ask(&self, ask: impl Into<AskErasure>) -> Result<ErasureAsked, CommandError> {
         let request = ask.into().to_proto(&self.metadata);
-        let answered = call_erasure_ask(&request.encode_to_vec());
-        let reply = proto::AskErasureReply::decode(answered.as_slice()).map_err(|e| {
-            CommandError::new(
-                ErrorCode::Internal,
-                format!("the runtime's answer to an erasure ask does not decode: {e}"),
-            )
-        })?;
-        match reply.reply {
+        match crate::host::erasure_ask(request).await?.reply {
             Some(Reply::Ok(asked)) => Ok(ErasureAsked {
                 id: asked.id,
                 state: asked.state,

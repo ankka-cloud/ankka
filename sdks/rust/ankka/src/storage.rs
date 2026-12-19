@@ -7,21 +7,17 @@
 //!
 //! ```ignore
 //! let storage = ctx.storage().expect("an endpoint has the service's buckets");
-//! storage.bucket("photos").put("listings/42/front.jpg", &bytes, "image/jpeg")?;
-//! let front = storage.bucket("photos").url("listings/42/front.jpg")?;
+//! storage.bucket("photos").put("listings/42/front.jpg", &bytes, "image/jpeg").await?;
+//! let front = storage.bucket("photos").url("listings/42/front.jpg").await?;
 //! ```
 //!
-//! Each call is one `storage` import, answered by the runtime's own client, and blocks the handler
-//! until the runtime answers. A module has no socket, so every object goes through the runtime
+//! Each call is awaited. In a module it is one `storage` import, answered by the runtime's own client. A module has no socket, so every object goes through the runtime
 //! whole: a body, in or out, is at most [`MAX_BODY_BYTES`], and a larger one is
 //! [`StorageError::TooLarge`]. A module that never reaches a bucket does not import the function,
 //! and so runs on a runtime that predates it (protocol 1.21).
 
 use std::fmt;
 
-use prost::Message;
-
-use crate::abi::imports::call_storage;
 use crate::codec::time::{Duration, Instant};
 use crate::effects::{CommandError, ErrorCode, HttpProblem};
 use crate::proto;
@@ -170,6 +166,12 @@ pub(crate) mod refusals {
             format!("names {}", quoted.join(", "))
         };
         format!("this service has no bucket named '{name}'; its descriptor {named}")
+    }
+
+    pub(crate) fn no_bucket() -> String {
+        "this service has no bucket: it asks for one with provisionObjectStorage, or names one in \
+         buckets"
+            .to_string()
     }
 
     pub(crate) fn not_exposed() -> String {
@@ -321,6 +323,13 @@ impl fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
+#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+impl From<CommandError> for StorageError {
+    fn from(error: CommandError) -> StorageError {
+        StorageError::from_proto(error.to_proto())
+    }
+}
+
 impl From<StorageError> for CommandError {
     fn from(error: StorageError) -> CommandError {
         CommandError::new(error.code(), error.message())
@@ -369,13 +378,14 @@ pub struct Bucket {
     name: Option<String>,
 }
 
-fn ask(request: proto::StorageRequest) -> Result<Reply, StorageError> {
-    let answered = call_storage(&request.encode_to_vec());
-    let reply = proto::StorageReply::decode(answered.as_slice()).map_err(|e| {
-        StorageError::Internal(format!(
-            "the runtime's answer to a storage call does not decode: {e}"
-        ))
-    })?;
+async fn ask(request: proto::StorageRequest) -> Result<Reply, StorageError> {
+    let reply = crate::host::storage(request)
+        .await
+        .map_err(|e| match e.code {
+            ErrorCode::BadRequest => StorageError::BadRequest(e.message),
+            ErrorCode::Unavailable => StorageError::Unavailable(e.message),
+            _ => StorageError::Internal(e.message),
+        })?;
     match reply.reply {
         Some(Reply::Error(error)) => Err(StorageError::from_proto(error)),
         Some(other) => Ok(other),
@@ -400,7 +410,7 @@ fn unexpected<T>(op: &str, reply: &Reply) -> Result<T, StorageError> {
     )))
 }
 
-fn instant(text: &str) -> Result<Instant, StorageError> {
+pub(crate) fn instant(text: &str) -> Result<Instant, StorageError> {
     Instant::parse(text).map_err(|e| {
         StorageError::Internal(format!(
             "the runtime answered a time that does not read: '{text}': {e}"
@@ -425,8 +435,13 @@ impl Bucket {
 
     /// Keeps `body` under `name` with `content_type`, replacing what was there. A body above
     /// [`MAX_BODY_BYTES`] is [`StorageError::TooLarge`], and nothing is sent.
-    pub fn put(&self, name: &str, body: &[u8], content_type: &str) -> Result<(), StorageError> {
-        if body.len() > MAX_BODY_BYTES {
+    pub async fn put(
+        &self,
+        name: &str,
+        body: &[u8],
+        content_type: &str,
+    ) -> Result<(), StorageError> {
+        if body.len() > MAX_BODY_BYTES && crate::host::bounds_objects() {
             return Err(StorageError::TooLarge(refusals::too_large(
                 "an object kept",
                 body.len() as u64,
@@ -435,7 +450,7 @@ impl Bucket {
         let mut request = self.request(proto::storage_request::Op::Put, name);
         request.content_type = content_type.to_string();
         request.body = Some(body.to_vec());
-        match ask(request)? {
+        match ask(request).await? {
             Reply::Done(_) => Ok(()),
             other => unexpected("put", &other),
         }
@@ -444,12 +459,15 @@ impl Bucket {
     /// The object kept under `name`, read whole, or `None` when there is none. An object above
     /// [`MAX_BODY_BYTES`] is [`StorageError::TooLarge`]: the runtime refuses it before reading any
     /// of it.
-    pub fn get(&self, name: &str) -> Result<Option<StoredObject>, StorageError> {
-        match ask(self.request(proto::storage_request::Op::Get, name))? {
+    pub async fn get(&self, name: &str) -> Result<Option<StoredObject>, StorageError> {
+        match ask(self.request(proto::storage_request::Op::Get, name)).await? {
             Reply::Done(_) => Ok(None),
-            Reply::Object(o) if o.body.len() > MAX_BODY_BYTES => Err(StorageError::TooLarge(
-                refusals::too_large("an object read", o.body.len() as u64),
-            )),
+            Reply::Object(o) if o.body.len() > MAX_BODY_BYTES && crate::host::bounds_objects() => {
+                Err(StorageError::TooLarge(refusals::too_large(
+                    "an object read",
+                    o.body.len() as u64,
+                )))
+            }
             Reply::Object(o) => Ok(Some(StoredObject {
                 last_kept: instant(&o.last_kept)?,
                 content_type: o.content_type,
@@ -463,11 +481,11 @@ impl Bucket {
     /// Removes every object, and on a store that keeps them every version, under the subject's
     /// prefix, [`subject_prefix`] (`subjects/`, the subject with every `/` written `%2F`, and `/`;
     /// protocol 1.23): what an erasure handler does for a data subject's objects. Answers how many were removed and when they are gone for good.
-    pub fn erase(
+    pub async fn erase(
         &self,
         subject: &crate::personal::DataSubject,
     ) -> Result<crate::erasure::ErasureReport, StorageError> {
-        match ask(self.request(proto::storage_request::Op::Erase, subject.as_str()))? {
+        match ask(self.request(proto::storage_request::Op::Erase, subject.as_str())).await? {
             Reply::Erased(erased) => Ok(crate::erasure::ErasureReport {
                 objects_erased: erased.count as i64,
                 finality: crate::erasure::Finality::parse(&erased.finality)
@@ -478,8 +496,8 @@ impl Bucket {
     }
 
     /// Removes what is kept under `name`. Removing nothing is not an error.
-    pub fn delete(&self, name: &str) -> Result<(), StorageError> {
-        match ask(self.request(proto::storage_request::Op::Delete, name))? {
+    pub async fn delete(&self, name: &str) -> Result<(), StorageError> {
+        match ask(self.request(proto::storage_request::Op::Delete, name)).await? {
             Reply::Done(_) => Ok(()),
             other => unexpected("delete", &other),
         }
@@ -487,13 +505,13 @@ impl Bucket {
 
     /// Every object whose name begins with `prefix`, in name order. The runtime answers a page at
     /// a time; this asks for every page and joins them.
-    pub fn list(&self, prefix: &str) -> Result<Vec<ObjectEntry>, StorageError> {
+    pub async fn list(&self, prefix: &str) -> Result<Vec<ObjectEntry>, StorageError> {
         let mut found = Vec::new();
         let mut continuation: Option<String> = None;
         loop {
             let mut request = self.request(proto::storage_request::Op::List, prefix);
             request.continuation = continuation.take();
-            let page = match ask(request)? {
+            let page = match ask(request).await? {
                 Reply::Entries(page) => page,
                 other => return unexpected("listing", &other),
             };
@@ -512,8 +530,8 @@ impl Bucket {
     }
 
     /// What is kept under `name`, without its bytes, or `None` when there is nothing.
-    pub fn stat(&self, name: &str) -> Result<Option<ObjectInfo>, StorageError> {
-        match ask(self.request(proto::storage_request::Op::Stat, name))? {
+    pub async fn stat(&self, name: &str) -> Result<Option<ObjectInfo>, StorageError> {
+        match ask(self.request(proto::storage_request::Op::Stat, name)).await? {
             Reply::Done(_) => Ok(None),
             Reply::Info(i) => Ok(Some(ObjectInfo {
                 last_kept: instant(&i.last_kept)?,
@@ -529,7 +547,7 @@ impl Bucket {
     /// ([`SignedAccess::Keep`]) the object under `name`, made by computation alone: a signed
     /// bucket's, or the unnamed bucket's when the service sets `exposeObjectStorage`; at most seven
     /// days, in whole seconds.
-    pub fn signed_url(
+    pub async fn signed_url(
         &self,
         name: &str,
         access: SignedAccess,
@@ -546,7 +564,7 @@ impl Bucket {
         } as i32;
         // At most seven days, so it fits.
         request.expires_seconds = seconds as u32;
-        match ask(request)? {
+        match ask(request).await? {
             Reply::Url(url) => Ok(url),
             other => unexpected("signed URL", &other),
         }
@@ -555,8 +573,8 @@ impl Bucket {
     /// The address a browser reads the object under `name` at, with no signature: a public
     /// bucket's only. Computed, never fetched, so it is answered for a name nothing is kept under
     /// yet.
-    pub fn url(&self, name: &str) -> Result<String, StorageError> {
-        match ask(self.request(proto::storage_request::Op::Url, name))? {
+    pub async fn url(&self, name: &str) -> Result<String, StorageError> {
+        match ask(self.request(proto::storage_request::Op::Url, name)).await? {
             Reply::Url(url) => Ok(url),
             other => unexpected("public address", &other),
         }

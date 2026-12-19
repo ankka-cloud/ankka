@@ -3,7 +3,10 @@
 //!
 //! A service never calls these directly: the client, `config` and the exports are built on them.
 
+pub mod block_on;
 pub mod exports;
 pub mod imports;
 pub mod memory;
 pub mod panic;
+
+pub use block_on::block_on;

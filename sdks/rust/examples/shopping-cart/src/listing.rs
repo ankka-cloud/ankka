@@ -93,24 +93,28 @@ impl PhotosEndpoint {
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))
     }
 
-    fn keep(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
-        Self::bucket(request)?.put(&keep.name, keep.text.as_bytes(), &keep.content_type)?;
+    async fn keep(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
+        Self::bucket(request)?
+            .put(&keep.name, keep.text.as_bytes(), &keep.content_type)
+            .await?;
         Ok(Done)
     }
 
     /// The object as it was kept, under its own content type.
-    fn read(request: &Request) -> Result<Response, HttpProblem> {
+    async fn read(request: &Request) -> Result<Response, HttpProblem> {
         let name = Self::name(request)?;
         let object = Self::bucket(request)?
-            .get(name)?
+            .get(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no object '{name}'")))?;
         Ok(Response::bytes(object.content_type, object.body))
     }
 
-    fn stat(request: &Request) -> Result<Described, HttpProblem> {
+    async fn stat(request: &Request) -> Result<Described, HttpProblem> {
         let name = Self::name(request)?;
         let info = Self::bucket(request)?
-            .stat(name)?
+            .stat(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no object '{name}'")))?;
         Ok(Described {
             name: name.to_string(),
@@ -119,29 +123,33 @@ impl PhotosEndpoint {
         })
     }
 
-    fn list(request: &Request) -> Result<Vec<String>, HttpProblem> {
+    async fn list(request: &Request) -> Result<Vec<String>, HttpProblem> {
         let prefix = request.query("prefix").unwrap_or_default();
-        let entries = Self::bucket(request)?.list(prefix)?;
+        let entries = Self::bucket(request)?.list(prefix).await?;
         Ok(entries.into_iter().map(|e| e.name).collect())
     }
 
-    fn remove(request: &Request) -> Result<Done, HttpProblem> {
-        Self::bucket(request)?.delete(Self::name(request)?)?;
+    async fn remove(request: &Request) -> Result<Done, HttpProblem> {
+        Self::bucket(request)?.delete(Self::name(request)?).await?;
         Ok(Done)
     }
 
     /// Keeps the bytes, then gives the entity the name: the entity never sees the bytes.
-    fn photo(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
-        Self::bucket(request)?.put(&keep.name, keep.text.as_bytes(), &keep.content_type)?;
+    async fn photo(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
+        Self::bucket(request)?
+            .put(&keep.name, keep.text.as_bytes(), &keep.content_type)
+            .await?;
         Ok(request
             .client()
-            .invoke(Listing, request.path("id"), "record-photo", keep.name)?)
+            .invoke(Listing, request.path("id"), "record-photo", keep.name)
+            .await?)
     }
 
-    fn photos(request: &Request) -> Result<ListingState, HttpProblem> {
+    async fn photos(request: &Request) -> Result<ListingState, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Listing, request.path("id"), "photos", ())?)
+            .invoke(Listing, request.path("id"), "photos", ())
+            .await?)
     }
 }
 
