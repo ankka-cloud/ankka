@@ -548,6 +548,11 @@ gains goes in `ErasureReplay.Table` and its own `ALTER`, never in a DDL file.
   route with no `backendRefs` (answered 500), until the policy is `Accepted` at its generation with the
   rules being written (`models/gateway/closedpath.qnt`). A policy with no route has no status at all, so
   there is nothing to wait for without the route.
+- **`genericKubernetesResources(apiVersion, kind)` throws where the cluster lacks the kind, with no
+  status code** (2026-12-19): `Could not find the metadata for the given apiVersion and kind`, which a
+  `getCode == 404` guard does not catch. A read made for every service then fails every pass in a
+  cluster without Envoy Gateway, as every broker suite's is. Name the type with a
+  `ResourceDefinitionContext` (`EdgeReconciler.context`) and the answer is a 404.
 - **A closed path is closed at the service's own hostnames and nowhere else** (2026-12-19). A web-hosted
   service that mounts it passes the internet's requests in under its own rules, and a call inside the
   cluster never meets the gateway. And a path rule's *limit* is a route, which Envoy matches by whole

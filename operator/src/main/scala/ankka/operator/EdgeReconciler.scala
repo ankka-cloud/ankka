@@ -1,5 +1,6 @@
 package ankka.operator
 
+import io.fabric8.kubernetes.client.dsl.base.ResourceDefinitionContext
 import io.fabric8.kubernetes.api.model.GenericKubernetesResource
 import io.fabric8.kubernetes.client.KubernetesClient
 import io.fabric8.kubernetes.client.informers.{ResourceEventHandler, SharedIndexInformer}
@@ -133,5 +134,19 @@ object EdgeReconciler:
   val ApiVersion: String           = "gateway.envoyproxy.io/v1alpha1"
   val SecurityPolicy: String       = "SecurityPolicy"
   val BackendTrafficPolicy: String = "BackendTrafficPolicy"
+
+  /**
+   * One of the two kinds, by its address. Asked for by its kind alone, the client looks the kind up
+   * in the cluster first and throws, with no status code, where the cluster has none; by address
+   * the answer is an ordinary 404, which a reader takes for "nothing there".
+   */
+  def context(kind: String): ResourceDefinitionContext =
+    new ResourceDefinitionContext.Builder()
+      .withGroup("gateway.envoyproxy.io")
+      .withVersion("v1alpha1")
+      .withKind(kind)
+      .withPlural(if kind == SecurityPolicy then "securitypolicies" else "backendtrafficpolicies")
+      .withNamespaced(true)
+      .build()
 
   private val WatchRetrySeconds = 10L
