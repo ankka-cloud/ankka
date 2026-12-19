@@ -836,3 +836,35 @@ replacements:
           name: ankka-operator
         fieldPaths:
           - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DATABASE_OWN_HOSTS].value
+  # Whom the gateway admits and refuses, to the operator, which writes the ranges into every policy
+  # that needs them: a replacement copies a value and cannot split it into a list.
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.trustedRanges
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_TRUSTED_RANGES].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.ownAddresses
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_OWN_ADDRESSES].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.deniedRanges
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-operator
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DENIED_RANGES].value
