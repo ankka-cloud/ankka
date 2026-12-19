@@ -97,7 +97,7 @@ data:
 | Key | Meaning | Left as it is |
 |---|---|---|
 | `trustedRanges` | The address ranges your administrators work from. The identity provider's administration console, and the telemetry store where an installation includes it, answer these. | nobody is trusted, so those pages answer `ownAddresses` alone |
-| `ownAddresses` | The addresses this installation's clusters reach its hostnames from: the cluster's egress address, and each spoke's. | none |
+| `ownAddresses` | The addresses this installation's clusters reach its hostnames from: the cluster's egress address, and each spoke's. These addresses pass the platform's closed paths, and every service deployed here calls out from them: leave it empty unless something in the clusters needs one of those paths by its public name. | none |
 | `deniedRanges` | Address ranges refused at every hostname, whatever a service states. | none |
 | `requestLimitDefault` | How many requests a minute one client address may send to a service that states no limit. | `1200` |
 | `requestLimitCeiling` | The most a service's descriptor may state, as requests a minute. Not below the default. | `12000` |

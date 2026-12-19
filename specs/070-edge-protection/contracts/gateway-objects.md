@@ -32,7 +32,7 @@ metadata: { name: ankka-clients, namespace: ankka-gateway }
 spec:
   targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: ankka }]
   connection: { connectionLimit: { value: 10000 } }
-  timeout: { http: { requestHeadersReceivedTimeout: 10s } }
+  timeout: { http: { requestHeadersReceivedTimeout: 10s, idleTimeout: 60s } }
   path: { escapedSlashesAction: UnescapeAndRedirect }
 ```
 

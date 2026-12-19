@@ -293,7 +293,8 @@ feature also says what that feature does not do.
   a request carries, bans no address and has no header policy. There is one gateway per installation.
 - **A request limit is counted by each proxy of the gateway.** With several proxies an address is answered up
   to the limit at each. A proxy remembers 10,000 addresses for each thing it counts, so a caller with more
-  addresses than that outruns a limit.
+  addresses than that outruns a limit. Each IPv6 address is counted on its own, and most IPv6 hosts may use
+  any of a whole range, so for them a limit, the one on signing in included, slows a caller and stops none.
 - **A request limit is counted apart for each way in.** Each hostname of a service, its gRPC calls, each path
   rule and each method a path rule names has a count of its own, and so do the identity provider's token
   endpoint and its sign-in forms. A limit is given back evenly over its period, so an address that spends it
@@ -304,7 +305,8 @@ feature also says what that feature does not do.
 - **Nothing absorbs abuse before the cluster.** The gateway is where traffic first arrives, so a flood that
   fills the network or the proxies is not stopped by a limit. An installation behind another proxy or a
   content delivery network is not supported: the gateway would see that proxy's address in place of every
-  caller's. The broker's external listener has its own caps on connections and none of these limits.
+  caller's. Connections are bounded for each proxy and not for each address, so one caller that keeps opening
+  them can use up a proxy's 10,000. The broker's external listener has its own caps on connections and none of these limits.
 - **A closed path is open through a mount.** A web-hosted service that mounts another passes the internet's
   requests to it at its own hostname, and only the web-hosted service's own path rules are asked. A path
   closed on the mounted service is closed there only when the web-hosted service closes it too, under the

@@ -37,13 +37,16 @@ Public. This is what `docs/reference/service-descriptor.md` documents and what
   request's method is preferred to one for every method. A request a rule's limit counts is not
   counted by the service's limit.
 - Every limit is at most the installation's ceiling (`ankka installation` shows it), as a rate and as
-  the number of requests it lets an address send at once. Above it, `apply` is refused with the ceiling in the message.
+  the number of requests it lets an address send at once. Above it, `apply` is refused with the
+  ceiling in the message.
 - A limit is the most an address may send at once, given back evenly over `per`: at 300 a minute, 300
   at once and then five a second. In any one period an address is answered at most twice the limit.
 - A request over a limit is answered `429` with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and
   `X-RateLimit-Reset`; a gRPC call ends `UNAVAILABLE`. No instance sees either.
 - A request from outside a path's `allowFrom` is answered `403`. No instance sees it. `allowFrom`
   is not authentication: the route's ACL still decides who the caller is.
+- A rule's path is of letters, digits, `-`, `.`, `_`, `~` and `/`: the characters the gateway reads the
+  same however a caller writes them. Any other is refused.
 - A closed path is matched as the service's server would read the path: percent-encoded letters,
   doubled slashes, `..` and a `;parameter` after an element do not get past it. An encoded `;` (`%3b`)
   is part of the element's name, as it is to ankka's own server. Matching is case

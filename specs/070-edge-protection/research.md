@@ -257,7 +257,7 @@ follows from where the check is: nothing re-reads a stored descriptor against th
 ## R11. The Gateway's connection bounds and the caller's address
 
 **Decision**: a `ClientTrafficPolicy` `ankka-clients` on the Gateway: `connection.connectionLimit.value: 10000`,
-`timeout.http.requestHeadersReceivedTimeout: 10s`, and `path.escapedSlashesAction:
+`timeout.http.requestHeadersReceivedTimeout: 10s`, `timeout.http.idleTimeout: 60s`, and `path.escapedSlashesAction:
 UnescapeAndRedirect` written out though it is the default. No `clientIPDetection`: the address is
 the connection's peer and a caller's `X-Forwarded-For` is not believed. The `EnvoyProxy` states
 `envoyService.externalTrafficPolicy: Local`, the API's default, so that it is pinned by
@@ -369,6 +369,14 @@ day: no fallback was taken.
 - A service exposed again after it was unexposed answers 503 for some seconds, until the gateway has
   the route's backend TLS policy; that is as it was before this feature. Its limit holds from the
   first request, and before the member is shown that it does (six exposures, watched).
+- The ceiling as a rate alone allowed an hourly limit to be a burst of sixty times it, so it bounds
+  the number of requests as well (decided by the person, after the review).
+- The gateway decodes unreserved characters alone before it compares: with `/@admin` and
+  `/v1/items:export` closed, `/%40admin` and `/v1/items%3Aexport` answered 200 on v1.9.5. A path rule
+  holds no other character (decided by the person, after the attack review).
+- The header wait starts at a request's first byte. Measured on v1.9.5: half a request closed after
+  11 s; a connection that sent nothing, and one idle after an answer, still open after 120 s; with
+  `idleTimeout: 20s` both closed, after 20 and 26 s. Set to 60 s (decided by the person).
 - A service's policy deleted by hand is written again within a second: the operator watches them.
 - The checks can fail: with the sign-in host's closed policy allowing by default and a path rule's
   route left without its limit, the closed-path outline, the published spellings and the path rule's

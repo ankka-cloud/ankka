@@ -79,6 +79,10 @@ A path rule with `allowFrom` closes everything under its path, whatever the meth
 the ranges it names. Each is an IPv4 or IPv6 range such as `203.0.113.0/24`, or one address. `"path": "/"`
 closes the whole service.
 
+A rule's path is of letters, digits, `-`, `.`, `_`, `~` and `/`. Another character, such as the `:` of
+`/v1/items:export`, is refused: a caller can write it as `%3A`, which the service reads as the same path and the
+gateway does not. Close or limit the path above it, `/v1`, or name the route without the character.
+
 A closed path is matched as the service's server reads the path, so a percent-encoded letter, a doubled
 slash, `..` or a `;parameter` after an element does not get past it.
 
@@ -108,7 +112,10 @@ that is already exposed stays as it was until the gateway accepts the rule.
 | over a limit | `429`, with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`, the seconds until there is something to spend again | `UNAVAILABLE` |
 | an address that is not admitted | `403` with the body `RBAC: access denied` | `PERMISSION_DENIED` |
 
-No instance sees either, so neither appears in the service's logs or traces.
+No instance sees either, so neither appears in the service's logs or traces. The record of a refusal is the
+gateway proxy's access log, which whoever runs the installation can read. A `429` there with `local_rate_limited`
+as its `response_code_details`, or a `403` with `rbac_access_denied` in it, is the gateway's own; with
+`via_upstream` it is the service's answer.
 
 ## Read whether it holds
 

@@ -157,6 +157,13 @@ new sensitive action is asked where its record is.
   behind is undone, or is on the limitations page. A restore, a rehearsal or a
   replica carries the credentials of its moment, the ended ones too: show where each stops working
   before the copy can be reached, on the path where the copy's check fails as well.
+- **ANKKA-11. Does one place decide on a value that another place reads again?** The gateway, a proxy
+  and ankka's own server each decode and normalise a path, a host or a header by rules of their own,
+  so a check in front holds only for the values all of them read alike. List the spellings (percent
+  encoding of each class of character, case, `;parameters`, doubled and encoded slashes, dots), send
+  each to both, and refuse at validation what they read differently.
+- **ANKKA-12. Is a bound on waiting tried with nothing sent at all?** A timeout often starts at the
+  first byte. Test it with a connection that says nothing, beside one that says half of something.
 
 ## When the change touches a model
 

@@ -35,7 +35,7 @@ so its digest is unchanged.
 | Rule | Refusal begins |
 |---|---|
 | at most 16 rules | `edge.rules: 17 path rules; a service has at most 16` |
-| `path` starts with `/`, holds only characters a path may, no `?`, `#`, `;`, `%`, `..`, `//` | `edge.rules[i].path: …` |
+| `path` starts with `/`, holds only letters, digits, `-`, `.`, `_`, `~` and `/`, no `..` and no `//` | `edge.rules[i].path: …` |
 | `requests` ≥ 1 | `edge.rateLimit.requests: …`, `edge.rules[i].rateLimit.requests: …` |
 | `per` is one of the three | `edge.rateLimit.per: 'day' is not a period; it is second, minute or hour` |
 | a rule states a `rateLimit` or an `allowFrom` | `edge.rules[i]: states neither a rateLimit nor allowFrom` |
