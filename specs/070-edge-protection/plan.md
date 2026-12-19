@@ -106,8 +106,9 @@ No violations; Complexity Tracking is empty.
 | The model, and an existing one it extends | `models/gateway/closedpath.qnt`, new; extends none |
 | What it found | at three changes: the route written before its policy opens a closed path from first exposure (`routeFirst violates neverOpenUnasked`); the policy removed before its route opens it on the way out (`policyRemovedFirst violates neverOpenUnasked`); acceptance read without its generation shows holding while open (`staleAcceptance violates shownOnlyWhenClosed`). The planned order holds both in every reachable state. Each is a decision already taken in R6, with one fix each, so none was put to the person; held by `status.feature` ("a closed path the gateway has not accepted answers nobody from outside", "a member is shown protection the gateway has not accepted, and why") and by `EdgeRenderingSuite`'s order test |
 
-The model's header says `mirrors: nothing yet`; the build marks `EdgeRendering.actions` and
-`EdgeStatus.decide` as its regions and records their digests.
+The model's header says `mirrors: nothing yet`; the build marks the order of the edge actions in
+`Rendering.render` (`closedpath.order`) and `EdgeStatus.decide` (`closedpath.report`) as its
+regions and records their digests.
 
 ## Project Structure
 
