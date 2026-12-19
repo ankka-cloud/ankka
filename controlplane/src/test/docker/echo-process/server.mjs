@@ -17,8 +17,14 @@ function answer(res, status, type, body) {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, "http://process");
-  if (req.method === "GET" && url.pathname === "/") {
+  // Printed before anything is answered, so a test can say a request reached the process, or did not.
+  console.log(`request ${req.method} ${req.url}`);
+  // Parsed as the path it is: `//a/b` is a path and not a host.
+  const url = new URL(`http://process${req.url}`);
+  // A route whose own rule admits only a caller with a token, when the test asks for one.
+  if (process.env.TOKEN_PATH && url.pathname.startsWith(process.env.TOKEN_PATH) && !req.headers.authorization) {
+    answer(res, 401, "text/plain", "a token is needed");
+  } else if (req.method === "GET" && url.pathname === "/") {
     answer(res, 200, "text/html", `<!doctype html><title>echo</title><p>build ${build}</p>`);
   } else if (url.pathname === "/echo") {
     answer(res, 200, "application/json", JSON.stringify({ method: req.method, path: req.url, headers: req.headers }));
