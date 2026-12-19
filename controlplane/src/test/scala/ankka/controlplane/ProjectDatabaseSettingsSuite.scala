@@ -147,6 +147,16 @@ class ProjectDatabaseSettingsSuite extends ManagedDatabaseRoutes:
       )
   }
 
+  test("a project names a location where its database host would be made, and not otherwise") {
+    // This installation keeps its buckets in Garage, which has none to choose.
+    def locate() =
+      send("PUT", "/projects/shop/location", alice, Some("""{"location":"frankfurt"}"""))
+    try assertEquals(locate()._1, 204)
+    finally send("DELETE", "/projects/shop/location", alice): Unit
+    databases = DatabaseConfig(managed = false, ownHosts = false, cloud = true)
+    refused(locate(), 409, "no location to choose")
+  }
+
   test("a setting that is no setting is refused before who asked it") {
     refused(put(bob, """{"host":"elsewhere"}"""), 400, "shared or own")
     refused(put(bob, """{"hostClass":"large"}"""), 400, "a class is asked of a database host")

@@ -873,7 +873,8 @@ final class ProjectEndpoint(
   /**
    * Names where the project's new buckets in Google Cloud Storage are made (feature 039), in the
    * installation's own words; the cloud provider says what they mean. Refused where the
-   * installation keeps new buckets in Garage, which has no location to choose.
+   * installation keeps new buckets in Garage, which has no location to choose, and makes project
+   * databases in the cluster. A database host of the project's own is made there too (feature 071).
    */
   putBody("/{projectId}/location") { (projectId: String, request: SetProjectLocation) =>
     val access = authz.project(principal, projectId, write = true)
@@ -896,8 +897,11 @@ final class ProjectEndpoint(
       .invoke(SetProjectLocation("")): Done
   }
 
+  /**
+   * A managed database host is somewhere too, so a location means something wherever buckets are.
+   */
   private def locatable(): Unit =
-    if objectStore != ankka.controlplane.deploy.ObjectStoreKind.Gcs then
+    if objectStore != ankka.controlplane.deploy.ObjectStoreKind.Gcs && !databases.managed then
       throw CommandError(
         "the installation keeps new buckets in Garage, which has no location to choose",
         ErrorCode.Conflict

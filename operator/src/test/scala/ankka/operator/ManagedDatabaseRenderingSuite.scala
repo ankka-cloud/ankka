@@ -309,6 +309,10 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     val script = schema.getCommand.asScala.last
     assert(script.contains("certificate verify failed"), script)
     assert(script.contains(SchemaInit.NotVerified), script)
+    assert(
+      !script.linesIterator.exists(_.trim.startsWith("until pg_isready")),
+      "pg_isready waits for ever on a certificate it cannot check"
+    )
     assertEquals(schema.getTerminationMessagePolicy, "FallbackToLogsOnError")
     assert(script.contains("REVOKE CONNECT"), "the schema is applied as in the cluster")
   }
@@ -476,6 +480,48 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     assertEquals(deployment(actions), None)
     // Where the installation is, named by the project, is no location of its own.
     assert(pass(World(Map(host), Some(project(location = Some("london"))))).get.host.isDefined)
+  }
+
+  private def asked(kind: String, status: CloudObservation, parameters: (String, String)*) =
+    status.copy(spec =
+      Some(ankka.crd.CloudResourceSpec("gcp", kind, parameters = parameters.toMap))
+    )
+
+  test("a host that was made keeps its class and its location, whatever is set afterwards") {
+    // A provider refuses either changed on a host it has made, and every service there would wait.
+    val made = asked(
+      CloudKinds.DatabaseHost,
+      answered(CloudKinds.DatabaseHost, hostOutputs),
+      "class"    -> "small",
+      "location" -> "paris"
+    )
+    val shared = requested(render(pass(World(Map(SharedHost -> made))))).head.getSpec.parameters
+    assertEquals(shared("class") -> shared("location"), "small" -> "paris")
+    assertEquals(shared("replicas"), "1", "and what may change goes on being asked")
+    val own = World(
+      Map(OwnHost -> made),
+      Some(project(Some(ownAsked), location = Some("frankfurt")))
+    )
+    val project1 = requested(render(pass(own))).head.getSpec.parameters
+    assertEquals(project1("class") -> project1("location"), "small" -> "paris")
+    assertEquals(project1("retentionDays"), "90")
+  }
+
+  test("a host that was never made may still be asked for otherwise") {
+    val refused = asked(
+      CloudKinds.DatabaseHost,
+      answered(CloudKinds.DatabaseHost, phase = "Failed", detail = Some("no class 'colossal'")),
+      "class"    -> "colossal",
+      "location" -> "frankfurt"
+    )
+    val world = World(Map(OwnHost -> refused), Some(project(Some(ownAsked))))
+    assertEquals(requested(render(pass(world))).head.getSpec.parameters("class"), "large")
+  }
+
+  test("a project on the shared host that names a location afterwards keeps its database") {
+    val later = project(location = Some("frankfurt"))
+    val seen  = pass(World(Map(host, database, login()), Some(later))).get
+    assertEquals(seen.plan, ProvisioningPlan.Ready(recovered = false))
   }
 
   // ── What the service says ─────────────────────────────────────────────────

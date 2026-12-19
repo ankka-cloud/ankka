@@ -388,6 +388,22 @@ Found while building, 2026-12-19 on, each beside what it bears on.
 - **Verify first 4: holds.** A status whose `authority` output is over 6 kB is written and read back
   whole through fabric8 and k3s 1.35. The same suite.
 
+## Found during implementation
+
+- **A location set after the first database.** The clarification and R4 hold back a project's *first*
+  database when it names a location of its own without a host of its own. `contracts/operator.md` says it
+  without "first". Built as the clarification says: a project already on the shared host that names a
+  location later (for its buckets) keeps the database it has and its services go on, since stopping them
+  would move nothing. `ManagedDatabaseRenderingSuite` holds both halves.
+- **Class and location are asked once.** A provider refuses either changed on a host it made, so a
+  request for a host that was made repeats what it was made with (`ManagedDatabases.keeping`), and a
+  restore's or a rehearsal's host is of its origin's class and in its origin's location.
+- **A project may name a location wherever databases are managed**, not only where buckets are in the
+  cloud; the route refused it on an installation with Garage, which made R4's setting unreachable there.
+- **`pg_isready` cannot wait for a managed host.** Given a certificate it cannot check it answers "no
+  response", the same as a host that is down, so the schema step waited for ever and never said why.
+  It asks `psql` alone, whose error names the certificate.
+
 ## Declined remediations
 
 *(none)*

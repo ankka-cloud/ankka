@@ -91,7 +91,9 @@ object ManagedDatabases:
       databaseRequested: Boolean = false,
       /** The project has asked the cloud provider for a host of its own. */
       ownHostRequested: Boolean = false
-  )
+  ):
+    /** The project has a managed database, or has asked for one on a host that is ready. */
+    def provisioned: Boolean = databaseRequested || reportedBackend.isDefined
 
   /**
    * Which backend a project's database is on (R3): where it was made, and only for a project with
@@ -268,6 +270,24 @@ object ManagedDatabases:
       database.synchronous && replicas > 0,
       retentionDays(Some(database), settings)
     )
+
+  /**
+   * A host's request as it is to be, keeping what a host is made with once and for all: its class
+   * and where it is. The installation's class and a project's location go on being settings after
+   * that, for what is made next, and a provider refuses either changed on a host it has made, which
+   * would hold back every service on it. One that was never made may still ask otherwise.
+   */
+  def keeping(request: CloudResource, seen: Option[CloudObservation]): CloudResource =
+    val made = seen
+      .filter(_.status.exists { s =>
+        s.outputs.nonEmpty || (s.phase != CloudKinds.Failed && s.observedGeneration.isDefined)
+      })
+      .flatMap(_.spec)
+    made.foreach { was =>
+      val kept = was.parameters.view.filterKeys(Set(Keys.Class, Keys.Location)).toMap
+      request.setSpec(request.getSpec.copy(parameters = request.getSpec.parameters ++ kept))
+    }
+    request
 
   /** The installation's window, or the project's when it asked for a longer one (FR-021). */
   def retentionDays(database: Option[ProjectDatabaseSpec], settings: Settings): Int =

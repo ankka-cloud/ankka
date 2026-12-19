@@ -173,7 +173,9 @@ What is billed in the cloud account is an owner's to ask for: a member who is no
 class, replicas and a longer retention window. Once a project has a database, its host and class do not
 change, and a request to change them is refused: `a project database cannot be moved`. A project that
 names a location of its own must have a host of its own, since its data would otherwise be in the shared
-host's location; until it does, its services are given no database and its status says why.
+host's location; until it does, its services are given no database and its status says why. A class and a
+location are read when a host is made: one set afterwards changes no host that is there, and a restore is
+made where its project's host is.
 
 Making a host takes the cloud minutes. A service deployed meanwhile reports `waiting for its database
 host` with what the cloud provider says, and starts when its database is there.

@@ -265,11 +265,22 @@ final class ServiceReconciler(
               line,
               ManagedDatabases.hostRequestAt(own, ref.namespace, spec.projectId, line),
               // A restore's host is the project's pass to ask for; here it is only read.
-              if line != ankka.crd.Databases.Line then None
-              else if own then project.map(ManagedDatabases.projectHost(_, settings, cloud))
-              else Some(ManagedDatabases.sharedHost(settings, cloud)),
+              (if line != ankka.crd.Databases.Line then None
+               else if own then project.map(ManagedDatabases.projectHost(_, settings, cloud))
+               else Some(ManagedDatabases.sharedHost(settings, cloud))) .map(request =>
+                ManagedDatabases.keeping(
+                  request,
+                  executor.observeCloudResource(
+                    request.getMetadata.getNamespace,
+                    request.getMetadata.getName
+                  )
+                )
+              ),
+              // Only for a first database: one already made is where it is, and a location named
+              // since is for the project's buckets.
               ManagedDatabases
-                .refusal(own, asked.flatMap(_.bucketLocation).filter(_.nonEmpty), cloud),
+                .refusal(own, asked.flatMap(_.bucketLocation).filter(_.nonEmpty), cloud)
+                .filter(_ => !observed.provisioned),
               executor.observeCloudResource,
               Instant.now(clock)
             )

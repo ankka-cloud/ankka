@@ -342,7 +342,8 @@ final class PostgresInCluster(k3s: K3sContainer, admin: KubernetesClient) extend
 
   private def certificate(id: String, authority: TestPki): Unit =
     val (host, _) = address(id)
-    val leaf      = authority.issue(dnsNames = Vector(host, id))
+    val leaf      =
+      authority.issue(dnsNames = Vector(id, host)) // the first is the common name, at most 64
     admin
       .secrets()
       .inNamespace(Namespace)

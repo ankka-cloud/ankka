@@ -105,7 +105,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T036 [P] [US3] `CLI`: `projects database set --host --class`, `projects database get` printing backend and host, `ankka installation` printing the database line; `API`/`CP` `GET /installation` + `database`; suites
 - [X] T037 [US3] `OP`: render `<project>.database-host` (`purpose: project`, the project's class, location from `bucketLocation`, the wrapping key) and place the project's databases on it; hold a project in a location of its own without `host: own` with the words of R4 on the project's and each waiting service's status; cases in `ManagedDatabaseRenderingSuite`
 - [X] T038 [US3] `AnkkaProject.status.database` and the control plane's `ProjectStatus`: the host named and whether it is shared; the provider's `Failed` detail for a host on the project's status, word for word
-- [ ] T039 [US3] Implement the steps of `FEAT/hosts.feature` and run it on k3s until green, including two projects' first services applied at the same moment producing one shared host request, and the wrapping key named on the request and echoed by the fulfilment
+- [X] T039 [US3] Implement the steps of `FEAT/hosts.feature` and run it on k3s until green, including two projects' first services applied at the same moment producing one shared host request, and the wrapping key named on the request and echoed by the fulfilment
 
 ---
 

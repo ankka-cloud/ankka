@@ -84,6 +84,19 @@ object ManagedRecovery:
         .facts(observe.tupled(ManagedDatabases.hostRequestAt(!shared, namespace, projectId, line)))
         .flatMap(_.get(Keys.HostId))
 
+  /**
+   * A host made from another is of its class and where it is, whatever has been asked for since: a
+   * cloud makes one from another's backups, and a project's data does not change location by being
+   * restored.
+   */
+  private def like(world: World, shared: Boolean, request: CloudResource): CloudResource =
+    ManagedDatabases.keeping(
+      request,
+      world.observe.tupled(
+        ManagedDatabases.hostRequestAt(!shared, world.namespace, world.projectId, Databases.Line)
+      )
+    )
+
   /** A provider's silence in the words a service's wait has. */
   private def said(detail: Option[String], cloud: CloudSettings): Option[String] =
     detail.map(d =>
@@ -165,9 +178,13 @@ object ManagedRecovery:
   /** The restore's host: the project's own, or the installation's, asked in one project's pass. */
   private def restoreHost(world: World, entry: RestoreEntry, from: String): CloudResource =
     val purpose = HostPurpose.Restore(from, entry.targetTime)
-    if !entry.shared then
-      ManagedDatabases.ownHostFor(world.project, world.settings, world.cloud, entry.name, purpose)
-    else ManagedDatabases.sharedHostFor(world.settings, world.cloud, entry.name, purpose)
+    like(
+      world,
+      entry.shared,
+      if !entry.shared then
+        ManagedDatabases.ownHostFor(world.project, world.settings, world.cloud, entry.name, purpose)
+      else ManagedDatabases.sharedHostFor(world.settings, world.cloud, entry.name, purpose)
+    )
 
   /**
    * A checked restore's databases, each asked for as a service's is: the provider ends the logins
@@ -380,12 +397,16 @@ object ManagedRecovery:
     val expiresAt = begun.plusMillis(world.settings.backups.rehearsalTtl.toMillis)
     val running   = RehearsalStatus(entry.name, entry.targetTime, "Running", Some(startedAt))
     val elapsed   = Some(Duration.between(Instant.parse(startedAt), world.now).toSeconds)
-    def host(from: String, remove: Boolean) = ManagedDatabases.ownHostFor(
-      world.project,
-      world.settings,
-      world.cloud,
-      entry.name,
-      HostPurpose.Rehearsal(from, entry.targetTime, expiresAt.toString, remove)
+    def host(from: String, remove: Boolean) = like(
+      world,
+      shared = false,
+      ManagedDatabases.ownHostFor(
+        world.project,
+        world.settings,
+        world.cloud,
+        entry.name,
+        HostPurpose.Rehearsal(from, entry.targetTime, expiresAt.toString, remove)
+      )
     )
     def failed(why: String) =
       running.copy(outcome = "Failed", elapsedSeconds = elapsed, detail = Some(why))

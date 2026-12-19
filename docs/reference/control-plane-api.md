@@ -754,13 +754,14 @@ service whose component names the broker is refused at its next start.
 Names where the project's new buckets in Google Cloud Storage are made, `{ "location": "europe-west6" }`,
 in the installation's own words; its cloud provider says what they mean. A bucket's location is fixed
 when it is made, so this moves no bucket, and each service's status shows where its bucket is. Members
-with write access. Answers `204`; `400` for an empty location; `409` where the installation keeps new
-buckets in Garage, which has no location to choose.
+with write access. Where project databases are managed, a database host of the project's own is made there
+too, and one already made stays where it is. Answers `204`; `400` for an empty location; `409` where the
+installation keeps new buckets in Garage, which has no location to choose, and databases in the cluster.
 
 ### `DELETE /projects/{projectId}/location`
 
 Lets the installation's default location apply to the project's new buckets again. Answers `204`, or
-`409` where the installation keeps new buckets in Garage.
+`409` where a project has no location to choose.
 
 ### `GET /projects/{projectId}/brokers`
 

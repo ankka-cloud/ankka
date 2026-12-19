@@ -106,7 +106,7 @@ object SchemaInit:
       |export PGSSLMODE="$$ANKKA_DB_SSL_MODE" PGSSLROOTCERT="$$ANKKA_DB_SSL_ROOT_CERT"
       |export PGCONNECT_TIMEOUT=10
       |
-      |until pg_isready -h "$$PGHOST" -p "$$PGPORT"; do sleep 1; done
+      |# Not pg_isready first: it answers "no response" to a certificate it cannot check, for ever.
       |until said=$$(psql -c 'select 1' 2>&1 >/dev/null); do
       |  case "$$said" in
       |    *"certificate verify failed"*|*"does not match host name"*)

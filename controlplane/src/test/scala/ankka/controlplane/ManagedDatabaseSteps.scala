@@ -292,9 +292,10 @@ abstract class ManagedDatabaseSteps(directory: String)
       Try(k8s.namespaces().withName(s"$Prefix-$project$suffix").delete()): Unit
     if external.isEmpty then
       fulfilment.proceed()
-      val requests =
-        k8s.resources(classOf[CloudResource]).inNamespace(Names.OperatorNamespace)
-      waitQuietly(60.seconds) {
+      // Every request, a deleted project's too: one still there when its host is forgotten is
+      // reported on again, and the host made again.
+      val requests = k8s.resources(classOf[CloudResource]).inAnyNamespace()
+      waitQuietly(90.seconds) {
         requests.list().getItems.asScala.foreach(r => k8s.resource(r).delete(): Unit)
         Thread.sleep(1500)
         requests.list().getItems.isEmpty
@@ -1088,7 +1089,7 @@ abstract class ManagedDatabaseSteps(directory: String)
     assertNotEquals(login(service), loginBefore)
     record(service, "after")
     awaitHolds(service, "after")
-    val connected = postgres
+    def connected = postgres
       .query(
         hostId(projectFor(service)),
         "postgres",
@@ -1098,7 +1099,10 @@ abstract class ManagedDatabaseSteps(directory: String)
       .linesIterator
       .map(_.trim)
       .toSet
-    assertEquals(connected, Set(login(service)._1))
+    // An instance that was replaced closes its connections a moment after it is gone.
+    waitFor(60.seconds, s"only the new login connected: $connected") {
+      connected == Set(login(service)._1)
+    }
   }
 
   Then(

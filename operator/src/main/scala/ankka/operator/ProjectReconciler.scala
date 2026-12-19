@@ -131,7 +131,7 @@ final class ProjectReconciler(
             executor.observeJob,
             clock()
           ),
-          provisioned = observed.databaseRequested || observed.reportedBackend.isDefined,
+          provisioned = observed.provisioned,
           current
         )
       )

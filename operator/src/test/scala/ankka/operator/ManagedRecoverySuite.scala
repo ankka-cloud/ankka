@@ -134,6 +134,16 @@ class ManagedRecoverySuite extends munit.FunSuite:
     assert(pass.inProgress)
   }
 
+  test("a restore is made where its project's host is and of its class, whatever is asked since") {
+    val parameters = Map("class" -> "small", "location" -> "paris")
+    val pass       = ManagedRecovery.restores(
+      world(Map(live), specs = Map("bank.database-host" -> parameters)),
+      None
+    )
+    val p = requested(pass.actions).values.head.getSpec.parameters
+    assertEquals(p("class") -> p("location"), "small" -> "paris")
+  }
+
   test("a restore whose project's host is not known yet asks for nothing") {
     val pass = ManagedRecovery.restores(world(Map.empty), None)
     assertEquals(pass.actions, Vector.empty)
