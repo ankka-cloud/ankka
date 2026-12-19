@@ -572,6 +572,8 @@ class EdgeProtectionClusterFeatures
     // Nothing is refused for a spent allowance here, which would look like a path that is closed.
     if stated.get(name).flatten.exists(_.rules.nonEmpty) then setGatewayLimit(Roomy)
     val outside = client("198.51.100.7")
+    // Its instance may have answered an earlier scenario: what it prints from here is this one's.
+    logged = printed(name)
     clients.hammer(outside, host(name), "/")
     ok(cli("services", "expose", name, "-p", Project)): Unit
     holding(name)
@@ -781,7 +783,7 @@ class EdgeProtectionClusterFeatures
     // The loop asked while there was nothing, while the service was held, and once it was closed.
     assert(seen.exists(_.status == 403), seen.map(_.status).distinct.toString)
     assert(seen.size > 20, seen.size.toString)
-    assertEquals(printed(name).filter(_ == "GET /"), Vector.empty)
+    assertEquals(printed(name).drop(logged.size), Vector.empty, "the instance saw a request")
     // And it is the range that keeps it out: an address inside it is answered.
     assert(clients.replies(client("203.0.113.9"), host(name), "/").forall(_.served))
   }
