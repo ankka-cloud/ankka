@@ -85,7 +85,8 @@ slash, `..` or a `;parameter` after an element does not get past it.
 That is how ankka's own server reads a path. A web-hosted program may read one more loosely, and what it
 treats as the same path the gateway does not: matching is case sensitive, so a program whose router ignores
 case serves `/ADMIN` to anyone while `/admin` is closed, and a program that drops a `;parameter` serves
-`/login;x=1` outside the limit of a rule for `/login`. Make such a program read paths strictly, or close `/`.
+`/login;x=1` outside the limit of a rule for `/login`, at the service's own. Make such a program read paths
+strictly; failing that, close `/`, and state a `rateLimit` for the whole service that suits its strictest path.
 
 Calls between services of the installation do not pass the gateway, so a closed path is still open to them,
 as far as its ACL admits.
@@ -95,7 +96,8 @@ from the internet to it, at the web-hosted service's own hostname and under that
 closed here is open there: with `shop` mounted at `/api/shop` and `/admin` closed on `shop`, a browser still
 reaches `/api/shop/admin`, and `ankka services get shop` says `holding`. Close it on the web-hosted service as
 well, with a rule for `/api/shop/admin`. An ACL cannot tell the two ways in apart, since both are the
-internet to it; one that asks for a token holds at both.
+internet to it; one that asks for a token holds at both. This service's request limits do not follow it under
+the mount either: state them on the web-hosted service, for `/api/shop/login` as for `/login`.
 
 When a service is first exposed with a closed path, the gateway answers `500` at every path of it until it
 has accepted the rule, a few seconds, so the path is never open for a moment. A path closed on a service
@@ -109,9 +111,9 @@ that is already exposed stays as it was until the gateway accepts the rule.
 | an address that is not admitted | `403` with the body `RBAC: access denied` | `PERMISSION_DENIED` |
 
 No instance sees either, so neither appears in the service's logs or traces. The record of a refusal is the
-gateway proxy's access log, which whoever runs the installation can read. A `429` there with `local_rate_limited`
-as its `response_code_details`, or a `403` with `rbac_access_denied` in it, is the gateway's own; with
-`via_upstream` it is the service's answer.
+gateway proxy's access log, which whoever runs the installation can read. A `429` there with
+`local_rate_limited` as its `response_code_details`, or a `403` with `rbac_access_denied` in it, is the
+gateway's own; with `via_upstream` it is the service's answer.
 
 ## Read whether it holds
 
@@ -124,7 +126,7 @@ as its `response_code_details`, or a `403` with `rbac_access_denied` in it, is t
   meanwhile.
 - `not exposed`: it holds once the service is exposed.
 
-`ankka services list` marks the hostname of a service whose protection is `pending` or `rejected` with `!`.
+`ankka services list` marks every hostname of a service whose protection is `pending` or `rejected` with `!`.
 
 ## What it does not do
 
