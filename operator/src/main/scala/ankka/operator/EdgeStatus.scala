@@ -57,6 +57,26 @@ final case class EdgeView(
 object EdgeView:
   val none: EdgeView = EdgeView()
 
+/**
+ * Which services the gateway is known to hold nothing for (feature 070), so that a pass for one
+ * that states no protection costs no read of the gateway's objects.
+ *
+ * The last status alone cannot say it: a pass that wrote a policy and then failed, or an operator
+ * restarted between the two, reports nothing, and a member who then takes the protection out of the
+ * descriptor would leave a limit nobody states. So nothing is known of a service until it has been
+ * looked at by this process and found to have none, and that is forgotten once it states some.
+ */
+final class EdgeMemory:
+  private val clear = java.util.concurrent.ConcurrentHashMap.newKeySet[ServiceRef]()
+
+  def look(ref: ServiceRef, states: Boolean, reported: Boolean)(read: => EdgeView): EdgeView =
+    if states then clear.remove(ref): Unit
+    if !states && !reported && clear.contains(ref) then EdgeView.none
+    else
+      val view = read
+      if !states && view.policies.isEmpty && view.routes.isEmpty then clear.add(ref): Unit
+      view
+
 object EdgeStatus:
 
   val Accepted: String = "accepted"
