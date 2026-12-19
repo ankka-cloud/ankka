@@ -334,12 +334,16 @@ class EdgeProtectionClusterFeatures
     if read(name).exposed then holding(name)
 
   private def deployed(name: String, exposed: Boolean): Unit =
+    val already = statusOf(name).exists(_.exposed)
     apply(name, None)
     ok(cli("services", if exposed then "expose" else "unexpose", name, "-p", Project)): Unit
     waitUntil(180.seconds, s"$name is ready; ${diagnosis(name)}") {
       statusOf(name).exists(s => s.lifecycle == ServiceLifecycle.Ready && s.readyInstances == 1)
     }
-    if exposed then holding(name)
+    if exposed then
+      holding(name)
+      // One just exposed answers 503 until its route has its backend TLS policy (see `probe`).
+      if !already then probe(1, name): Unit
     else
       waitUntil(60.seconds, s"the gateway holds nothing of $name") {
         kubectl(
