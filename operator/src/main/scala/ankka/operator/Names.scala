@@ -59,6 +59,9 @@ object Names:
     def ofService(serviceName: String, suffix: String): String = s"$serviceName-$suffix"
     def ofProject(projectId: String, suffix: String): String   = s"$projectId.$suffix"
 
+  /** The namespace the operator's manifests put it in, and where it asks on its own behalf. */
+  val OperatorNamespace: String = "ankka-operator"
+
   /** Kubernetes DNS label ceiling. Namespaces, Deployments and containers all obey it. */
   val MaxLabelLength: Int = 63
 

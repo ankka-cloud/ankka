@@ -16,8 +16,8 @@ import scala.concurrent.duration.DurationInt
 import scala.jdk.CollectionConverters.*
 
 /**
- * The six cloud requests as the operator renders them (feature 044): their names, their owners, and
- * exactly the keys the contract gives each kind, in the platform's words and no cloud's.
+ * The nine cloud requests as the operator renders them (feature 044): their names, their owners,
+ * and exactly the keys the contract gives each kind, in the platform's words and no cloud's.
  * `features/cloud-provider/kinds.feature` is tested here, each case named for its scenario, until
  * the features that write those requests (038, 041, 042) add the settings that call for them.
  */
@@ -456,13 +456,152 @@ class CloudRequestsSuite extends munit.FunSuite:
     secretSync(cloud, byProject, "checkout", Map("A" -> "a"), 1L),
     bucket(cloud, byService, Purpose.Service, cloud.location, BucketAsk()),
     bucketCredential(cloud, byService, Purpose.Service, "b", "i", "reports-storage", 1L),
-    wrappingKey(cloud, byProject, "i", "keys/ankka")
+    wrappingKey(cloud, byProject, "i", "keys/ankka"),
+    hostFor(HostPurpose.Shared, Requester.SharedDatabases),
+    database(cloud, byService, "ankka-db", "h-1", "shop_reports"),
+    databaseCredential(
+      cloud,
+      byService,
+      "ankka-db",
+      "h-1",
+      Vector("shop_reports"),
+      DatabaseAccess.Own,
+      "reports-db-login"
+    )
   )
+
+  // Managed databases (feature 071).
+
+  private def hostFor(
+      purpose: HostPurpose,
+      by: Requester = byProject,
+      line: String = "ankka-db",
+      location: String = "europe-west2"
+  ) =
+    databaseHost(cloud, by, line, purpose, location, "large", 1, true, 30)
+
+  private val HostKeys =
+    Set("purpose", "location", "class", "replicas", "synchronous", "retentionDays", "kmsKey")
+
+  test("the shared database host is asked for by the platform, and nothing owns the request") {
+    val r = hostFor(HostPurpose.Shared, Requester.SharedDatabases)
+    assertEquals(r.getMetadata.getNamespace, "ankka-operator")
+    assertEquals(r.getMetadata.getName, "platform.database-host")
+    assertEquals(r.getSpec.subject, CloudSubject("platform", ""))
+    assertEquals(r.getMetadata.getOwnerReferences.asScala.toVector, Vector.empty)
+    assertEquals(
+      r.getSpec.parameters,
+      Map(
+        "purpose"       -> "shared",
+        "location"      -> "europe-west2",
+        "class"         -> "large",
+        "replicas"      -> "1",
+        "synchronous"   -> "true",
+        "retentionDays" -> "30",
+        "kmsKey"        -> "keys/ankka"
+      )
+    )
+  }
+
+  test("a project's own host is asked for in the project, owned by it, where the project says") {
+    val r = hostFor(HostPurpose.Project, location = "frankfurt")
+    assertEquals(r.getMetadata.getName, "shop.database-host")
+    ownedBy(r, "AnkkaProject", "project-uid")
+    assertEquals(r.getSpec.parameters("purpose"), "project")
+    assertEquals(r.getSpec.parameters("location"), "frankfurt")
+  }
+
+  test("a restore's host names the host it is made from and the moment, and asks no removal") {
+    val r = hostFor(
+      HostPurpose.Restore("h-1", "2026-12-19T12:00:00Z"),
+      line = "ankka-db-r202612191200"
+    )
+    assertEquals(r.getMetadata.getName, "shop.database-host-r202612191200")
+    assertEquals(keys(r), HostKeys ++ Set("fromHost", "moment"))
+    assertEquals(r.getSpec.parameters("fromHost"), "h-1")
+    assertEquals(r.getSpec.parameters("moment"), "2026-12-19T12:00:00Z")
+  }
+
+  test("a rehearsal's host alone says when it ends and whether it is asked to go") {
+    val rehearsal = HostPurpose.Rehearsal("h-1", "2026-12-19T12:00:00Z", "2026-12-20T12:00:00Z", _)
+    val running   = hostFor(rehearsal(false), line = "ankka-db-x202612191200")
+    val ended     = hostFor(rehearsal(true), line = "ankka-db-x202612191200")
+    assertEquals(running.getMetadata.getName, "shop.database-host-x202612191200")
+    assertEquals(keys(running), HostKeys ++ Set("fromHost", "moment", "expiresAt", "remove"))
+    assertEquals(running.getSpec.parameters("expiresAt"), "2026-12-20T12:00:00Z")
+    assertEquals(running.getSpec.parameters("remove"), "false")
+    assertEquals(ended.getSpec.parameters("remove"), "true")
+    for other <- Vector(
+        HostPurpose.Shared,
+        HostPurpose.Project,
+        HostPurpose.Restore("h-1", "2026-12-19T12:00:00Z")
+      )
+    do assert(keys(hostFor(other)).intersect(Set("expiresAt", "remove")).isEmpty, other.toString)
+  }
+
+  test("an installation that names no wrapping key asks a database host for none") {
+    val none = cloud.copy(kmsKey = None)
+    assertEquals(
+      databaseHost(none, byProject, "ankka-db", HostPurpose.Project, "l", "", 0, false, 30).getSpec
+        .parameters("kmsKey"),
+      ""
+    )
+  }
+
+  test("a service's database and its login are the service's requests, on the host it is given") {
+    val db = database(cloud, byService, "ankka-db", "h-1", "shop_reports")
+    assertEquals(db.getMetadata.getName, "reports-database")
+    ownedBy(db, "AnkkaService", "service-uid")
+    assertEquals(db.getSpec.parameters, Map("host" -> "h-1", "name" -> "shop_reports"))
+    def login(reissued: Int, line: String, secret: String) = databaseCredential(
+      cloud,
+      byService,
+      line,
+      "h-1",
+      Vector("shop_reports"),
+      DatabaseAccess.Own,
+      secret,
+      reissued
+    )
+    val first = login(0, "ankka-db", "reports-db-login")
+    assertEquals(first.getMetadata.getName, "reports-database-credential")
+    assertEquals(
+      first.getSpec.parameters,
+      Map(
+        "host"       -> "h-1",
+        "database"   -> "shop_reports",
+        "access"     -> "own",
+        "secretName" -> "reports-db-login"
+      )
+    )
+    assertEquals(first.getSpec.credentialGeneration, 1L)
+    assertEquals(login(2, "ankka-db", "reports-db-login").getSpec.credentialGeneration, 3L)
+    val onRestore = login(0, "ankka-db-r202612191200", "reports-db-login-r202612191200")
+    assertEquals(onRestore.getMetadata.getName, "reports-database-credential-r202612191200")
+  }
+
+  test("a restore is verified with a login of the project's that reads and says when it ends") {
+    val r = databaseCredential(
+      cloud,
+      byProject,
+      "ankka-db-r202612191200",
+      "h-2",
+      Vector("shop_cart", "shop_reports"),
+      DatabaseAccess.Read("2026-12-19T13:00:00Z"),
+      "verify"
+    )
+    assertEquals(r.getMetadata.getName, "shop.database-verify-ankka-db-r202612191200")
+    ownedBy(r, "AnkkaProject", "project-uid")
+    assertEquals(r.getSpec.parameters("access"), "read")
+    assertEquals(r.getSpec.parameters("database"), "shop_cart,shop_reports")
+    assertEquals(r.getSpec.parameters("expiresAt"), "2026-12-19T13:00:00Z")
+  }
 
   test("no cloud request is in a cloud's own words") {
     val requests = everyRequest
     assertEquals(requests.map(_.getSpec.kind), CloudKinds.all)
-    val cloudWords = Vector("google", "gcs", "gcp", "aws", "s3", "azure", "iam", "kms")
+    val cloudWords =
+      Vector("google", "gcs", "gcp", "aws", "s3", "azure", "iam", "kms", "sql", "alloy", "rds")
     requests.foreach { r =>
       holdsTheContract(r)
       r.getSpec.parameters.keys.foreach { key =>

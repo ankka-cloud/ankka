@@ -39,11 +39,15 @@ enum CloudPlan:
   /** The provider's refusal, in its own words. */
   case Failed(detail: String)
 
+  /** What was asked for is gone, as asked: a rehearsal's database host and nothing else (071). */
+  case Removed
+
   /** What to say about it: the provider's words, or the operator's. */
   def said: Option[String] = this match
     case Waiting(d) => d
     case Failed(d)  => Some(d)
     case _: Ready   => None
+    case Removed    => None
 
 /**
  * Deciding what a cloud request's answer means, as `Provisioning.decide` does for a database: pure,
@@ -88,4 +92,5 @@ object CloudProvisioning:
                 )
               case CloudKinds.Failed =>
                 CloudPlan.Failed(status.detail.getOrElse("the provider gave no reason"))
-              case _ => CloudPlan.Waiting(status.detail)
+              case CloudKinds.Removed => CloudPlan.Removed
+              case _                  => CloudPlan.Waiting(status.detail)
