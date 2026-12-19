@@ -21,6 +21,14 @@ object Labels:
   val ServiceKey: String   = "ankka.cloud/service"
 
   /**
+   * On what the operator makes at the gateway for a service's protection, and on each route that
+   * protection covers: its value is the service. A key of its own, because a service's public
+   * buckets have routes too, with the same identity labels, at hostnames its path rules say nothing
+   * of.
+   */
+  val EdgeKey: String = "ankka.cloud/edge"
+
+  /**
    * The generation is an annotation, never a label.
    *
    * On the *pod template* it is what makes a rolling replacement happen, which is why restart and
