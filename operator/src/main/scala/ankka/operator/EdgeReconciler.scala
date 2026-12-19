@@ -50,18 +50,22 @@ final class EdgeReconciler(
     ): Unit
 
   private def watch(): Unit =
+    val resync   = settings.resyncInterval.toMillis
+    val policies = client
+      .genericKubernetesResources(EdgeReconciler.ApiVersion, EdgeReconciler.SecurityPolicy)
+      .inAnyNamespace()
+    var started = Vector.empty[SharedIndexInformer[GenericKubernetesResource]]
     try
-      val resync   = settings.resyncInterval.toMillis
-      val policies = client
-        .genericKubernetesResources(EdgeReconciler.ApiVersion, EdgeReconciler.SecurityPolicy)
-        .inAnyNamespace()
-      informers = Vector(
-        policies.withLabel(EdgeAdmissions.Key).inform(onChange(admit), resync),
-        policies.withLabel(Labels.EdgeKey).inform(onChange(p => owner(p).foreach(wake)), resync)
-      )
+      started :+= policies.withLabel(EdgeAdmissions.Key).inform(onChange(admit), resync)
+      started :+= policies
+        .withLabel(Labels.EdgeKey)
+        .inform(onChange(p => owner(p).foreach(wake)), resync)
+      informers = started
       log.info("watching the gateway's policies")
     catch
       case NonFatal(e) =>
+        // Both or neither: the next try starts them again.
+        started.foreach(_.close())
         if !said then
           said = true
           log.info("no Envoy Gateway policies in this cluster yet: {}", e.getMessage)
