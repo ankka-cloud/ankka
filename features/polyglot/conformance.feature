@@ -22,8 +22,9 @@ Feature: Proving an SDK compatible
       | Scala      |                                                |
       | Python     |                                                |
       | TypeScript |                                                |
-      | Rust       | , with every component that has state stateless |
-      | Rust       | , with every component that has state stateful  |
+      | Rust WASM  | , with every component that has state stateless |
+      | Rust WASM  | , with every component that has state stateful  |
+      | Rust       |                                                |
       | Java       |                                                |
       | Kotlin     |                                                |
       | Go         |                                                |
@@ -38,6 +39,7 @@ Feature: Proving an SDK compatible
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -53,6 +55,7 @@ Feature: Proving an SDK compatible
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

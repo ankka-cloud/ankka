@@ -607,7 +607,8 @@ What a service is run from.
 
 ### hosting
 How the platform runs a service's image: what the image has to be, and what the platform runs
-beside it.
+beside it. A language has one hosting or more, and the developer chooses among them for each
+service.
 
 ### environment
 The named values a descriptor gives a service's image when it runs.

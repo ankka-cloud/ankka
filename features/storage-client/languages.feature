@@ -16,6 +16,7 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -32,6 +33,7 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -46,6 +48,7 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Go         |
+      | Rust       |
 
   Scenario Outline: every SDK refuses the same object names for the same reasons
     Given a deployed service "listings" written in "<language>" with a bucket
@@ -60,6 +63,7 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -75,6 +79,7 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

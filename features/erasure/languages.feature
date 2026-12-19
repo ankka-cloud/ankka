@@ -16,6 +16,7 @@ Feature: A personal field in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a service written in a language of the JVM writes the personal envelope a service written in Scala writes

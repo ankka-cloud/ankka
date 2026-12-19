@@ -18,6 +18,7 @@ Feature: A socket route in every language
       | Java       |
       | Kotlin     |
       | Go         |
+      | Rust       |
 
   Scenario Outline: the handler of an authenticated socket route is told the principal in every language
     Given an issuer "customers" that signs tokens for the audience "shop"
@@ -35,6 +36,7 @@ Feature: A socket route in every language
       | Java       |
       | Kotlin     |
       | Go         |
+      | Rust       |
 
   Scenario Outline: a request to open a socket with no token is challenged in every language
     Given an issuer "customers" that signs tokens for the audience "shop"
@@ -53,6 +55,7 @@ Feature: A socket route in every language
       | Java       |
       | Kotlin     |
       | Go         |
+      | Rust       |
 
   Scenario Outline: a socket is closed when its handler finishes in every language
     Given a service "notices" written in "<language>" that declares the socket route "/stream"
@@ -68,6 +71,7 @@ Feature: A socket route in every language
       | Java       |
       | Kotlin     |
       | Go         |
+      | Rust       |
 
   Scenario: the sockets of a process that stops are closed as failed
     Given a service "notices" hosted as a process that declares the socket route "/stream"
@@ -93,6 +97,7 @@ Feature: A socket route in every language
       | Python     |
       | TypeScript |
       | Go         |
+      | Rust       |
 
   Scenario: a service made for a protocol version older than socket routes is hosted as it was
     Given a service "notices" hosted as a process for a protocol version older than socket routes
@@ -108,7 +113,7 @@ Feature: A socket route in every language
     And the reason names the protocol version
 
   Scenario: a module that declares a socket route does not start
-    Given a service "notices" written in "Rust" that declares the socket route "/stream"
+    Given a service "notices" written in "Rust WASM" that declares the socket route "/stream"
     When "notices" starts
     Then "notices" does not start
     And the reason names the socket route "/stream"

@@ -19,6 +19,7 @@ Feature: An authenticated route in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -36,6 +37,7 @@ Feature: An authenticated route in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -52,6 +54,7 @@ Feature: An authenticated route in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -68,6 +71,7 @@ Feature: An authenticated route in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |
 
   Scenario: a service written in Scala with an authenticated route and no issuer listed does not start
@@ -86,6 +90,6 @@ Feature: An authenticated route in every language
     And the reason names the route and the other problem together
 
   Scenario: a module is not shown its issuer settings
-    Given a service "orders" written in "Rust" that lists the issuer "customers" with the audience "shop"
+    Given a service "orders" written in "Rust WASM" that lists the issuer "customers" with the audience "shop"
     When "orders" asks for the variable "ANKKA_AUTH_ISSUERS"
     Then "orders" is told that the variable is not set

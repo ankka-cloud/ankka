@@ -16,6 +16,7 @@ Feature: Every SDK calls another service the same way
       | Java       |
       | Kotlin     |
       | Go         |
+      | Rust       |
 
   Scenario Outline: an SDK's type checks accept a call to another service
     Given the "<sdk>" SDK built from the protocol that has calls to other services
@@ -27,3 +28,4 @@ Feature: Every SDK calls another service the same way
       | Python     |
       | TypeScript |
       | Go         |
+      | Rust       |

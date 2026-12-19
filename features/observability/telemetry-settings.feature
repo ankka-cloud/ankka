@@ -24,6 +24,7 @@ Feature: The installation says where telemetry goes
       | Scala    |
       | Python   |
       | Rust     |
+      | Rust WASM |
       | Java     |
       | Kotlin   |
 

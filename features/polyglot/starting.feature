@@ -1,6 +1,6 @@
 Feature: Starting a service written in another language
-  A service written in Python or TypeScript is a process run beside the platform's own program, and
-  one written in Rust is a module the platform's own program loads. Either way the developer's code
+  A service hosted as a process is run beside the platform's own program, and one hosted as a
+  module is loaded by it. Either way the developer's code
   declares its components when the platform's own program starts, and the platform refuses to start
   a service it cannot host, naming every problem at once rather than the first.
 
@@ -15,6 +15,7 @@ Feature: Starting a service written in another language
       | Python     |
       | TypeScript |
       | Go         |
+      | Rust       |
 
   Scenario Outline: a service whose code declares what the platform cannot host does not start
     Given a service "shop" written in "<language>" whose code declares <problem>
@@ -27,18 +28,22 @@ Feature: Starting a service written in another language
       | Python     | two components named "cart"                   | the name "cart"           |
       | TypeScript | two components named "cart"                   | the name "cart"           |
       | Rust       | two components named "cart"                   | the name "cart"           |
+      | Rust WASM  | two components named "cart"                   | the name "cart"           |
       | Go         | two components named "cart"                   | the name "cart"           |
       | Python     | a component of a kind the platform cannot host | the kind                 |
       | TypeScript | a component of a kind the platform cannot host | the kind                 |
       | Rust       | a component of a kind the platform cannot host | the kind                 |
+      | Rust WASM  | a component of a kind the platform cannot host | the kind                 |
       | Go         | a component of a kind the platform cannot host | the kind                 |
       | Python     | two handlers of "cart" named "add-item"       | the handler "add-item"    |
       | TypeScript | two handlers of "cart" named "add-item"       | the handler "add-item"    |
       | Rust       | two handlers of "cart" named "add-item"       | the handler "add-item"    |
+      | Rust WASM  | two handlers of "cart" named "add-item"       | the handler "add-item"    |
       | Go         | two handlers of "cart" named "add-item"       | the handler "add-item"    |
       | Python     | an endpoint with no ACL                       | the endpoint              |
       | TypeScript | an endpoint with no ACL                       | the endpoint              |
       | Rust       | an endpoint with no ACL                       | the endpoint              |
+      | Rust WASM  | an endpoint with no ACL                       | the endpoint              |
       | Go         | an endpoint with no ACL                       | the endpoint              |
 
   Scenario Outline: a service whose code declares several problems is told every one at once
@@ -52,6 +57,7 @@ Feature: Starting a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a service whose code speaks a protocol version the platform does not is refused, naming both
@@ -65,4 +71,5 @@ Feature: Starting a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |

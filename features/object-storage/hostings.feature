@@ -11,6 +11,6 @@ Feature: The variables of a bucket are for the developer's program
     And the platform's own program beside the process is given none of them
 
   Scenario: a module that asks for a variable of its bucket is told its value
-    Given a deployed service "reports" written in "Rust" with a bucket
+    Given a deployed service "reports" written in "Rust WASM" with a bucket
     When "reports" asks for the variable "ANKKA_S3_BUCKET"
     Then "reports" is told the name of its bucket
