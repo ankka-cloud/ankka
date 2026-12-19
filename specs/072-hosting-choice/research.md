@@ -466,6 +466,22 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
 - **2026-12-19, T089: the release notes are the pull request's title and the upgrade page.** A release's
   notes are generated from titles, so the steps are in `docs/deploy/upgrading.md` and the crate's page.
 
+## Measured
+
+2026-12-19, `ANKKA_BENCHMARKS=on ./conformance.sh`, the case `bench.request-latency` (300 requests after 100)
+on an Apple M5 with other work running (load average 4 to 8), three rounds, JDK 21. Microseconds at the
+median, round by round:
+
+| Run | `GET /carts/{id}` | a write through a route |
+|---|---|---|
+| module, stateless | 1539, 1655, 1756 | 4577, 3152, 2788 |
+| module, stateful | 1971, 1612, 1533 | 2961, 3294, 3343 |
+| process | 1420, 1370, 1764 | 3200, 3085, 2106 |
+
+One run's rounds differ by more than the runs do, so this does not say either hosting is faster for a small
+request: HTTP, sharding and the database are most of it. The hosting page says that and no more. The
+suite's module runs did not read `ANKKA_BENCHMARKS` before this; `conformance.sh` now passes it on.
+
 ## Design finished
 
 2026-12-19: analyze reported nothing above LOW.

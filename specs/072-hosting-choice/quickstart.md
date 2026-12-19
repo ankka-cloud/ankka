@@ -29,6 +29,11 @@ ANKKA_CONFORMANCE_ONLY='*socket.*' ./conformance.sh    # a case a module is excu
 Holds FR-004 to FR-014, SC-001, SC-002. Red: any case failing for the process that passes for Go;
 a broken reference that leaves the suite green.
 
+**2026-12-19, one laptop, JDK 21.** Of 194 cases: the module stateless 160 passed and 34 skipped, the
+module stateful the same, both as before this feature; the process 188 passed and 6 skipped, the six
+skipped for every target. Nothing failed. `conformance-broken.sh`: exactly three cases fail, for the
+stateless module and for the process.
+
 ## 3. The kits (US1)
 
 ```bash
@@ -40,11 +45,17 @@ cargo test -p shopping-cart --features slow                  # Process::of(build
 
 Holds FR-021, SC-007 (a handler that panics fails one request; the next is answered).
 
+**2026-12-19.** All pass. `cargo test -p shopping-cart --features slow,conformance` runs the cart, its
+journal shared with Scala, and the reads of a standing and a copy once for each hosting, and what only a
+process does (`process_only.rs`).
+
 ## 4. A thousand waiting handlers hold no thread (SC-010)
 
-`cargo test -p ankka --test process_waiting`: a process whose route awaits a fake sidecar that does
+`cargo test -p ankka --test process_client`: a process whose route awaits a fake sidecar that does
 not answer; a thousand requests are opened; the test reads the process's thread count before and
 during and expects no growth, then lets the sidecar answer and expects a thousand replies.
+
+**2026-12-19.** The test is `a_thousand_handlers_that_wait_hold_no_thread` in `process_client.rs`. Passes.
 
 ## 5. The choice (US3)
 
@@ -63,6 +74,11 @@ ankka init shop3 --language python --hosting wasm                               
 
 Holds FR-018 to FR-020, SC-004.
 
+**2026-12-19.** RustTemplateSuite 9 of 9, its images for both architectures included; RustWasmTemplateSuite
+8 of 8; `cli/test` passes. The walk by hand needs a published crate that has the `process` feature, so
+SC-004's fifteen minutes is for the first release that carries it: what the suite does is the page's steps,
+on a project whose crate is this commit's.
+
 ## 6. An image built for the other hosting is named (US3)
 
 ```bash
@@ -77,12 +93,15 @@ image described `wasm`; a detail that does not name the hosting.
 
 ```bash
 just docs
-sbt 'testkit/testOnly *HostingDocumentationSuite'
+sbt 'cli/testOnly *HostingDocumentationSuite'
 just features
 ```
 
 Holds FR-024 to FR-029, SC-005, SC-006. Red: a limitation naming Rust with a module; a hosting
 table that disagrees with the CLI; a feature row unbacked in `.claude/rules/sdk-rust.md`.
+
+**2026-12-19.** `just docs`: 119 pages, no problems. `just features`: 0 findings. HostingDocumentationSuite 6
+of 6, each rule given the old wording and refusing it.
 
 ## 8. Other module languages (US5)
 
@@ -102,3 +121,5 @@ cd sdks/rust && ANKKA_BENCHMARKS=on ./conformance.sh
 
 The `bench` case's numbers for the three runs go in `research.md` under "Measured" and, a sentence
 each, on `docs/concepts/hosting.md`.
+
+**2026-12-19.** Three rounds, in research.md under `## Measured`: the two cannot be told apart.

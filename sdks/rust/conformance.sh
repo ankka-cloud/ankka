@@ -4,8 +4,8 @@
 # stateful, and as a process. Arguments name the runs wanted: `stateless`, `stateful`, `process`.
 # ANKKA_CONFORMANCE_ONLY narrows each run to matching cases, a glob over the full case name
 # ('*es.*'). ANKKA_CONFORMANCE_SECRETS=secret-manager runs the secret cases on the Secret Manager
-# backend, against the platform's fake. Exits with the first failing run's status. Needs cargo, sbt
-# and Docker.
+# backend, against the platform's fake. ANKKA_BENCHMARKS=on takes the suite's measurements as well.
+# Exits with the first failing run's status. Needs cargo, sbt and Docker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -20,9 +20,13 @@ if [[ " ${runs[*]} " == *" stateless "* || " ${runs[*]} " == *" stateful "* ]]; 
 fi
 module="$here/target/wasm32-unknown-unknown/release/shopping_cart.wasm"
 
-secrets=()
+settings=()
 if [[ -n "${ANKKA_CONFORMANCE_SECRETS:-}" ]]; then
-  secrets=(-Dankka.conformance.secrets="$ANKKA_CONFORMANCE_SECRETS")
+  settings=(-Dankka.conformance.secrets="$ANKKA_CONFORMANCE_SECRETS")
+fi
+# The launcher of a process reads ANKKA_BENCHMARKS itself.
+if [[ -n "${ANKKA_BENCHMARKS:-}" ]]; then
+  settings+=(-Dankka.benchmarks=on)
 fi
 
 only=()
@@ -40,5 +44,5 @@ for shape in "${runs[@]}"; do
   echo "conformance: the reference module, $shape"
   (cd "$root" && sbt -Dankka.cluster.tests=off -Dankka.template.tests=off \
     -Dankka.conformance.target="wasm:$module" -Dankka.conformance.shape="$shape" \
-    ${secrets[@]+"${secrets[@]}"} "sidecar/testOnly *ConformanceSuite ${only[*]:-}")
+    ${settings[@]+"${settings[@]}"} "sidecar/testOnly *ConformanceSuite ${only[*]:-}")
 done
