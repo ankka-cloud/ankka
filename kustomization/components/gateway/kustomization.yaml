@@ -17,3 +17,6 @@ resources:
   - gateway-client-certificate.yaml
   - gateway.yaml
   - redirect-route.yaml
+  - default-limit.yaml
+  - denied.yaml
+  - clients.yaml
