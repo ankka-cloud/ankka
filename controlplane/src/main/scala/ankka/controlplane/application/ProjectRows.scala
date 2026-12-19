@@ -53,7 +53,7 @@ final class ProjectRowsView extends View[ProjectEvent, ProjectDetail]:
     case _: ProjectLocationSet                              => effects.ignore()
     // And its restores (feature 041), read from the project and the cluster.
     case _: ProjectRestoreRequested | _: ProjectRestoreEnded | _: ProjectDatabaseSet |
-        _: ProjectRehearsalRequested | _: ProjectRehearsalEnded |
+        _: ProjectDatabaseSwitched | _: ProjectRehearsalRequested | _: ProjectRehearsalEnded |
         _: ProjectBackupCredentialReissued =>
       effects.ignore()
     // A refused erasure ask is history only (feature 042).

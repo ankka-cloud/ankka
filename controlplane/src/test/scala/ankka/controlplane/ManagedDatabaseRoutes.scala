@@ -53,6 +53,9 @@ trait ManagedDatabaseRoutes extends munit.FunSuite with LogCapturing:
   @volatile protected var backups: BackupConfig               = BackupConfig.default
   protected val reported: TrieMap[String, AnkkaProjectStatus] = TrieMap.empty
 
+  /** Projects whose status the cluster will not give. */
+  @volatile protected var unreadable: Set[String] = Set.empty
+
   protected var testKit: AnkkaTestKit = null
   private var baseUrl: String         = ""
   private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
@@ -92,7 +95,9 @@ trait ManagedDatabaseRoutes extends munit.FunSuite with LogCapturing:
     )
 
   override def beforeAll(): Unit =
-    val reader: ProjectTopicsReader   = projectId => reported.get(projectId)
+    val reader: ProjectTopicsReader = projectId =>
+      if unreadable(projectId) then throw IllegalStateException("the API server is away")
+      reported.get(projectId)
     val rehearse: RehearsalNamespaces = _ => ()
     val server                        = HttpServer.at("127.0.0.1", 0)(
       ControlPlane.endpoints(

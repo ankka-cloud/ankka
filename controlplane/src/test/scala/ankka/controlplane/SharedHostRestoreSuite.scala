@@ -110,6 +110,42 @@ class SharedHostRestoreSuite extends ManagedDatabaseRoutes:
     assertEquals(send("GET", "/installation/database/restores/nothing", root)._1, 404)
   }
 
+  test("a project whose status cannot be read stops a restore and a switch, and is not left out") {
+    unreadable = Set("games")
+    try
+      for (code, body) <- Vector(restore(root), switch(root, name), switch(root, "shared")) do
+        assertEquals(code, 503, body)
+        assert(body.contains("games"), body)
+      assertEquals(clusterOf("shop", "cart"), None, "nothing was moved")
+      refused(
+        send("PUT", "/projects/games/database", alice, Some("""{"host":"own"}""")),
+        503,
+        "where its database is"
+      )
+    finally unreadable = Set.empty
+  }
+
+  test("one project's failed check is its own: the others are switched, and it is said to stay") {
+    val was = reported("games")
+    reported("games") = was.copy(restores =
+      List(checked(name, "lobby").copy(phase = "Failed", detail = Some("too many databases")))
+    )
+    try
+      val view = readFromString[SharedRestoreView](
+        send("GET", s"/installation/database/restores/$name", root)._2
+      )
+      assertEquals(view.phase, "Verified")
+      assertEquals(view.projects.find(_.project == "games").map(_.phase), Some("Failed"))
+      val outcome = readFromString[SharedSwitched](switch(root, name)._2)
+      assertEquals(outcome.switched, Vector("shop"))
+      assertEquals(outcome.notSwitched.map(_.project), Vector("games"))
+      assert(outcome.notSwitched.head.why.contains("too many databases"), outcome.toString)
+      assertEquals(clusterOf("games", "lobby"), None)
+    finally
+      switch(root, "shared"): Unit
+      reported("games") = was
+  }
+
   test("a switch moves every project on the shared host that the moment had, and says which not") {
     // Made after the restore was asked for, and so in neither the record nor the copy.
     makeProject("late")
@@ -130,17 +166,23 @@ class SharedHostRestoreSuite extends ManagedDatabaseRoutes:
     assertEquals(clusterOf("late", "newcomer"), None)
   }
 
-  test("who switched, when, and from and to where is on the installation and on each service") {
+  test(
+    "who switched, when, and from and to where is on the installation, each project and each service"
+  ) {
     val view = readFromString[SharedRestoreView](
       send("GET", s"/installation/database/restores/$name", root)._2
     )
-    assertEquals(view.switches.map(s => s.from -> s.to), Vector("ankka-db" -> name))
+    // Switched and back for one project's failed check, and then for all of them.
+    val there = "ankka-db" -> name
+    assertEquals(view.switches.map(s => s.from -> s.to), Vector(there, there.swap, there))
     assert(view.switches.forall(s => s.by.isDefined && s.at.isDefined), view.switches.toString)
     for (project, service) <- Vector("shop" -> "cart", "games" -> "lobby") do
       val (_, history) = send("GET", s"/services/$project/$service/history", alice)
       assert(history.contains("switched") && history.contains(name), history)
       val (_, project2) = send("GET", s"/projects/$project/history", alice)
       assert(project2.contains("restore-requested") && project2.contains(name), project2)
+      assert(project2.contains("database-switched"), project2)
+      assert(project2.contains(s"from ankka-db to $name"), project2)
   }
 
   test("the projects are switched back as they were switched") {
@@ -153,6 +195,6 @@ class SharedHostRestoreSuite extends ManagedDatabaseRoutes:
     )
     assertEquals(
       view.switches.map(s => s.from -> s.to),
-      Vector("ankka-db" -> name, name -> "ankka-db")
+      Vector.fill(2)(Vector("ankka-db" -> name, name -> "ankka-db")).flatten
     )
   }

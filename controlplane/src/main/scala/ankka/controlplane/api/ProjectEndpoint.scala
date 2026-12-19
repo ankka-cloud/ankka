@@ -505,7 +505,31 @@ final class ProjectEndpoint(
 
   /** What a project's database host may be asked is decided from (feature 071). */
   private def hostFacts(projectId: String): DatabaseHostFacts =
-    val reported = reportedOf(projectId).flatMap(_.database)
+    factsOf(reportedOf(projectId))
+
+  /**
+   * The same, for something about to be decided by them: where databases are managed, a project
+   * whose status cannot be read is not taken for one with no database yet, whose host is still to
+   * choose.
+   */
+  private def knownHostFacts(projectId: String): DatabaseHostFacts =
+    if !databases.managed then hostFacts(projectId)
+    else
+      factsOf(
+        topicsReader.flatMap(reader =>
+          try reader.topicStatus(projectId)
+          catch
+            case NonFatal(failure) =>
+              throw CommandError(
+                s"the status of the project $projectId could not be read, so where its database is " +
+                  s"is not known: ${failure.getMessage}",
+                ErrorCode.Unavailable
+              )
+        )
+      )
+
+  private def factsOf(status: Option[ankka.crd.AnkkaProjectStatus]): DatabaseHostFacts =
+    val reported = status.flatMap(_.database)
     val config   = databases
     DatabaseHostFacts(
       config.cloud,
@@ -521,7 +545,7 @@ final class ProjectEndpoint(
    * whatever there is, since what would be restored is every project's.
    */
   private def restorable(projectId: String, what: String): Unit =
-    val facts = hostFacts(projectId)
+    val facts = knownHostFacts(projectId)
     if facts.projectManaged then
       val asked = entity(projectId).call(ProjectEntity.database).invoke()
       if facts.onShared(asked.host) then
@@ -749,7 +773,7 @@ final class ProjectEndpoint(
   putBody("/{projectId}/database") {
     (projectId: String, request: ankka.controlplane.api.DatabaseSetting) =>
       val access  = authz.project(principal, projectId, write = true)
-      val facts   = hostFacts(projectId)
+      val facts   = knownHostFacts(projectId)
       val current = entity(projectId).call(ProjectEntity.database).invoke()
       // Where a project's database is, is settled with its first one: a setting that leaves the host
       // out is not asking for another, whoever wrote it knew nothing of hosts or nothing to say.

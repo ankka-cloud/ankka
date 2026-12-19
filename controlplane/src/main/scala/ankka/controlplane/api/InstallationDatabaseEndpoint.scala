@@ -12,6 +12,7 @@ import ankka.controlplane.application.{
 import ankka.controlplane.auth.Authorization
 import ankka.controlplane.deploy.ProjectTopicsReader
 import ankka.controlplane.domain.{
+  RecordDatabaseSwitch,
   RequestRestore,
   ServiceKey,
   SharedHost,
@@ -52,10 +53,21 @@ final class InstallationDatabaseEndpoint(
   private def host = clients.componentClient.forEventSourcedEntity(SharedHostEntity.Id)
   private def project(id: String) = clients.componentClient.forEventSourcedEntity(EntityId(id))
 
+  /**
+   * What the operator last reported of a project. One that cannot be read is an answer of its own:
+   * taken for a project not on the shared host it would be left out of a restore, or left behind by
+   * a switch, with nobody told.
+   */
   private def reported(projectId: String): Option[AnkkaProjectStatus] =
     reader.flatMap(r =>
       try r.topicStatus(projectId)
-      catch case NonFatal(_) => None
+      catch
+        case NonFatal(failure) =>
+          throw CommandError(
+            s"the status of the project $projectId could not be read, so which projects are on " +
+              s"the shared database host is not known: ${failure.getMessage}",
+            ErrorCode.Unavailable
+          )
     )
 
   /** Every project whose database is on the shared host now, with what was reported of it. */
@@ -156,6 +168,16 @@ final class InstallationDatabaseEndpoint(
               "the project's first database was made after the restore was asked for"
             )
           )
+        // One project's check that failed is that project's: it stays where its data is known to be,
+        // and does not hold back every other project's recovery.
+        case Some(Some(restore)) if restore.phase == "Failed" =>
+          id -> Vector(
+            NotSwitched(
+              id,
+              None,
+              s"the restore failed for it${restore.detail.fold("")(d => s": $d")}"
+            )
+          )
         case _ =>
           val present = held.flatten.map(_.services.filter(_.present).map(_.name).toSet)
           id -> provisionedServices(id).flatMap { service =>
@@ -180,18 +202,19 @@ final class InstallationDatabaseEndpoint(
                   Some(NotSwitched(id, Some(service), refused.getMessage))
           }
     }
-    host
-      .call(SharedHostEntity.switched)
-      .withMetadata(by)
-      .invoke(target.getOrElse(SharedHost.First)): Unit
-    SharedSwitched(
-      to,
-      // A project whose every service stayed was not switched, whatever was asked.
-      outcomes.collect {
-        case (id, left) if left.isEmpty || provisionedServices(id).size > left.size => id
-      },
-      outcomes.flatMap(_._2)
-    )
+    val line = target.getOrElse(SharedHost.First)
+    host.call(SharedHostEntity.switched).withMetadata(by).invoke(line): Unit
+    // A project whose every service stayed was not switched, whatever was asked.
+    val switched = outcomes.collect {
+      case (id, left) if left.isEmpty || provisionedServices(id).size > left.size => id
+    }
+    switched.foreach { id =>
+      project(id)
+        .call(ProjectEntity.recordDatabaseSwitch)
+        .withMetadata(by)
+        .invoke(RecordDatabaseSwitch(record.line, line)): Unit
+    }
+    SharedSwitched(to, switched, outcomes.flatMap(_._2))
   }
 
   /** The project's services with a database of the platform's. */
@@ -228,11 +251,12 @@ final class InstallationDatabaseEndpoint(
     val phases = each.map(_._2.phase).toSet
     val phase  =
       if phases("Restoring") then "Restoring"
-      // None of the projects it was of is there any more: it will never be more than this, and it
-      // must not hold back the next one.
-      else if phases.isEmpty || phases("Failed") then "Failed"
       else if phases("InUse") then "InUse"
-      else "Verified"
+      // Verified for some is enough to switch them: each project says how its own check ended.
+      else if phases("Verified") then "Verified"
+      // Failed for every project, or none of them is there any more: it will never be more than
+      // this, and it must not hold back the next one.
+      else "Failed"
     SharedRestoreView(
       name = restore.name,
       moment = restore.targetTime,

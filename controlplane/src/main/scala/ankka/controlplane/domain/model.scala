@@ -644,6 +644,14 @@ final case class Project(
         setting.hostClass.fold("")(c => s" of class $c")
     copy(database = Some(setting)).remember("database-set", actor, at, Some(detail))
 
+  def onDatabaseSwitched(
+      from: String,
+      to: String,
+      actor: Option[Actor],
+      at: Option[Instant]
+  ): Project =
+    remember("database-switched", actor, at, Some(s"the shared database host, from $from to $to"))
+
   def onRestoreRequested(
       name: String,
       line: String,

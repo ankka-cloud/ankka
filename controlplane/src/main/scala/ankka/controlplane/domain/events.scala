@@ -362,6 +362,18 @@ enum ProjectEvent:
       at: Option[Instant] = None
   )
 
+  /**
+   * The shared database host this project is on was switched, by a platform administrator (feature
+   * 071): from one line to another, with every project on it. Each service's own switch is its own
+   * event; this is the project's record of who moved it.
+   */
+  case ProjectDatabaseSwitched(
+      from: String,
+      to: String,
+      actor: Option[Actor] = None,
+      at: Option[Instant] = None
+  )
+
   /** The restore ended: verified with the moment it reached, or failed and why. Recorded once. */
   case ProjectRestoreEnded(
       name: String,
@@ -774,6 +786,9 @@ final case class ObserveRehearsal(
 
 /** `reissue-backup-credential` (feature 041): a new key for the project's backups. */
 final case class ReissueBackupCredential(note: Option[String] = None)
+
+/** `record-database-switch` (feature 071): the shared host was switched with this project on it. */
+final case class RecordDatabaseSwitch(from: String, to: String)
 
 /** `set-database` (feature 041): what the project asks of its database, whole. */
 final case class SetDatabase(

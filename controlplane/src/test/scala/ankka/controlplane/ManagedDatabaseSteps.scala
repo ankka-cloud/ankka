@@ -2366,6 +2366,13 @@ abstract class ManagedDatabaseSteps(directory: String)
         history.linesIterator.exists(l => l.contains("switched") && l.contains(restoreName)),
         history
       )
+      val ofProject = ok(run("projects", "history", real(projectFor(service)))).out
+      assert(
+        ofProject.linesIterator.exists(l =>
+          l.contains("database-switched") && l.contains(s"from ${Databases.Line} to $restoreName")
+        ),
+        ofProject
+      )
   }
 
   Then("{string} and {string} hold every event they had recorded before the switch") {
