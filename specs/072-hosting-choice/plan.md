@@ -175,7 +175,7 @@ operator/src/main/scala/ankka/operator/{ClusterSnapshot,LifecycleRules,Rendering
 operator/src/test/scala/ankka/operator/{PodProblemSuite,ProcessHostingRenderingSuite,WasmHostingRenderingSuite}.scala
 sidecar/src/test/scala/ankka/sidecar/SidecarClusterSuite.scala                 # Rust process set; two mismatch cases
 sidecar/src/test/resources/rust-released/   # Dockerfile for the suite's image
-sidecar/src/test/scala/ankka/sidecar/wasm/WasmHostSpike.scala                  # US5 measurements
+sidecar/src/test/resources/spike-guests/    # US5 measurements: guests, Measure.java, measure.sh
 
 modules/testkit/src/test/.../replication/ReplicationSteps.scala, awaiting/AwaitSteps.scala
 controlplane/src/test/.../{StorageClientClusterFeatures,ObjectStorageClusterFeatures}.scala

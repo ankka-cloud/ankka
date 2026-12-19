@@ -465,6 +465,11 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
 - **2026-12-19, T070: every reference page links the hosting page.** Only `rust-sdk.md` did.
 - **2026-12-19, T089: the release notes are the pull request's title and the upgrade page.** A release's
   notes are generated from titles, so the steps are in `docs/deploy/upgrading.md` and the crate's page.
+- **2026-12-19, T081 to T084: the measurements are a script, not a suite.** `WasmHostSpike.scala` would
+  have put WASI and Endive, a fork with the same classes under another package, on the sidecar's test
+  classpath. `spike-guests/measure.sh` fetches both by coordinates and runs one Java file against each,
+  compiling modules with the compiler `ModuleLoader` uses. No suite runs it. TinyGo stayed at 0.43, and
+  Javy has no build without pre-initialisation; `module-languages.md` says both.
 
 ## Measured
 

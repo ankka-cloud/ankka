@@ -106,12 +106,17 @@ of 6, each rule given the old wording and refusing it.
 ## 8. Other module languages (US5)
 
 ```bash
-sbt -Dankka.spikes=on 'sidecar/testOnly *WasmHostSpike'
+export JAVA_HOME=<a JDK 21>
+JAVY=<the javy binary> PYTHON_WASI=<an unpacked CPython WASI build> \
+  sidecar/src/test/resources/spike-guests/measure.sh
 ```
 
-with TinyGo, Go and Javy on `PATH`; a guest whose tool is missing is reported as not measured, not
+with TinyGo, Go, cargo and `cs` on `PATH`; a guest whose tool is missing is reported as not measured, not
 passed. The numbers are written into `specs/072-hosting-choice/module-languages.md` by hand from
 the run. Holds FR-030, FR-031, SC-009.
+
+**2026-12-19.** Two passes on JDK 21, under Chicory 1.7.5 and Endive 1.3.1. Not measured: Javy under Chicory,
+which does not run its SIMD; TinyGo 0.45, the machine having 0.43.
 
 ## 9. Process against module, measured (R16)
 
