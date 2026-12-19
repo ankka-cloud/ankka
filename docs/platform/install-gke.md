@@ -46,6 +46,12 @@ data:
 | `objectStorePrefix` | `ANKKA_OBJECT_STORE_PREFIX` | the installation's prefix for a bucket's name; required with `gcs` |
 | `objectStoreSoftDeleteDays` | `ANKKA_OBJECT_STORE_SOFT_DELETE_DAYS` | how long a new bucket keeps a deleted object, 7 to 90 days |
 
+The same ConfigMap states whom the gateway admits and refuses: set `trustedRanges` to the ranges your
+administrators work from and `ownAddresses` to the cluster's egress address, the Cloud NAT address on a private
+cluster. A `Service` of type `LoadBalancer` on GKE passes connections through with the caller's address, which
+the gateway's limits and closed paths depend on; check it as
+[Install on a cloud cluster](install-cloud.md#check-that-the-gateway-sees-callers-addresses) describes.
+
 `gcs` with no cloud provider named, or with no prefix, stops the operator and the control plane at start,
 naming the setting. An installation that also runs Garage keeps both: the buckets already there stay there
 until a member moves them.

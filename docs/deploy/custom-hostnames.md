@@ -28,7 +28,8 @@ keep the proof record: it is not read again, but it is how the claim was made
 ```
 
 Create that second record too. Within a few minutes the service answers at `https://app.example.com` with
-a certificate a browser trusts, and it still answers at its derived hostname.
+a certificate a browser trusts, and it still answers at its derived hostname. The service's
+[request limits and closed paths](protect.md) hold at both.
 
 ## The two records
 

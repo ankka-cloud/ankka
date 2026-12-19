@@ -14,8 +14,8 @@ deploys to the wrong one.
 
 ## Prerequisites
 
-- **Kubernetes 1.32 or later.** Envoy Gateway's custom resource definitions use a validation rule an
-  older API server rejects.
+- **Kubernetes 1.33 or later.** The gateway is [Envoy Gateway](https://gateway.envoyproxy.io/), at the release
+  the platform's manifests pin, and that release supports Kubernetes 1.33 to 1.36.
 - **A network plugin that enforces `NetworkPolicy`.** The platform restricts who may connect to every
   workload with network policies, and a network that stores them without enforcing them refuses nothing.
   GKE Dataplane V2, Calico, Cilium and k3s's built-in controller enforce them. See
@@ -26,7 +26,8 @@ deploys to the wrong one.
   wildcards. cert-manager has built-in DNS-01 solvers for Cloudflare, Route53, Google Cloud DNS, Azure
   DNS, DigitalOcean, Akamai, ACME-DNS and RFC-2136 servers; other providers need a webhook solver.
 - **A load balancer** your cluster can provision for a `Service` of type `LoadBalancer`, and a DNS
-  record pointing `*.<base domain>` at its address.
+  record pointing `*.<base domain>` at its address. It must pass a connection on with the caller's own
+  address; see [Check that the gateway sees callers' addresses](#check-that-the-gateway-sees-callers-addresses).
 - **A container registry** the cluster can pull from, holding the platform's images: the operator, the
   control plane, the sidecar, the console and, if you want the sample, the shopping cart. Every image is
   published for `linux/amd64` and `linux/arm64` under one tag, so the nodes may be of either
@@ -77,6 +78,34 @@ data:
 
 The control plane answers at `https://api.example.com`, the identity provider at
 `https://auth.example.com`, and exposed services at `https://<service>-<project>.example.com`.
+
+### Who the gateway admits and refuses
+
+The gateway refuses a client address that sends too much, closes the installation's administrative pages to
+every address but the ones you trust, and refuses the addresses you deny. You supply the addresses, on the
+same ConfigMap, and the platform writes them into every gateway policy that needs them:
+
+```yaml
+data:
+  trustedRanges: "203.0.113.0/24,2001:db8::/32"
+  ownAddresses: "198.51.100.10"
+  deniedRanges: ""
+  requestLimitDefault: "1200"
+  requestLimitCeiling: "12000"
+```
+
+| Key | Meaning | Left as it is |
+|---|---|---|
+| `trustedRanges` | The address ranges your administrators work from. The identity provider's administration console, and the telemetry store where an installation includes it, answer these. | nobody is trusted, so those pages answer `ownAddresses` alone |
+| `ownAddresses` | The addresses this installation's clusters reach its hostnames from: the cluster's egress address, and each spoke's. | none |
+| `deniedRanges` | Address ranges refused at every hostname, whatever a service states. | none |
+| `requestLimitDefault` | How many requests a minute one client address may send to a service that states no limit. | `1200` |
+| `requestLimitCeiling` | The most a service's descriptor may state, as requests a minute. Not below the default. | `12000` |
+
+Each list is comma-separated, of IPv4 or IPv6 addresses or ranges. A value that is not one stops the operator
+at its start, naming the setting. See
+[What the gateway refuses](networking.md#what-the-gateway-refuses) for everything it does, and
+[Limit and close a service at the gateway](../deploy/protect.md) for what a service may state.
 
 ### The certificate
 
@@ -316,6 +345,25 @@ every connection is still mutual TLS and every caller still named, but nothing i
 handshake: a workload of another project can reach a service's cluster ports and its database's port, and
 is stopped only by lacking a certificate.
 
+## Check that the gateway sees callers' addresses
+
+Every limit and every closed path is decided by the address the gateway sees. A load balancer that puts its
+own address in place of the caller's makes all callers one: their allowance is shared, and a closed path
+admits everyone or no one. From a machine outside the cluster, ask for something that is answered to anyone,
+then read the address the gateway recorded for it:
+
+```bash
+curl -s https://checkip.amazonaws.com                     # the address you call from
+curl -s -o /dev/null "https://api.example.com/auth?check=addresses"
+kubectl -n envoy-gateway-system logs --since=1m -c envoy \
+  -l gateway.envoyproxy.io/owning-gateway-name=ankka | grep 'check=addresses' | grep -o '"downstream_remote_address":"[^"]*"'
+```
+
+The two must be the same address; the port after it does not matter. When they differ, the installation's
+limits and closed paths protect nothing until the load balancer is changed. The platform asks for a `Service`
+with `externalTrafficPolicy: Local`, which keeps the address through the cluster's own network. What remains is
+the load balancer in front of it: use one that passes connections through, not one that terminates them.
+
 ## After installing
 
 ```bash
@@ -324,7 +372,7 @@ ankka login
 ```
 
 The console is at `https://console.example.com`. A publicly trusted certificate needs no `config set ca`. Grant the first administrator the
-`platform-admin` realm role in Keycloak's console, then create organizations and projects. See
+`platform-admin` realm role in Keycloak's console, from an address in `trustedRanges`, then create organizations and projects. See
 [Organizations, projects and members](organizations.md).
 
 Upgrading the installation is the same apply with new image tags. The operator, control plane, sidecar,
@@ -368,6 +416,10 @@ A spoke's overlay is a copy of the production overlay with these differences:
   - name: ANKKA_AUTH_JWKS_CA
     value: ""
   ```
+
+Each spoke has a gateway of its own, so its limits and its denied ranges are the ones its own
+`ankka-platform` ConfigMap states; keep them the same as the hub's. Add the address each spoke calls out from
+to `ownAddresses` at the hub.
 
 - It keeps its own base domain, for example `caladan.example.com`, so its control plane answers at
   `api.caladan.example.com` and its exposed services have hostnames under that domain.

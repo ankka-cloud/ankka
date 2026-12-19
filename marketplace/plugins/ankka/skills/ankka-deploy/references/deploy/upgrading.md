@@ -104,6 +104,21 @@ set ca` with it. A cloud installation that wants custom hostnames adds the `lets
 and sets `hostnameIssuer` and `gatewayAddress` on its `ankka-platform` ConfigMap; until it does, adding a
 custom hostname is refused, naming the setting.
 
+## The gateway limits and closes
+
+From the release that adds [protection at the gateway](protect.md), an installation refuses some requests it
+used to answer. Before upgrading, set these on its `ankka-platform` ConfigMap:
+
+- `trustedRanges`, the address ranges the installation is run from. Without it, the identity provider's
+  administration console at `auth.<base domain>/admin/` answers no one outside the cluster.
+- `ownAddresses`, the addresses the installation's clusters reach its hostnames from.
+- `requestLimitDefault` and `requestLimitCeiling`, if 1,200 and 12,000 requests a minute for each client
+  address do not suit it. A service whose callers share few addresses, such as one called by another
+  company's servers, may need a limit of its own in its descriptor.
+
+The operator is granted the gateway's policies in the same release, and the gateway moves to an Envoy Gateway
+that needs Kubernetes 1.33 or later. Descriptors already applied stay valid and change nothing.
+
 ## Consumer groups are named for the service
 
 Each view or consumer that reads a topic reads under a Kafka consumer group named for the service it

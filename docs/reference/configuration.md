@@ -552,6 +552,18 @@ as the descriptor says. See [The installation's broker](../platform/broker.md).
   `GET /installation` reports as `broker.nodes`. The control plane's Deployment sets `1`, for the
   one-node broker it ships with, and the three-node broker's configuration sets `3`. Unset, the
   installation reports the node count as not stated rather than guessing it.
+- `ANKKA_REQUEST_LIMIT_DEFAULT` and `ANKKA_REQUEST_LIMIT_CEILING` are the control plane's as well: the
+  request limit of a service that states none, and the most a descriptor may state, each as requests a
+  minute for one client address. `1200` and `12000` as shipped, reported by `GET /installation`. A value that
+  is not a whole number of at least 1, or a ceiling under the default, stops the control plane at its start.
+  The gateway applies the default itself, so set both through `requestLimitDefault` and
+  `requestLimitCeiling` on the `ankka-platform` ConfigMap, which reach every place that needs them.
+- `ANKKA_TRUSTED_RANGES`, `ANKKA_OWN_ADDRESSES` and `ANKKA_DENIED_RANGES` are the operator's: comma-separated
+  IPv4 or IPv6 addresses and ranges, such as `203.0.113.0/24,2001:db8::/32`, which it writes into the
+  gateway's policies. Trusted ranges and the installation's own addresses reach the platform's closed paths;
+  denied ranges are refused at every hostname. Unset, each is none. A value that is not a list of ranges
+  stops the operator at its start, naming the variable. A descriptor that gives one is refused. See
+  [Networking and TLS](../platform/networking.md#what-the-gateway-refuses).
 - `ANKKA_SERVICE_NAME`, or `ankka.service.name`, is a service's name when it runs on a developer's
   machine. Each view or consumer that reads a topic reads under a consumer group named for it, so two
   services on one broker never share one; with no name stated, a group is named for its component alone.
