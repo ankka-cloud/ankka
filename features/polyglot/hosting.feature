@@ -31,3 +31,20 @@ Feature: Choosing how a service is hosted
       | an agent whose reply is read as a stream    |
       | a tool that requires approval               |
       | a watch on a view                           |
+
+  Scenario: a handler that waits is written once and runs in a process and in a module
+    Given a service "orders" written in "Rust" whose workflow step calls the service "stock" and waits for its answer
+    When "orders" is built as a process and as a module
+    Then the step runs in each and is answered by "stock"
+    And the step's code is the same in both
+
+  Scenario Outline: an image built for one hosting and described as the other is named in the report of its service
+    Given an image "shop" built as <built>
+    When a member applies a descriptor for the service "shop" with the image "shop" as <described>
+    Then "shop" is not ready
+    And the report of "shop" says that its image looks built as <built>
+
+    Examples:
+      | built     | described |
+      | a process | a module  |
+      | a module  | a process |
