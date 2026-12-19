@@ -734,10 +734,22 @@ class EdgeProtectionClusterFeatures
     assert(said.contains("x-ratelimit-reset: "), said)
   }
 
-  /** Each probe is an address of its own, so a probe never meets what the one before it spent. */
+  /**
+   * Each probe is an address of its own, so a probe never meets what the one before it spent. A
+   * service exposed again answers 503 for some seconds, until the gateway has its route's backend
+   * TLS policy: the limit counts those requests too, and they say nothing of it.
+   */
+  private def probe(nth: Int, name: String): Vector[Reply] =
+    var sent = Vector.empty[Reply]
+    waitUntil(60.seconds, s"$name is reached; last: $sent") {
+      sent = clients.replies(newClient(), host(name), "/", nth)
+      sent.size == nth && !sent.exists(_.status == 503)
+    }
+    sent
+
   private def refusedAt(nth: Int, name: String): Boolean =
-    val sent = clients.replies(newClient(), host(name), "/", nth)
-    sent.size == nth && sent.init.forall(_.served) && overLimit(sent.last)
+    val sent = probe(nth, name)
+    sent.init.forall(_.served) && overLimit(sent.last)
 
   for (word, nth) <- Vector("third" -> 3, "sixth" -> 6) do
     Then(
@@ -751,7 +763,9 @@ class EdgeProtectionClusterFeatures
     "the third request sent at once from the client address {string} to the hostname of {string} is refused as over the limit"
   ) { (from: String, name: String) =>
     clients.stopHammering(client(from))
-    assert(refusedAt(3, name))
+    val sent = probe(3, name)
+    assertEquals(sent.map(_.served), Vector(true, true, false), sent.toString)
+    assert(overLimit(sent.last), sent.toString)
   }
 
   Then("no instance of {string} is restarted") { (name: String) =>
