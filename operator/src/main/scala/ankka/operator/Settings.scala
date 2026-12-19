@@ -90,6 +90,13 @@ final case class Settings(
     /** Google Cloud Storage's settings, when the backend is `Gcs` (feature 039). */
     gcs: Option[GcsSettings] = None,
     /**
+     * Where project databases are made (feature 071): in the cluster unless the installation says
+     * managed, the shared database host's size and replicas, and whether a project may have a host
+     * of its own. The retention floor and a rehearsal's time to live are `backups`', which are read
+     * whether or not a backup target is named.
+     */
+    databases: ManagedDatabaseSettings = ManagedDatabaseSettings.inCluster,
+    /**
      * The installation's cloud provider and account (feature 044). `None` when it has none: no
      * cloud request is written, and everything is served by the installation itself.
      */
@@ -347,7 +354,7 @@ object Settings:
         raw("ankka.operator.base-domain", "ANKKA_BASE_DOMAIN"),
         int("ankka.operator.https-port", "ANKKA_HTTPS_PORT", default.httpsPort)
       )
-    ).withBackend()
+    ).withBackend().withDatabases()
 
   extension (settings: Settings)
     /**
@@ -402,6 +409,11 @@ object Settings:
             objectStoreBackend = Some(ObjectStoreBackend.Gcs),
             gcs = Some(GcsSettings(prefix, softDeleteDays()))
           )
+
+  extension (settings: Settings)
+    /** The database backend (feature 071), refused at start where it cannot work. */
+    private def withDatabases(): Settings =
+      settings.copy(databases = ManagedDatabaseSettings.read(raw, settings.cloud))
 
   /** How many days a new bucket in Google Cloud Storage keeps a deleted object: 7 to 90. */
   private def softDeleteDays(): Int =
