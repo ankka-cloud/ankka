@@ -91,7 +91,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T029 [US2] `API`, `CP/api/ServiceEndpoint.scala`, the `Service` entity and `CP/deploy/ServiceProjection.scala`: `databaseCredentialGeneration` and the route, until T028 is green; the additive event field keeps old journals readable (a case that an event without it reads as 0)
 - [X] T030 [US2] `OP/ManagedDatabases.scala` and `Rendering`: the pod template's annotation with the credential generation in place, so a new generation restarts the service only once the fulfilment reports it; a case in `ManagedDatabaseRenderingSuite` for each side of that
 - [X] T031 [P] [US2] `CLI`: `ankka services database reissue <service> -p <project>` and the client call; `CLIT/DatabaseCommandSuite.scala`; the MCP tool `reissue_database_credential` beside `reissue_storage_credential` with its suite
-- [ ] T032 [US2] Implement the steps of `FEAT/credential.feature` and run it on k3s until green: the refusal outline (same project, another project, one host); the certificate checked before the credential is sent; a certificate that does not verify; neither process reads the Secret; issued again with the old login refused after the grace (grace set to 20s as `CloudProviderClusterFeatures` does); the operator holds no cloud client (the image's classpath is read); the timers of two services on one host
+- [X] T032 [US2] Implement the steps of `FEAT/credential.feature` and run it on k3s until green: the refusal outline (same project, another project, one host); the certificate checked before the credential is sent; a certificate that does not verify; neither process reads the Secret; issued again with the old login refused after the grace (grace set to 20s as `CloudProviderClusterFeatures` does); the operator holds no cloud client (the image's classpath is read); the timers of two services on one host
 - [X] T033 [US2] Mark the mirrored code and confirm `just models` passes with the markers in place (R17)
 
 ---
@@ -117,7 +117,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T041 [US4] `OP/ProjectReconciler.scala`: read each managed line's host fulfilment into `status.backups.lines[]` and `status.database` until T040 is green; a project on the shared host reports the shared host's facts
 - [X] T042 [US4] `CP/BackupViews.scala` and `ProjectStatus.backedUp`: a managed project is backed up when every line says `on`, whatever `ANKKA_BACKUP_TARGET` is, and the five `ankka.backups.*` gauges are fed from managed lines; no backup bucket request is rendered for a managed project (a rendering case)
 - [X] T043 [US4] Retention: `retentionDays` on the host request is the larger of the floor and the project's; the refusal on the shared host is T034's; a rendering case
-- [ ] T044 [US4] Implement the steps of `FEAT/backups.feature` and run it on k3s until green, with the scripted provider made to report a failure and the status and gauge read within the shortened bound
+- [X] T044 [US4] Implement the steps of `FEAT/backups.feature` and run it on k3s until green, with the scripted provider made to report a failure and the status and gauge read within the shortened bound
 
 ---
 
@@ -146,7 +146,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 - [X] T058 [P] [US6] Rendering cases: `replicas` and `synchronous` on a project's own host request from `spec.database`; on the shared host's from the installation's settings; `replicasAsked` on the status beside what the fulfilment says was made
 - [X] T059 [US6] `OP`: those renders and the status until T058 is green; the owner-only rule and the shared-host refusal are T034's
-- [ ] T060 [US6] Implement the steps of `FEAT/replicas.feature` and run it on k3s until green: a lost primary of the scripted host while a loop writes, every acknowledged write present, no instance replaced by a member; "3 were asked for and 1 was made" on the status
+- [X] T060 [US6] Implement the steps of `FEAT/replicas.feature` and run it on k3s until green: a lost primary of the scripted host while a loop writes, every acknowledged write present, no instance replaced by a member; "3 were asked for and 1 was made" on the status
 
 ---
 
@@ -155,7 +155,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T061 [P] [US7] `ManagedRecoverySuite`: red cases — a `RehearsalEntry` renders the `rehearsal` host request with `expiresAt` = start + the time to live; the verify Job in the rehearsal namespace; `remove: "true"` rendered once the report is kept; `Removed` ends the rehearsal; a scheduled rehearsal renders the same
 - [X] T062 [US7] `OP/ManagedRecovery.scala`: the rehearsal until T061 is green
 - [X] T063 [US7] `ScriptedCloudProviderSuite`: the outline of `rehearsals.feature` as cases — a request written by hand with `remove` on each of `project`, `restore`, `shared` is `Failed` with the contract's detail and removes nothing; an expired rehearsal is removed with no `remove` asked, after a simulated restart
-- [ ] T064 [US7] Implement the steps of `FEAT/rehearsals.feature` and run it on k3s until green; the suite's last assertion is the removal counts: `rehearsal` equals the rehearsals run, every other purpose zero
+- [X] T064 [US7] Implement the steps of `FEAT/rehearsals.feature` and run it on k3s until green; the suite's last assertion is the removal counts: `rehearsal` equals the rehearsals run, every other purpose zero
 
 ---
 
