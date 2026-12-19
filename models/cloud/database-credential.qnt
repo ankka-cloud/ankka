@@ -15,7 +15,9 @@
 //
 // Bounds: three generations, six logins, two instances.
 //
-// mirrors: nothing yet, the code is written after the model
+// mirrors: credential.decide in operator/src/main/scala/ankka/operator/ManagedDatabases.scala a6f90509d109
+// mirrors: credential.provider in operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala 14e3c835d438
+// mirrors: credential.sweep in operator/src/test/scala/ankka/operator/cloud/ScriptedDatabases.scala f2f51f6c6a76
 //
 // check: asBuilt holds neverStartsEnded
 // check: asBuilt holds replacedIsEnded

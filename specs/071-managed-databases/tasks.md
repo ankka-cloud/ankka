@@ -92,7 +92,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T030 [US2] `OP/ManagedDatabases.scala` and `Rendering`: the pod template's annotation with the credential generation in place, so a new generation restarts the service only once the fulfilment reports it; a case in `ManagedDatabaseRenderingSuite` for each side of that
 - [X] T031 [P] [US2] `CLI`: `ankka services database reissue <service> -p <project>` and the client call; `CLIT/DatabaseCommandSuite.scala`; the MCP tool `reissue_database_credential` beside `reissue_storage_credential` with its suite
 - [ ] T032 [US2] Implement the steps of `FEAT/credential.feature` and run it on k3s until green: the refusal outline (same project, another project, one host); the certificate checked before the credential is sent; a certificate that does not verify; neither process reads the Secret; issued again with the old login refused after the grace (grace set to 20s as `CloudProviderClusterFeatures` does); the operator holds no cloud client (the image's classpath is read); the timers of two services on one host
-- [ ] T033 [US2] Mark the mirrored code and confirm `just models` passes with the markers in place (R17)
+- [X] T033 [US2] Mark the mirrored code and confirm `just models` passes with the markers in place (R17)
 
 ---
 
