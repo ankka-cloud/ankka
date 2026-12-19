@@ -1,0 +1,18 @@
+# Closes every path of the sign-in host but the public ones. It states no rules on purpose: the
+# operator writes them, from ankka-platform's trustedRanges, ownAddresses and deniedRanges, into every
+# policy with this label. Until it has, and while no range is named, the paths answer nobody. Never
+# add `rules` here: whatever applies this manifest would then take the operator's away.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: ankka-keycloak-closed
+  namespace: ankka-auth
+  labels:
+    ankka.cloud/edge-admits: trusted
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ankka-keycloak-closed
+  authorization:
+    defaultAction: Deny

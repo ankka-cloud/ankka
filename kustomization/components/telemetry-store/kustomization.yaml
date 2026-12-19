@@ -14,6 +14,7 @@ resources:
   - namespace.yaml
   - lgtm.yaml
   - httproute.yaml
+  - closed.yaml
   - network-policy.yaml
   - log-agent-config.yaml
   - log-agent.yaml

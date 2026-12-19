@@ -20,3 +20,28 @@ spec:
     - backendRefs:
         - name: ankka-controlplane
           port: 9000
+---
+# The route that gives a machine its token, on a route of its own so the gateway can count it: 120
+# posts a minute from one address (token-limit.yaml), beside the control plane's own limit for each
+# client id, which an address that tries many ids would never reach.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ankka-controlplane-token
+  namespace: ankka-controlplane
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+      namespace: ankka-gateway
+      sectionName: https
+  hostnames:
+    - api.BASE_DOMAIN
+  rules:
+    - matches:
+        - path: { type: Exact, value: /oauth/token }
+          method: POST
+      backendRefs:
+        - name: ankka-controlplane
+          port: 9000

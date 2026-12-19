@@ -1,0 +1,18 @@
+# Grafana answers the installation's trusted ranges and its own addresses alone: its sign-in is the
+# image's own, and what it shows is everything the installation does. The operator writes the rules
+# (components/keycloak/closed.yaml says how); a local platform trusts every address, so a
+# developer's browser opens it as it always did.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: grafana
+  namespace: ankka-telemetry
+  labels:
+    ankka.cloud/edge-admits: trusted
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: grafana
+  authorization:
+    defaultAction: Deny
