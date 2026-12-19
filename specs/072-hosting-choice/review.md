@@ -120,3 +120,73 @@
 **Run:** `docs check` (119 pages, no problems); `.github/features-check.sh` (0 findings); `cargo test -p ankka` with the default features (all pass); a probe of the memory store's `put_stream`; `cargo module` in a project without the alias. Not run: sbt suites, conformance, the Docker and k3s suites, the templates' suites, and the `module` feature's tests, for time. `quickstart.md` records them as passing, and SidecarClusterSuite at `b635bd9`, after which only documentation and the spike guests changed.
 
 **Enforced by tooling, not reviewed:** rustfmt, clippy, scalafmt, `-Werror`, the commit-message hook, `docs check`'s shape rules, `ci-coverage.py`.
+
+## Second round
+
+The fixes, `a802c6c...d4c1e18`.
+
+**Verdict:** Request changes
+**What it does:** Answers the first round: a project's workflows follow a Rust service's hosting, a process can listen for a container on Linux, its sockets and its keyring hold a bounded amount, and the documentation shows a Rust process on the pages that left it out.
+**Read:** the hand-written diff in full; around it `process/{server,client,keyring,mod}.rs`, `live/routes.rs`, the project's `deploy.yml`, the sidecar's socket relay, `Sockets.scala`, Go's `Host`, and the pages on sockets, streaming and running locally. The copies under `marketplace/` and `ankka.g8/` were not read line by line.
+**Size:** 121 files, +2,606 -266, of which 74 files, +1,588 -168, are the two rendered copies.
+
+### Blocking
+
+- `cli/src/main/templates/rust/Dockerfile:9` — issue (blocking): the new two-architecture build can fail at random, because both architectures write one cargo registry cache at the same time.
+  `target/` now has a cache for each architecture and `/usr/local/cargo/registry` still has one for both. Cargo's lock on it is a file in `/usr/local/cargo`, outside the mount, so the two builds do not see each other's. Run with the template's base image, its registry mount and a small dependency list, `cargo fetch` for both platforms from an empty cache failed in one run of four: ``failed to open `…/windows-sys-0.61.2/.cargo-ok` `` / `File exists (os error 17)`. A GitHub runner starts with an empty cache, so each release of a Rust process, from its own workflow or a project's, takes that chance. Before this change one architecture was built at a time.
+  Suggestion: `--mount=type=cache,id=registry-$TARGETARCH,target=/usr/local/cargo/registry`, here and in `sdks/rust/examples/shopping-cart/Dockerfile:9` and `sidecar/src/test/resources/rust-released/Dockerfile:11`; then `just docs-sync`, and extend the trap in `.claude/rules/sdk-rust.md`, which names `target/` alone.
+  Resolved: each mount names `TARGETARCH`, in the three Dockerfiles, 409fad6
+- `sdks/rust/ankka/src/process/server.rs:1040` — issue (blocking): a socket closed because too much was waiting is reported as finished when its handler then returns, so frames are lost and the client is told all went well.
+  `relay` answers the refusal, but `closed` holds it for ten seconds and the `select!` takes the handler's own end first. A handler that reads until `None` and returns, as the documented samples do, normally ends inside that time. Run: 3,000 frames to a handler that starts reading after half a second gave `read 1024 Some("unread")`, then `completed`, which the sidecar closes as `1000`, finished. The 1,976 frames after the bound are gone. `a_closed_sockets_handler_has_ten_seconds` sees `failed` only because its handler is too slow to finish.
+  Suggestion: keep the refusal where both arms can read it (an `Rc<RefCell<Option<CommandError>>>` set by the relay) and answer `handler_failed(ended).or(refused)`. Add the case above to `process_live.rs`.
+  Resolved: the refusal is answered however the handler ends; the case given is in `process_live.rs`, 8aab885
+
+### Should fix
+
+- `docs/reference/limitations.md:473`, `docs/reference/configuration.md:193`, `docs/build/http-endpoints.md:683` — issue (non-blocking): what these pages say of unread frames is not so for a Rust process.
+  They say more than 64 waiting frames (`ANKKA_SOCKET_UNREAD_FRAMES`) close a socket `1008`, unread. A Rust process now takes frames from the sidecar as they come, so that bound is seldom reached: its own is 1,024 frames or 4 MiB, the setting does not move it, and the client is closed `1011`, failed. `Socket::next` says the socket is "closed as `unread`", which is what the handler reads and not what the client is told.
+  Suggestion: state the Rust process's bound and code in `limitations.md` and in `Socket::next`, and point to it from the setting.
+  Resolved: the bound and its code are in `limitations.md` and `Socket::next`, and the setting points to them, 48ed8b4
+- `docs/get-started/first-service-rust.md:434`, `docs/deploy/run-locally.md:159` — issue (non-blocking): the two pages that tell a reader to start the sidecar's container and then `cargo run` say nothing of Linux, where those steps cannot work. `run_on` is in the Rust reference, the limitation and the template's README only. The second page says that on Linux `host-gateway` is what is needed, which is not enough for a process on loopback.
+  Suggestion: one sentence on each, linking to the reference: on Linux, start it with `process::run_on("0.0.0.0", build)` while it runs locally.
+  Resolved: both pages say it, 48ed8b4
+
+### Nits
+
+- `sdks/rust/ankka/src/process/client.rs:356` — nitpick (non-blocking): `send` now logs a call that did not arrive, but not one that was refused. A refusal comes back as an `InvokeReply` with an `error`, which is `Ok` to `unary` and is dropped unread. The line also does not name the component or handler. Decode the reply and log its error too, with the request's component and handler.
+  Resolved: as suggested, 8aab885
+- `specs/072-hosting-choice/research.md:284` — nitpick (non-blocking): the decision still quotes "never declared its components" as the operator's words; the note at line 471 supersedes it without a pointer.
+  Resolved: it points to the later note, 48ed8b4
+
+### Questions
+
+None.
+
+### Resolutions of the first round
+
+Those not named here hold.
+
+- **Does not hold in full: "both architectures, and a build cache for each"** (the template's `deploy.yml`). The workflow builds both, and `target/` is separate; the registry cache is not (Blocking, above).
+- **Holds in part: `process::run_on`.** The function, its refusals and its test are right. The first-service page, which the finding named, is unchanged (Should fix, above).
+- **Holds in part: `send` "logged at `Warn`".** A failure to reach the sidecar is; a refusal is not (Nits, above).
+- **Holds: the project's workflows by hosting.** `InitSuite` runs the steps' own scripts with a `cargo` that has only the aliases its project declares, so it fails as the old workflow did.
+- **Holds: the documentation in every language.** `mcp-servers`, `streaming` and both sets of `testing` show Rust from tested code. The one set that leaves it out gives a reason `limitations.md` now states. `.stream` routes are server-sent events, so the streaming sample shows what its page is about.
+- **Holds: the suite over every page**, with both old sentences as red cases.
+- **Holds: the operator's words**, in the code, its test, the contract and the spec.
+- **Taken on its word: the Secret Manager conformance run** (188 passed, 6 skipped), which was not run again.
+- **Open until there is a pull request: the attack review on it**, and how long `sdk-rust` takes.
+
+### Praise
+
+- `cli/src/test/scala/ankka/cli/InitSuite.scala:280` — praise: it runs the shell the workflow holds rather than looking for words in it, which is what let the defect through before.
+- `sdks/rust/ankka/src/process/mod.rs:102` — praise: the address is refused by a rule with its reason in the message, and the test covers both sides of it.
+
+### Out of scope
+
+- note: the Go, Python and TypeScript first-service pages do not mention Linux either; the limitation now covers all four.
+
+### Checks applied
+
+**General checklist:** Correctness, Design and scope, Error handling, Concurrency, Security, Tests, Observability, Dependencies (`tokio` and `rustls-webpki` alone moved in the lockfile), Documentation, Commit hygiene. Skipped: Data and migrations. **Language checklists:** `pr-review-rust`, `pr-review-scala`. **Project rules:** `CLAUDE.md`, `REVIEW.md`, `.claude/rules/sdk-rust.md`. No marked model region is touched.
+
+**Run:** `docs check` (119 pages, no problems); `cargo test` for `ankka` with each hosting and for `shopping-cart` (all pass); `HostingDocumentationSuite`, `InitSuite` and `LifecycleRulesSuite` (74 pass); the socket probe and the registry probe above, outside the tree. **Not run:** conformance, the slow kit, the k3s suites, the templates' own suites and a whole two-architecture release build, for time and disk space.
