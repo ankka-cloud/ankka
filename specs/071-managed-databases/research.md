@@ -382,6 +382,12 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   in Postgres's 63. Any name with a hyphen carries the digest too: `a-b` in `c` and `a` in `b-c`
   read the same once `-` is `_`, and on a shared host that would be one service given another's data.
 
+- **Verify first 3: holds.** `ALTER ROLE … SET role` makes the session act as the owner from its first
+  statement: a table a login makes through `psql` is the owner's, and the next generation's login
+  reads it. `NOLOGIN` is felt at the next connect and not before. `ScriptedDatabasesClusterSuite`.
+- **Verify first 4: holds.** A status whose `authority` output is over 6 kB is written and read back
+  whole through fabric8 and k3s 1.35. The same suite.
+
 ## Declined remediations
 
 *(none)*
