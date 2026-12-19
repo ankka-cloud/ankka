@@ -230,7 +230,9 @@ object Rendering:
       modelsHold: Option[String] = None,
       // The service's named buckets as the caller decided them (feature 055), each from its own
       // observation of the store. Empty renders exactly what was rendered before.
-      namedBuckets: Vector[ObjectStorage.NamedBucket] = Vector.empty
+      namedBuckets: Vector[ObjectStorage.NamedBucket] = Vector.empty,
+      // What the gateway has and says of the service's protection (feature 070), read by the caller.
+      edgeView: EdgeView = EdgeView.none
   ): Either[Vector[String], Vector[Action]] =
     val spec      = Option(resource.getSpec).getOrElse(AnkkaServiceSpec())
     val namespace = Names.namespace(settings.namespacePrefix, spec.projectId)
@@ -242,6 +244,7 @@ object Rendering:
       spec.copy(env = spec.env ++ StrimziRendering.environment(spec, b))
     }
     val commonName = broker.map(_ => BrokerNames.user(spec.projectId, spec.serviceName))
+    val edgePlan   = EdgeRendering.plan(resource, spec, namespace, settings, edgeView)
 
     val problems =
       Names.namespaceProblems(settings.namespacePrefix, spec.projectId) ++
@@ -345,11 +348,15 @@ object Rendering:
           grpcPeersAction(resource, spec, namespace)) ++
           // Feature 045: the certificates and the set before the route that names the set, and
           // what is no longer named after it, so a route never names a set that is gone.
-          HostnameRendering.ensure(resource, spec, namespace, settings) ++
-          (Vector(
-            routeAction(resource, spec, namespace, settings),
-            backendTlsAction(resource, spec, namespace, settings.baseDomain)
-          ) ++ HostnameRendering.prune(resource, spec, namespace, settings))
+          // Feature 070: and the policies of a service's protection around them both, in the one
+          // order that never leaves a closed path open.
+          EdgeRendering.arranged(
+            edgePlan,
+            HostnameRendering.ensure(resource, spec, namespace, settings),
+            routeAction(resource, spec, namespace, settings, edgePlan),
+            backendTlsAction(resource, spec, namespace, settings.baseDomain) +:
+              HostnameRendering.prune(resource, spec, namespace, settings)
+          )
       )
 
   /**
@@ -1238,18 +1245,23 @@ object Rendering:
       resource: AnkkaService,
       spec: AnkkaServiceSpec,
       namespace: String,
-      settings: Settings
+      settings: Settings,
+      edge: EdgeRendering.Plan
   ): Action =
     (spec.exposed, spec.port.orElse(spec.grpcPort), settings.baseDomain) match
       case (true, Some(_), Some(base)) =>
         Action.EnsureHttpRoute(
-          httpRoute(
-            resource,
-            spec,
-            namespace,
-            base,
-            HostnameRendering.rendered(spec, settings),
-            HostnameRendering.parent(spec, settings)
+          EdgeRendering.shaped(
+            httpRoute(
+              resource,
+              spec,
+              namespace,
+              base,
+              HostnameRendering.rendered(spec, settings),
+              HostnameRendering.parent(spec, settings)
+            ),
+            spec.serviceName,
+            edge
           )
         )
       case _ =>

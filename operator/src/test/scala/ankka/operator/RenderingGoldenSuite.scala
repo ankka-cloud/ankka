@@ -1,6 +1,14 @@
 package ankka.operator
 
-import ankka.crd.{AnkkaSerialization, AnkkaService, AnkkaServiceSpec, EnvEntry}
+import ankka.crd.{
+  AnkkaSerialization,
+  AnkkaService,
+  AnkkaServiceSpec,
+  EdgeResource,
+  EdgeRuleResource,
+  EnvEntry,
+  LimitResource
+}
 import io.fabric8.kubernetes.api.model.{HasMetadata, ObjectMetaBuilder}
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -81,6 +89,29 @@ class RenderingGoldenSuite extends munit.FunSuite:
       ),
       Settings.default.copy(models = Some(InstallationModelsSuite.Server)),
       provisioning
+    ),
+    (
+      // Feature 070: a limit for the service, one for a path and method, and a closed path, on an
+      // installation that denies a range, as first exposed: every policy before every route, and
+      // each route with no backend until the gateway has accepted the authorization.
+      "edge",
+      base.copy(
+        exposed = true,
+        edge = Some(
+          EdgeResource(
+            Some(LimitResource(300, "minute")),
+            List(
+              EdgeRuleResource("/login", List("POST"), Some(LimitResource(10, "minute"))),
+              EdgeRuleResource("/admin", allowFrom = List("203.0.113.0/24", "2001:db8::/32"))
+            )
+          )
+        )
+      ),
+      Settings.default.copy(
+        baseDomain = Some("example.test"),
+        edge = EdgeAddresses.none.copy(denied = Vector("198.51.100.0/24"))
+      ),
+      ProvisioningPlan.Ready(recovered = false)
     ),
     (
       // Feature 042: a service that declares personal fields, on an installation with erasure on.
@@ -315,6 +346,7 @@ class RenderingGoldenSuite extends munit.FunSuite:
     case Action.EnsureService(s)          => Some(s)
     case Action.EnsureGrpcPeers(s, _)     => Some(s)
     case Action.EnsureHttpRoute(r)        => Some(r)
+    case Action.EnsureEdgePolicy(p)       => Some(p)
     case Action.EnsureServiceAccount(sa)  => Some(sa)
     case Action.EnsureRole(r)             => Some(r)
     case Action.EnsureRoleBinding(b)      => Some(b)

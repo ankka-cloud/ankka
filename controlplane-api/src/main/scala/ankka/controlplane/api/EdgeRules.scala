@@ -95,7 +95,7 @@ object EdgeRules:
       edge.rateLimit.toVector.flatMap(limitProblems("edge.rateLimit", _)) ++
       tooMany ++
       edge.rules.zipWithIndex.flatMap((rule, i) => ruleProblems(s"edge.rules[$i]", rule)) ++
-      repeated(edge.rules)
+      repeated(edge.rules) ++ closedTwice(edge.rules)
 
   /** A path without the `/` a person may end it with: `/login/` and `/login` are one path. */
   def normalised(path: String): String =
@@ -180,6 +180,24 @@ object EdgeRules:
         case -1 => Vector.empty
         case at => Vector(at)
     yield s"edge.rules[$j]: '${rule.path}' already has a path rule (edge.rules[$i])"
+
+  /**
+   * Two rules that each close one path: a path is closed whatever the method, so their ranges would
+   * be two answers to one question. Rules that share a method are refused above already.
+   */
+  private def closedTwice(rules: Vector[EdgeRule]): Vector[String] =
+    rules.zipWithIndex
+      .filter(_._1.allowFrom.isDefined)
+      .groupBy((r, _) => normalised(r.path))
+      .values
+      .filter(same => same.size > 1 && repeated(same.map(_._1)).isEmpty)
+      .flatMap(same => same.tail.map((r, j) => (r, j, same.head._2)))
+      .toVector
+      .sortBy(_._2)
+      .map((r, j, i) =>
+        s"edge.rules[$j].allowFrom: '${r.path}' is already closed by edge.rules[$i]; one rule names " +
+          "every range a path admits"
+      )
 
   /**
    * Each limit over the installation's ceiling, compared as a rate, so an hour's or a second's is

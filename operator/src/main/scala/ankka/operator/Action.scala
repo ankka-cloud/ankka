@@ -95,6 +95,29 @@ enum Action:
   case EnsureAdmissions(namespace: String, name: String, rules: Vector[AdmissionRule])
 
   /**
+   * A gateway policy of one service's protection (feature 070): its authorization or one limit.
+   * Server-side apply, owned by the resource.
+   */
+  case EnsureEdgePolicy(policy: io.fabric8.kubernetes.api.model.GenericKubernetesResource)
+
+  /**
+   * Removes the routes of path rules a service no longer states, and the gateway's policies it no
+   * longer needs: each only when this resource owns it. Asked for only when one was seen.
+   */
+  case PruneEdgeRoutes(
+      namespace: String,
+      serviceName: String,
+      ownerUid: String,
+      keep: Set[String]
+  )
+  case PruneEdgePolicies(
+      namespace: String,
+      serviceName: String,
+      ownerUid: String,
+      keep: Set[PolicyRef]
+  )
+
+  /**
    * A service's own identity and its one permission — reading the pods of its own project, so its
    * nodes can find each other. All owned by the resource; none needs a delete verb.
    */
@@ -377,7 +400,13 @@ enum Action:
       s"ensure service ${svc.getMetadata.getNamespace}/${svc.getMetadata.getName} if unowned or owned"
     case EnsureHttpRoute(r) =>
       s"ensure httproute ${r.getMetadata.getNamespace}/${r.getMetadata.getName}"
-    case RemoveHttpRoute(ns, name, _)      => s"remove httproute $ns/$name if owned"
+    case RemoveHttpRoute(ns, name, _) => s"remove httproute $ns/$name if owned"
+    case EnsureEdgePolicy(p)          =>
+      s"ensure ${p.getKind.toLowerCase} ${p.getMetadata.getNamespace}/${p.getMetadata.getName}"
+    case PruneEdgeRoutes(ns, name, _, keep) =>
+      s"remove path rules' routes of $ns/$name but ${keep.size}"
+    case PruneEdgePolicies(ns, name, _, keep) =>
+      s"remove gateway policies of $ns/$name but ${keep.size}"
     case EnsureAdmissions(ns, name, rules) =>
       s"ensure ${rules.size} rules on securitypolicy $ns/$name"
     case EnsureServiceAccount(sa) =>
