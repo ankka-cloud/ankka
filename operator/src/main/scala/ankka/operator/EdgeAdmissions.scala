@@ -1,6 +1,6 @@
 package ankka.operator
 
-import ankka.core.PlatformVariables
+import ankka.core.{AddressRanges, PlatformVariables}
 
 import scala.jdk.CollectionConverters.*
 
@@ -27,7 +27,7 @@ object EdgeAddresses:
   def read(raw: (String, String) => Option[String]): EdgeAddresses =
     def ranges(property: String, variable: String): Vector[String] =
       raw(property, variable).fold(Vector.empty)(text =>
-        Ranges.list(text) match
+        AddressRanges.list(text) match
           case Right(found) => found
           case Left(bad)    =>
             throw new IllegalArgumentException(

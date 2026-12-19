@@ -1,7 +1,7 @@
-package ankka.operator
+package ankka.core
 
-/** What the operator takes for an address range before it puts one into the gateway's policies. */
-final class RangesSuite extends munit.FunSuite:
+/** What the platform takes for an address range, in a descriptor and in its own settings. */
+final class AddressRangesSuite extends munit.FunSuite:
 
   test("a range of either family is taken as written, and an address alone is its own range") {
     for (written, range) <- Vector(
@@ -16,7 +16,7 @@ final class RangesSuite extends munit.FunSuite:
         "1:2:3:4:5:6:7:8"   -> "1:2:3:4:5:6:7:8/128",
         "2001:DB8:0:1::/64" -> "2001:DB8:0:1::/64"
       )
-    do assertEquals(Ranges.parse(written), Some(range), written)
+    do assertEquals(AddressRanges.parse(written), Some(range), written)
   }
 
   test("what is not a range is refused, and a name is never looked up") {
@@ -40,17 +40,17 @@ final class RangesSuite extends munit.FunSuite:
         "12345::",
         "fe80::1%eth0"
       )
-    do assertEquals(Ranges.parse(written), None, written)
+    do assertEquals(AddressRanges.parse(written), None, written)
   }
 
   test("a list is every range in it, or every item that is not one") {
-    assertEquals(Ranges.list(""), Right(Vector.empty))
+    assertEquals(AddressRanges.list(""), Right(Vector.empty))
     assertEquals(
-      Ranges.list("203.0.113.0/24, 2001:db8::/32,,203.0.113.0/24"),
+      AddressRanges.list("203.0.113.0/24, 2001:db8::/32,,203.0.113.0/24"),
       Right(Vector("203.0.113.0/24", "2001:db8::/32"))
     )
     assertEquals(
-      Ranges.list("203.0.113.0/24,office,10.0.0.0/99"),
+      AddressRanges.list("203.0.113.0/24,office,10.0.0.0/99"),
       Left(Vector("office", "10.0.0.0/99"))
     )
   }

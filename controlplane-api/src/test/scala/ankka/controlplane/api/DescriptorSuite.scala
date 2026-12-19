@@ -812,7 +812,10 @@ class DescriptorSuite extends munit.FunSuite:
       "0.13.0",
       broker = Some(InstallationBroker(Some(3), 3, 2)),
       retention = Some(InstallationRetention(None, unbounded = true)),
-      erasure = Some(InstallationErasure(enabled = true, keyringInstances = 2))
+      erasure = Some(InstallationErasure(enabled = true, keyringInstances = 2)),
+      requestLimits = Some(
+        InstallationRequestLimits(RequestLimit(1200, "minute"), RequestLimit(12000, "minute"))
+      )
     )
     assertEquals(readFromString[Installation](writeToString(full)), full)
     assertEquals(
@@ -821,6 +824,7 @@ class DescriptorSuite extends munit.FunSuite:
     )
     val older = readFromString[Installation](writeToString(InstallationBefore("0.12.0")))
     assertEquals((older.broker, older.retention, older.erasure), (None, None, None))
+    assertEquals(older.requestLimits, None)
     val notStated = writeToString(
       Installation("0.13.0", broker = Some(InstallationBroker(None, 1, 1)))
     )
