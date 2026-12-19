@@ -70,8 +70,15 @@ One project can build both, as the example in the ankka repository does: it decl
 `module` of its own that turn on the crate's, and keeps what only a process can do behind
 `#[cfg(feature = "process")]`.
 
+A process listens on loopback, where the sidecar beside it finds it. On Linux a sidecar in a container, which
+`docker compose` and `ankka local run` start, cannot reach the machine's loopback: there, run the process with
+`ankka::process::run_on("0.0.0.0", build)`. It takes loopback or `0.0.0.0` and refuses any other address, since
+whoever reaches the process may call its handlers. On the platform use `run`.
+
 In a process, a panic in a handler fails that request, with the panic's words, and nothing else, so leave the
-release profile's `panic` as it is. In a module a panic is a trap: the call fails, the instance is thrown away,
+release profile's `panic` as it is. The words reach whoever called: a route's caller in a 500, an MCP tool's
+caller, and the model when an agent's tool panics. Answer an error with a message of your own where a panic's
+would say too much; `unwrap()` on an error prints the error. In a module a panic is a trap: the call fails, the instance is thrown away,
 and the runtime still holds its state.
 
 ## Which handlers are async

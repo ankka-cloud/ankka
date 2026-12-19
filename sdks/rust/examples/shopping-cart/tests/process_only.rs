@@ -77,6 +77,7 @@ fn streams_waits_and_fans_out_through_the_sidecar() {
 fn an_approval_is_decided_through_the_sidecar() {
     // The sidecar's model, scripted: turns consumed in order, across every session.
     let script = json!([
+        {"text": "Hello, how can I help?"},
         {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
         {"text": "Refunded 12 on o-7."},
         {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
@@ -87,6 +88,8 @@ fn an_approval_is_decided_through_the_sidecar() {
     let kit = AnkkaTestKit::start_with(Process::of(process_samples::build), env).unwrap();
     // docs:end scripted-sidecar
     let http = kit.http();
+    let written = http.post("/samples/written/s-0").text("hello").send();
+    assert_eq!(written.unwrap().text(), "Hello, how can I help?");
     let decided = http.post("/samples/ask-and-decide").send().unwrap();
     assert_eq!(
         decided.text(),

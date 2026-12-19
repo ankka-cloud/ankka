@@ -593,8 +593,8 @@ async consultSpecialistsStep() {
 
 <!-- include: sdks/rust/examples/shopping-cart/src/planner.rs#consult -->
 ```rust
-/// Consults every chosen specialist, one after another. A module's calls wait for their
-/// answer, so the step takes the sum of the model calls; each is journalled with the step.
+/// Consults every chosen specialist, one after another, so the step takes the sum of the
+/// model calls; each is journalled with the step. In a process, `join_all` asks them together.
 async fn consult_specialists(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
     let session = PlannerWorkflow::session(ctx);
     let client = ctx.client();

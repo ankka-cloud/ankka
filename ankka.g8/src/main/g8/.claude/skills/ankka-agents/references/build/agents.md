@@ -2364,8 +2364,7 @@ ask: post("/ask/{session}", s.string, s.string, (ep: ConformanceEndpoint, req, q
 pub struct WeatherApi;
 
 impl WeatherApi {
-    /// Calls the agent for the session in the path; the reply is whole, since a module cannot
-    /// stream one.
+    /// Calls the agent for the session in the path, and answers with its whole reply.
     async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
         Ok(request
@@ -2614,6 +2613,9 @@ ankka.Post("/approver/{session}/decide/{id}", func(ctx context.Context, req *ank
 	return outcomeOf(ankka.DecideApproval[string](ctx, "approver", req.Param("session"), "ask", req.Param("id"), d))
 }),
 ```
+
+These samples take the name in a decision from the request's body, which is whatever the caller wrote. A route that
+people use takes it from the verified caller, the request's principal, so the record names who decided.
 
 `invoke` and `stream` raise (or reject with) `ApprovalAwaited` when the turn waits (in Go, `ankka.Invoke`
 returns an `*ankka.ApprovalAwaitedError` carrying the requests, and `ankka.DecideApproval` goes on; in Rust the

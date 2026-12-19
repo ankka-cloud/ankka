@@ -103,7 +103,7 @@ impl CartApi {
             .await?)
     }
 
-    /// The assistant answers whole: a module cannot stream a reply.
+    /// The assistant answers whole, which a process and a module both do.
     async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
         Ok(request

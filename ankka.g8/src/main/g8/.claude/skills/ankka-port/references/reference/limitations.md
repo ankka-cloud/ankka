@@ -166,6 +166,9 @@ feature also says what that feature does not do.
   through signed URLs.
 - **A signed URL spans at most seven days.**
 - **A gRPC endpoint has no storage client.**
+- **A Rust process reaches its object store over TLS by a public certificate authority only.** It trusts the
+  authorities built into the crate, never the image's or a file named by a variable, so a supplied bucket whose
+  certificate is from an authority of your own is refused. Over plain HTTP, as inside the cluster, none is asked for.
 - **A supplied bucket is checked on its first call**, not when the service starts: a wrong endpoint or key
   is a refused call, not a refused start.
 - **An installation model is reached only inside an installation.** A service run on a developer's own
@@ -196,7 +199,9 @@ feature also says what that feature does not do.
   command runs images and builds none.
 - **From its source on Linux, a sidecar cannot reach a process on loopback.** A process run with `ankka local run` listens on `127.0.0.1` by default, and its sidecar, a
   container, reaches the host through the bridge's gateway, which on Linux is not the host's loopback.
-  There such a process listens on every interface; on macOS and Windows the default answers.
+  There such a process listens on every interface, which its code says (`ankka.Host("0.0.0.0")` in Go,
+  `process::run_on("0.0.0.0", build)` in Rust, the server's host in Python and TypeScript); on macOS and Windows
+  the default answers.
 
 ## Hosting
 
@@ -681,7 +686,7 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   handlers have `erasures`.
 - **Java and Kotlin services start no session or autonomous agent's instance with a data subject.**
   They mark personal fields, register an erasure handler and ask for an erasure from code as a Scala
-  service does. The Java, Kotlin and Rust SDKs have no function for the subject prefix; `Bucket.erase`
+  service does. The Java and Kotlin SDKs have no function for the subject prefix; `Bucket.erase`
   builds it.
 - **A consumer in another project reads an erasure there up to 30 seconds late.** It hears no notice of
   the producing project and holds that project's keys for `ankka.keyring.cache.foreign-ttl`, so an
@@ -729,7 +734,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   and reads no store, and the Go unit kits have no secret store. The Rust unit kit
   answers a route's calls to its entities alone, so a workflow or an agent behind a route tests as
   unavailable, and it does not drive a route that streams or a socket: its integration kit does, for a
-  process and for a module. No Rust kit captures what a running service publishes, or
+  process and for a module. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
+  server on loopback. No Rust kit captures what a running service publishes, or
   erases a data subject's key while a service runs.
 - **The Java SDK cannot script a judgment.** Its test kits script a model (`TestModelProvider`) but not a
   judgment provider, and a `JudgmentProvider` is only one `JudgmentProviders` builds, so a Java test of a

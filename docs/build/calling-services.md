@@ -36,8 +36,8 @@ entity's.
 A workflow's command handlers share their context with its steps, so a workflow's client answers only
 inside a step; a call from a command handler is refused with a message saying so.
 
-A service written in Rust is a WebAssembly module the runtime loads, and the rule is the same with one
-difference in how it is kept. A handler's context answers `None` for the client in an entity, a view and
+A service hosted as a WebAssembly module keeps the same rule with one difference. In Rust, hosted either
+way, a handler's context answers `None` for the client in an entity, a view and
 a workflow's command. A module that makes the call from one of those anyway is stopped by the runtime:
 the call does not return, the handler's caller is answered with a fault naming the handler, and an
 entity keeps the state it had. See the [Rust SDK](../reference/rust-sdk.md#calling-other-services).

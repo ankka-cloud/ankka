@@ -10,6 +10,9 @@ rows and keeps a watched query open, which [Views](views.md#streaming-a-query) d
 workflow refuses a streaming call rather than ignoring it, because a caller waiting for tokens that never
 come would wait forever.
 
+A service hosted as a [WebAssembly module](../concepts/hosting.md) answers every call whole: its agent's reply
+is given when it is complete, and it declares no streaming route. The Rust samples here are a process's.
+
 ## Declaring a streaming handler
 
 A streaming handler is registered as a stream rather than a command, and answers many times instead of
@@ -65,6 +68,18 @@ def chat(self, question: str) -> AgentEffect[str]:
 static readonly handlers = {
   ask: command("ask", s.string, s.string, (a: CartAssistant, question) => a.describe(question)),
   chat: stream("chat", s.string, (a: CartAssistant, question) => a.describe(question)),
+}
+```
+
+**Rust**
+
+```rust
+/// One plan, registered twice: `ask` answers once, and `chat` streams the reply token by token,
+/// tools and all.
+fn handlers() -> AgentHandlers<ApprovalAgent> {
+    AgentHandlers::new()
+        .command("ask", ApprovalAgent::ask)
+        .streaming("chat", ApprovalAgent::ask)
 }
 ```
 
@@ -129,6 +144,18 @@ static readonly handlers = {
 }
 ```
 
+**Rust**
+
+```rust
+/// One plan, registered twice: `ask` answers once, and `chat` streams the reply token by token,
+/// tools and all.
+fn handlers() -> AgentHandlers<ApprovalAgent> {
+    AgentHandlers::new()
+        .command("ask", ApprovalAgent::ask)
+        .streaming("chat", ApprovalAgent::ask)
+}
+```
+
 **Go**
 
 ```go
@@ -145,7 +172,8 @@ a `stream` is called with `.stream(...)` and answers many times. Keeping them ap
 await one value from a handler that produces many, or the reverse; the compiler refuses it.
 
 In Python the decorator is `@stream` and the handler returns an ordinary `AgentEffect`; in TypeScript the
-handler is declared with `stream` in the component's `handlers`. The assistant in
+handler is declared with `stream` in the component's `handlers`; in Rust it is registered with `streaming`
+rather than `command`. The assistant in
 [Agents](agents.md) declares one in each.
 
 ## Consuming a stream
@@ -191,6 +219,23 @@ for await (const token of client.of(CartAssistant, "s-1").call(CartAssistant.han
 }
 ```
 
+**Rust**
+
+```rust
+/// Reads a whole streamed reply: tokens come from wherever the session is hosted as the model writes
+/// them, and a refusal ends the stream with its error.
+async fn written(client: &Client, session: &str, question: String) -> Result<String, CommandError> {
+    let mut reply = client.invoke_stream(ApprovalAgent, session, "chat", question);
+    let mut answer = String::new();
+    while let Some(token) = reply.next().await {
+        if let Token::Text(text) = token? {
+            answer.push_str(&text);
+        }
+    }
+    Ok(answer)
+}
+```
+
 **Go**
 
 ```go
@@ -209,8 +254,8 @@ func askOnce(ctx context.Context, session, question string) (string, error) {
 ```
 
 The Scala client answers with a Pekko Streams `Source[String, NotUsed]` of text chunks, and nothing is
-sent until the source is run. Python and TypeScript answer with an async iterator, which starts the
-stream when it is first pulled.
+sent until the source is run. Python and TypeScript answer with an async iterator, and Rust with a stream
+read by `next().await`, which starts when it is first pulled.
 
 Tokens are pushed straight from wherever the session is hosted in the cluster to wherever the stream is
 being read, with nothing buffering the whole reply. A consumer that falls more than 1024 chunks behind
@@ -313,6 +358,28 @@ chat: sse("/chat/{session}", (ep: ShoppingCartEndpoint, req) =>
 ),
 ```
 
+**Rust**
+
+```rust
+// An agent's reply, sent on as the model writes it.
+.stream(
+    "/stream-ask/{session}",
+    async |request: &Request, out: &mut TextSink| {
+        let question = request.query("q").unwrap_or_default().to_string();
+        let session = request.path("session");
+        let client = request.client();
+        let mut reply =
+            client.invoke_stream(ConformanceAssistant, session, "stream", question);
+        while let Some(token) = reply.next().await {
+            if let Token::Text(text) = token? {
+                out.send(text).await;
+            }
+        }
+        Ok(())
+    },
+)
+```
+
 **Go**
 
 ```go
@@ -324,7 +391,7 @@ ankka.SSE("/{session}", func(ctx context.Context, req *ankka.Request) iter.Seq2[
 
 The Scala handler returns the `Source`, and `sseBody` is the `POST` form, taking a path parameter and a
 decoded body. A Python `@sse` route is an async generator, and a TypeScript one returns an async
-iterable.
+iterable. A Rust route is given a sink, and what it sends is an event each.
 
 Read query parameters and headers while building the stream, not inside it. In Scala the handler only
 builds the `Source`; the HTTP server pulls its elements later, on another thread, where the request is no

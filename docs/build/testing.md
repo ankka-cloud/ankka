@@ -835,8 +835,8 @@ when the script runs out. A kit given no client hands its handler `noClient()`, 
 
 ### What a Rust kit gives you
 
-`ankka::testkit` holds a kit for each kind. They run natively, with `cargo test`, through the same
-dispatch the module's exports use:
+`ankka::testkit` holds a kit for each kind. They run natively, with `cargo test`, through the
+same dispatch a running process or module uses:
 
 | Kit | Drives |
 |---|---|
@@ -2140,7 +2140,7 @@ model := testkit.NewScriptedModel().
 result or a piece of context reached it. `reset()` clears the script between tests. Hand the provider to
 the runtime as its default model:
 
-<!-- languages: scala, java, kotlin, python, go; a TypeScript service has no `AgentRuntime` to hand a model to: its unit kit takes a `ScriptedModel` per agent, and through the sidecar the model is scripted with `ANKKA_MODEL_SCRIPT`; a module scripts its model in-process -->
+<!-- languages: scala, java, kotlin, python, rust, go; a TypeScript service has no `AgentRuntime` to hand a model to: its unit kit takes a `ScriptedModel` per agent, and through the sidecar the model is scripted with `ANKKA_MODEL_SCRIPT` -->
 /// tab | Scala
 
 <!-- include: samples/multi-agent-planner/src/test/scala/planner/PlannerSuite.scala#start -->
@@ -2207,6 +2207,27 @@ async def test_the_selector_decides_which_specialists_run_and_only_those_run() -
         # The activity specialist was never consulted, so it contributed nothing.
         assert plan.contribution_from(ACTIVITY) is None
         assert plan.summary == "A mild, affordable trip."
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/tests/process_only.rs#scripted-sidecar -->
+```rust
+#[test]
+fn an_approval_is_decided_through_the_sidecar() {
+    // The sidecar's model, scripted: turns consumed in order, across every session.
+    let script = json!([
+        {"text": "Hello, how can I help?"},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"text": "Refunded 12 on o-7."},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"tool": "restart_service", "arguments": {"service": "checkout"}},
+        {"tool": "complete_task", "arguments": {"result": "checkout restarted"}},
+    ]);
+    let env = vec![("ANKKA_MODEL_SCRIPT".to_string(), script.to_string())];
+    let kit = AnkkaTestKit::start_with(Process::of(process_samples::build), env).unwrap();
 ```
 
 ///
@@ -2420,7 +2441,7 @@ through `env`. The script is a JSON array of turns — `{"text": ...}`, `{"tool"
 `{"tools": [...]}` for several at once, `{"refusal": ...}` — consumed in order, plus standing rules of the
 form `{"when": "<substring of the user's message>", "text": ...}` used once the turns run out:
 
-<!-- languages: scala, kotlin, python, typescript, go; a Java service runs in the JVM and is handed its scripted model in code, with no sidecar to script; a module's unit kit scripts the model in-process -->
+<!-- languages: scala, kotlin, python, typescript, rust, go; a Java service runs in the JVM and is handed its scripted model in code, with no sidecar to script -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CartAssistantSuite.scala#scripted-model -->
@@ -2520,6 +2541,27 @@ test("the loop runs in the sidecar, the tool and the rule here, and the typed re
     await kit.stop()
   }
 })
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/tests/process_only.rs#scripted-sidecar -->
+```rust
+#[test]
+fn an_approval_is_decided_through_the_sidecar() {
+    // The sidecar's model, scripted: turns consumed in order, across every session.
+    let script = json!([
+        {"text": "Hello, how can I help?"},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"text": "Refunded 12 on o-7."},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"tool": "restart_service", "arguments": {"service": "checkout"}},
+        {"tool": "complete_task", "arguments": {"result": "checkout restarted"}},
+    ]);
+    let env = vec![("ANKKA_MODEL_SCRIPT".to_string(), script.to_string())];
+    let kit = AnkkaTestKit::start_with(Process::of(process_samples::build), env).unwrap();
 ```
 
 ///

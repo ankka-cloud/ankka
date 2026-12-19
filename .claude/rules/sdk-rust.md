@@ -53,11 +53,18 @@ language has and `Scaffold.template` picks the directory. Both are held to `carg
   interpreter: every case passed, slower. Each export's work is a function of its own
   (`#[inline(never)]`), and `WasmHostSuite`'s "the Rust modules compile whole" refuses the fallback.
 - **A panic must unwind in a process** (2026-12-19). It is caught per handler and answered with its words.
-  `panic = "abort"` in a release profile turns one bad request into a container restart, so only the
-  module template's profile sets it. The message is taken in the panic hook, because the payload of a
-  formatted panic is not always a string.
+  `panic = "abort"` in a release profile turns one bad request into a container restart, so no profile
+  sets it, a module's included: `wasm32-unknown-unknown` aborts by itself. The words come from the
+  caught payload, a `String` or a `&str` (`words` in `process/workers.rs`); a module's come from the
+  panic hook `service!` installs.
 - **A tokio runtime may not be dropped inside another** (2026-12-19). `Serving` dropped from an async test
   panicked in the drop; its shutdown runs on a scoped thread.
+- **A socket's frames are kept in `Waiting`, not a channel** (`live/routes.rs`): taken as they come, up to
+  1,024 of them or 4 MiB. Do not put a bounded channel back in its place.
+- **`Keyring::prepare` fetches at most 128 keys ahead** and stops at the first it cannot have; the codec
+  fetches any other a field needs.
+- **Two architectures built at once share a cache mount** (2026-12-19). `target/` in one
+  `--mount=type=cache` for both lets each copy out the other's executable: its id names `TARGETARCH`.
 - **A socket's `send` does not fail after the client has closed** (2026-12-19). Frames already received
   are still the handler's to answer, so `send` is infallible and a handler that outlives its socket
   by ten seconds is dropped.
@@ -192,7 +199,7 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | secrets/languages.feature | keeping a service secret again replaces its value in every language | conformance secret.overwrite |
 | secrets/read-record.feature | a read through a process or a module is recorded without a component | conformance secret.put-then-get (asserts the record's hosting and no component for a process target) |
 | secrets/secret-key.feature | the process of a deployed service is not given the secret key | SidecarClusterSuite (k3s, `cluster` workflow) "... not given the secret key (Rust)" |
-| secrets/secret-manager.feature | a service in every language passes every behaviour of the secret store on the Secret Manager backend | conformance secret.* with `ANKKA_CONFORMANCE_SECRETS=secret-manager go run ./cmd/conformance` (wired in `cmd/conformance/main.go`; no run on that backend is recorded) |
+| secrets/secret-manager.feature | a service in every language passes every behaviour of the secret store on the Secret Manager backend | conformance secret.* with `ANKKA_CONFORMANCE_SECRETS=secret-manager ./conformance.sh process` (2026-12-19: 188 passed, 6 skipped) |
 | service-calls/calling.feature | a service in every language is admitted by name by a route that admits only it | SidecarClusterSuite (k3s, `cluster` workflow) "... admitted by name (Rust)"; conformance service.request-reaches-target |
 | service-calls/calling.feature | a refusal by the service called reaches the calling handler as that refusal | conformance service.refusal-is-the-answer |
 | service-calls/calling.feature | a call to a service that cannot be found fails, naming the service, and is not sent | conformance service.unresolvable; `services.rs` `each_way_a_call_gets_no_answer_is_the_error_of_its_name` |

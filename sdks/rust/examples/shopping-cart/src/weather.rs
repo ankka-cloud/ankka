@@ -214,8 +214,7 @@ impl Agent for WalletAgent {
 pub struct WeatherApi;
 
 impl WeatherApi {
-    /// Calls the agent for the session in the path; the reply is whole, since a module cannot
-    /// stream one.
+    /// Calls the agent for the session in the path, and answers with its whole reply.
     async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
         Ok(request

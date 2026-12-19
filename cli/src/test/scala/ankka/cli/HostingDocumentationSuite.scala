@@ -99,6 +99,24 @@ class HostingDocumentationSuite extends munit.FunSuite:
     do assertEquals(limitProblems(old).size, 1, s"the old wording passed: $old")
   }
 
+  test("no page of the documentation names Rust where a module is what is meant") {
+    val stream = Files.walk(root.resolve("docs"))
+    val pages  =
+      try stream.iterator.asScala.filter(_.toString.endsWith(".md")).toVector.sorted
+      finally stream.close()
+    assert(pages.size > 100, s"only ${pages.size} pages were read")
+    for page <- pages do
+      assertEquals(pageProblems(Files.readString(page)), Vector.empty, page.toString)
+
+    for old <- Vector(
+        "A service written in Rust is a WebAssembly module the runtime loads, and the rule is the same.",
+        "Rust services are WebAssembly modules.",
+        "A Rust service cannot hold a socket.",
+        "| Rust | `cargo module`, then its runtime loads the module | `services/<service>` |"
+      )
+    do assertEquals(pageProblems(old).size, 1, s"the old wording passed: $old")
+  }
+
   test("a coding agent asked for a Rust service writes a process unless a module is asked for") {
     val rust = flat("tools/docs/skill/ankka-rust/SKILL.md")
     assertEquals(rustSkillProblems(rust), Vector.empty)
@@ -182,6 +200,20 @@ object HostingDocumentationSuite:
   val RustForModule: scala.util.matching.Regex =
     ("(?i)(\\brust module\\b|\\brust (service|agent|route|endpoint)s? (cannot|can not|never|has no|answers? (every )?\\w+ whole))" +
       "|(\\bin rust[^.]*\\bcannot stream\\b)").r
+
+  /** Rust said to be a module, where it is hosted as either. */
+  private val RustIsAModule =
+    ("(?i)\\b(written in rust|rust services?) (is|are) (a |an )?(webassembly |wasm )?modules?\\b" +
+      "|\\| rust \\| `cargo module`").r
+
+  /** The sentences of a page, its code left out, that name Rust where a module is meant. */
+  def pageProblems(page: String): Vector[String] =
+    page
+      .replaceAll("(?s)```.*?```", "")
+      .replaceAll("\\s+", " ")
+      .split("(?<=[.:;]) ")
+      .toVector
+      .filter(s => RustForModule.findFirstIn(s).orElse(RustIsAModule.findFirstIn(s)).isDefined)
 
   /** The languages hosted as a process, named as the subject of a limit. */
   private val LanguagesForProcess =

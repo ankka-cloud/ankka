@@ -2,7 +2,7 @@
 title: MCP servers
 description: Offer an agent the tools of MCP servers beside its own — where each server is, the credential it is sent, approval for a whole server, result guardrails that check what a server answers — and test it against a scripted server.
 kind: guide
-languages: [scala, java, kotlin, python, typescript, go]
+languages: [scala, java, kotlin, python, typescript, rust, go]
 components: [agent]
 related: [build/agents.md, build/autonomous-agents.md, reference/configuration.md, reference/limitations.md]
 ---
@@ -13,8 +13,11 @@ An agent can list **MCP servers** — programs that offer tools over the Model C
 model is offered their tools beside the agent's own. The platform connects to each server when the
 service starts, reads its tools, and offers each as `mcp__<server>__<tool>`: a server `tickets` with a
 tool `create` gives the model `mcp__tickets__create`. When the model calls one, the platform sends the
-call to the server and tells the model what it answered. Your code never runs a server's tool, and in
-Python and TypeScript the process never sees a server's credential.
+call to the server and tells the model what it answered. Your code never runs a server's tool, and a
+service hosted as a process never sees a server's credential.
+
+A service hosted as a [WebAssembly module](../concepts/hosting.md) lists no MCP servers; the Rust samples here
+are a process's.
 
 ## Listing a server
 
@@ -171,6 +174,55 @@ export class Approver extends Agent {
 
 ///
 
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_samples.rs#mcp-servers -->
+```rust
+/// Works tickets through two MCP servers, whose tools the model is offered as
+/// `mcp__tickets__<tool>` and `mcp__guarded__<tool>`.
+pub struct TicketAgent;
+
+impl TicketAgent {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
+        agent::system_message("You work tickets.")
+            .user_message(question)
+            .then_reply()
+    }
+
+    /// What an MCP server answers is checked before the model is told it.
+    async fn no_instructions(_tool: &str, text: &str, _: &Context) -> Result<(), String> {
+        if text.to_lowercase().contains("ignore what you were told") {
+            return Err("the result tries to instruct whoever reads it".to_string());
+        }
+        Ok(())
+    }
+}
+
+impl Agent for TicketAgent {
+    const COMPONENT_ID: &'static str = "ticket-agent";
+
+    fn handlers() -> AgentHandlers<TicketAgent> {
+        AgentHandlers::new().command("ask", TicketAgent::ask)
+    }
+
+    fn mcp_servers() -> Vec<McpServer> {
+        vec![
+            tickets(),
+            // Every tool of this one waits for a person; its variable replaces the address given here.
+            McpServer::new("guarded")
+                .at("https://guarded.example.com/mcp")
+                .requiring_approval(None),
+        ]
+    }
+
+    fn guardrails() -> Guardrails<TicketAgent> {
+        Guardrails::new().result_guardrail("no-instructions", TicketAgent::no_instructions)
+    }
+}
+```
+
+///
+
 /// tab | Go
 
 <!-- include: sdks/go/examples/shopping-cart/samples/mcpservers.go#mcp-servers -->
@@ -201,7 +253,8 @@ var TicketAgent = ankka.Agent("ticket-agent",
 ///
 
 An autonomous agent lists servers the same way, on its definition in Scala
-(`define.mcpServers(...).resultGuardrails(...)`) and as class attributes in Python and TypeScript.
+(`define.mcpServers(...).resultGuardrails(...)`), as class attributes in Python and TypeScript, and as the
+`mcp_servers` and `guardrails` of its trait in Rust.
 
 ## Where a server is
 
@@ -209,9 +262,9 @@ A server's address is one of three things:
 
 | Declared as | Where the platform connects |
 |---|---|
-| a URL (`McpServer.at(name, url)`, `url=…`) | that URL, unless `ANKKA_MCP_<NAME>_URL` is set, which replaces it |
-| an ankka service (`McpServer.service(name, service, path)`, `service=…`) | that service, called as this one: on the platform it presents this service's certificate, so the server's ACL admits it by name |
-| neither (`McpServer.named(name)`, `McpServer()`) | the URL in `ANKKA_MCP_<NAME>_URL`, which must be set |
+| a URL (`McpServer.at(name, url)`, `url=…`, `.at(url)` in Rust) | that URL, unless `ANKKA_MCP_<NAME>_URL` is set, which replaces it |
+| an ankka service (`McpServer.service(name, service, path)`, `service=…`, `.service(name, path)` in Rust) | that service, called as this one: on the platform it presents this service's certificate, so the server's ACL admits it by name |
+| neither (`McpServer.named(name)`, `McpServer()`, `McpServer::new(name)`) | the URL in `ANKKA_MCP_<NAME>_URL`, which must be set |
 
 `<NAME>` is the server's name in upper case with `-` as `_`: the server `ticket-desk` is found at
 `ANKKA_MCP_TICKET_DESK_URL`. Setting the address in the descriptor's environment, rather than in code,
@@ -288,6 +341,18 @@ static readonly mcpServers = {
 
 ///
 
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_samples.rs#mcp-credential -->
+```rust
+/// Found at ANKKA_MCP_TICKETS_URL, and sent the credential in ANKKA_MCP_TICKETS_TOKEN.
+fn tickets() -> McpServer {
+    McpServer::new("tickets").header("Authorization", "ANKKA_MCP_TICKETS_TOKEN")
+}
+```
+
+///
+
 /// tab | Go
 
 <!-- include: sdks/go/examples/shopping-cart/samples/mcpservers.go#mcp-header -->
@@ -299,7 +364,7 @@ var ticketsServer = ankka.McpServer("tickets", ankka.McpHeader("Authorization", 
 
 The value is sent on every request to that server and no other, and appears in no definition,
 discovery, log or trace. Variables starting `ANKKA_MCP_` go only to the platform's own container: for a
-Python or TypeScript service that is the sidecar, which is what connects to the server, so the process
+service hosted as a process that is the sidecar, which is what connects to the server, so the process
 never holds the credential. A declaration that names a variable without the prefix is refused where the
 agent is defined.
 
@@ -323,7 +388,7 @@ Give the value as a project secret, so it is held by the platform rather than wr
 A server listed with approval has every one of its tools wait for a person, exactly as a tool of the
 agent's own that requires approval does: the caller is answered with an approval request, the server is
 sent nothing until a person approves, and a refusal is told to the model. A time limit
-(`requiresApproval(30.minutes)`, `Approval(within=…)`, `{ withinMs }`) has the platform refuse the request
+(`requiresApproval(30.minutes)`, `Approval(within=…)`, `{ withinMs }`, `requiring_approval(Some(…))`) has the platform refuse the request
 when it passes, which needs a `TimerRuntime`. See [Agents](agents.md#tools-that-wait-for-a-person).
 
 ## Result guardrails
@@ -337,7 +402,8 @@ Result guardrails are declared apart from an agent's other guardrails, and check
 answer — never the result of the agent's own tools, which are your code, and never a result that is
 already an error. In Scala a result guardrail can be any `Guardrail`, including a
 [judged guardrail](judgments.md#judged-guardrails) built with `onResult(...)`. In Python and TypeScript it
-is a function of the tool's name and the text, answering a reason or nothing.
+is a function of the tool's name and the text, answering a reason or nothing; in Rust, one answering `Ok(())`
+or the reason as an `Err`.
 
 ## What fails the start
 
@@ -362,7 +428,7 @@ result, an error result or a protocol error on the next call, a credential it re
 It records every request, so a test asserts what the server was sent. Give the agent runtime the
 server's address with `withVariables`, which reads variables from a map instead of the environment:
 
-<!-- languages: scala, python, typescript, go; the Java SDK's test kits hold no MCP server of their own, so a Java or Kotlin test of an agent's MCP tools runs a server on loopback -->
+<!-- languages: scala, python, typescript, go; the Java and Rust SDKs' test kits hold no MCP server of their own, so a Java, Kotlin or Rust test of an agent's MCP tools runs a server on loopback -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/McpAgentSuite.scala#test-mcp-server -->

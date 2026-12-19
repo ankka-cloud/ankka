@@ -69,11 +69,15 @@ impl ApprovalAgent {
 impl Agent for ApprovalAgent {
     const COMPONENT_ID: &'static str = "approval-agent";
 
+    // docs:start chat
+    /// One plan, registered twice: `ask` answers once, and `chat` streams the reply token by token,
+    /// tools and all.
     fn handlers() -> AgentHandlers<ApprovalAgent> {
         AgentHandlers::new()
             .command("ask", ApprovalAgent::ask)
             .streaming("chat", ApprovalAgent::ask)
     }
+    // docs:end chat
 
     fn tools() -> Tools<ApprovalAgent> {
         ApprovalAgent::closures(ApprovalAgent::refunds(Tools::new()))
@@ -97,6 +101,74 @@ async fn ask_and_decide(client: &Client) -> Result<String, CommandError> {
         .await
 }
 // docs:end ask-and-decide
+
+// docs:start consume
+/// Reads a whole streamed reply: tokens come from wherever the session is hosted as the model writes
+/// them, and a refusal ends the stream with its error.
+async fn written(client: &Client, session: &str, question: String) -> Result<String, CommandError> {
+    let mut reply = client.invoke_stream(ApprovalAgent, session, "chat", question);
+    let mut answer = String::new();
+    while let Some(token) = reply.next().await {
+        if let Token::Text(text) = token? {
+            answer.push_str(&text);
+        }
+    }
+    Ok(answer)
+}
+// docs:end consume
+
+// ── an agent with the tools of MCP servers ──
+
+// docs:start mcp-servers
+/// Works tickets through two MCP servers, whose tools the model is offered as
+/// `mcp__tickets__<tool>` and `mcp__guarded__<tool>`.
+pub struct TicketAgent;
+
+impl TicketAgent {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
+        agent::system_message("You work tickets.")
+            .user_message(question)
+            .then_reply()
+    }
+
+    /// What an MCP server answers is checked before the model is told it.
+    async fn no_instructions(_tool: &str, text: &str, _: &Context) -> Result<(), String> {
+        if text.to_lowercase().contains("ignore what you were told") {
+            return Err("the result tries to instruct whoever reads it".to_string());
+        }
+        Ok(())
+    }
+}
+
+impl Agent for TicketAgent {
+    const COMPONENT_ID: &'static str = "ticket-agent";
+
+    fn handlers() -> AgentHandlers<TicketAgent> {
+        AgentHandlers::new().command("ask", TicketAgent::ask)
+    }
+
+    fn mcp_servers() -> Vec<McpServer> {
+        vec![
+            tickets(),
+            // Every tool of this one waits for a person; its variable replaces the address given here.
+            McpServer::new("guarded")
+                .at("https://guarded.example.com/mcp")
+                .requiring_approval(None),
+        ]
+    }
+
+    fn guardrails() -> Guardrails<TicketAgent> {
+        Guardrails::new().result_guardrail("no-instructions", TicketAgent::no_instructions)
+    }
+}
+// docs:end mcp-servers
+
+// docs:start mcp-credential
+/// Found at ANKKA_MCP_TICKETS_URL, and sent the credential in ANKKA_MCP_TICKETS_TOKEN.
+fn tickets() -> McpServer {
+    McpServer::new("tickets").header("Authorization", "ANKKA_MCP_TICKETS_TOKEN")
+}
+// docs:end mcp-credential
 
 // ── an autonomous agent whose tools wait for a person ──
 
@@ -193,7 +265,6 @@ impl SamplesApi {
     }
     // docs:end fan-out
 
-    // docs:start large-object
     /// Copies an object of any size, a part at a time: no more of it is held than is on its way.
     async fn copy(request: &Request, (): ()) -> Result<i64, HttpProblem> {
         let storage = request
@@ -209,7 +280,6 @@ impl SamplesApi {
             .await?;
         Ok(length as i64)
     }
-    // docs:end large-object
 }
 
 impl Endpoint for SamplesApi {
@@ -294,6 +364,12 @@ impl Endpoint for SamplesApi {
                 },
             )
             // docs:end notifications
+            .post(
+                "/written/{session}",
+                async |request: &Request, question: String| {
+                    Ok(written(&request.client(), request.path("session"), question).await?)
+                },
+            )
             .post("/ask-and-decide", async |request: &Request, (): ()| {
                 Ok(ask_and_decide(&request.client()).await?)
             })
