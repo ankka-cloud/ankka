@@ -378,7 +378,8 @@ request written by hand, to remove a project's host and see it refuse.
 - **FR-004**: A managed backend with no cloud provider named MUST stop the operator and the control
   plane at start, naming the setting. A cloud provider that does not implement a database kind MUST
   be reported as 044 reports any kind not implemented, on the status of the project or service that
-  asked.
+  asked. On an installation with no cloud provider, an owner who asks for a database host of a
+  project's own MUST be refused, naming the cloud provider needed, and no cloud request written.
 - **FR-005**: A service that declares a database of its own MUST have no cloud request written for a
   database, on either backend.
 - **FR-006**: The report of a service MUST say that its database was provisioned, recovered or

@@ -1,0 +1,342 @@
+# Research: Managed Databases
+
+Decisions for [plan.md](plan.md), numbered. The spec's ten clarifications are not repeated here;
+each decision below is one the spec left to the plan. Code named here was read on `main` at
+`49a7cb7`'s contemporaries (ankka 0.21.0 plus what followed), 2026-12-19.
+
+## R1. Three kinds and one phase, added to `v1alpha1`
+
+**Decision**: `CloudKinds.all` (`crd/.../CloudResource.scala`) and the `enum` in
+`kustomization/components/crd/cloudresource.yaml` gain `database-host`, `database` and
+`database-credential`; `CloudKinds.phases` and its `enum` gain `Removed`. The API version stays
+`ankka.cloud/v1alpha1`.
+
+**Rationale**: the schema is closed but the change is additive. A provider written to 0.21.0 answers
+a kind it does not know `Failed` with `kind <kind> is not implemented by <providerVersion>`, which
+is 044's own rule and exactly the report FR-004 asks for. A new version would force every provider
+to move for no change to the six kinds.
+
+**Alternatives**: a second resource (`CloudDatabase`): a second grant, a second informer, a second
+contract page, for what is one more request. `v1alpha2`: nothing in the six kinds changes.
+
+## R2. Five installation settings, said once in `PlatformVariables`
+
+**Decision**:
+
+| ConfigMap key | Variable | Values | As shipped |
+|---|---|---|---|
+| `databaseBackend` | `ANKKA_DATABASE_BACKEND` | `cluster`, `managed` | `cluster` |
+| `databaseClass` | `ANKKA_DATABASE_CLASS` | the installation's word for the shared host's size, or empty for the provider's smallest | empty |
+| `databaseSharedReplicas` | `ANKKA_DATABASE_SHARED_REPLICAS` | 0 or more | `0` |
+| `databaseSharedSynchronous` | `ANKKA_DATABASE_SHARED_SYNCHRONOUS` | `true`, `false` | `false` |
+| `databaseOwnHosts` | `ANKKA_DATABASE_OWN_HOSTS` | `allowed`, `refused` | `allowed` |
+
+Read by the operator (`Settings`, a `ManagedDatabaseSettings` beside `GcsSettings`) and the control
+plane. `Settings.withBackend`'s sibling refuses at start: an unknown value; `managed` with no
+`ANKKA_CLOUD_PROVIDER`. The retention floor is the existing `ANKKA_BACKUP_RETENTION_DAYS`, and the
+rehearsal time to live the existing `ANKKA_REHEARSAL_TTL_HOURS`: both are read whether or not a
+backup target is named, because on a managed host they do not depend on one (FR-022).
+
+**Rationale**: the object store's backend switch (`objectStoreBackend`, 039) is the precedent, down
+to where a bad combination stops the process. The words `cluster` and `managed` are the glossary's.
+
+**Alternatives**: a project-level backend. Rejected: the clarification says the installation names
+the backend and a project names only its host.
+
+## R3. Which backend a project is on is read from what exists, never from the setting alone
+
+**Decision**: for a project, in this order: what `AnkkaProject.status.database.backend` last
+reported; else `cluster` when a CNPG `Cluster ankka-db` exists in its namespace; else `managed` when
+a `database` request exists for any of its services; else the installation's setting. The same
+function decides a project's host: the status, else a `<project>.database-host` request existing
+(own), else `spec.database.host`, else shared. `ManagedDatabases.backendOf` and `hostOf`, pure, in
+the operator beside `ObjectStorage.takesCloudPath`, which does the same for buckets.
+
+**Rationale**: FR-001 says a project database stays where it was made whichever way the setting
+moves. The setting can be changed by one edit of a ConfigMap; a `Cluster` and a `CloudResource` the
+operator cannot delete are the durable record. A status can be lost with the resource; the objects
+it summarises cannot be lost without the data.
+
+**Alternatives**: the control plane records it on the `Project` entity. It would then have to learn
+of the first provisioning from the operator's status anyway, and a restore of the control plane's
+database (041 R19) would hold an older answer than the cluster.
+
+## R4. What a project asks: two fields on `spec.database`, and the project's location
+
+**Decision**: `ProjectDatabaseSpec` gains `host: Option[String]` (`shared` or `own`) and
+`hostClass: Option[String]`. The project's location is the existing `AnkkaProject.spec.bucketLocation`:
+the glossary already calls it the project's location, and it now places the project's database host
+as it places its buckets. The field is not renamed. `PUT /projects/{id}/database` carries both; the
+control plane refuses, before it writes anything:
+
+- `host: own` on an installation with no cloud provider (`CloudProviderNeeded.problem`, which this
+  feature is the first main source to call) or whose backend is `cluster` (a host of its own needs
+  the managed backend), or whose `databaseOwnHosts` is `refused`;
+- `host`, `hostClass`, `replicas`, `synchronous` or `retentionDays` from a member who is not an
+  owner, when the project's backend is managed or `host: own` is asked;
+- any change of `host` or `hostClass` once `status.database.backend` is reported (FR-017);
+- `replicas`, `synchronous` or `retentionDays` on a project whose host is shared (FR-021, FR-028).
+
+A project whose `bucketLocation` differs from the installation's `ANKKA_CLOUD_LOCATION` and whose
+host is not `own` is not refused at the setting (the location may be set first and the host next);
+the operator holds its first database with `Failed("a project in a location of its own needs a
+database host of its own")`, on the project's status and on each waiting service's.
+
+**Rationale**: every one of these is a rule about who may spend or where data lives, and the control
+plane is where 041 already checks owner against member for a restore.
+
+## R5. Names
+
+**Decision**, in `crd` beside `Buckets` and `Recovery` so both halves derive the same ones:
+
+| Thing | Name |
+|---|---|
+| the shared host's request | `platform.database-host`, in the operator's namespace, `Requester.Platform("database")` |
+| a project's own host's request | `<project>.database-host` |
+| a restore's host's request | `<project>.database-host-r<yyyymmddhhmm>`; the line of history is `ankka-db-r<…>` as in 041 |
+| a rehearsal's host's request | `<project>.database-host-x<yyyymmddhhmm>` |
+| a service's database request on a host | `<service>-database`, and `<service>-database-r<…>` on a restore |
+| a service's credential request on a host | `<service>-database-credential`, and `-r<…>` on a restore |
+| the database and its owning role | `Databases.name(project, service)`: `<project>_<service>` with `-` as `_`, cut to 55 characters and suffixed with 7 of a digest of the two when longer or when cutting could collide, as `Buckets.derived` does |
+| where the service reads the non-secret half | Secret `<service>-db`, as today, written by the operator: `ANKKA_DB_HOST`, `ANKKA_DB_PORT`, `ANKKA_DB_NAME` |
+| where the service reads the secret half | Secret `<service>-db-login` (and `<service>-db-login-r<…>`), written by the provider: `ANKKA_DB_USER`, `ANKKA_DB_PASSWORD` |
+| the host's authority | ConfigMap `ankka-db-authority-<host line>` in the project's namespace, written by the operator from the fulfilment |
+
+`-db-login` and `-db-login-r…` join the platform's reserved Secret name forms (`ProjectSecrets`,
+`ReservedSecretNamesSuite`), so no descriptor's `secretKeyRef` can name one.
+
+**Rationale**: a shared host holds every project's databases, so a database's name carries its
+project. Postgres cuts an identifier at 63 bytes silently; the derivation never produces one that
+long. The user is in the provider's Secret, not the operator's, because of R7.
+
+## R6. The fulfilment of a database host says how to connect and how to check
+
+**Decision**: outputs `host` (a name or an address), `port`, `authority` (PEM, one string),
+`serverName` (what the certificate is checked for, empty when `host` is it) and `verification`
+(`verify-full` or `verify-ca`). The operator renders `ANKKA_DB_SSL_MODE` from `verification`,
+`ANKKA_DB_SSL_ROOT_CERT` as the mounted ConfigMap's path, and refuses any other value of
+`verification` with `Failed`. No `ANKKA_DB_SSL_CERT` or `_KEY` is rendered and no client certificate
+is issued for a managed database.
+
+**Rationale**: FR "checks the certificate before it sends anything" is `verify-ca` at the least.
+Whether a managed product's server certificate carries a name a client can check is the product's:
+the provider says which it achieved, and the limitations page says what `verify-ca` does not prove.
+
+**Verify first** (in `ankka-gcp`, not here): which of the two Cloud SQL gives over a private address,
+and the lifetime of its server authority (a rotated authority is a changed output, which the
+operator re-renders into the ConfigMap; the runtime reads the root when a connection opens).
+
+## R7. A credential issued again: the provider's to arrange, and how the scripted one does it
+
+**Decision**: the contract states only the outcome (FR-013). Its page gives the arrangement the
+scripted provider uses, as the recommended one: the database is owned by a role that cannot log in
+(`Databases.name`), and each credential generation is a login role of its own,
+`<owner>_g<generation>`, a member of the owner with `ALTER ROLE … SET role = <owner>`, so every
+session acts as the owner and everything the schema step creates is the owner's. Raising the
+generation makes the next login role and writes its name and password; ending a credential is
+`NOLOGIN` on the old one after the grace, derived from `credentialReportedAt`. That is why
+`ANKKA_DB_USER` is in the provider's Secret.
+
+**Rationale**: a Postgres role has one password, so "the old one works through the grace" cannot be
+one role. Two alternating roles would work too; a role per generation needs no memory of which is
+live.
+
+**Alternatives**: changing the password in place and restarting within the grace. The old
+credential then stops at the change, not after the grace, and a slow rollout is an outage.
+
+## R8. Issuing again from the platform's side
+
+**Decision**: as 039 did for a storage credential. `AnkkaService.spec.databaseCredentialGeneration`
+(Int, 0), `POST /projects/{project}/services/{service}/database/credential` (a member), CLI
+`ankka services database reissue <service> -p <project>`, MCP tool beside
+`reissue_storage_credential`. The operator renders `spec.credentialGeneration = generation + 1`,
+and stamps the pod template with the generation the fulfilment says is in place, which is what
+restarts the service. Refused with a reason on a provisioned database in the cluster (it has no
+credential) and on a supplied one.
+
+## R9. A database host's fulfilment is kept current, and a stale one is said to be stale
+
+**Decision**: a provider re-reports a `database-host`'s outputs at least every 5 minutes and on any
+change it learns of: `backups` (`on`, `failing`), `backupDetail`, `lastBaseBackup`,
+`firstRestorable`, `lastRestorable`, `archiveLagSeconds` (may be empty where the cloud does not say),
+`instances`, `readyInstances`, `synchronous`, and `reportedAt`. The project reconciler maps them
+onto the existing `LineStatus` and `ProjectDatabaseStatus` (the `cluster` field carries the host's
+line), so `GET /projects/{id}/status`, the console's Database section and the five `ankka.backups.*`
+gauges need no new shape. A `reportedAt` older than 15 minutes makes the line `Failing` with `the
+cloud provider last reported at <time>`.
+
+**Rationale**: 041 reads these from CNPG and from `psql` in the primary's pod; a managed host has no
+pod, and the operator has no cloud client. The staleness rule is the answer to "could this pass
+while the thing it checks is false": a provider that died after reporting `on` would otherwise show
+a backed up project for ever.
+
+**Alternatives**: the operator connects and reads `pg_stat_archiver`. It would need a credential it
+may not read, and a managed product does not expose its archiver there.
+
+## R10. A restore is a database host request, verified by a Job the operator renders
+
+**Decision**: a `RestoreEntry` on a managed project with a host of its own renders a
+`database-host` request with `purpose: restore`, `fromHost` (the output `hostId` of the line it is
+made from) and `moment`. `RestoreStatus` moves as in 041: `Restoring` while the request waits,
+`Failed` with the provider's detail, then verification, then `Verified`.
+
+Verification cannot be 041's `psql` over `pods/exec`: there is no pod. The operator renders, per
+restore, a `database-credential` request with `access: read` for the project (a role that may read
+every database of the project on that host and write nothing), and a Job `ankka-db-verify-<line>`
+from the image `SchemaInit` already uses, which runs 041's `DatabaseQueries` per service and writes
+the counts as its termination message, which the operator reads from the pod it may already `get`.
+The Job has `ttlSecondsAfterFinished`, so nothing is deleted by the operator. A rehearsal is the
+same in the rehearsal namespace of 041 R15.
+
+On a restore's host every service's `database` request is rendered when the restore is verified
+(041's trap: "a restore gets no `Database` objects" does not hold here, because the provider must
+be asked to end the logins the copy carried). A provider fulfilling a `database` request on a host
+whose purpose is `restore` or `rehearsal` ends every login the copy carried for that database
+before it reports; the switched service's `database-credential` request then makes the only login
+that works there (FR-024).
+
+**Rationale**: the counts are ankka's schema (journal, states, read positions, timers). Putting them
+in the provider would put ankka's tables in every provider.
+
+**Refusal of a moment**: the control plane checks the moment against `firstRestorable` and
+`lastRestorable` as the operator last reported them from the fulfilment, which is how "before its
+database host was made" is refused with the moments that can be reached.
+
+## R11. A switch names the host's line, and the pod reads that host's two Secrets
+
+**Decision**: `AnkkaService.spec.databaseCluster` keeps its name and meaning (the line the service is
+on). For a managed line the pod template takes literal `ANKKA_DB_HOST`, `ANKKA_DB_PORT` and
+`ANKKA_DB_LINE` (as `ZeroTrust.Database.switched` does today), `envFrom` the `-db-login` Secret of
+that line, and the authority ConfigMap of that line. `decideDatabasePlan` waits on the line's
+`database` and `database-credential` requests instead of on a cluster's ready instance.
+
+## R12. Removal is asked on the request, bounded by an expiry, and refused for every other purpose
+
+**Decision**: a `database-host` request has two more parameters, legal only with `purpose:
+rehearsal`: `expiresAt` (RFC 3339, set when the request is first written, the rehearsal's start plus
+the time to live) and `remove` (`"true"` once the rehearsal has ended). A provider removes the host
+when `remove` is `"true"` or `expiresAt` has passed, and reports `phase: Removed`. A request of any
+other purpose that carries either is `Failed` with `only a database host made for a rehearsal is
+removed`, and nothing is removed. `CloudRequests.databaseHost` takes the purpose as a sealed type
+whose `Rehearsal` case alone has the two fields, so the operator cannot render the refused shape;
+the provider's refusal is for a request written by hand.
+
+**Rationale**: the expiry is on the request so that a provider removes the host even if the operator
+never runs again, which is 041's "removed when its time to live passes" without the operator
+holding a delete. `Removed` is a phase of its own because `Ready` would say the host is there.
+
+## R13. Replicas
+
+**Decision**: parameters `replicas` and `synchronous` on a `database-host` request; outputs
+`instances`, `readyInstances`, `synchronous`. `ProjectDatabaseStatus` gains `replicasAsked` so the
+status can say "3 were asked for and 1 was made" from the two numbers. Nothing in the contract says
+how a replica is kept; a provider whose cloud gives one standby however many are asked reports 2
+instances.
+
+## R14. The network
+
+**Decision**: the operator renders nothing for the network of a managed database: no
+`NetworkPolicy` (the host is not a pod) and, since the operator renders no egress policy today, no
+egress rule. "No address outside the installation's network" is a rule on the provider (contract:
+a host is made with a private address only) proven in `ankka-gcp`'s suite; here the scripted
+provider's host is a ClusterIP Service, which has none. The limitations page says a workload of
+another project can open a connection to a shared host and is refused by the login.
+
+## R15. The scripted cloud provider, with a real Postgres behind it
+
+**Decision**: `ScriptedFulfilment` gains the three kinds over a `ScriptedDatabases`, in two modes as
+`ScriptedStore` has: `MadeUp` (offline suites: names and outputs only) and `InCluster` (k3s suites).
+`InCluster` uses the suite's own administrator client, never the provider's token, to run one plain
+`postgres:17-alpine` Deployment and Service per host in a namespace `scripted-cloud`, with a server
+certificate from an authority the suite makes, and runs SQL in it with `pods/exec`. It:
+
+- makes owner roles, generation logins and databases as R7 says, and revokes `CONNECT` from `PUBLIC`;
+- reports backup facts from a script (`on` by default; a step makes them `failing`; a step stops
+  the reports, for R9's staleness);
+- restores **to a mark**: a step `marks` a host, which keeps a `pg_dumpall` of it under the time of
+  the mark; a restore or rehearsal to a moment loads the latest mark at or before it into a new
+  host. It does not replay an archive, and says so;
+- loses a primary by deleting the pod of a two-pod host whose second pod it promotes;
+- removes a rehearsal's Deployment and Service and nothing else, and counts every removal by purpose;
+- still reaches nothing outside the cluster (`reached` stays zero).
+
+**Rationale**: FR-015. A service has to connect, be refused, be restored and be switched for the
+scenarios to mean anything. Restoring to a mark is honest about what a test double can do; restore
+to any moment is the cloud's, and is proven where there is a cloud (FR-032, SC-009).
+
+## R16. Where each scenario is tested
+
+| Feature file | Suite | Notes |
+|---|---|---|
+| `provisioning.feature`, `credential.feature`, `hosts.feature` | `ManagedDatabaseClusterFeatures` (controlplane tests, k3s, `GherkinSuite("../features/databases-managed")`), sharded per file in `cluster-suites.py` | "has no address outside the installation's network" is `ranElsewhere`: `ankka-gcp`'s external run; here `ManagedDatabaseRenderingSuite` asserts the request asks for a private address |
+| `backups.feature` | the same suite; the 5 minute bounds run with the reconciler's period shortened as `BackupsClusterFeatures` does | the metric is read from the control plane's gauge |
+| `restoring.feature`, `rehearsals.feature` | the same suite, over marks (R15) | the message id scenario reuses 041's steps |
+| `replicas.feature` | the same suite; the lost primary through the scripted host | |
+| every refusal at a setting | `ProjectDatabaseSettingsSuite` (controlplane, offline, `AnkkaTestKit`) | owner against member, shared against own, moved after provisioning |
+| `kinds.feature` outline rows | `CloudRequestsSuite` | parameter keys per kind, location verbatim |
+| `absent.feature` outline row | `CloudProviderNeededSuite` and `ProjectDatabaseSettingsSuite` | |
+| `providers.feature` 3 | `CloudRequestsSuite`, `SettingsSuite` | nine kinds |
+| nothing changes without a provider | `RenderingUnchangedSuite`, `RenderingGoldenSuite` | FR-031 |
+
+`ManagedDatabaseClusterFeatures` takes `-Dankka.cloud.external=<kubeconfig>` as
+`CloudProviderClusterFeatures` does, already forwarded in `Test / javaOptions`; in that mode the
+steps that mark a host and script a failure are `ranOutside`, named as such.
+
+## R17. The model
+
+**Decision**: one Quint model, `models/cloud/database-credential.qnt`, of the operator, the provider
+and a service's instances around one database and its credential generations, with a provider that
+can restart between any two steps and passes that can be late or repeated. It must never show: an
+instance starting with a login that has been ended; a login still accepted after the grace has
+passed since the report that replaced it; two reports for one generation naming different logins; a
+host of a purpose other than rehearsal removed. The code it mirrors is marked `// model:start` in
+`ManagedDatabases.decide` and `ScriptedFulfilment`'s credential path.
+
+**Rationale**: `.claude/rules/models.md`: the operator and a provider, a resource one writes and the
+other answers, a Secret neither can read, and passes that can be late. "A credential issued twice"
+is the rule's own example.
+
+## R18. Erasure, the broker and the line of history
+
+**Decision**: nothing new. 042's replay is the service's own, against its own tables, on its first
+start on a line; 041's `ankka_line` row (R16 there) is written by the service on its first start on
+a database, which a restore's host is; `GET /divergence` (R17 there) asks the broker and does not
+touch the database's kind. The steps of `after-a-restore.feature` are reused for the one scenario
+this feature adds.
+
+## R19. Documentation
+
+`docs/platform/databases.md`: a "Managed databases" section (the settings, hosts, the login and why
+there is one, backups, replicas, restore, rehearsal, the shared host's restore by an administrator).
+`docs/platform/cloud-provider.md`: nine kinds, `Removed`, the kept-current rule, the one removal.
+`docs/platform/install-gke.md`: the private network prerequisite. `docs/operate/recovery.md`: the
+managed procedure beside the in-cluster one, and the shared host's. `docs/reference/configuration.md`
+and the generated CLI and route pages. `docs/reference/limitations.md`: the password; the network;
+`verify-ca` where that is all a product gives; the shared host's restore; replicas as the cloud
+makes them; no move; no keyless login; restore to a mark is the tests', not the product's. The
+`ankka-platform` and `ankka-deploy` skills' `pages:`.
+
+## Verify first, gathered
+
+1. That `ObjectStorage.takesCloudPath`'s "last reported, else what exists" shape carries over: does
+   the project reconciler see `CloudResource`s of a project in one list call, or per name? (R3)
+2. That the pod's termination message survives until the operator's next pass with
+   `ttlSecondsAfterFinished` at an hour, and its size limit (4096 bytes) holds a project of 40
+   services' counts; if not, the Job writes a ConfigMap it is granted by name. (R10)
+3. That `ALTER ROLE … SET role` makes the schema step's objects the owner's under the runtime's
+   r2dbc pool and under `psql`, and that a pooled connection opened before the grace ends is closed
+   by `NOLOGIN` only at its next connect (so the restart, not the grace, is what moves a service). (R7)
+4. That a 6 kB PEM in a `CloudResource` output is within the API server's and fabric8's limits for a
+   status patch. (R6)
+5. That `Requester.Platform` requests are reconciled by a pass that runs before any project's, so two
+   projects' first services do not both find no shared host (hosts.feature, "asked for once"). (R5)
+6. That 042's replay does run on the first start on a line with a login role that is not the owner. (R18)
+7. Whether `CloudProviderNeeded.problem`'s wording fits a project's host as it fits a bucket. (R4)
+
+## Verified during implementation
+
+*(empty until the build)*
+
+## Declined remediations
+
+*(none)*
