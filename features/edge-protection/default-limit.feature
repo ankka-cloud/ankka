@@ -78,6 +78,12 @@ Feature: A request limit for every exposed service
     Then the installation reports its default request limit as "1200" requests a minute
     And its limit ceiling as "12000" requests a minute
 
+  Scenario: a local platform has a default request limit no developer's own use reaches
+    Given a local platform
+    When a caller with a token reads the installation
+    Then the installation reports its default request limit as "60000" requests a minute
+    And its limit ceiling as "60000" requests a minute
+
   Scenario: the gateway closes a connection that sends no complete request
     Given a connection from the internet to the gateway that has sent no complete request
     When the gateway's wait for a request has passed

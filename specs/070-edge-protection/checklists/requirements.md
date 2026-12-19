@@ -36,5 +36,5 @@
   implementation detail: a member writes the fields, and an installer installs the gateway.
 - Three questions were asked while specifying and are recorded under Clarifications: the
   dashboards' route, the shipped default and ceiling, and the field names.
-- The numbers 120 a minute (control plane token route), 16 rules and 32 ranges are assumptions
-  the spec states as such; `/speckit-clarify` may revisit them.
+- Clarified on 2026-12-19: the glossary terms, when the proofs are made, the token route's limit
+  and the local platform's default. 16 rules and 32 ranges remain stated assumptions.

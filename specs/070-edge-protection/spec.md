@@ -110,6 +110,22 @@ The descriptor's new object, with the names this spec settles:
   change both.
 - Q: Do the descriptor's proposed names stand? → A: Yes: `service.edge.rateLimit` with `requests`
   and `per`, and `service.edge.rules[]` with `path`, `methods`, `rateLimit` and `allowFrom`.
+- Q: Do the 19 glossary terms stand (client address, range, request limit, default request limit,
+  limit ceiling, over the limit, protection, path rule, admitted ranges, closed path, not admitted,
+  denied ranges, trusted ranges, own addresses, sign-in host, public path, issuer's administration,
+  sign-in attempt, sign-in limit)? → A: All accepted. The glossary refuses the word "edge", which
+  stands for a topology's declared connection, so the features and the documentation's prose say a
+  service's "protection"; the descriptor's field keeps the name `edge`.
+- Q: When are the treatment's six proofs on a local cluster made? → A: In the first phase of the
+  build. The plan records what the gateway's documentation says for each and a fallback where the
+  answer could go either way; the build proves all six before anything else and stops if one fails
+  with no fallback.
+- Q: What is the limit per address on the control plane's token route? → A: 120 a minute, the
+  sign-in host's figure.
+- Q: Does a local platform carry the shipped default of 1,200 a minute? → A: No. Every request
+  there comes from the developer's machine, so the local platform states a default and a ceiling
+  of 60,000 a minute; the mechanism is the same and is tested with low limits a test sets
+  (FR-017).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -183,6 +199,7 @@ second service, and a second address, are still answered.
 - added `features/edge-protection/default-limit.feature`: an address outside the denied ranges is answered
 - added `features/edge-protection/default-limit.feature`: the installation reports its default request limit and its limit ceiling
 - added `features/edge-protection/default-limit.feature`: an installation that states no limits has the platform's
+- added `features/edge-protection/default-limit.feature`: a local platform has a default request limit no developer's own use reaches
 - added `features/edge-protection/default-limit.feature`: the gateway closes a connection that sends no complete request
 
 ---
@@ -366,7 +383,9 @@ both shown as holding; make the gateway reject the policy and read the service a
   closed paths closed to every address but its own: unstated never means open.
 - **FR-017**: The local platform, as its documented command installs it, MUST treat the
   developer's machine as trusted, so the administration console and the dashboards work there as
-  they do today, and MUST otherwise carry the same protections as any installation.
+  they do today, and MUST state a default request limit and a limit ceiling of 60,000 a minute,
+  since every request there comes from one address. It MUST otherwise carry the same protections
+  as any installation.
 - **FR-018**: Every sign-in the platform documents (the console, the command line, a brokered
   sign-in, the dashboards' sign-in, a service verifying a token against the issuer's keys) MUST
   work unchanged from an address outside the trusted ranges.
@@ -497,9 +516,6 @@ both shown as holding; make the gateway reject the policy and read the service a
 - **The sign-in host's public paths** are the installation's realm and the identity provider's
   static resources. The plan confirms, against the console, the command line's sign-in, the
   dashboards' sign-in and a brokered sign-in, that nothing genuine calls outside them.
-- **The control plane's token route takes the sign-in host's figure**, 120 a minute per address.
-  The treatment names the limit and not its number; a machine fleet behind one address that needs
-  more is a reason to revisit it with traffic to read.
 - **16 rules a service and 32 ranges a rule** are caps of the same kind as five custom hostnames a
   service: enough for a real service, small enough that a descriptor cannot make a route of a
   thousand matches.
