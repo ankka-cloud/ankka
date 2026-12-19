@@ -19,7 +19,8 @@
 // them; and the moments after a member unexposes or opens the path, when an answer is something
 // they asked for.
 //
-// mirrors: nothing yet, the operator's order of writes and EdgeStatus.decide are not written
+// mirrors: closedpath.order in operator/src/main/scala/ankka/operator/EdgeRendering.scala 05836163a78c
+// mirrors: closedpath.report in operator/src/main/scala/ankka/operator/EdgeStatus.scala 343f491453a7
 //
 // check: routeFirst violates neverOpenUnasked
 // check: policyFirstOnly violates neverOpenUnasked
@@ -170,7 +171,7 @@ module closedpath {
   /// The operator reads the policy's acceptance and reports that the protection holds.
   action operatorReports = all {
     wantExposed and wantClosed,
-    route == "serving" and policy >= 0,
+    route != "none" and policy >= 0,
     if (ACCEPTANCE_NAMES_GENERATION) accepted == generation and policy == generation
     else accepted >= 0,
     shownHolding' = true,

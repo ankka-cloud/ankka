@@ -353,7 +353,21 @@ Gateway.
 | P7 | 120 of 200 posts sent at once; 144 of 200 sent over 12 seconds (R3). 429 carries `x-ratelimit-limit`, `-remaining` and `-reset`; gRPC ends with status 14, message `local_rate_limited`, on HTTP 200 |
 | others | `defaultAction` with no `rules` is admitted and is that action for everyone. A policy made invalid reads `Accepted: False`, reason `Invalid`, at its generation; its route answers 500, and 403 where the rest of the policy still closes it |
 
-P6 is proved with the sign-in host's routes (T025).
+P6 is proved with the sign-in host's routes (T025). The suite ran green, 8 of 8, at 12:24 the same
+day: no fallback was taken.
+
+## Found during implementation
+
+- A service's public buckets have routes with its identity labels, so an authorization that selected
+  by those would close a bucket beside a path. The routes protection covers carry a label of their
+  own, `ankka.cloud/edge`, and path rules' routes `ankka.cloud/edge-rule` beside it.
+- A held route is released by an acceptance of the rules being written, told by a digest the operator
+  notes on the authorization, not by any acceptance: ranges can change while a service is held.
+- Two rules that close one path for different methods would be two answers to one question, since a
+  path is closed whatever the method. Refused when applied (data-model.md).
+- A rollback applies an earlier descriptor, so it is held to the ceiling too.
+- The range parser is `AddressRanges` in `core`, compiled by the operator as `PlatformVariables` is,
+  rather than one in each.
 
 ## Design finished
 

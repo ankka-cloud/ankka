@@ -42,6 +42,7 @@ so its digest is unchanged.
 | `methods` only beside a `rateLimit`, not empty, each one of the nine HTTP methods, upper case | `edge.rules[i].methods: …` |
 | `allowFrom` not empty, at most 32, each an IPv4 or IPv6 address or range in CIDR form | `edge.rules[i].allowFrom: 'office' is not a range` |
 | no two rules with the same `path` whose methods overlap (no methods overlaps everything) | `edge.rules[j]: '/login' already has a path rule (edge.rules[i])` |
+| one path is closed by at most one rule, whichever methods they name | `edge.rules[j].allowFrom: '/admin' is already closed by edge.rules[i]` |
 | an `edge` object states a `rateLimit` or at least one rule | `edge: states nothing` |
 
 Paths are compared after removing one trailing `/`; `/login` and `/login/` are one path.
