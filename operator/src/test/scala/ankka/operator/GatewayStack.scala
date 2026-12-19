@@ -22,7 +22,7 @@ object GatewayStack:
   val CertManager: String =
     "https://github.com/cert-manager/cert-manager/releases/download/v1.21.2/cert-manager.yaml"
   val EnvoyGateway: String =
-    "https://github.com/envoyproxy/gateway/releases/download/v1.9.1/install.yaml"
+    "https://github.com/envoyproxy/gateway/releases/download/v1.9.5/install.yaml"
 
   /**
    * The NodePort the gateway's HTTPS listener is pinned to (components/gateway/envoyproxy.yaml).
