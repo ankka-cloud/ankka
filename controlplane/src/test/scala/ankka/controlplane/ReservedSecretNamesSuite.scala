@@ -1,7 +1,7 @@
 package ankka.controlplane
 
 import ankka.controlplane.api.{ProjectSecrets, Registries}
-import ankka.crd.Buckets
+import ankka.crd.{Buckets, Databases}
 import ankka.operator.{CnpgRendering, Names, ZeroTrust}
 
 /**
@@ -27,7 +27,9 @@ final class ReservedSecretNamesSuite extends munit.FunSuite:
       Names.telemetrySecret(service),
       ZeroTrust.mountSecretName(service),
       Buckets.secret(service),
-      Buckets.cloudSecret(service)
+      Buckets.cloudSecret(service),
+      Databases.loginSecret(service, Databases.Line),
+      Databases.loginSecret(service, "ankka-db-r202612191200")
     )
 
   private val projectNames: Vector[String] =
@@ -71,8 +73,27 @@ final class ReservedSecretNamesSuite extends munit.FunSuite:
       )
   }
 
+  test("a service's managed database credential is one no descriptor may read") {
+    for
+      service <- services
+      line    <- Vector(Databases.Line, "ankka-db-r202612191200")
+      name = Databases.loginSecret(service, line)
+    do
+      assert(ankka.controlplane.api.ServiceSpec.isPlatformSecret(name), name)
+      val spec = ankka.controlplane.api.ServiceSpec(
+        image = "reg/cart:1",
+        env = Vector(
+          ankka.controlplane.api.EnvVar(
+            "STOLEN",
+            secretKeyRef = Some(ankka.controlplane.api.SecretKeyRef(name, "ANKKA_DB_PASSWORD"))
+          )
+        )
+      )
+      assert(spec.problems.exists(_.contains(name)), s"${spec.problems}")
+  }
+
   test("an ordinary name is not caught by the rule") {
-    for name <- Vector("checkout", "stripe", "payments-live") do
+    for name <- Vector("checkout", "stripe", "payments-live", "db-login-page") do
       assertEquals(ProjectSecrets.nameProblems(name), Vector.empty, name)
   }
 

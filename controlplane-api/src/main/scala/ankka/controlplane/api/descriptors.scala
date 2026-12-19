@@ -589,8 +589,18 @@ object ServiceSpec:
   // A name with a dot is a custom hostname's certificate (feature 045), named by the hostname: no
   // other Secret the platform or a member writes in a project has one.
 
+  /**
+   * Where the cloud provider writes a service's database credential (feature 071), one Secret per
+   * database host the service has been on: `<service>-db-login`, and `-r<minute>` for a restore's.
+   */
+  private val DatabaseLogin = """.+-db-login(-r\d+)?""".r
+
+  def isDatabaseLogin(name: String): Boolean = DatabaseLogin.matches(name)
+
   def isPlatformSecret(name: String): Boolean =
-    PlatformSecretSuffixes.exists(name.endsWith) || name == PlatformSecretPrefix ||
+    isDatabaseLogin(name) || PlatformSecretSuffixes.exists(
+      name.endsWith
+    ) || name == PlatformSecretPrefix ||
       name.startsWith(PlatformSecretPrefix + "-") || name.contains('.')
 
   private val Origin = """(https?)://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?""".r
@@ -2110,6 +2120,11 @@ object ProjectSecrets:
       Vector(
         s"project secret name '$name' has a '.', and names with a '.' are the platform's: a " +
           "custom hostname's certificate is named by the hostname"
+      )
+    else if ServiceSpec.isDatabaseLogin(name) then
+      Vector(
+        s"project secret name '$name' is one the platform uses for a service's managed database " +
+          "credential (names ending '-db-login' or '-db-login-r' and a number)"
       )
     else if name.startsWith(ReservedPrefix) || ReservedSuffixes.exists(name.endsWith) then
       Vector(
