@@ -14,7 +14,7 @@ of these in turn:
 
 | Starts as | Holds | The boundary a change must keep |
 |---|---|---|
-| Nobody | Network access to an exposed hostname | The endpoint's ACL. There is nothing in front of it: the gateway routes and does nothing else (`docs/reference/limitations.md`) |
+| Nobody | Network access to an exposed hostname | The endpoint's ACL. The gateway in front of it knows no caller: it limits and refuses by client address alone (`docs/reference/limitations.md`) |
 | A user of someone's service | A token from that service's own issuer, or a client key | That service's ACL and its handlers; never another service, the control plane, or the platform's own entities |
 | A service in the same project | A workload certificate naming `ankka://<project>/<service>` | What the callee's ACL admits by caller; its own database, topics, secrets and bucket only |
 | A service in another project or organization | The same, plus whatever grants name it | The grant, both of its halves (`docs/platform/cross-project-access.md`) |
@@ -63,8 +63,12 @@ Read the rule file for the area first (`CLAUDE.md` lists them). Then, by group:
   scheme and `Host` (`.claude/rules/mcp.md`); a change near it is asked INPUT-5.
 - An attachment by reference is not fetched by the platform; a tool fetches it. That tool is INPUT-5.
 
-**ENFORCE.** There is no layer in front to rely on, and none may be assumed: no authentication, rate
-limit or header policy at the gateway. NetworkPolicy and mutual TLS are overlay properties
+**ENFORCE.** The gateway in front refuses three things and no more: an address over a request limit, an
+address outside a closed path's ranges, and one the installation denies (`docs/deploy/protect.md`). It
+authenticates nobody and has no header policy. A change may not lean on any of the three as an access
+check. A limit is per address, per proxy, and per hostname, method and path rule, so an attacker with many
+addresses has as many allowances; and a closed path is asked only at the service's own hostnames, never of
+a request through another service's mount, a call inside the cluster or a local run. NetworkPolicy and mutual TLS are overlay properties
 (`.claude/rules/cluster-and-tls.md`, `kustomization/`); a control that exists only in one overlay is
 said to be so.
 
@@ -84,8 +88,9 @@ design change. `.github/**`, `action/**`, `homebrew/**` and the DDL are protecte
 policy (`.specify/merge-policy.json`); a change to one is read by a person. Every publishing
 channel: `.claude/rules/build-and-release.md`. Only a tag publishes.
 
-**VOLUME.** Nothing limits a service's callers but the service: say where the change's limit lives,
-or that it has none. Entities are permanent and ids are global to a service, so an anonymous route
+**VOLUME.** The gateway holds each client address to the installation's default request limit at every
+exposed service, 1,200 a minute as shipped and all of it at once, unless the descriptor states another. That
+bounds one address, not a service's work: say where the change's own limit lives, or that it has none. Entities are permanent and ids are global to a service, so an anonymous route
 that creates an entity is VOLUME-3 as written. A busy agent session queues 32 requests and then
 refuses.
 

@@ -548,12 +548,16 @@ gains goes in `ErasureReplay.Table` and its own `ALTER`, never in a DDL file.
   route with no `backendRefs` (answered 500), until the policy is `Accepted` at its generation with the
   rules being written (`models/gateway/closedpath.qnt`). A policy with no route has no status at all, so
   there is nothing to wait for without the route.
+- **A closed path is closed at the service's own hostnames and nowhere else** (2026-12-19). A web-hosted
+  service that mounts it passes the internet's requests in under its own rules, and a call inside the
+  cluster never meets the gateway. And a path rule's *limit* is a route, which Envoy matches by whole
+  elements with no allowance for `;x=1`, where its *closed path* is an expression that has one.
 - **A service's bucket routes carry its identity labels** (2026-12-19). Select what belongs to the
   service's own hostnames by `ankka.cloud/edge`, never by `ankka.cloud/service`.
 - **A process-hosted or web-hosted pod's containers are `<service>` and `<service>-app`** (2026-12-19):
   the platform's, then the developer's. A test that asks for `process` reads nothing.
-- **Envoy Gateway's CRDs need Kubernetes ≥ 1.32, and the pinned release supports 1.33 to 1.36.** Its experimental `xbackends` CRD carries a
-  CEL rule using `format.dns1123Label()`, which a 1.31 API server rejects
+- **Envoy Gateway's CRDs need Kubernetes ≥ 1.32, and the pinned release supports 1.33 to 1.36.** Its
+  experimental `xbackends` CRD carries a CEL rule using `format.dns1123Label()`, which a 1.31 API server rejects
   (`CustomResourceDefinition … is invalid: … x-kubernetes-validations[0].rule`) — with `kubectl`
   as much as with fabric8, so it looked like a client bug first. The k3s test image moved from
   v1.31.2 to v1.35.1 for this; and `kubectl apply` of a multi-document manifest applies everything

@@ -50,7 +50,7 @@ its [custom hostnames](custom-hostnames.md), for HTTP requests and for gRPC call
 
 A service that states nothing is held to the installation's default request limit, 1,200 requests a minute
 for each client address unless the installation says otherwise. `ankka installation` prints the default and
-the ceiling, the most any descriptor may state:
+the ceiling, the most any descriptor may state, as a rate and as what an address may send at once:
 
 ```text
 limits     1200 requests a minute by default, 12000 at most, for each client address
@@ -80,10 +80,22 @@ the ranges it names. Each is an IPv4 or IPv6 range such as `203.0.113.0/24`, or 
 closes the whole service.
 
 A closed path is matched as the service's server reads the path, so a percent-encoded letter, a doubled
-slash, `..` or a `;parameter` after an element does not get past it. Matching is case sensitive.
+slash, `..` or a `;parameter` after an element does not get past it.
+
+That is how ankka's own server reads a path. A web-hosted program may read one more loosely, and what it
+treats as the same path the gateway does not: matching is case sensitive, so a program whose router ignores
+case serves `/ADMIN` to anyone while `/admin` is closed, and a program that drops a `;parameter` serves
+`/login;x=1` outside the limit of a rule for `/login`. Make such a program read paths strictly, or close `/`.
 
 Calls between services of the installation do not pass the gateway, so a closed path is still open to them,
 as far as its ACL admits.
+
+**A mount is another way in.** A [web-hosted service](web-hosting.md) that mounts this service passes requests
+from the internet to it, at the web-hosted service's own hostname and under that service's rules. A path
+closed here is open there: with `shop` mounted at `/api/shop` and `/admin` closed on `shop`, a browser still
+reaches `/api/shop/admin`, and `ankka services get shop` says `holding`. Close it on the web-hosted service as
+well, with a rule for `/api/shop/admin`. An ACL cannot tell the two ways in apart, since both are the
+internet to it; one that asks for a token holds at both.
 
 When a service is first exposed with a closed path, the gateway answers `500` at every path of it until it
 has accepted the rule, a few seconds, so the path is never open for a moment. A path closed on a service
