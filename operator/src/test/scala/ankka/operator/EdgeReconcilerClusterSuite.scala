@@ -254,6 +254,32 @@ final class EdgeReconcilerClusterSuite extends munit.FunSuite:
     )
   }
 
+  test("a service is looked at again when its policy changes or is taken away by hand") {
+    val woken      = java.util.concurrent.ConcurrentLinkedQueue[ServiceRef]()
+    val executor   = new Fabric8Executor(operator)
+    val reconciler = new EdgeReconciler(
+      operator,
+      settings.copy(resyncInterval = 10.minutes),
+      executor,
+      ref => woken.add(ref): Unit
+    )
+    val cart = ServiceRef(Namespace, "cart")
+    try
+      reconciler.start()
+      apply(
+        shipped(
+          "cart-edge",
+          ", labels: { ankka.cloud/edge: cart, ankka.cloud/service: cart, app.kubernetes.io/managed-by: ankka }",
+          "Allow"
+        )
+      )
+      eventually("the service is woken by its policy")(woken.contains(cart))
+      woken.clear()
+      PkiStack.kubectl(k3s, "-n", Namespace, "delete", "securitypolicy", "cart-edge"): Unit
+      eventually("and by its going")(woken.contains(cart))
+    finally reconciler.close()
+  }
+
   test("a policy of another owner's is never taken away") {
     val executor = new Fabric8Executor(operator)
     apply(shipped("theirs", ", labels: { ankka.cloud/edge: shop }", "Allow"))

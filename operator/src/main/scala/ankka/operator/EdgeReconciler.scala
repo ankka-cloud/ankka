@@ -59,7 +59,8 @@ final class EdgeReconciler(
       started :+= policies.withLabel(EdgeAdmissions.Key).inform(onChange(admit), resync)
       started :+= policies
         .withLabel(Labels.EdgeKey)
-        .inform(onChange(p => owner(p).foreach(wake)), resync)
+        // One that is gone as well: a closed path is open until its service's next pass writes it.
+        .inform(onChange(wakeOwner, wakeOwner), resync)
       informers = started
       log.info("watching the gateway's policies")
     catch
@@ -70,13 +71,16 @@ final class EdgeReconciler(
           said = true
           log.info("no Envoy Gateway policies in this cluster yet: {}", e.getMessage)
 
+  private def wakeOwner(policy: GenericKubernetesResource): Unit = owner(policy).foreach(wake)
+
   private def onChange(
-      f: GenericKubernetesResource => Unit
+      f: GenericKubernetesResource => Unit,
+      gone: GenericKubernetesResource => Unit = _ => ()
   ): ResourceEventHandler[GenericKubernetesResource] =
     new ResourceEventHandler[GenericKubernetesResource]:
       def onAdd(p: GenericKubernetesResource): Unit                                    = safely(p)
       def onUpdate(old: GenericKubernetesResource, p: GenericKubernetesResource): Unit = safely(p)
-      def onDelete(p: GenericKubernetesResource, unknown: Boolean): Unit               = ()
+      def onDelete(p: GenericKubernetesResource, unknown: Boolean): Unit               = gone(p)
       private def safely(p: GenericKubernetesResource): Unit                           =
         try f(p)
         catch
