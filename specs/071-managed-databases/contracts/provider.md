@@ -49,8 +49,8 @@ with `ALTER ROLE <owner>_g<n> SET role = <owner>` so that every session acts as 
 `NOLOGIN`. A provider may do otherwise if the outcome is the same.
 
 `access: read`: one login that may connect to and read every database named and write nothing;
-only on a `restore` or `rehearsal` host; ended when the request's generation is raised past it or
-the host is removed.
+only on a `restore` or `rehearsal` host; ended at the request's `expiresAt`, derived from the
+request and not from memory.
 
 ## The scripted cloud provider
 

@@ -2778,8 +2778,8 @@ Avoid: Cloud SQL instance, database instance
 
 ### shared database host
 The one database host of an installation that holds the project database of every
-project that asked for none of its own. Its class and its replicas are the installation's, and a
-platform administrator restores it, outside the platform.
+project that asked for none of its own. Its class and its replicas are the installation's, and only a
+platform administrator restores it, for every project on it together.
 
 ### class
 What an installation or a project says of how large a database host is, in its own

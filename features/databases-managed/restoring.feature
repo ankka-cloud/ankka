@@ -4,8 +4,7 @@ Feature: Restoring a managed project database to a moment and switching a servic
   from the cloud's backups and archive; the current one is not changed. The platform checks the
   restore and reports it per service, and a switch moves one service at a time, as for a project
   database in the cluster. A project on the shared database host is not restored on its own: the
-  cloud restores a database host as a whole, so that restore is a platform administrator's, outside
-  the platform.
+  cloud restores a database host as a whole, so that restore is a platform administrator's.
 
   Background:
     Given an installation whose database backend is managed
@@ -62,7 +61,7 @@ Feature: Restoring a managed project database to a moment and switching a servic
     And an owner of the organization "shop" is in
     When the owner asks to <act> "shop"
     Then the owner is refused
-    And the refusal says that a platform administrator restores the shared database host, outside the platform
+    And the refusal says that a platform administrator restores the shared database host
     And the refusal says that a project restores itself only on a database host of its own
 
     Examples:

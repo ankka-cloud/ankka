@@ -65,6 +65,7 @@ has been ended.
 | `database` | a `database` request's output; for `access: read`, a comma-separated list |
 | `access` | `own` (a service's login) or `read` (the platform's, to verify a restore) |
 | `secretName` | the Secret to write, in the request's namespace |
+| `expiresAt` | `access: read` only: RFC 3339, after which the provider ends the login |
 
 `spec.credentialGeneration`, `status.credentialGeneration` and `status.credentialReportedAt` exactly
 as a `bucket-credential`. The Secret's entries are `ANKKA_DB_USER` and `ANKKA_DB_PASSWORD`.

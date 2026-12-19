@@ -16,7 +16,8 @@ nobody reads back, issued again with the rotation grace. A host's fulfilment is 
 the cloud's backup facts and replicas, which the project's status and gauges report through the
 shapes feature 041 made. A project with a host of its own restores, switches and rehearses with
 041's commands: a restore is a host made from another at a moment, verified by a Job; a rehearsal's
-host is the one thing a provider removes. The scripted cloud provider fulfils the three kinds with
+host is the one thing a provider removes. The shared host is restored the same way by a platform
+administrator, and every project on it is switched together. The scripted cloud provider fulfils the three kinds with
 a real Postgres behind it, and `features/databases-managed/` runs against it on k3s and, from
 `ankka-gcp`, against Cloud SQL.
 
@@ -90,14 +91,14 @@ credential path's code.
 ```text
 specs/071-managed-databases/
 ├── plan.md
-├── research.md          # R1–R19, verify-first list
+├── research.md          # R1–R20, verify-first list
 ├── data-model.md        # settings, the three requests, names, the project's and service's fields, statuses
 ├── quickstart.md
 ├── contracts/
 │   ├── cloud-resource.md    # the three kinds, parameters and outputs; the phase `Removed`
 │   ├── provider.md          # what a provider must do for them; the one removal; the scripted provider
 │   ├── operator.md          # settings, backendOf and hostOf, rendering, deciding, statuses
-│   └── control-plane.md     # the settings route, the re-issue route, the CLI, the refusals
+│   └── control-plane.md     # the settings route, the re-issue route, the shared host's restore, the CLI, the refusals
 └── tasks.md
 ```
 

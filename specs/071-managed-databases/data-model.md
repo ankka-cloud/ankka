@@ -20,7 +20,7 @@ keys and wire shapes are in [contracts/](contracts/).
 | a rehearsal's host | a `RehearsalEntry` | the provider, when asked or at `expiresAt` |
 | a database and its owner role | one service on one host | nobody |
 | a login role per credential generation | one service on one host | never removed; ended (`NOLOGIN`) after the grace |
-| a read-only login | one project on one restore or rehearsal host, for verification | ended when the verification is reported |
+| a read-only login | one project on one restore or rehearsal host, for verification | ended by the provider at the request's `expiresAt` |
 
 ## In the cluster
 
@@ -29,6 +29,7 @@ keys and wire shapes are in [contracts/](contracts/).
 | Name | Kind | Namespace | Owner |
 |---|---|---|---|
 | `platform.database-host` | `database-host`, `purpose: shared` | the operator's | none (the platform's) |
+| `platform.database-host-r<minute>` | `database-host`, `purpose: restore`, from the shared host | the operator's | none (the platform's) |
 | `<project>.database-host` | `database-host`, `purpose: project` | the project's | the `AnkkaProject` |
 | `<project>.database-host-r<minute>` | `database-host`, `purpose: restore` | the project's | the `AnkkaProject` |
 | `<project>.database-host-x<minute>` | `database-host`, `purpose: rehearsal` | the project's | the `AnkkaProject` |
@@ -53,8 +54,8 @@ host:      shared | own | absent (shared)
 hostClass: string | absent (the installation's, or the provider's smallest)
 ```
 
-`spec.bucketLocation` is the project's location and now also places its host. `restores` and
-`rehearsals` are unchanged.
+`spec.bucketLocation` is the project's location and now also places its host. `rehearsals` is
+unchanged; a `RestoreEntry` gains `shared: Boolean = false` (R20).
 
 ### `AnkkaProject.status.database` (operator)
 

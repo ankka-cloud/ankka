@@ -22,6 +22,7 @@ exists. `Rendering.databaseActions` (the CNPG path) runs only for `cluster` and 
 | a service on a managed line, host ready | `<service>-database`, `<service>-database-credential` (`access: own`, `secretName: <service>-db-login`, generation `databaseCredentialGeneration + 1`) | `<service>-db` Secret (create), `ankka-db-authority-<line>` ConfigMap, `ankka-schema` ConfigMap |
 | a `RestoreEntry`, project's host own | `<project>.database-host-r<minute>` | when ready: the verify login and Job; when verified: every service's `-database-r<minute>` |
 | a service switched to a restore | `<service>-database-credential-r<minute>` | pod env and volumes of that line |
+| a `RestoreEntry` marked `shared` on a project on the shared host | `platform.database-host-r<minute>`, once for the installation | per project: the verify login and Job; when verified: every service's `-database-r<minute>` |
 | a `RehearsalEntry` | `<project>.database-host-x<minute>` with `expiresAt` | the verify login and Job in the rehearsal namespace; then the same request with `remove: "true"` |
 
 Nothing is rendered for a project whose `bucketLocation` differs from the installation's location

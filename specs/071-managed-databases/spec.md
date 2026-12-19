@@ -61,8 +61,9 @@ recorded. A descriptor that declares a database of its own is still left alone.
   reports its own. A project with a host of its own restores to a moment, switches a service to the
   restore, switches back and rehearses, in the words and with the commands of 041. A project on the
   shared host is backed up and is not restored on its own, because the cloud restores a host as a
-  whole and a restore of the shared host would bring back every other project's data and logins
-  with it: that restore is a platform administrator's act, outside the platform.
+  whole and a restore of the shared host brings back every other project's data with it: that
+  restore is a platform administrator's, made through the platform, and every project on the host
+  is switched to it together.
 - *One thing a provider may now remove.* 044 says a cloud provider deletes nothing in the cloud
   account, ever. A rehearsal makes a database host and must not leave it running and billed. A
   provider may remove a database host it made for a rehearsal, and nothing else, which is the same
@@ -92,6 +93,11 @@ it. Any cloud but the one a provider exists for.
   own if it needs to restore itself.
 - Q: A provider deletes nothing, ever; how does a rehearsal end? → A: A provider may remove a
   database host it made for a rehearsal, and nothing else.
+- Q: (analysis) A host restored in the cloud alone keeps each service's line of history and its old
+  logins, so the platform could not tell it was restored. How is the shared host restored? → A:
+  Through the platform, by a platform administrator only: the same restore and verification as a
+  project's own host, then every project on it switched together. This replaces "outside the
+  platform" in the answer above.
 - Q: Is moving a project between backends or hosts in this feature? → A: No. The backend and the
   host are chosen when a project's first database is provisioned and stay.
 - Q: Who may ask for a database host of a project's own, its class, its replicas and its retention
@@ -239,8 +245,10 @@ exactly as 041 describes. What a restore cannot take back, the broker, is listed
 and a message published again carries the message id it carried before.
 
 An owner of a project on the shared host who asks to restore is refused, and the refusal says why
-and what to do: restoring the shared host is a platform administrator's act, and a project that
-needs to restore itself asks for a host of its own.
+and what to do: a platform administrator restores the shared host, and a project that needs to
+restore itself asks for a host of its own. A platform administrator restores the shared host to a
+moment with a command of the installation's; it is verified for every project on it, and the
+administrator switches every project to it together, and back the same way.
 
 **Why this priority**: You chose parity. A backup that only the cloud's console can use is not the
 platform's recovery, and 041's procedure is what the organisation has rehearsed.
@@ -261,6 +269,12 @@ read the refusal.
 - added `features/databases-managed/restoring.feature`: a switched service is given a database credential for the restore and none it had before
 - added `features/databases-managed/restoring.feature`: a restore of a project on the shared database host is refused, and the refusal says who restores it and how the project restores itself
 - added `features/databases-managed/restoring.feature`: a database host every service has left is listed as left, and the platform never removes it
+- added `features/databases-managed/shared-host.feature`: a platform administrator restores the shared database host beside it and changes nothing in it
+- added `features/databases-managed/shared-host.feature`: a restore of the shared database host reports what each project's services hold
+- added `features/databases-managed/shared-host.feature`: switching the shared database host moves every project on it together, and each begins a line of history
+- added `features/databases-managed/shared-host.feature`: the shared database host is switched back as it was switched
+- added `features/databases-managed/shared-host.feature`: nobody but a platform administrator restores or switches the shared database host
+- added `features/databases-managed/shared-host.feature`: a project with a database host of its own is untouched by a restore of the shared database host
 - added `features/databases-managed/restoring.feature`: an event published again after a restore of a managed project database carries the message id it carried before
 
 ---
@@ -348,9 +362,10 @@ request written by hand, to remove a project's host and see it refuse.
 - A person erased since the restore point is in the restore. The switched service replays the
   erasure log before it serves, as 041 FR-012 says; the restore no service was switched to holds the
   person until a platform administrator removes it, as in the cluster. *(FR-024)*
-- The shared host is lost and restored by a platform administrator outside the platform, to a new
-  host. Every project on it is where it was at that moment; the platform is told the new host by the
-  administrator and reports each project's line of history as new. *(FR-027)*
+- The shared host is restored by a platform administrator. Every project on it is switched to the
+  restore together and is where it was at that moment, including a project whose owner did not ask;
+  each begins a line of history, and each service is given a database credential for the restore.
+  *(shared-host.feature; FR-027)*
 - The cloud account's quota for database hosts is reached. The database host request fails in the
   provider's words and the project's status says so; no service of the project starts without a
   database. *(hosts.feature, the failed class scenario is the same path)*
@@ -467,11 +482,15 @@ request written by hand, to remove a project's host and see it refuse.
   listing of what is newer on the broker, the message id made from the line of history, and a
   restore beginning a line of its own.
 - **FR-026**: A restore, a switch or a rehearsal asked of a project on the shared host MUST be
-  refused, saying that the shared host is restored by a platform administrator outside the platform
-  and that a project restores itself only on a host of its own.
-- **FR-027**: The documentation MUST give a platform administrator the procedure for restoring the
-  shared host in the cloud and telling the installation of the new host, and MUST say what every
-  project on it then holds.
+  refused, saying that a platform administrator restores the shared host and that a project restores
+  itself only on a host of its own.
+- **FR-027**: A platform administrator, and nobody else, MUST be able to restore the shared host to
+  a moment in its retention window through the platform: a new host beside it, verified and reported
+  per project and per service as FR-023's is. The administrator MUST be able to switch every project
+  on the shared host to a completed restore together, and back; a switch MUST give every service a
+  database credential for the host it moves to, MUST begin a line of history for each, and MUST be
+  recorded in the installation's audit and each project's. A project with a host of its own MUST NOT
+  be touched. The documentation MUST give the procedure and say what every project then holds.
 
 **Replicas**
 
@@ -569,6 +588,8 @@ request written by hand, to remove a project's host and see it refuse.
   replicas and a longer retention window. An installation that must gate the cost further turns
   hosts of a project's own off, and the hosted product decides for its own customers outside this
   feature.
+- A rehearsal of the shared host is not in this feature: a platform administrator's restore that is
+  never switched to serves as one, and is listed with its age until removed by hand.
 - Keyless login, a move between backends or hosts, and per-project restore on the shared host are
   later features and are named on the limitations page.
 

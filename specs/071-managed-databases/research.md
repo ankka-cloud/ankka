@@ -182,7 +182,8 @@ made from) and `moment`. `RestoreStatus` moves as in 041: `Restoring` while the 
 
 Verification cannot be 041's `psql` over `pods/exec`: there is no pod. The operator renders, per
 restore, a `database-credential` request with `access: read` for the project (a role that may read
-every database of the project on that host and write nothing), and a Job `ankka-db-verify-<line>`
+every database of the project on that host and write nothing, and that the provider ends at the
+request's `expiresAt`, an hour after it is written), and a Job `ankka-db-verify-<line>`
 from the image `SchemaInit` already uses, which runs 041's `DatabaseQueries` per service and writes
 the counts as its termination message, which the operator reads from the pod it may already `get`.
 The Job has `ttlSecondsAfterFinished`, so nothing is deleted by the operator. A rehearsal is the
@@ -272,6 +273,7 @@ to any moment is the cloud's, and is proven where there is a cloud (FR-032, SC-0
 | `backups.feature` | the same suite; the 5 minute bounds run with the reconciler's period shortened as `BackupsClusterFeatures` does | the metric is read from the control plane's gauge |
 | `restoring.feature`, `rehearsals.feature` | the same suite, over marks (R15) | the message id scenario reuses 041's steps |
 | `replicas.feature` | the same suite; the lost primary through the scripted host | |
+| `shared-host.feature` | the same suite, over marks; the routes' refusals in `SharedHostRestoreSuite` (offline) | R20 |
 | every refusal at a setting | `ProjectDatabaseSettingsSuite` (controlplane, offline, `AnkkaTestKit`) | owner against member, shared against own, moved after provisioning |
 | `kinds.feature` outline rows | `CloudRequestsSuite` | parameter keys per kind, location verbatim |
 | `absent.feature` outline row | `CloudProviderNeededSuite` and `ProjectDatabaseSettingsSuite` | |
@@ -316,6 +318,30 @@ and the generated CLI and route pages. `docs/reference/limitations.md`: the pass
 makes them; no move; no keyless login; restore to a mark is the tests', not the product's. The
 `ankka-platform` and `ankka-deploy` skills' `pages:`.
 
+## R20. The shared host's restore: the same machinery, asked by a platform administrator
+
+**Decision** (clarified during analysis): `POST /installation/database/restores` (a platform
+administrator) records a restore of the shared host on the control plane's installation record and
+projects it as the same `RestoreEntry`, marked `shared: true`, onto every `AnkkaProject` whose
+`status.database.host` is `shared`. The operator renders **one** host request for it,
+`platform.database-host-r<minute>` (`purpose: restore`, `fromHost` the shared host's `hostId`),
+whichever project's pass sees the entry first, and per project the verify login, the verify Job and
+the services' `-database-r<minute>` requests exactly as R10. `GET /installation/database/restores`
+gathers the projects' `RestoreStatus` into one report. `POST /installation/database/switch`
+(`{ "to": "<restore>" | "shared" }`) sets `databaseCluster` on every service of every project that
+carries the entry, project by project, each by the rolling update a switch already is; a project
+created after the restore point has no database in the restore and is listed as not switched, with
+the reason. Lines of history, the erasure replay and the credential for the restore are R10's and
+R11's, unchanged. CLI: `ankka installation database restore --to <moment>`, `restores`, `switch --to
+<restore>`, `switch --back`.
+
+**Rationale**: a host restored in the cloud alone still holds each service's `ankka_line` row and
+the logins of the moment, so the platform could not know a restore happened and a message id could
+be carried twice. Going through the platform makes the shared host's restore the restore that is
+already designed, asked once for many projects.
+
+**Not here**: a rehearsal of the shared host; a restore never switched to serves as one.
+
 ## Verify first, gathered
 
 1. That `ObjectStorage.takesCloudPath`'s "last reported, else what exists" shape carries over: does
@@ -332,6 +358,8 @@ makes them; no move; no keyless login; restore to a mark is the tests', not the 
    projects' first services do not both find no shared host (hosts.feature, "asked for once"). (R5)
 6. That 042's replay does run on the first start on a line with a login role that is not the owner. (R18)
 7. Whether `CloudProviderNeeded.problem`'s wording fits a project's host as it fits a bucket. (R4)
+8. Where the control plane keeps installation-level records today (041's restore hold), and whether
+   a platform administrator is told apart from an owner there as R20 needs. (R20)
 
 ## Verified during implementation
 
@@ -340,3 +368,12 @@ makes them; no move; no keyless login; restore to a mark is the tests', not the 
 ## Declined remediations
 
 *(none)*
+
+## Design finished
+
+2026-12-19: analyze reported nothing above LOW. Round one found five findings above LOW: the shared
+host's restore had no way to tell the platform (HIGH; decided by the person, R20); no case for a
+kind a provider does not implement (FR-004), none for a second restore in progress, none for a
+rehearsal schedule on the shared host, and no end for the read-only login (all MEDIUM; applied).
+Round two: one LOW, that the plan's contracts say "login" for what the glossary calls a database
+credential where they describe the Postgres role behind it; left as it is.

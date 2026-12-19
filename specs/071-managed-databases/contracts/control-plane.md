@@ -33,6 +33,17 @@ shared database host, outside the platform; a project restores itself only on a 
 its own. A moment outside what the operator last reported from the host is refused with the
 earliest and latest moments.
 
+## The shared host's restore (a platform administrator only)
+
+| Route | Does |
+|---|---|
+| `POST /installation/database/restores` `{ "targetTime": … }` | records a restore of the shared host; refused outside the reported window with the earliest and latest moments; refused while one is in progress |
+| `GET /installation/database/restores[/{name}]` | the restore's phase and, per project and service, what 041's restore report says |
+| `POST /installation/database/switch` `{ "to": "<restore>" \| "shared" }` | switches every service of every project on the shared host, project by project; answers the projects switched and those not, with why |
+
+Anyone else is refused with `403`. Each is recorded in the installation's audit, and a switch in
+each project's.
+
 ## A database credential issued again
 
 `POST /projects/{projectId}/services/{name}/database/credential`, any member, answers the
@@ -47,6 +58,9 @@ ankka projects database get <project>          # + backend, host
 ankka services database reissue <service> -p <project>
 ankka services get <service> -p <project>      # database: provisioned (managed) | recovered existing data (managed) | waiting for its database host: …
 ankka installation                             # + database   managed, shared class <class>
+ankka installation database restore --to <moment>
+ankka installation database restores [<name>]
+ankka installation database switch --to <restore> | --back
 ```
 
 ## MCP
