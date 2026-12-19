@@ -2,10 +2,12 @@ package ankka.controlplane.deploy
 
 import ankka.controlplane.api.{
   Compatibility,
+  EdgeRules,
   InstanceType,
   ProcessResources,
   ProjectId,
   Protocol,
+  RequestLimit,
   ServiceDescriptor,
   Version
 }
@@ -102,6 +104,9 @@ object ServiceProjection:
             Compatibility.describeProtocol(Protocol.version)
         )
       case _ => Vector.empty
+
+  private def limit(l: RequestLimit): ankka.crd.LimitResource =
+    ankka.crd.LimitResource(l.requests, l.per)
 
   /**
    * @param registry
@@ -245,6 +250,21 @@ object ServiceProjection:
               // unexposed service keeps its names and exposing it again brings them back.
               customHostnames = service.customHostnames.toList,
               // Feature 042: as the descriptor says it.
-              personal = descriptor.service.personal
+              personal = descriptor.service.personal,
+              // Feature 070: whole, whether or not exposed, as custom hostnames are: the operator
+              // renders it only while the service is.
+              edge = descriptor.service.edge.map(e =>
+                ankka.crd.EdgeResource(
+                  rateLimit = e.rateLimit.map(limit),
+                  rules = e.rules.toList.map(r =>
+                    ankka.crd.EdgeRuleResource(
+                      path = EdgeRules.normalised(r.path),
+                      methods = r.methods.toList.flatten,
+                      rateLimit = r.rateLimit.map(limit),
+                      allowFrom = r.allowFrom.toList.flatten
+                    )
+                  )
+                )
+              )
             )
           )

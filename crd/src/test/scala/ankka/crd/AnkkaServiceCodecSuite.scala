@@ -457,3 +457,25 @@ class AnkkaServiceCodecSuite extends munit.FunSuite:
     assertEquals(serialization.unmarshal(json, classOf[ObjectStorageStatus]), status)
     assert(serialization.asJson(ObjectStorageStatus(phase = "Waiting")).contains("Waiting"))
   }
+
+  test(
+    "a service's protection round-trips, writes only what it states, and is absent from others"
+  ) {
+    val edge = EdgeResource(
+      Some(LimitResource(300, "minute")),
+      List(
+        EdgeRuleResource("/login", List("POST"), Some(LimitResource(10, "hour"))),
+        EdgeRuleResource("/admin", allowFrom = List("203.0.113.0/24"))
+      )
+    )
+    val spec = fullSpec.copy(edge = Some(edge))
+    assertEquals(
+      serialization.unmarshal(serialization.asJson(spec), classOf[AnkkaServiceSpec]),
+      spec
+    )
+    val closing = serialization.asJson(EdgeRuleResource("/admin", allowFrom = List("::/0")))
+    assert(!closing.contains("methods") && !closing.contains("rateLimit"), closing)
+    assert(!serialization.asJson(fullSpec).contains("edge"))
+    val sparse = """{"projectId":"checkout","serviceName":"cart","generation":1,"image":"img:1"}"""
+    assertEquals(serialization.unmarshal(sparse, classOf[AnkkaServiceSpec]).edge, None)
+  }
