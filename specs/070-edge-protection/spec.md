@@ -131,6 +131,10 @@ The descriptor's new object, with the names this spec settles:
   platform values; the platform's components ship their policies closed and the operator writes
   the address rules into them and into every service's policy. The operator may therefore write
   the gateway's policy kinds, the installation-wide denied ranges included.
+- Q: Analyze found FR-036 promised a closed path closed from the instant of an apply, which the
+  design delivers only from first exposure and when the gateway refuses a rule. Narrow it? → A:
+  Yes. A path closed on a service that is already exposed is shown as waiting until the gateway
+  accepts it, and never as holding (FR-036).
 - Q: Are the installation's own addresses exempt from the sign-in limit? → A: No. They are
   admitted to the closed paths and held to the sign-in limit like any address; the gateway applies
   the strictest limit that matches, and nothing of the platform's own posts sign-in attempts
@@ -284,8 +288,9 @@ path and be answered.
 
 A member reads a service and is shown its hostnames as today, and beside them the request limit
 that holds for it (its own or the installation's default), each path rule, and whether the
-gateway has accepted them. A rule the gateway has not accepted is shown as not holding, with the
-gateway's reason, so a member never believes a path is closed when it is not.
+gateway has accepted them. Protection the gateway has refused is shown as not holding, with the
+gateway's reason, and protection it has not yet accepted as waiting, so a member never believes a
+path is closed when it is not.
 
 **Why this priority**: Without it a rejected rule is silent, and a silent failure of a closed path
 is the worst outcome this feature can have. It follows the rules it reports.
@@ -297,8 +302,10 @@ both shown as holding; make the gateway reject the policy and read the service a
 
 - added `features/edge-protection/status.feature`: a member is shown a service's request limit and path rules and that they hold
 - added `features/edge-protection/status.feature`: a member is shown the default request limit of a service that states no protection
-- added `features/edge-protection/status.feature`: a member is shown protection the gateway has not accepted, and why
-- added `features/edge-protection/status.feature`: a closed path the gateway has not accepted answers nobody from outside
+- added `features/edge-protection/status.feature`: a member is shown protection the gateway has refused, and why
+- added `features/edge-protection/status.feature`: a closed path the gateway has refused answers nobody from outside
+- added `features/edge-protection/status.feature`: a path closed on a service that is already exposed is shown as waiting until the gateway accepts it
+- added `features/edge-protection/status.feature`: a path closed when a service is first exposed is never answered to an address outside its ranges
 - added `features/edge-protection/status.feature`: a member is shown that the protection of a service that is not exposed holds nowhere yet
 
 ---
@@ -324,8 +331,9 @@ both shown as holding; make the gateway reject the policy and read the service a
   plane fetches the home cluster's keys the same way, so the home cluster's own addresses include
   every remote cluster's.
 - **The gateway must see the caller's address.** Every limit and every admitted range is worthless
-  if the gateway sees its load balancer's address in place of the caller's. An installation where
-  it does not is refused at install or reported as unprotected, never silently open (FR-005).
+  if the gateway sees its load balancer's address in place of the caller's. The install
+  pages give the check an installer runs before trusting any of this (FR-005), and say that an
+  installation where the check fails is unprotected.
 - **A long-lived request.** A stream of server-sent events, a socket or a streaming gRPC call is
   one request when it opens and is not counted again while it stays open.
 - **An address both denied by the installation and admitted by a path rule** is refused: the
@@ -356,8 +364,9 @@ both shown as holding; make the gateway reject the policy and read the service a
   client address separately. The gateway MAY count each hostname of a service, its HTTP requests
   and its gRPC calls, and each path rule apart; at any one of them an address is never answered
   more often than the limit.
-- **FR-003**: A request over a limit MUST be refused at the gateway, reach no instance, and be
-  told that it is over its limit and when it may try again. An address over a limit MUST be
+- **FR-003**: A request over a limit MUST be refused at the gateway and reach no instance. An HTTP
+  request MUST be told that it is over its limit and when it may try again; a gRPC call ends with
+  a status that says the service is unavailable to it for now. An address over a limit MUST be
   answered again once the period has passed; nothing bans it.
 - **FR-004**: ankka MUST ship a default request limit of 1,200 requests a minute and a ceiling of
   12,000 a minute. An installation MUST be able to state both, in the same place it states its
@@ -438,7 +447,8 @@ both shown as holding; make the gateway reject the policy and read the service a
   characters a path cannot; a limit's `requests` is not positive; `per` is not one of the three
   periods; a rule has neither `rateLimit` nor `allowFrom`; `methods` is stated without a
   `rateLimit`, is empty, or names an unknown method; `allowFrom` is empty or holds something that
-  is not a range; or two rules have the same path and overlapping methods. The same rules MUST be
+  is not a range; two rules have the same path and overlapping methods; or the `edge` object states
+  neither a limit nor a rule. The same rules MUST be
   applied by the command line before sending and by the control plane on receipt.
 - **FR-028**: A member's rules MUST hold on the service's derived hostname and on every custom
   hostname it holds, for HTTP requests and for gRPC calls, whose path is the name of the service
@@ -462,8 +472,12 @@ both shown as holding; make the gateway reject the policy and read the service a
   tools an agent is given, MUST show the request limit that holds for it (its own or the default),
   each path rule, and whether the gateway has accepted them; when it has not, that they do not
   hold, and the gateway's reason.
-- **FR-036**: While a rule that admits ranges is not accepted by the gateway, requests under its
-  path MUST NOT reach the service from outside: a closed path fails closed.
+- **FR-036**: A path closed in the descriptor a service is first exposed with MUST never be
+  answered to an address outside its ranges, and MUST stay closed until the service is unexposed or
+  its descriptor opens it. Protection the gateway refuses MUST fail closed: no request under the
+  service's closed paths reaches it from outside while the refusal stands. A path closed on a
+  service that is already exposed stays as it was until the gateway accepts the rule; meanwhile
+  the member is shown that it is waiting, and never that it holds.
 
 **Honest documentation**
 
@@ -531,7 +545,7 @@ both shown as holding; make the gateway reject the policy and read the service a
   behind another proxy, where the caller is named in a forwarded header, is the later option this
   feature does not build, and is named as unsupported in the limitations.
 - **The sign-in host's public paths** are the installation's realm and the identity provider's
-  static resources. The plan confirms, against the console, the command line's sign-in, the
+  static resources. The build's first phase confirms, against the console, the command line's sign-in, the
   dashboards' sign-in and a brokered sign-in, that nothing genuine calls outside them.
 - **16 rules a service and 32 ranges a rule** are caps of the same kind as five custom hostnames a
   service: enough for a real service, small enough that a descriptor cannot make a route of a

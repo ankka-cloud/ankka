@@ -201,12 +201,13 @@ module closedpath {
 
   /// A closed path is never answered to an address outside its ranges unless the member stated it
   /// open at some point since it last settled closed.
-  /// Held by features/edge-protection/admitted-ranges.feature and status.feature
-  /// ("a closed path the gateway has not accepted answers nobody from outside").
+  /// Held by features/edge-protection/status.feature ("a path closed when a service is first
+  /// exposed is never answered to an address outside its ranges").
   val neverOpenUnasked = servedOpen implies openAsked
 
   /// The member is never shown that protection holds while the proxies answer the path openly.
-  /// Held by features/edge-protection/status.feature.
+  /// Held by features/edge-protection/status.feature ("a path closed on a service that is already
+  /// exposed is shown as waiting until the gateway accepts it").
   val shownOnlyWhenClosed = shownHolding implies not(servedOpen)
 }
 
