@@ -101,8 +101,9 @@ the files its sign-in pages load, its administration console and master realm am
 telemetry store's hostname where an installation includes it. An installation that names no trusted range has
 them closed to every address but its own. Posts to the identity provider's token endpoint and to its sign-in
 forms are limited to 120 a minute for each address, and so are requests for a machine's token at
-`api.<base domain>/oauth/token`. The gateway also closes a connection that has sent no complete request within
-ten seconds, and holds at most 10,000 connections in each proxy.
+`api.<base domain>/oauth/token`. The gateway also closes a connection whose request has not arrived in full
+within ten seconds of beginning, or that has had no request in progress for a minute, and holds at most 10,000
+connections in each proxy.
 
 The operator writes the address ranges into the gateway's policies. A policy the platform ships for it to
 fill carries the label `ankka.cloud/edge-admits`, with the value `trusted` or `all`, and states a default action

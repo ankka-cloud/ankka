@@ -812,6 +812,12 @@ class EdgeProtectionClusterFeatures
     silent.getOutputStream.flush()
   }
   When("the gateway's wait for a request has passed")(() => Thread.sleep(11000))
+  // Not the one above: the wait for a request's headers begins at its first byte, and a connection
+  // that sends none would be held for an hour.
+  Given("a connection from the internet to the gateway that has sent nothing") { () =>
+    silent = new java.net.Socket("127.0.0.1", k3s.getMappedPort(GatewayStack.HttpNodePort))
+  }
+  When("the gateway's wait for a connection with no request has passed")(() => Thread.sleep(61000))
   Then("the gateway closes the connection") { () =>
     silent.setSoTimeout(10000)
     try while silent.getInputStream.read() != -1 do ()
