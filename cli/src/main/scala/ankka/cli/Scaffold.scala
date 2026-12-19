@@ -110,7 +110,12 @@ object Scaffold:
   /** One file of a template, as its `index.txt` lists it: `path`, or `path  binary|exec`. */
   final case class Entry(path: String, mode: Mode)
 
-  def entries(language: Language): Vector[Entry] = entriesOf(language.id)
+  def entries(language: Language): Vector[Entry] = entriesOf(template(language))
+
+  /** The template a language's service starts from. */
+  private[cli] def template(language: Language): String = language match
+    case Language.Rust => "rust-wasm"
+    case other         => other.id
 
   /** The entries of the template `id`: a language's, `project` or `project-service-scala`. */
   def entriesOf(id: String): Vector[Entry] =
@@ -137,10 +142,10 @@ object Scaffold:
       acc.replace(token, value)
     }
     for Entry(path, mode) <- entries(request.language) do
-      val bytes = resource(s"${request.language.id}/$path")
+      val bytes = resource(s"${template(request.language)}/$path")
         .getOrElse(
           throw IllegalStateException(
-            s"the ${request.language.id} template lists $path but lacks it"
+            s"the ${template(request.language)} template lists $path but lacks it"
           )
         )
       val out = target.resolve(fill(path))

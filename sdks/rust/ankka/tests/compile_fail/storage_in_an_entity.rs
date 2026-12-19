@@ -19,7 +19,7 @@ impl Album {
     // a handler cannot reach a bucket without saying what it does when there is none.
     fn keep(_: &Photo, bytes: String, ctx: &Context) -> Effect<Photographed, Done> {
         let storage: Storage = ctx.storage();
-        storage.default().put("front.jpg", bytes.as_bytes(), "image/jpeg").unwrap();
+        let _ = storage.default().put("front.jpg", bytes.as_bytes(), "image/jpeg");
         effects::persist(Photographed::Kept {
             name: "front.jpg".into(),
         })

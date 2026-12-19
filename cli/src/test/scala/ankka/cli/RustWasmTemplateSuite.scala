@@ -3,10 +3,12 @@ package ankka.cli
 import java.nio.file.Files
 
 /**
- * `ankka init --language rust`: see `PolyglotTemplateSuite`. Needs `cargo` on PATH, with the
+ * A Rust service hosted as a module: see `PolyglotTemplateSuite`. Needs `cargo` on PATH, with the
  * `wasm32-unknown-unknown` target, and Docker for the project's slow tests.
  */
-class RustTemplateSuite extends PolyglotTemplateSuite(Language.Rust, "cargo"):
+class RustWasmTemplateSuite extends PolyglotTemplateSuite(Language.Rust, "cargo"):
+
+  override protected def templateId: String = "rust-wasm"
 
   test("the project's own lints, module build and tests pass against this commit's crate") {
     val crate     = repoRoot.resolve("sdks/rust/ankka")

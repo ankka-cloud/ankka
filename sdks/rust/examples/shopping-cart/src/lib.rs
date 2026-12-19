@@ -1,7 +1,9 @@
-//! The shopping cart every ankka SDK carries, as a WebAssembly module: an event sourced cart, a view
-//! of every cart, a checkout workflow, a consumer and the log it writes, the carts as a graph, an
-//! agent, and the HTTP API in front of them. `cargo build --release` in this directory builds the module; with the
-//! `conformance` feature, the module is the conformance reference instead ([`conformance`]).
+//! The shopping cart every ankka SDK carries: an event sourced cart, a view of every cart, a checkout
+//! workflow, a consumer and the log it writes, the carts as a graph, an agent, and the HTTP API in
+//! front of them. One source hosted two ways: `cargo run` serves it as a process (`main.rs`), and
+//! `cargo module` builds it as a WebAssembly module. With the `conformance` feature the module is
+//! the conformance reference instead ([`conformance`]), which `bin/conformance.rs` serves as a
+//! process.
 
 pub mod assistant;
 pub mod cart_contents_graph;
@@ -20,6 +22,8 @@ pub mod listing;
 pub mod orders;
 pub mod pages;
 pub mod planner;
+#[cfg(feature = "process")]
+pub mod process_only;
 pub mod service_calls;
 pub mod stock;
 pub mod transfer;
@@ -28,7 +32,8 @@ pub mod weather;
 use ankka::Service;
 
 // docs:start service
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value. A process runs it from its `main`; `service!`
+/// emits a module's exports, once.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -114,6 +119,9 @@ mod tests {
             ids,
             vec![
                 "answerer",
+                // An agent whose tools wait for a person, which a module cannot have.
+                #[cfg(feature = "process")]
+                "approver",
                 "assistant",
                 "cart-graph",
                 "cart-rows",
@@ -160,7 +168,8 @@ mod tests {
             }),
             "{ids:?}"
         );
-        assert_eq!(ids.len(), 18, "{ids:?}");
+        let expected = if cfg!(feature = "process") { 19 } else { 18 };
+        assert_eq!(ids.len(), expected, "{ids:?}");
     }
 
     use crate::conformance::{

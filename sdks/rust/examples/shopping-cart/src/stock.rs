@@ -95,7 +95,7 @@ impl Consumer for WalletRelay {
         Some(Publication::to("transactions").contract(WalletRelay::transactions()))
     }
 
-    fn on_message(event: StockEvent, _: &Context) -> ConsumerEffect {
+    async fn on_message(event: StockEvent, _: &Context) -> ConsumerEffect {
         consumer::produce(FanLine {
             product_id: event.product_id,
             delta: event.delta,

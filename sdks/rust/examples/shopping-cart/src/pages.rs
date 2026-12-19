@@ -11,18 +11,18 @@ const STYLESHEET: &[u8] = b"h1 { font-family: sans-serif; }";
 pub struct PagesEndpoint;
 
 impl PagesEndpoint {
-    fn account(_: &Request) -> Result<Response, HttpProblem> {
+    async fn account(_: &Request) -> Result<Response, HttpProblem> {
         let cookie = "session=abc123; Path=/; HttpOnly";
         Ok(Response::html(PAGE).header("Set-Cookie", cookie))
     }
 
     /// `303 See Other`, the status that is safe after a form post; `.status(n)` changes it.
-    fn logout(_: &Request, (): ()) -> Result<Response, HttpProblem> {
+    async fn logout(_: &Request, (): ()) -> Result<Response, HttpProblem> {
         Ok(Response::redirect("/"))
     }
 
     /// `Content-Type` is never a header here: a bytes response names its own.
-    fn stylesheet(_: &Request) -> Result<Response, HttpProblem> {
+    async fn stylesheet(_: &Request) -> Result<Response, HttpProblem> {
         Ok(Response::bytes("text/css", STYLESHEET.to_vec()))
     }
 }
@@ -57,7 +57,7 @@ pub struct QueryEndpoint;
 impl QueryEndpoint {
     // docs:start query
     /// Required, optional-with-default, repeated, and flag parameters.
-    fn search(request: &Request) -> Result<SearchResult, HttpProblem> {
+    async fn search(request: &Request) -> Result<SearchResult, HttpProblem> {
         // Absent is a 400 naming the parameter: a missing parameter the handler needed is the
         // caller's mistake, and no default stands in for it.
         let term = request
@@ -89,7 +89,7 @@ impl QueryEndpoint {
 
     // docs:start header
     /// Headers.
-    fn trace(request: &Request) -> Result<String, HttpProblem> {
+    async fn trace(request: &Request) -> Result<String, HttpProblem> {
         Ok(request.header("X-Trace-Id").unwrap_or("none").to_string())
     }
     // docs:end header

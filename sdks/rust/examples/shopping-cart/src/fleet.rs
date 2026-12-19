@@ -37,7 +37,7 @@ impl Consumer for BuildsConsumer {
         true
     }
 
-    fn on_message(message: StepAdded, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(message: StepAdded, ctx: &Context) -> ConsumerEffect {
         consumer::produce(Build {
             vehicle: ctx.metadata().subject().unwrap_or_default().to_string(),
             step: message.step,

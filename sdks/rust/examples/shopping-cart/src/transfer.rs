@@ -131,14 +131,15 @@ impl TransferWorkflow {
     // docs:end transfer-start
 
     // docs:start transfer-steps
-    fn withdraw(
+    async fn withdraw(
         state: &TransferState,
         transfer: Transfer,
         ctx: &Context,
     ) -> StepEffect<TransferState> {
-        let withdrawn: Result<Done, CommandError> =
-            ctx.client()
-                .invoke(WalletEntity, &transfer.from, "withdraw", transfer.amount);
+        let withdrawn: Result<Done, CommandError> = ctx
+            .client()
+            .invoke(WalletEntity, &transfer.from, "withdraw", transfer.amount)
+            .await;
         if let Err(e) = withdrawn {
             return step_effects::fail(e);
         }
@@ -149,14 +150,15 @@ impl TransferWorkflow {
         .then_transition_to_with("deposit", transfer)
     }
 
-    fn deposit(
+    async fn deposit(
         state: &TransferState,
         transfer: Transfer,
         ctx: &Context,
     ) -> StepEffect<TransferState> {
-        let deposited: Result<Done, CommandError> =
-            ctx.client()
-                .invoke(WalletEntity, &transfer.to, "deposit", transfer.amount);
+        let deposited: Result<Done, CommandError> = ctx
+            .client()
+            .invoke(WalletEntity, &transfer.to, "deposit", transfer.amount)
+            .await;
         if let Err(e) = deposited {
             return step_effects::fail(e);
         }
@@ -172,11 +174,12 @@ impl TransferWorkflow {
     /// Takes no input and reads the transfer from the state, which is why failover steps are
     /// input-free: what needs compensating is whatever the workflow has recorded, not whatever
     /// was known when the settings were written.
-    fn compensate(state: &TransferState, _: (), ctx: &Context) -> StepEffect<TransferState> {
+    async fn compensate(state: &TransferState, _: (), ctx: &Context) -> StepEffect<TransferState> {
         let transfer = &state.transfer;
-        let returned: Result<Done, CommandError> =
-            ctx.client()
-                .invoke(WalletEntity, &transfer.from, "deposit", transfer.amount);
+        let returned: Result<Done, CommandError> = ctx
+            .client()
+            .invoke(WalletEntity, &transfer.from, "deposit", transfer.amount)
+            .await;
         if let Err(e) = returned {
             return step_effects::fail(e);
         }
@@ -267,7 +270,7 @@ impl QuoteWorkflow {
         .then_reply_value(Done)
     }
 
-    fn rate(quote: &Quote, _: (), _: &Context) -> StepEffect<Quote> {
+    async fn rate(quote: &Quote, _: (), _: &Context) -> StepEffect<Quote> {
         step_effects::update_state(Quote {
             rate: Some(3),
             ..quote.clone()
@@ -275,7 +278,7 @@ impl QuoteWorkflow {
         .then_transition_to("offer")
     }
 
-    fn offer(quote: &Quote, _: (), _: &Context) -> StepEffect<Quote> {
+    async fn offer(quote: &Quote, _: (), _: &Context) -> StepEffect<Quote> {
         let rate = quote.rate.unwrap_or(0);
         step_effects::update_state(Quote {
             total: Some(quote.amount + quote.amount * rate / 100),
@@ -315,10 +318,11 @@ impl TransferApi {
     // docs:start lifecycle
     /// The engine's view of a transfer: running, paused, completed or failed, and why it failed.
     /// The transfer's own state answers what it decided; this read runs no handler of it.
-    fn lifecycle(request: &Request) -> Result<String, HttpProblem> {
+    async fn lifecycle(request: &Request) -> Result<String, HttpProblem> {
         let lifecycle = request
             .client()
-            .lifecycle(TransferWorkflow, request.path("id"))?;
+            .lifecycle(TransferWorkflow, request.path("id"))
+            .await?;
         Ok(match lifecycle.failure {
             Some(reason) => format!("{}: {reason}", lifecycle.status),
             None => lifecycle.status.to_string(),
@@ -346,26 +350,28 @@ pub struct QuoteEndpoint;
 impl QuoteEndpoint {
     // docs:start start-and-await
     /// Starts the quote and answers the request with the quote, once the workflow has ended.
-    fn quote(request: &Request, asked: QuoteRequest) -> Result<Quote, HttpProblem> {
-        Ok(request.client().invoke_then_await_end(
-            QuoteWorkflow,
-            request.path("id"),
-            "start",
-            asked,
-            Duration::of_seconds(30),
-        )?)
+    async fn quote(request: &Request, asked: QuoteRequest) -> Result<Quote, HttpProblem> {
+        Ok(request
+            .client()
+            .invoke_then_await_end(
+                QuoteWorkflow,
+                request.path("id"),
+                "start",
+                asked,
+                Duration::of_seconds(30),
+            )
+            .await?)
     }
     // docs:end start-and-await
 
     // docs:start await-later
     /// Answers with a quote started earlier, by anyone: at once if it has ended, when it ends if
     /// not.
-    fn wait(request: &Request) -> Result<Quote, HttpProblem> {
-        Ok(request.client().await_end(
-            QuoteWorkflow,
-            request.path("id"),
-            Duration::of_seconds(10),
-        )?)
+    async fn wait(request: &Request) -> Result<Quote, HttpProblem> {
+        Ok(request
+            .client()
+            .await_end(QuoteWorkflow, request.path("id"), Duration::of_seconds(10))
+            .await?)
     }
     // docs:end await-later
 }
@@ -406,11 +412,11 @@ impl KycWorkflow {
         .then_reply_value(Done)
     }
 
-    fn documents(_: &Kyc, _: (), _: &Context) -> StepEffect<Kyc> {
+    async fn documents(_: &Kyc, _: (), _: &Context) -> StepEffect<Kyc> {
         step_effects::transition_to("decision")
     }
 
-    fn decision(kyc: &Kyc, _: (), _: &Context) -> StepEffect<Kyc> {
+    async fn decision(kyc: &Kyc, _: (), _: &Context) -> StepEffect<Kyc> {
         let decision = if kyc.applicant.starts_with("refused") {
             "declined"
         } else {
@@ -472,14 +478,18 @@ impl OnboardingWorkflow {
     }
 
     // docs:start step-awaits
-    fn verify(onboarding: &Onboarding, _: (), ctx: &Context) -> StepEffect<Onboarding> {
-        let kyc: Kyc = match ctx.client().invoke_then_await_end(
-            KycWorkflow,
-            &format!("kyc-{}", ctx.entity_id()),
-            "start",
-            onboarding.applicant.clone(),
-            OnboardingWorkflow::verify_timeout(),
-        ) {
+    async fn verify(onboarding: &Onboarding, _: (), ctx: &Context) -> StepEffect<Onboarding> {
+        let kyc: Kyc = match ctx
+            .client()
+            .invoke_then_await_end(
+                KycWorkflow,
+                &format!("kyc-{}", ctx.entity_id()),
+                "start",
+                onboarding.applicant.clone(),
+                OnboardingWorkflow::verify_timeout(),
+            )
+            .await
+        {
             Ok(kyc) => kyc,
             Err(e) => return step_effects::fail(e),
         };
@@ -491,7 +501,7 @@ impl OnboardingWorkflow {
     }
     // docs:end step-awaits
 
-    fn welcome(onboarding: &Onboarding, _: (), _: &Context) -> StepEffect<Onboarding> {
+    async fn welcome(onboarding: &Onboarding, _: (), _: &Context) -> StepEffect<Onboarding> {
         step_effects::update_state(Onboarding {
             status: "welcomed".to_string(),
             ..onboarding.clone()
@@ -499,7 +509,7 @@ impl OnboardingWorkflow {
         .then_end()
     }
 
-    fn decline(onboarding: &Onboarding, _: (), _: &Context) -> StepEffect<Onboarding> {
+    async fn decline(onboarding: &Onboarding, _: (), _: &Context) -> StepEffect<Onboarding> {
         step_effects::update_state(Onboarding {
             status: "declined".to_string(),
             ..onboarding.clone()

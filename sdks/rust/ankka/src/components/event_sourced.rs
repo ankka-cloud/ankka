@@ -28,9 +28,10 @@ use std::marker::PhantomData;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{ComponentOf, HeldState, Registered, Shape, kinds};
+use super::{ComponentOf, HeldState, Lent, Registered, Shape, kinds};
 use crate::codec::{Auto, Codec, EncodingError, decode_payload, encode_payload};
 use crate::context::{Context, EventContext, Metadata};
+use crate::effects::common::Outcome;
 use crate::effects::{
     Answer, CommandError, Effect, ErrorCode, ReadOnlyEffect, materialise_event_sourced,
 };
@@ -348,7 +349,8 @@ impl<C: EventSourcedEntity> Registration<C> {
             };
             return reply_with::<C>(self.shape, reply, state, &entity_id, held);
         };
-        let effect = match (entry.run)(&state, &command.payload.unwrap_or_default(), &ctx) {
+        let lent = Lent::new(held, &entity_id, state);
+        let effect = match (entry.run)(lent.state(), &command.payload.unwrap_or_default(), &ctx) {
             Ok(effect) => effect,
             Err(message) => return fault(request.state, command.id, ErrorCode::Internal, message),
         };
@@ -360,9 +362,42 @@ impl<C: EventSourcedEntity> Registration<C> {
             );
             return fault(request.state, command.id, ErrorCode::Internal, message);
         }
+        // The events are encoded before the state moves on, so one that cannot be leaves it alone.
+        let event_codec = C::event_codec();
+        let events: Result<Vec<Payload>, EncodingError> =
+            if matches!(effect.outcome, Outcome::Error(_)) {
+                Ok(Vec::new())
+            } else {
+                effect
+                    .events
+                    .iter()
+                    .map(|e| event_codec.payload(e))
+                    .collect()
+            };
+        let events = match events {
+            Ok(events) => events,
+            Err(e) => {
+                // A personal field refused (an erased subject, no keyring) is the caller's
+                // refusal, with its code and details, and nothing is persisted; anything else is
+                // a fault.
+                let Some(refusal) = crate::personal::take_refusal() else {
+                    let message = format!("an event does not encode: {e}");
+                    return fault(request.state, command.id, ErrorCode::Internal, message);
+                };
+                let reply = proto::event_sourced_out::Reply {
+                    command_id: command.id,
+                    outcome: Some(proto::Outcome {
+                        outcome: Some(proto::outcome::Outcome::Error(refusal.to_proto())),
+                    }),
+                    ..Default::default()
+                };
+                let state = lent.take();
+                return reply_with::<C>(self.shape, reply, state, &entity_id, held);
+            }
+        };
         let mut applied = sequence;
         let m = materialise_event_sourced(
-            state,
+            lent.take(),
             |state, event| {
                 applied += 1;
                 C::apply_at(
@@ -374,41 +409,6 @@ impl<C: EventSourcedEntity> Registration<C> {
             },
             effect,
         );
-        let event_codec = C::event_codec();
-        let events: Result<Vec<Payload>, EncodingError> =
-            m.events.iter().map(|e| event_codec.payload(e)).collect();
-        let events = match events {
-            Ok(events) => events,
-            Err(e) => {
-                // A personal field refused (an erased subject, no keyring) is the caller's
-                // refusal, with its code and details, and nothing is persisted; anything else is
-                // a fault.
-                let Some(refusal) = crate::personal::take_refusal() else {
-                    let message = format!("an event does not encode: {e}");
-                    return fault(request.state, command.id, ErrorCode::Internal, message);
-                };
-                restore::<C>(self.shape, &entity_id, held);
-                let before = match current_state::<C>(
-                    self.shape,
-                    request.state.as_ref(),
-                    &entity_id,
-                    held,
-                ) {
-                    Ok(state) => state,
-                    Err(message) => {
-                        return fault(request.state, command.id, ErrorCode::Internal, message);
-                    }
-                };
-                let reply = proto::event_sourced_out::Reply {
-                    command_id: command.id,
-                    outcome: Some(proto::Outcome {
-                        outcome: Some(proto::outcome::Outcome::Error(refusal.to_proto())),
-                    }),
-                    ..Default::default()
-                };
-                return reply_with::<C>(self.shape, reply, before, &entity_id, held);
-            }
-        };
         let outcome = match m.outcome {
             Answer::Reply(Ok(payload), metadata) => {
                 proto::outcome::Outcome::Reply(proto::outcome::Reply {
@@ -483,6 +483,10 @@ impl<C: EventSourcedEntity> Registration<C> {
             non_empty(&request.forwarded_from),
         );
         let new_state = C::apply_at(state, &event, &at);
+        if held.is_conversation() {
+            held.put(&request.entity_id, new_state);
+            return proto::FoldReply::default();
+        }
         match C::state_codec().to_payload(&new_state) {
             Ok(payload) => {
                 if self.shape == Shape::Stateful {
@@ -511,7 +515,7 @@ fn current_state<C: EventSourcedEntity>(
         Some(payload) => C::state_codec()
             .decode_value(&payload.data)
             .map_err(|e| format!("the state does not decode: {e}")),
-        None if shape == Shape::Stateful => Ok(held
+        None if shape == Shape::Stateful || held.is_conversation() => Ok(held
             .take::<C::State>(entity_id)
             .unwrap_or_else(|| C::empty_state(entity_id))),
         None => Ok(C::empty_state(entity_id)),
@@ -541,6 +545,14 @@ fn reply_with<C: EventSourcedEntity>(
     entity_id: &str,
     held: &mut HeldState,
 ) -> proto::HandleReply {
+    if held.is_conversation() {
+        held.put(entity_id, state);
+        return proto::HandleReply {
+            reply: Some(proto::handle_reply::Reply::EventSourced(reply)),
+            state: None,
+            failure: None,
+        };
+    }
     match C::state_codec().to_payload(&state) {
         Ok(encoded) => {
             if shape == Shape::Stateful {

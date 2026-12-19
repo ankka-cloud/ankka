@@ -13,21 +13,24 @@
 //!     fn routes() -> Routes<Self> {
 //!         Routes::new()
 //!             .get("/{cartId}", get_cart)
-//!             .post("/{cartId}/items", add_item)          // fn(&Request, LineItem) -> …
+//!             .post("/{cartId}/items", add_item)          // async fn(&Request, LineItem) -> …
 //!             .delete("/{cartId}/items/{productId}", remove_item)
 //!     }
 //! }
 //! ```
 //!
-//! A handler answers `Result<R, HttpProblem>`, where `R` is a [`Response`] or any value its
+//! A handler is an `async fn` that answers `Result<R, HttpProblem>`, where `R` is a [`Response`] or any value its
 //! default codec encodes. A `post`, `put` or `patch` handler takes the request's body, decoded
-//! as its second parameter's type; `()` there means the route takes no body. A route answers
-//! whole: nothing here streams, since a module answers every call at once.
+//! as its second parameter's type; `()` there means the route takes no body. These routes
+//! answer whole. A service hosted as a process declares others that stream, or that open a socket:
+//! `Routes::stream`, `Routes::sse` and `Routes::socket`.
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use serde::de::DeserializeOwned;
 
+use super::Running;
 use crate::client::Client;
 use crate::codec::Auto;
 use crate::context::{Context, Metadata};
@@ -337,7 +340,14 @@ impl Request {
     }
 }
 
-type RouteHandler = Box<dyn Fn(&Request) -> Result<Response, HttpProblem>>;
+type Whole = Box<dyn for<'a> Fn(&'a Request) -> Running<'a, Result<Response, HttpProblem>>>;
+
+/// How a route answers.
+enum RouteHandler {
+    Whole(Whole),
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    Live(crate::live::LiveRoute),
+}
 
 struct RouteEntry {
     method: &'static str,
@@ -351,6 +361,45 @@ struct RouteEntry {
 impl RouteEntry {
     fn id(&self) -> String {
         format!("{} {}", self.method, self.template)
+    }
+
+    fn streaming(&self) -> bool {
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        if let RouteHandler::Live(crate::live::LiveRoute::Stream(_)) = self.handler {
+            return true;
+        }
+        false
+    }
+
+    fn socket(&self) -> bool {
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        if let RouteHandler::Live(crate::live::LiveRoute::Socket(_)) = self.handler {
+            return true;
+        }
+        false
+    }
+
+    /// The request as this route's handler sees it.
+    fn request(&self, owner: &str, request: proto::HttpRequest) -> Request {
+        let pairs = |pairs: Vec<proto::http_request::Pair>| -> Vec<(String, String)> {
+            pairs.into_iter().map(|p| (p.name, p.value)).collect()
+        };
+        let metadata = Metadata::from_proto(request.metadata.as_ref());
+        Request {
+            names: self.names.clone(),
+            path_args: request.path_args,
+            query: pairs(request.query),
+            headers: pairs(request.headers),
+            content_type: request.content_type,
+            body: request.body,
+            principal: request.principal.map(principal_of),
+            caller: caller_of(request.caller),
+            context: Context::new(owner, "", 0, metadata)
+                .with_secrets()
+                .with_client_keys()
+                .with_storage()
+                .with_services(),
+        }
     }
 }
 
@@ -381,7 +430,7 @@ impl<E: Endpoint> Routes<E> {
     pub fn get<R, F>(self, template: &str, handler: F) -> Routes<E>
     where
         R: IntoResponse,
-        F: Fn(&Request) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request) -> Result<R, HttpProblem> + 'static,
     {
         self.without_body("GET", template, handler)
     }
@@ -390,7 +439,7 @@ impl<E: Endpoint> Routes<E> {
     pub fn delete<R, F>(self, template: &str, handler: F) -> Routes<E>
     where
         R: IntoResponse,
-        F: Fn(&Request) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request) -> Result<R, HttpProblem> + 'static,
     {
         self.without_body("DELETE", template, handler)
     }
@@ -400,7 +449,7 @@ impl<E: Endpoint> Routes<E> {
     where
         B: DeserializeOwned + 'static,
         R: IntoResponse,
-        F: Fn(&Request, B) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request, B) -> Result<R, HttpProblem> + 'static,
     {
         self.with_body("POST", template, handler)
     }
@@ -410,7 +459,7 @@ impl<E: Endpoint> Routes<E> {
     where
         B: DeserializeOwned + 'static,
         R: IntoResponse,
-        F: Fn(&Request, B) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request, B) -> Result<R, HttpProblem> + 'static,
     {
         self.with_body("PUT", template, handler)
     }
@@ -420,7 +469,7 @@ impl<E: Endpoint> Routes<E> {
     where
         B: DeserializeOwned + 'static,
         R: IntoResponse,
-        F: Fn(&Request, B) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request, B) -> Result<R, HttpProblem> + 'static,
     {
         self.with_body("PATCH", template, handler)
     }
@@ -440,13 +489,17 @@ impl<E: Endpoint> Routes<E> {
     fn without_body<R, F>(self, method: &'static str, template: &str, handler: F) -> Routes<E>
     where
         R: IntoResponse,
-        F: Fn(&Request) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request) -> Result<R, HttpProblem> + 'static,
     {
+        let handler = Rc::new(handler);
         self.add(
             method,
             template,
             false,
-            Box::new(move |request| handler(request)?.into_response()),
+            RouteHandler::Whole(Box::new(move |request| {
+                let handler = handler.clone();
+                Box::pin(async move { handler(request).await?.into_response() })
+            })),
         )
     }
 
@@ -454,18 +507,28 @@ impl<E: Endpoint> Routes<E> {
     where
         B: DeserializeOwned + 'static,
         R: IntoResponse,
-        F: Fn(&Request, B) -> Result<R, HttpProblem> + 'static,
+        F: AsyncFn(&Request, B) -> Result<R, HttpProblem> + 'static,
     {
+        let handler = Rc::new(handler);
         let has_body = std::any::type_name::<B>() != std::any::type_name::<()>();
         self.add(
             method,
             template,
             has_body,
-            Box::new(move |request| {
-                let body: B = request.body_as()?;
-                handler(request, body)?.into_response()
-            }),
+            RouteHandler::Whole(Box::new(move |request| {
+                let handler = handler.clone();
+                Box::pin(async move {
+                    let body: B = request.body_as()?;
+                    handler(request, body).await?.into_response()
+                })
+            })),
         )
+    }
+
+    /// A `GET` route a process alone can answer.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub(crate) fn live(self, template: &str, route: crate::live::LiveRoute) -> Routes<E> {
+        self.add("GET", template, false, RouteHandler::Live(route))
     }
 
     fn add(
@@ -560,7 +623,12 @@ pub trait RegisteredEndpoint {
     fn problems(&self) -> Vec<String>;
 
     /// Runs the route a request was matched to.
-    fn handle(&self, request: proto::HttpRequest) -> proto::HttpReply;
+    fn handle(&self, request: proto::HttpRequest) -> Running<'_, proto::HttpReply>;
+
+    /// The route a request was matched to and the request it is given, when it answers as a stream
+    /// or a socket.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    fn live(&self, request: proto::HttpRequest) -> Option<(&crate::live::LiveRoute, Request)>;
 }
 
 pub(crate) struct EndpointRegistration<E: Endpoint> {
@@ -605,9 +673,8 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
                 method: r.method.to_string(),
                 template: r.template.clone(),
                 has_body: r.has_body,
-                streaming: false,
-                // A module cannot hold a socket: the runtime refuses a socket route from one.
-                socket: false,
+                streaming: r.streaming(),
+                socket: r.socket(),
                 // Left unset when the route says nothing, so the runtime reads "the endpoint's"
                 // rather than ALLOW_ALL.
                 acl: r.acl.as_ref().map(|a| a.kind() as i32),
@@ -655,7 +722,23 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
         problems
     }
 
-    fn handle(&self, request: proto::HttpRequest) -> proto::HttpReply {
+    fn handle(&self, request: proto::HttpRequest) -> Running<'_, proto::HttpReply> {
+        Box::pin(self.answer(request))
+    }
+
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    fn live(&self, request: proto::HttpRequest) -> Option<(&crate::live::LiveRoute, Request)> {
+        let mut routes = self.routes.entries.iter();
+        let route = routes.find(|r| r.id() == request.route_id)?;
+        match &route.handler {
+            RouteHandler::Live(live) => Some((live, route.request(E::ENDPOINT_ID, request))),
+            RouteHandler::Whole(_) => None,
+        }
+    }
+}
+
+impl<E: Endpoint> EndpointRegistration<E> {
+    async fn answer(&self, request: proto::HttpRequest) -> proto::HttpReply {
         let Some(route) = self
             .routes
             .entries
@@ -673,26 +756,16 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
                 })),
             };
         };
-        let pairs = |pairs: Vec<proto::http_request::Pair>| -> Vec<(String, String)> {
-            pairs.into_iter().map(|p| (p.name, p.value)).collect()
+        let forwarded = route.request(E::ENDPOINT_ID, request);
+        let answered = match &route.handler {
+            RouteHandler::Whole(handler) => handler(&forwarded).await,
+            #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+            RouteHandler::Live(_) => Err(HttpProblem::new(
+                500,
+                format!("{} does not answer whole", route.id()),
+            )),
         };
-        let metadata = Metadata::from_proto(request.metadata.as_ref());
-        let forwarded = Request {
-            names: route.names.clone(),
-            path_args: request.path_args,
-            query: pairs(request.query),
-            headers: pairs(request.headers),
-            content_type: request.content_type,
-            body: request.body,
-            principal: request.principal.map(principal_of),
-            caller: caller_of(request.caller),
-            context: Context::new(E::ENDPOINT_ID, "", 0, metadata)
-                .with_secrets()
-                .with_client_keys()
-                .with_storage()
-                .with_services(),
-        };
-        let response = (route.handler)(&forwarded).unwrap_or_else(|problem| Response {
+        let response = answered.unwrap_or_else(|problem| Response {
             status: problem.status,
             content_type: "text/plain".to_string(),
             body: problem.message.into_bytes(),
@@ -765,26 +838,29 @@ mod tests {
 
         fn routes() -> Routes<Api> {
             Routes::new()
-                .get("/{id}", |r: &Request| Ok(format!("thing {}", r.path("id"))))
-                .post("/{id}/items", |r: &Request, item: Item| {
+                .get("/{id}", async |r: &Request| {
+                    Ok(format!("thing {}", r.path("id")))
+                })
+                .post("/{id}/items", async |r: &Request, item: Item| {
                     Ok(format!("{} gets {}", r.path("id"), item.name))
                 })
-                .post("/{id}/touch", |_: &Request, (): ()| Ok(Done))
+                .post("/{id}/touch", async |_: &Request, (): ()| Ok(Done))
                 .with_acl(Acl::Callers(vec![CallerMatcher::service("orders")]))
-                .delete("/{id}", |_: &Request| -> Result<Done, HttpProblem> {
+                .delete("/{id}", async |_: &Request| -> Result<Done, HttpProblem> {
                     Err(HttpProblem::new(409, "in use"))
                 })
         }
     }
 
     fn call(method: &str, template: &str, args: &[&str], body: &[u8]) -> proto::HttpResponse {
-        let reply = EndpointRegistration::<Api>::new().handle(proto::HttpRequest {
+        let endpoint = EndpointRegistration::<Api>::new();
+        let reply = crate::abi::block_on(endpoint.handle(proto::HttpRequest {
             endpoint_id: "Api".into(),
             route_id: format!("{method} {template}"),
             path_args: args.iter().map(|a| a.to_string()).collect(),
             body: body.to_vec(),
             ..Default::default()
-        });
+        }));
         match reply.message {
             Some(proto::http_reply::Message::Response(r)) => r,
             other => panic!("{other:?}"),
@@ -925,9 +1001,9 @@ mod tests {
             }
             fn routes() -> Routes<Bad> {
                 Routes::new()
-                    .get("{id", |_: &Request| Ok(Done))
-                    .get("/a", |_: &Request| Ok(Done))
-                    .get("/a", |_: &Request| Ok(Done))
+                    .get("{id", async |_: &Request| Ok(Done))
+                    .get("/a", async |_: &Request| Ok(Done))
+                    .get("/a", async |_: &Request| Ok(Done))
             }
         }
         let problems = EndpointRegistration::<Bad>::new().problems();

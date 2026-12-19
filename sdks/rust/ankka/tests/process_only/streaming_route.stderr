@@ -1,0 +1,5 @@
+error[E0599]: no method named `stream` found for struct `ankka::components::Routes<E>` in the current scope
+  --> tests/process_only/streaming_route.rs:15:23
+   |
+15 |         Routes::new().stream("/words", async |_: &Request, out| {
+   |         --------------^^^^^^ method not found in `ankka::components::Routes<_>`

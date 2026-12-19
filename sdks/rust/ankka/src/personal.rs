@@ -29,8 +29,8 @@ use serde::ser::{Error as _, SerializeStruct};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::abi::imports::{call_keyring_open, call_keyring_seal};
 use crate::effects::{CommandError, ErrorCode};
+use crate::host::{keyring_open, keyring_seal};
 use crate::proto;
 
 /// The rule a data subject keeps, in the words every SDK refuses with.
@@ -411,7 +411,7 @@ fn seal<T: Serialize>(
     value: &T,
 ) -> Result<Envelope, String> {
     let request = seal_request(subject, manifest, value)?;
-    sealed(subject, call_keyring_seal(&request.encode_to_vec()))
+    sealed(subject, keyring_seal(&request))
 }
 
 /// The envelope `keyring_seal` answered, or its refusal.
@@ -445,7 +445,7 @@ fn erased_envelope(subject: &DataSubject, manifest: &str) -> Result<Envelope, St
         erased: true,
         project: subject.read_from().unwrap_or_default().to_string(),
     };
-    sealed(subject, call_keyring_seal(&request.encode_to_vec()))
+    sealed(subject, keyring_seal(&request))
 }
 
 impl<T: Serialize> Serialize for Personal<T> {
@@ -493,7 +493,7 @@ fn open<T: DeserializeOwned>(
         return Ok(Personal::Erased { subject });
     }
     let request = open_request(document, manifest);
-    let answered = call_keyring_open(&request.encode_to_vec());
+    let answered = keyring_open(&request);
     let reply = proto::KeyringOpenReply::decode(answered.as_slice())
         .map_err(|e| format!("the runtime's answer to keyring_open does not decode: {e}"))?;
     match reply.reply {

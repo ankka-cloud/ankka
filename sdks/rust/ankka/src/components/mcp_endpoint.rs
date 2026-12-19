@@ -16,8 +16,8 @@
 //!         McpTools::new()
 //!             .tool("get_cart", "Reads one cart",
 //!                 Schema::object().string("cartId", "The cart's id"),
-//!                 |args: GetCart, request: &McpRequest| {
-//!                     request.client().invoke::<_, _, Cart, _>(ShoppingCart, &args.cart_id, "get-cart", ())
+//!                 async |args: GetCart, request: &McpRequest| {
+//!                     request.client().invoke::<_, _, Cart, _>(ShoppingCart, &args.cart_id, "get-cart", ()).await
 //!                 })
 //!             .command("checkout", "Checks a cart out", ShoppingCart, "checkout", "cartId", Schema::object())
 //!             .route("todays_orders", "The day's orders", OrdersApi::ENDPOINT_ID, "GET", "/orders/{day}")
@@ -25,7 +25,7 @@
 //! }
 //! ```
 //!
-//! A tool answers `Result<R, CommandError>`: a refusal is a tool error the client is shown, with
+//! A tool is an `async fn` that answers `Result<R, CommandError>`: a refusal is a tool error the client is shown, with
 //! its message. `R` becomes the answer's text — a string as itself, `Done` as `done`, anything else
 //! as its JSON — and, when it is a JSON object, its structured content too.
 //!
@@ -35,13 +35,14 @@
 //! into an ordinary tool here, and checked against what the service registers when it is built.
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::endpoint::{Acl, Caller, Principal, caller_of, principal_of};
-use super::{ComponentOf, Schema};
+use super::{ComponentOf, Running, Schema};
 use crate::client::Client;
 use crate::client_keys::ClientKeys;
 use crate::context::{Context, Metadata};
@@ -128,14 +129,19 @@ impl McpRequest {
 }
 
 /// What a tool's run answers: its answer, or the tool error's message.
-type ToolRun =
-    Box<dyn Fn(&str, &McpRequest, &dyn RouteCall) -> Result<proto::McpToolAnswer, String>>;
+type ToolRun = Box<
+    dyn for<'a> Fn(
+        &'a str,
+        &'a McpRequest,
+        &'a dyn RouteCall,
+    ) -> Running<'a, Result<proto::McpToolAnswer, String>>,
+>;
 
 /// How a route reference reaches the route: the service's own endpoints, handed in by the service.
 #[doc(hidden)]
 pub trait RouteCall {
     /// Runs a route of an endpoint of this service.
-    fn call_route(&self, request: proto::HttpRequest) -> proto::HttpReply;
+    fn call_route(&self, request: proto::HttpRequest) -> Running<'_, proto::HttpReply>;
 }
 
 /// What a reference tool names, checked against what the service registers.
@@ -252,21 +258,25 @@ impl<E: McpEndpoint> McpTools<E> {
     where
         A: DeserializeOwned + 'static,
         R: Serialize + 'static,
-        F: Fn(A, &McpRequest) -> Result<R, CommandError> + 'static,
+        F: AsyncFn(A, &McpRequest) -> Result<R, CommandError> + 'static,
     {
-        let tool = name.to_string();
+        let declared = Rc::new((name.to_string(), handler));
         let run: ToolRun = Box::new(move |arguments, request, _| {
-            let text = if arguments.trim().is_empty() {
-                "{}"
-            } else {
-                arguments
-            };
-            let args: A = serde_json::from_str(text)
-                .map_err(|e| format!("the arguments to '{tool}' do not decode: {e}"))?;
-            let answered = handler(args, request).map_err(|e| e.message)?;
-            let value = serde_json::to_value(&answered)
-                .map_err(|e| format!("the answer of '{tool}' does not encode: {e}"))?;
-            Ok(answer_of(value))
+            let declared = declared.clone();
+            Box::pin(async move {
+                let (tool, handler) = &*declared;
+                let text = if arguments.trim().is_empty() {
+                    "{}"
+                } else {
+                    arguments
+                };
+                let args: A = serde_json::from_str(text)
+                    .map_err(|e| format!("the arguments to '{tool}' do not decode: {e}"))?;
+                let answered = handler(args, request).await.map_err(|e| e.message)?;
+                let value = serde_json::to_value(&answered)
+                    .map_err(|e| format!("the answer of '{tool}' does not encode: {e}"))?;
+                Ok(answer_of(value))
+            })
         });
         self.add(name, description, schema.to_json(), None, run)
     }
@@ -293,30 +303,35 @@ impl<E: McpEndpoint> McpTools<E> {
             handler: handler.to_string(),
         };
         let schema = schema.with_leading_string(id, "The id of the one it acts on");
-        let (kind, component_id, handler, id) = (
+        let named = Rc::new((
             C::kind(),
             C::component_id().to_string(),
             handler.to_string(),
             id.to_string(),
-        );
+        ));
         let run: ToolRun = Box::new(move |arguments, request, _| {
-            let mut args = arguments_of(arguments)?;
-            let entity_id = match args.remove(&id) {
-                Some(Value::String(s)) => s,
-                Some(other) => other.to_string(),
-                None => return Err(format!("the argument '{id}' is required")),
-            };
-            let payload = if args.is_empty() {
-                crate::codec::encode_payload(&())
-            } else {
-                crate::codec::encode_payload(&Value::Object(args))
-            }
-            .map_err(|e| e.0)?;
-            let reply = request
-                .client()
-                .invoke_payload(kind, &component_id, &entity_id, &handler, payload)
-                .map_err(|e| e.message)?;
-            Ok(answer_of(value_of(&reply)?))
+            let named = named.clone();
+            Box::pin(async move {
+                let (kind, component_id, handler, id) = &*named;
+                let mut args = arguments_of(arguments)?;
+                let entity_id = match args.remove(id) {
+                    Some(Value::String(s)) => s,
+                    Some(other) => other.to_string(),
+                    None => return Err(format!("the argument '{id}' is required")),
+                };
+                let payload = if args.is_empty() {
+                    crate::codec::encode_payload(&())
+                } else {
+                    crate::codec::encode_payload(&Value::Object(args))
+                }
+                .map_err(|e| e.0)?;
+                let reply = request
+                    .client()
+                    .invoke_payload(*kind, component_id, &entity_id, handler, payload)
+                    .await
+                    .map_err(|e| e.message)?;
+                Ok(answer_of(value_of(&reply)?))
+            })
         });
         self.add(name, description, schema.to_json(), Some(reference), run)
     }
@@ -343,59 +358,65 @@ impl<E: McpEndpoint> McpTools<E> {
             endpoint_id: endpoint_id.to_string(),
             route_id: route_id.clone(),
         };
-        let endpoint_id = endpoint_id.to_string();
+        let named = Rc::new((endpoint_id.to_string(), route_id, names));
         let run: ToolRun = Box::new(move |arguments, request, routes| {
-            let mut args = arguments_of(arguments)?;
-            let mut path_args = Vec::new();
-            for n in &names {
-                match args.remove(n) {
-                    Some(Value::String(s)) => path_args.push(s),
-                    Some(other) => path_args.push(other.to_string()),
-                    None => return Err(format!("the argument '{n}' is required")),
+            let named = named.clone();
+            Box::pin(async move {
+                let (endpoint_id, route_id, names) = &*named;
+                let mut args = arguments_of(arguments)?;
+                let mut path_args = Vec::new();
+                for n in names {
+                    match args.remove(n) {
+                        Some(Value::String(s)) => path_args.push(s),
+                        Some(other) => path_args.push(other.to_string()),
+                        None => return Err(format!("the argument '{n}' is required")),
+                    }
                 }
-            }
-            let body = if args.is_empty() {
-                Vec::new()
-            } else {
-                Value::Object(args).to_string().into_bytes()
-            };
-            let reply = routes.call_route(proto::HttpRequest {
-                endpoint_id: endpoint_id.clone(),
-                route_id: route_id.clone(),
-                path_args,
-                content_type: if body.is_empty() {
-                    String::new()
+                let body = if args.is_empty() {
+                    Vec::new()
                 } else {
-                    "application/json".to_string()
-                },
-                body,
-                principal: request.wire_principal.clone(),
-                caller: request.wire_caller.clone(),
-                metadata: Some(request.metadata().to_proto()),
-                ..Default::default()
-            });
-            match reply.message {
-                Some(proto::http_reply::Message::Response(r)) => {
-                    let text = String::from_utf8_lossy(&r.body).into_owned();
-                    if r.status >= 400 {
-                        return Err(text);
+                    Value::Object(args).to_string().into_bytes()
+                };
+                let reply = routes
+                    .call_route(proto::HttpRequest {
+                        endpoint_id: endpoint_id.clone(),
+                        route_id: route_id.clone(),
+                        path_args,
+                        content_type: if body.is_empty() {
+                            String::new()
+                        } else {
+                            "application/json".to_string()
+                        },
+                        body,
+                        principal: request.wire_principal.clone(),
+                        caller: request.wire_caller.clone(),
+                        metadata: Some(request.metadata().to_proto()),
+                        ..Default::default()
+                    })
+                    .await;
+                match reply.message {
+                    Some(proto::http_reply::Message::Response(r)) => {
+                        let text = String::from_utf8_lossy(&r.body).into_owned();
+                        if r.status >= 400 {
+                            return Err(text);
+                        }
+                        if r.body.is_empty() {
+                            return Ok(answer_of(Value::Null));
+                        }
+                        if r.content_type.starts_with("application/json")
+                            && let Ok(value) = serde_json::from_slice::<Value>(&r.body)
+                        {
+                            return Ok(answer_of(value));
+                        }
+                        Ok(answer_of(Value::String(text)))
                     }
-                    if r.body.is_empty() {
-                        return Ok(answer_of(Value::Null));
-                    }
-                    if r.content_type.starts_with("application/json")
-                        && let Ok(value) = serde_json::from_slice::<Value>(&r.body)
-                    {
-                        return Ok(answer_of(value));
-                    }
-                    Ok(answer_of(Value::String(text)))
+                    Some(proto::http_reply::Message::Failure(f)) => Err(f
+                        .error
+                        .map(|e| e.message)
+                        .unwrap_or_else(|| "the route failed".to_string())),
+                    None => Err("the route answered nothing".to_string()),
                 }
-                Some(proto::http_reply::Message::Failure(f)) => Err(f
-                    .error
-                    .map(|e| e.message)
-                    .unwrap_or_else(|| "the route failed".to_string())),
-                None => Err("the route answered nothing".to_string()),
-            }
+            })
         });
         self.add(name, description, schema.to_json(), Some(reference), run)
     }
@@ -473,8 +494,11 @@ pub trait RegisteredMcpEndpoint {
     fn references(&self) -> Vec<(String, Reference)>;
 
     /// Runs the tool a call names.
-    fn handle(&self, request: proto::McpToolRequest, routes: &dyn RouteCall)
-    -> proto::McpToolReply;
+    fn handle<'a>(
+        &'a self,
+        request: proto::McpToolRequest,
+        routes: &'a dyn RouteCall,
+    ) -> Running<'a, proto::McpToolReply>;
 }
 
 pub(crate) struct McpEndpointRegistration<E: McpEndpoint> {
@@ -551,7 +575,17 @@ impl<E: McpEndpoint> RegisteredMcpEndpoint for McpEndpointRegistration<E> {
             .collect()
     }
 
-    fn handle(
+    fn handle<'a>(
+        &'a self,
+        request: proto::McpToolRequest,
+        routes: &'a dyn RouteCall,
+    ) -> Running<'a, proto::McpToolReply> {
+        Box::pin(self.answer(request, routes))
+    }
+}
+
+impl<E: McpEndpoint> McpEndpointRegistration<E> {
+    async fn answer(
         &self,
         request: proto::McpToolRequest,
         routes: &dyn RouteCall,
@@ -584,7 +618,7 @@ impl<E: McpEndpoint> RegisteredMcpEndpoint for McpEndpointRegistration<E> {
             wire_principal: request.principal,
             wire_caller: request.caller,
         };
-        let reply = match (tool.run)(&request.arguments_json, &call, routes) {
+        let reply = match (tool.run)(&request.arguments_json, &call, routes).await {
             Ok(answer) => Reply::Ok(answer),
             Err(message) => Reply::Error(message),
         };

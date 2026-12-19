@@ -12,7 +12,7 @@
 //!     const COMPONENT_ID: &'static str = "cart-graph";
 //!     const TOPIC: &'static str = "cart-graph";
 //!     fn source() -> Source { Source::of(ShoppingCart) }
-//!     fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
+//!     async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
 //!         let id = ctx.entity_id();
 //!         graph::publish([graph::node(format!("cart:{id}")).label("Cart").property("cartId", id)])
 //!     }
@@ -37,9 +37,11 @@ use serde::de::DeserializeOwned;
 use serde::ser::{SerializeSeq, Serializer};
 
 use crate::codec::{Auto, ContentType, json};
+use std::future::Future;
+
 use crate::components::consumer::to_proto;
 use crate::components::view::{Source, change_context};
-use crate::components::{ComponentOf, Registered, Shape, kinds};
+use crate::components::{ComponentOf, Registered, Running, Shape, kinds};
 use crate::context::{Context, Metadata};
 use crate::effects::consumer::{ConsumerEffect, Outgoing};
 use crate::proto::{self, Kind, Payload};
@@ -844,18 +846,18 @@ pub trait GraphConsumer: Sized + 'static {
         false
     }
 
-    /// The elements one change leaves, each in its whole state. The source entity's id is
+    /// The elements one change leaves, answered by an `async fn`, each in its whole state. The source entity's id is
     /// `ctx.entity_id()`, and the change's sequence number, which is every element's version
     /// unless it states one, is `ctx.sequence()`. A topic's messages have no sequence number: an
     /// element built from one states its version.
-    fn on_message(message: Self::Message, ctx: &Context) -> GraphEffect;
+    fn on_message(message: Self::Message, ctx: &Context) -> impl Future<Output = GraphEffect>;
 
     /// The source entity was deleted: ignored unless said otherwise. The deletion has a sequence
     /// number of its own, above every change before it, so a tombstone published here outranks
     /// them.
-    fn on_deleted(ctx: &Context) -> GraphEffect {
+    fn on_deleted(ctx: &Context) -> impl Future<Output = GraphEffect> {
         let _ = ctx;
-        GraphEffect::Ignore
+        async { GraphEffect::Ignore }
     }
 }
 
@@ -935,7 +937,16 @@ impl<G: GraphConsumer> Registered for Registration<G> {
         problems
     }
 
-    fn consumer(&self, request: proto::ConsumerRequest) -> Option<proto::ConsumerEffect> {
+    fn consumer(
+        &self,
+        request: proto::ConsumerRequest,
+    ) -> Option<Running<'_, proto::ConsumerEffect>> {
+        Some(Box::pin(Self::effect_of(request)))
+    }
+}
+
+impl<G: GraphConsumer> Registration<G> {
+    async fn effect_of(request: proto::ConsumerRequest) -> proto::ConsumerEffect {
         let ctx = change_context(G::COMPONENT_ID, request.metadata.as_ref());
         let effect = match request.message.filter(|_| !request.deleted) {
             Some(message) => {
@@ -947,9 +958,9 @@ impl<G: GraphConsumer> Registered for Registration<G> {
                             G::COMPONENT_ID
                         )
                     });
-                G::on_message(message, &ctx)
+                G::on_message(message, &ctx).await
             }
-            None => G::on_deleted(&ctx),
+            None => G::on_deleted(&ctx).await,
         };
         let effect = match effect {
             GraphEffect::Done => ConsumerEffect::Done,
@@ -960,6 +971,6 @@ impl<G: GraphConsumer> Registered for Registration<G> {
                 ConsumerEffect::ProduceAll(resolved.iter().map(Element::outgoing).collect())
             }
         };
-        Some(to_proto(G::COMPONENT_ID, effect, ctx.metadata()))
+        to_proto(G::COMPONENT_ID, effect, ctx.metadata())
     }
 }

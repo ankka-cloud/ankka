@@ -1,5 +1,5 @@
-# The shopping cart every ankka SDK carries, in Rust: built to a WebAssembly module the runtime
-# hosts. Its journal is the Scala and Python carts' — same manifests, same JSON.
+# The shopping cart every ankka SDK carries, in Rust: one source built as a process and as a
+# WebAssembly module. Its journal is the Scala and Python carts' — same manifests, same JSON.
 [package]
 name = "shopping-cart"
 version = "0.0.0"
@@ -13,17 +13,35 @@ workspace = true
 # cdylib: the module; rlib: the tests, which run natively against the same code.
 crate-type = ["cdylib", "rlib"]
 
+# The service as a process. A module is the library alone.
+[[bin]]
+name = "shopping-cart"
+path = "src/main.rs"
+required-features = ["process"]
+
+# Serves the conformance reference as a process, and runs the platform's suite against it.
+[[bin]]
+name = "conformance"
+path = "src/bin/conformance.rs"
+required-features = ["process", "conformance"]
+
 [dependencies]
-ankka = { path = "../../ankka" }
+ankka = { path = "../../ankka", default-features = false }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-ankka = { path = "../../ankka", features = ["testkit"] }
+ankka = { path = "../../ankka", default-features = false, features = ["testkit"] }
 # The personal data samples answer a client's calls with a host stand-in, which speaks the protocol.
 prost = "0.14"
 
 [features]
+# How the example is hosted: a process unless it is built with `cargo module`.
+default = ["process"]
+process = ["ankka/process"]
+module = ["ankka/module"]
 # The tests that start Postgres and the runtime in Docker; compiled out unless asked for.
 slow = []
-# The module is the conformance reference (src/conformance.rs) rather than the example's service.
+# The service is the conformance reference (src/conformance.rs) rather than the example's service.
 conformance = []
+# The reference with one behaviour broken, which shows the conformance suite can fail.
+conformance_broken = ["conformance"]

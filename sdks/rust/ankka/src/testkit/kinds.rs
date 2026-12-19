@@ -17,6 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::unit::{InMemory, hosted, in_memory};
+use crate::abi::block_on;
 use crate::abi::imports::{Import, NativeHost, with_native_host};
 use crate::codec::{decode_payload, encode_payload};
 use crate::components::agent::Stage;
@@ -310,7 +311,7 @@ impl<C: Workflow> WorkflowTestKit<C> {
             }),
         };
         let registration = &self.registration;
-        let reply = hosted(&self.runtime, || registration.run_step(request));
+        let reply = hosted(&self.runtime, || block_on(registration.run_step(request)));
         if reply.failure.is_some() {
             fault(reply.failure, &step.step);
         }
@@ -443,7 +444,7 @@ impl<C: View> ViewTestKit<C> {
                 .as_ref()
                 .map(crate::standing::Standing::to_proto),
         };
-        let effect = self.registration.view(request).expect("a view answers");
+        let effect = block_on(self.registration.view(request).expect("a view answers"));
         use proto::view_effect::Effect;
         match effect.effect {
             Some(Effect::UpdateRow(row)) => {
@@ -637,8 +638,13 @@ impl<C: KeyedView> KeyedViewTestKit<C> {
             rows: self.rows.clone(),
             answers: self.answers.clone(),
         };
-        let effect = with_native_host(host, || self.registration.view(request))
-            .expect("a keyed view answers");
+        let effect = with_native_host(host, || {
+            block_on(
+                self.registration
+                    .view(request)
+                    .expect("a keyed view answers"),
+            )
+        });
         if let Some(proto::view_effect::Effect::Rows(rows)) = effect.effect {
             let mut stored = self.rows.borrow_mut();
             for change in rows.changes {
@@ -808,8 +814,9 @@ impl<C: Consumer> ConsumerTestKit<C> {
                 .map(crate::standing::Standing::to_proto),
         };
         let registration = &self.registration;
-        let effect =
-            hosted(&self.runtime, || registration.consumer(request)).expect("a consumer answers");
+        let effect = hosted(&self.runtime, || {
+            block_on(registration.consumer(request).expect("a consumer answers"))
+        });
         consumer_effect(effect)
     }
 
@@ -895,8 +902,13 @@ impl<G: GraphConsumer> GraphConsumerTestKit<G> {
             standing: None,
         };
         let registration = &self.registration;
-        let effect = hosted(&self.runtime, || registration.consumer(request))
-            .expect("a graph consumer answers");
+        let effect = hosted(&self.runtime, || {
+            block_on(
+                registration
+                    .consumer(request)
+                    .expect("a graph consumer answers"),
+            )
+        });
         published(&consumer_effect(effect))
     }
 
@@ -996,8 +1008,13 @@ impl<C: TimedAction> TimedActionTestKit<C> {
             },
         };
         let registration = &self.registration;
-        let effect = hosted(&self.runtime, || registration.timed_action(request))
-            .expect("a timed action answers");
+        let effect = hosted(&self.runtime, || {
+            block_on(
+                registration
+                    .timed_action(request)
+                    .expect("a timed action answers"),
+            )
+        });
         match effect.effect {
             Some(proto::timed_action_effect::Effect::Fail(e)) => Err(CommandError::from_proto(&e)),
             _ => Ok(()),
@@ -1109,7 +1126,7 @@ impl<C: Agent> AgentTestKit<C> {
             text: text.to_string(),
             metadata: None,
         };
-        match self.registration.check_guardrail(request)?.result {
+        match block_on(self.registration.check_guardrail(request)?).result {
             Some(proto::guardrail_result::Result::Block(reason)) => {
                 Some(format!("guardrail '{name}': {reason}"))
             }
@@ -1126,7 +1143,10 @@ impl<C: Agent> AgentTestKit<C> {
             payload: Some(encoded(&input, "the input")),
             metadata: None,
         };
-        let planned = self.registration.plan(request).expect("an agent answers");
+        let registration = &self.registration;
+        let planned = hosted(&self.runtime, || {
+            block_on(registration.plan(request).expect("an agent answers"))
+        });
         let plan = match planned.message {
             Some(proto::plan_reply::Message::Plan(plan)) => plan,
             Some(proto::plan_reply::Message::Failure(f)) => fault(Some(f), name),
@@ -1175,8 +1195,10 @@ impl<C: Agent> AgentTestKit<C> {
                             metadata: None,
                         };
                         let registration = &self.registration;
-                        match hosted(&self.runtime, || registration.invoke_tool(request))
-                            .and_then(|r| r.result)
+                        match hosted(&self.runtime, || {
+                            registration.invoke_tool(request).map(block_on)
+                        })
+                        .and_then(|r| r.result)
                         {
                             Some(proto::tool_result::Result::Ok(text)) => text,
                             Some(proto::tool_result::Result::Error(text)) => {
@@ -1247,7 +1269,11 @@ impl<C: AutonomousAgent> AutonomousAgentTestKit<C> {
             metadata: None,
         };
         let registration = &self.registration;
-        match hosted(&self.runtime, || registration.invoke_tool(request)).and_then(|r| r.result) {
+        match hosted(&self.runtime, || {
+            registration.invoke_tool(request).map(block_on)
+        })
+        .and_then(|r| r.result)
+        {
             Some(proto::tool_result::Result::Ok(text)) => Ok(text),
             Some(proto::tool_result::Result::Error(text)) => Err(text),
             None => Err(String::new()),
@@ -1269,7 +1295,10 @@ impl<C: AutonomousAgent> AutonomousAgentTestKit<C> {
             metadata: None,
         };
         let registration = &self.registration;
-        match hosted(&self.runtime, || registration.check_guardrail(request)).and_then(|r| r.result)
+        match hosted(&self.runtime, || {
+            registration.check_guardrail(request).map(block_on)
+        })
+        .and_then(|r| r.result)
         {
             Some(proto::guardrail_result::Result::Block(reason)) => Err(reason),
             _ => Ok(()),
@@ -1285,7 +1314,7 @@ impl<C: AutonomousAgent> AutonomousAgentTestKit<C> {
             .unwrap_or_else(|e| panic!("the result does not encode: {e}"));
         let registration = &self.registration;
         let checked = hosted(&self.runtime, || {
-            registration.rule(task_type.name(), rule, &json, &self.task_id)
+            block_on(registration.rule(task_type.name(), rule, &json, &self.task_id))
         });
         match checked {
             Some(Ok(verdict)) => verdict,
@@ -1312,7 +1341,7 @@ impl<C: AutonomousAgent> AutonomousAgentTestKit<C> {
     pub fn check_result_json(&self, task_type: &str, result_json: &str) -> ResultCheck {
         let registration = &self.registration;
         hosted(&self.runtime, || {
-            registration.check(task_type, result_json, &self.task_id, None)
+            block_on(registration.check(task_type, result_json, &self.task_id, None))
         })
     }
 }

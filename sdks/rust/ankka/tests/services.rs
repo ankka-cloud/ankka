@@ -12,7 +12,7 @@ use ankka::proto;
 use ankka::services::MAX_BODY_BYTES;
 use ankka::testkit::{
     ConsumerTestKit, KeyValueEntityTestKit, ScriptedServices, ViewTestKit, WorkflowTestKit,
-    with_clock, with_random,
+    block_on, with_clock, with_random,
 };
 use ankka::{ServiceClient, Services};
 use prost::Message;
@@ -38,7 +38,13 @@ fn a_typed_helper_sends_json_and_reads_a_json_answer() {
     let services = ScriptedServices::new();
     services.answer("wallet", |_| ScriptedServices::json(r#"{"id":"r1"}"#));
     let receipt: Receipt = services
-        .run(|| wallet().post("/internal/credits", &Credit { amount: 5 }))
+        .run(|| {
+            block_on(async {
+                wallet()
+                    .post("/internal/credits", &Credit { amount: 5 })
+                    .await
+            })
+        })
         .unwrap();
     assert_eq!(receipt, Receipt { id: "r1".into() });
 
@@ -62,10 +68,15 @@ fn every_helper_uses_its_method() {
         _ => ScriptedServices::json(r#"{"id":"r1"}"#),
     });
     services.run(|| {
-        let _: Receipt = wallet().get("/receipts/r1").unwrap();
-        assert_eq!(wallet().get_text("/name").unwrap(), "wallet");
-        let _: Receipt = wallet().put("/receipts/r1", &Credit { amount: 1 }).unwrap();
-        wallet().delete("/receipts/r1").unwrap();
+        block_on(async {
+            let _: Receipt = wallet().get("/receipts/r1").await.unwrap();
+            assert_eq!(wallet().get_text("/name").await.unwrap(), "wallet");
+            let _: Receipt = wallet()
+                .put("/receipts/r1", &Credit { amount: 1 })
+                .await
+                .unwrap();
+            wallet().delete("/receipts/r1").await.unwrap();
+        })
     });
     let methods: Vec<String> = services.requests().into_iter().map(|r| r.method).collect();
     assert_eq!(methods, ["GET", "GET", "PUT", "DELETE"]);
@@ -78,20 +89,23 @@ fn the_raw_request_answers_every_status_and_a_typed_helper_fails_outside_2xx() {
         ScriptedServices::status(403, "text/plain", "no")
     });
     services.run(|| {
-        let answered = wallet()
-            .request("GET", "/internal/credits", RequestOptions::default())
-            .unwrap();
-        assert_eq!((answered.status, answered.text()), (403, Ok("no")));
+        block_on(async {
+            let answered = wallet()
+                .request("GET", "/internal/credits", RequestOptions::default())
+                .await
+                .unwrap();
+            assert_eq!((answered.status, answered.text()), (403, Ok("no")));
 
-        let failed = wallet().get_text("/internal/credits").unwrap_err();
-        assert_eq!(
-            failed,
-            ServiceError::CallFailed {
-                service: "wallet".into(),
-                status: 403,
-                body: b"no".to_vec()
-            }
-        );
+            let failed = wallet().get_text("/internal/credits").await.unwrap_err();
+            assert_eq!(
+                failed,
+                ServiceError::CallFailed {
+                    service: "wallet".into(),
+                    status: 403,
+                    body: b"no".to_vec()
+                }
+            );
+        })
     });
 }
 
@@ -104,16 +118,19 @@ fn headers_and_a_project_reach_the_request() {
         .with_headers(&[("X-Request-Id", "r-1")]);
     assert_eq!(invoices.target(), "billing/invoices");
     services.run(|| {
-        invoices
-            .request(
-                "GET",
-                "/x",
-                RequestOptions {
-                    headers: vec![("X-Other".into(), "o".into())],
-                    ..Default::default()
-                },
-            )
-            .unwrap()
+        block_on(async {
+            invoices
+                .request(
+                    "GET",
+                    "/x",
+                    RequestOptions {
+                        headers: vec![("X-Other".into(), "o".into())],
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap()
+        })
     });
     let asked = &services.requests()[0];
     assert_eq!(asked.project.as_deref(), Some("billing"));
@@ -128,7 +145,7 @@ fn each_way_a_call_gets_no_answer_is_the_error_of_its_name() {
     services.unanswered("slow");
     services.mismatch("impostor");
     services.run(|| {
-        let of = |name: &str| Services::default().service(name).get_text("/x").unwrap_err();
+        let of = |name: &str| block_on(async { Services::default().service(name).get_text("/x").await.unwrap_err() });
         assert!(
             matches!(of("ledger"), ServiceError::Unresolvable { service, .. } if service == "ledger")
         );
@@ -160,14 +177,20 @@ fn a_refusal_by_the_runtime_keeps_its_code_and_an_empty_answer_is_a_fault() {
             ..Default::default()
         })),
     };
-    let refused = with_native_host(Answering(refusal), || wallet().get_text("/x")).unwrap_err();
+    let refused = with_native_host(Answering(refusal), || {
+        block_on(async { wallet().get_text("/x").await })
+    })
+    .unwrap_err();
     assert!(
         matches!(&refused, ServiceError::Refused(e) if e.code == ErrorCode::BadRequest && e.message.contains("not a name")),
         "{refused:?}"
     );
 
     let nothing = proto::ServiceReply { result: None };
-    let fault = with_native_host(Answering(nothing), || wallet().get_text("/x")).unwrap_err();
+    let fault = with_native_host(Answering(nothing), || {
+        block_on(async { wallet().get_text("/x").await })
+    })
+    .unwrap_err();
     assert!(
         matches!(&fault, ServiceError::Refused(e) if e.code == ErrorCode::Internal && e.message.contains("with nothing")),
         "{fault:?}"
@@ -184,7 +207,10 @@ fn a_reason_this_crate_does_not_know_is_read_as_unanswered() {
             },
         )),
     };
-    let failed = with_native_host(Answering(unknown), || wallet().get_text("/x")).unwrap_err();
+    let failed = with_native_host(Answering(unknown), || {
+        block_on(async { wallet().get_text("/x").await })
+    })
+    .unwrap_err();
     assert!(
         matches!(failed, ServiceError::Unanswered { .. }),
         "{failed:?}"
@@ -196,14 +222,18 @@ fn a_body_over_the_limit_is_refused_before_anything_is_asked() {
     let services = ScriptedServices::new();
     services.answer("wallet", |_| ScriptedServices::text("ok"));
     let refused = services.run(|| {
-        wallet().request(
-            "POST",
-            "/x",
-            RequestOptions {
-                body: Some(vec![0; MAX_BODY_BYTES + 1]),
-                ..Default::default()
-            },
-        )
+        block_on(async {
+            wallet()
+                .request(
+                    "POST",
+                    "/x",
+                    RequestOptions {
+                        body: Some(vec![0; MAX_BODY_BYTES + 1]),
+                        ..Default::default()
+                    },
+                )
+                .await
+        })
     });
     assert!(
         matches!(&refused, Err(ServiceError::Refused(e)) if e.code == ErrorCode::BadRequest && e.message.contains("4000000")),
@@ -215,16 +245,18 @@ fn a_body_over_the_limit_is_refused_before_anything_is_asked() {
 #[test]
 #[should_panic(expected = "no script for the service wallet")]
 fn a_call_to_a_service_with_no_script_fails_the_test_naming_it() {
-    let _ = ScriptedServices::new().run(|| wallet().get_text("/x"));
+    let _ = ScriptedServices::new().run(|| block_on(async { wallet().get_text("/x").await }));
 }
 
 #[test]
 fn with_no_runtime_and_no_script_a_call_is_refused_as_unavailable() {
-    let refused = wallet().get_text("/x").unwrap_err();
-    assert!(
-        matches!(&refused, ServiceError::Refused(e) if e.code == ErrorCode::Unavailable),
-        "{refused:?}"
-    );
+    block_on(async {
+        let refused = wallet().get_text("/x").await.unwrap_err();
+        assert!(
+            matches!(&refused, ServiceError::Refused(e) if e.code == ErrorCode::Unavailable),
+            "{refused:?}"
+        );
+    })
 }
 
 #[test]
@@ -328,7 +360,7 @@ impl Consumer for Crediting {
         Source::topic("earned")
     }
 
-    fn on_message(earned: Earned, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(earned: Earned, ctx: &Context) -> ConsumerEffect {
         let wallet = ctx
             .services()
             .expect("a consumer may call another service")
@@ -340,6 +372,7 @@ impl Consumer for Crediting {
                     amount: earned.amount,
                 },
             )
+            .await
             .expect("the wallet answers");
         consumer::done()
     }
@@ -372,7 +405,7 @@ impl Workflow for Payouts {
     }
 
     fn steps() -> Steps<Payouts> {
-        Steps::new().step("pay-out", |run: &Run, _: (), ctx: &Context| {
+        Steps::new().step("pay-out", async |run: &Run, _: (), ctx: &Context| {
             STEP_HAD_SERVICES.with(|c| c.set(Some(ctx.services().is_some())));
             step_effects::update_state(run.clone()).then_end()
         })

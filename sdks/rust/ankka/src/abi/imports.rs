@@ -494,6 +494,9 @@ mod host {
 #[cfg(not(target_arch = "wasm32"))]
 use native as host;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+pub(crate) use native::stands_in;
+#[cfg(not(target_arch = "wasm32"))]
 pub use native::{
     NativeHost, with_native_clock, with_native_erasures, with_native_host, with_native_keyring,
     with_native_random, with_native_services, with_native_storage,
@@ -537,6 +540,19 @@ mod native {
         }
         let _restore = Restore(previous);
         f()
+    }
+
+    /// Whether a test has said, on this thread, what answers `import`.
+    #[cfg(feature = "process")]
+    pub(crate) fn stands_in(import: Import) -> bool {
+        installed().is_some()
+            || match import {
+                Import::Request => SERVICES.with(|s| s.borrow().is_some()),
+                Import::Storage => STORAGE.with(|s| s.borrow().is_some()),
+                Import::KeyringSeal | Import::KeyringOpen => KEYRING.with(|k| k.borrow().is_some()),
+                Import::ErasureAsk => ERASURES.with(|e| e.borrow().is_some()),
+                _ => false,
+            }
     }
 
     fn installed() -> Option<Rc<dyn NativeHost>> {

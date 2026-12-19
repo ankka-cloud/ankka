@@ -140,7 +140,7 @@ services:
   # module mode. The Rust example's module is bind-mounted read-only where ANKKA_WASM_MODULE says;
   # ANKKA_WASM_MODULE_PATH points it at another build.
   #
-  #   (cd sdks/rust && cargo build -p shopping-cart --release --target wasm32-unknown-unknown)
+  #   (cd sdks/rust && cargo module -p shopping-cart)
   #   docker compose --profile wasm up -d
   #   curl localhost:9000/carts/c1
   runtime:

@@ -2,6 +2,7 @@
 //! tool's answers, references resolved into tools, the refusal of a runtime too old, and the client
 //! keys a unit test talks to. The runtime's half is held by the conformance suite's `mcp-endpoint.*`.
 
+use ankka::testkit::block_on;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -66,7 +67,7 @@ impl Endpoint for Orders {
     }
 
     fn routes() -> Routes<Orders> {
-        Routes::new().get("/{day}", |r: &Request| {
+        Routes::new().get("/{day}", async |r: &Request| {
             if r.path("day") == "never" {
                 Err(HttpProblem::new(404, "no orders that day"))
             } else {
@@ -98,7 +99,7 @@ impl McpEndpoint for CountMcp {
                 "who",
                 "Says who asked",
                 Schema::object().string("cartId", "The cart's id"),
-                |args: Named, request: &McpRequest| {
+                async |args: Named, request: &McpRequest| {
                     Ok(serde_json::json!({
                         "cartId": args.cart_id,
                         "subject": request.principal().map(|p| p.subject.clone()),
@@ -109,13 +110,13 @@ impl McpEndpoint for CountMcp {
                 "echo",
                 "Answers its text",
                 Schema::object().string("cartId", "Any text"),
-                |args: Named, _: &McpRequest| Ok(args.cart_id),
+                async |args: Named, _: &McpRequest| Ok(args.cart_id),
             )
             .tool(
                 "refuse",
                 "Always refuses",
                 Schema::object().integer("quantity", "How many"),
-                |_: Value, _: &McpRequest| -> Result<Done, CommandError> {
+                async |_: Value, _: &McpRequest| -> Result<Done, CommandError> {
                     Err(CommandError::new(
                         ErrorCode::BadRequest,
                         "quantity must be greater than zero",
@@ -167,20 +168,19 @@ fn discover(service: &Service, protocol: &str) -> proto::Spec {
 }
 
 fn call(service: &Service, tool: &str, arguments: &str) -> proto::mcp_tool_reply::Reply {
-    service
-        .mcp_tool(proto::McpToolRequest {
-            endpoint_id: "count-mcp".into(),
-            tool: tool.into(),
-            arguments_json: arguments.into(),
-            principal: Some(proto::Principal {
-                subject: "acme".into(),
-                claims: [("person".to_string(), "alice".to_string())].into(),
-                ..Default::default()
-            }),
+    block_on(service.mcp_tool(proto::McpToolRequest {
+        endpoint_id: "count-mcp".into(),
+        tool: tool.into(),
+        arguments_json: arguments.into(),
+        principal: Some(proto::Principal {
+            subject: "acme".into(),
+            claims: [("person".to_string(), "alice".to_string())].into(),
             ..Default::default()
-        })
-        .reply
-        .expect("a reply")
+        }),
+        ..Default::default()
+    }))
+    .reply
+    .expect("a reply")
 }
 
 #[test]
@@ -389,7 +389,7 @@ impl McpEndpoint for Dangling {
                 "bad name",
                 " ",
                 Schema::object(),
-                |_: Value, _: &McpRequest| Ok(Done),
+                async |_: Value, _: &McpRequest| Ok(Done),
             )
     }
 }
@@ -430,7 +430,7 @@ impl Endpoint for KeyedHttp {
     }
 
     fn routes() -> Routes<KeyedHttp> {
-        Routes::new().post("/", |_: &Request, (): ()| Ok(Done))
+        Routes::new().post("/", async |_: &Request, (): ()| Ok(Done))
     }
 }
 
@@ -448,44 +448,48 @@ fn client_keys_are_an_mcp_endpoints_acl_not_an_http_endpoints() {
 
 #[test]
 fn client_keys_are_issued_listed_and_revoked_without_a_runtime() {
-    let keys = Context::new("test", "", 0, Default::default())
-        .with_client_keys()
-        .client_keys()
-        .expect("a context given the keys has them");
-    let issued = keys
-        .issue(
-            IssueClientKey::new("acme", Expiry::Never)
-                .scope(["get_cart"])
-                .attribute("person", "alice")
-                .label("Alice's assistant"),
-        )
-        .unwrap();
-    assert!(
-        !format!("{issued:?}").contains(&issued.client_key),
-        "Debug shows no key"
-    );
-    let listed = keys.list().unwrap();
-    let mine = listed.iter().find(|k| k.id == issued.id).expect("listed");
-    assert_eq!(mine.subject, "acme");
-    assert_eq!(
-        mine.attributes.get("person").map(String::as_str),
-        Some("alice")
-    );
-    assert_eq!(mine.scope, vec!["get_cart".to_string()]);
-    assert!(mine.revoked_at.is_none());
-    let shown = serde_json::to_string(&listed).unwrap();
-    assert!(
-        !shown.contains(&issued.client_key),
-        "a listing never holds the key"
-    );
-    keys.revoke(&issued.id).unwrap();
-    assert!(keys.list().unwrap()[0].revoked_at.is_some());
-    let missing = keys.revoke("ck_nope").unwrap_err();
-    assert_eq!(missing.code, ErrorCode::NotFound);
-    let refused = keys
-        .issue(IssueClientKey::new(" ", Expiry::Never))
-        .unwrap_err();
-    assert_eq!(refused.code, ErrorCode::BadRequest);
+    block_on(async {
+        let keys = Context::new("test", "", 0, Default::default())
+            .with_client_keys()
+            .client_keys()
+            .expect("a context given the keys has them");
+        let issued = keys
+            .issue(
+                IssueClientKey::new("acme", Expiry::Never)
+                    .scope(["get_cart"])
+                    .attribute("person", "alice")
+                    .label("Alice's assistant"),
+            )
+            .await
+            .unwrap();
+        assert!(
+            !format!("{issued:?}").contains(&issued.client_key),
+            "Debug shows no key"
+        );
+        let listed = keys.list().await.unwrap();
+        let mine = listed.iter().find(|k| k.id == issued.id).expect("listed");
+        assert_eq!(mine.subject, "acme");
+        assert_eq!(
+            mine.attributes.get("person").map(String::as_str),
+            Some("alice")
+        );
+        assert_eq!(mine.scope, vec!["get_cart".to_string()]);
+        assert!(mine.revoked_at.is_none());
+        let shown = serde_json::to_string(&listed).unwrap();
+        assert!(
+            !shown.contains(&issued.client_key),
+            "a listing never holds the key"
+        );
+        keys.revoke(&issued.id).await.unwrap();
+        assert!(keys.list().await.unwrap()[0].revoked_at.is_some());
+        let missing = keys.revoke("ck_nope").await.unwrap_err();
+        assert_eq!(missing.code, ErrorCode::NotFound);
+        let refused = keys
+            .issue(IssueClientKey::new(" ", Expiry::Never))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadRequest);
+    })
 }
 
 #[test]

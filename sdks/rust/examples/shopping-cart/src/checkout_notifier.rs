@@ -20,15 +20,17 @@ impl Consumer for CheckoutNotifier {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
         let ShoppingCartEvent::CheckedOut = event else {
             return consumer::ignore();
         };
         let cart_id = ctx.metadata().subject().unwrap_or_default();
         let at = ctx.now().epoch_millis();
         // A panic sends the message again, which is what a consumer that could not act wants.
-        let recorded: Result<Done, CommandError> =
-            ctx.client().invoke(CheckoutLog, cart_id, "record", at);
+        let recorded: Result<Done, CommandError> = ctx
+            .client()
+            .invoke(CheckoutLog, cart_id, "record", at)
+            .await;
         recorded.expect("the checkout log answers");
         consumer::done()
     }

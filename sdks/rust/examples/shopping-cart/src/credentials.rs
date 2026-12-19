@@ -24,25 +24,26 @@ impl ProviderCredentialsEndpoint {
             .ok_or_else(|| HttpProblem::new(500, "an endpoint has a secret store"))
     }
 
-    fn keep(request: &Request, keep: KeepSecret) -> Result<Done, HttpProblem> {
-        Self::secrets(request)?.put(&keep.name, &keep.value)?;
+    async fn keep(request: &Request, keep: KeepSecret) -> Result<Done, HttpProblem> {
+        Self::secrets(request)?.put(&keep.name, &keep.value).await?;
         Ok(Done)
     }
 
-    fn read(request: &Request) -> Result<String, HttpProblem> {
+    async fn read(request: &Request) -> Result<String, HttpProblem> {
         let name = request
             .query("name")
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))?;
         Self::secrets(request)?
-            .get(name)?
+            .get(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no secret '{name}'")))
     }
 
-    fn remove(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove(request: &Request) -> Result<Done, HttpProblem> {
         let name = request
             .query("name")
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))?;
-        Self::secrets(request)?.delete(name)?;
+        Self::secrets(request)?.delete(name).await?;
         Ok(Done)
     }
 }
@@ -94,10 +95,10 @@ impl ChargeWorkflow {
         .then_reply_value(Done)
     }
 
-    fn charge(state: &ChargeState, charge: Charge, ctx: &Context) -> StepEffect<ChargeState> {
+    async fn charge(state: &ChargeState, charge: Charge, ctx: &Context) -> StepEffect<ChargeState> {
         // A step has the store; the command handler above does not.
         let secrets = ctx.secrets().expect("a workflow step has a secret store");
-        let credential = match secrets.get(&format!("provider/{}", charge.provider)) {
+        let credential = match secrets.get(&format!("provider/{}", charge.provider)).await {
             Ok(Some(credential)) => credential,
             Ok(None) => {
                 let why = format!("no credential for {}", charge.provider);
@@ -169,13 +170,19 @@ impl Consumer for WarehouseCredentialKeeper {
         Some(StartFrom::Earliest)
     }
 
-    fn on_message(event: StockEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: StockEvent, ctx: &Context) -> ConsumerEffect {
         let secrets = ctx.secrets().expect("a consumer has a secret store");
         let name = format!("warehouse/{}", event.warehouse);
         // A refused read or write panics, which has the message delivered again.
-        if secrets.get(&name).expect("the store answers").is_none() {
+        if secrets
+            .get(&name)
+            .await
+            .expect("the store answers")
+            .is_none()
+        {
             secrets
                 .put(&name, &format!("token-{}", event.warehouse))
+                .await
                 .expect("the store keeps it");
         }
         consumer::ignore()

@@ -9,18 +9,16 @@
 //!
 //! ```ignore
 //! let wallet = ctx.services().expect("a consumer may call another service").service("wallet");
-//! let credited: Receipt = wallet.post("/internal/credits", &Credit { amount: 5 })?;
+//! let credited: Receipt = wallet.post("/internal/credits", &Credit { amount: 5 }).await?;
 //! ```
 //!
-//! Every call blocks the handler until the service answers or the runtime's wait for it ends. A
+//! Every call is awaited until the service answers or the runtime's wait for it ends. A
 //! module that never calls another service imports nothing for it, and so runs on a runtime that
 //! predates the call (protocol 1.10).
 
-use prost::Message;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::abi::imports::call_request;
 use crate::codec::{decode_edge_payload, encode_edge_payload};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode};
@@ -221,13 +219,14 @@ impl ServiceClient {
     }
 
     /// A JSON answer, decoded as `R`. A status outside 2xx is [`ServiceError::CallFailed`].
-    pub fn get<R: DeserializeOwned + 'static>(&self, path: &str) -> Result<R, ServiceError> {
-        self.decoded(self.request("GET", path, RequestOptions::default())?)
+    pub async fn get<R: DeserializeOwned + 'static>(&self, path: &str) -> Result<R, ServiceError> {
+        self.decoded(self.request("GET", path, RequestOptions::default()).await?)
     }
 
     /// A text answer: what a route returning a string sends.
-    pub fn get_text(&self, path: &str) -> Result<String, ServiceError> {
-        let response = self.succeeded(self.request("GET", path, RequestOptions::default())?)?;
+    pub async fn get_text(&self, path: &str) -> Result<String, ServiceError> {
+        let response =
+            self.succeeded(self.request("GET", path, RequestOptions::default()).await?)?;
         match response.text() {
             Ok(text) => Ok(text.to_string()),
             Err(e) => Err(refused(
@@ -238,32 +237,35 @@ impl ServiceClient {
     }
 
     /// Sends `body` as JSON and decodes the JSON answer as `R`.
-    pub fn post<B, R>(&self, path: &str, body: &B) -> Result<R, ServiceError>
+    pub async fn post<B, R>(&self, path: &str, body: &B) -> Result<R, ServiceError>
     where
         B: Serialize + 'static,
         R: DeserializeOwned + 'static,
     {
-        self.decoded(self.with_body("POST", path, body)?)
+        self.decoded(self.with_body("POST", path, body).await?)
     }
 
     /// Sends `body` as JSON and decodes the JSON answer as `R`.
-    pub fn put<B, R>(&self, path: &str, body: &B) -> Result<R, ServiceError>
+    pub async fn put<B, R>(&self, path: &str, body: &B) -> Result<R, ServiceError>
     where
         B: Serialize + 'static,
         R: DeserializeOwned + 'static,
     {
-        self.decoded(self.with_body("PUT", path, body)?)
+        self.decoded(self.with_body("PUT", path, body).await?)
     }
 
     /// For a route that answers nothing: succeeds on any 2xx.
-    pub fn delete(&self, path: &str) -> Result<(), ServiceError> {
-        self.succeeded(self.request("DELETE", path, RequestOptions::default())?)
-            .map(|_| ())
+    pub async fn delete(&self, path: &str) -> Result<(), ServiceError> {
+        self.succeeded(
+            self.request("DELETE", path, RequestOptions::default())
+                .await?,
+        )
+        .map(|_| ())
     }
 
     /// One request, answered whatever its status. It fails only when no answer came, or when the
     /// runtime or this crate refused to make it.
-    pub fn request(
+    pub async fn request(
         &self,
         method: &str,
         path: &str,
@@ -293,14 +295,10 @@ impl ServiceClient {
             body: options.body,
             metadata: Some(self.metadata.to_proto()),
         };
-        let reply = call_request(&request.encode_to_vec());
-        let reply = proto::ServiceReply::decode(reply.as_slice()).unwrap_or_else(|e| {
-            panic!(
-                "the runtime's answer to a call to {} does not decode: {e}",
-                self.target
-            )
-        });
-        self.answer(reply)
+        match crate::host::request(request).await {
+            Ok(reply) => self.answer(reply),
+            Err(error) => Err(ServiceError::Refused(error)),
+        }
     }
 
     fn answer(&self, reply: proto::ServiceReply) -> Result<ServiceResponse, ServiceError> {
@@ -344,7 +342,7 @@ impl ServiceClient {
         }
     }
 
-    fn with_body<B: Serialize + 'static>(
+    async fn with_body<B: Serialize + 'static>(
         &self,
         method: &str,
         path: &str,
@@ -360,6 +358,7 @@ impl ServiceClient {
                 headers: Vec::new(),
             },
         )
+        .await
     }
 
     fn succeeded(&self, response: ServiceResponse) -> Result<ServiceResponse, ServiceError> {

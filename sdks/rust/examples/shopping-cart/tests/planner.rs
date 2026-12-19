@@ -124,7 +124,7 @@ impl ankka::abi::imports::NativeHost for Ended {
 #[test]
 fn a_run_is_observed_as_its_plan_and_as_the_engines_standing() {
     let (state, lifecycle) = ankka::abi::imports::with_native_host(Ended, || {
-        observe(&ankka::Client::default(), "plan-1")
+        ankka::testkit::block_on(observe(&ankka::Client::default(), "plan-1"))
     })
     .unwrap();
     assert_eq!(state.status, plan_status::COMPLETED);

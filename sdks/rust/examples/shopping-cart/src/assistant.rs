@@ -18,7 +18,7 @@ pub struct CartLookup {
 pub struct CartAssistant;
 
 impl CartAssistant {
-    fn ask(question: String, _: &Context) -> AgentEffect {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
         agent::system_message(
             "You help shoppers with their carts. Use the lookup tool before answering about a cart.",
         )
@@ -28,10 +28,11 @@ impl CartAssistant {
         .then_reply()
     }
 
-    fn lookup(args: CartLookup, ctx: &Context) -> Result<String, String> {
+    async fn lookup(args: CartLookup, ctx: &Context) -> Result<String, String> {
         let cart: Cart = ctx
             .client()
             .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+            .await
             .map_err(|e| e.message)?;
         if cart.items.is_empty() {
             return Ok(format!("cart {} is empty", args.cart_id));
@@ -44,7 +45,7 @@ impl CartAssistant {
         Ok(lines.join(", "))
     }
 
-    fn no_secrets(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+    async fn no_secrets(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
         if stage == Stage::Output && text.contains("sk-") {
             Err("a key leaked".to_string())
         } else {

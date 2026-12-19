@@ -40,7 +40,7 @@ impl Consumer for Relay {
         )
     }
 
-    fn on_message(_: Event, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: Event, _: &Context) -> ConsumerEffect {
         ConsumerEffect::Done
     }
 }
@@ -63,7 +63,7 @@ impl Consumer for Plain {
         Some("enriched")
     }
 
-    fn on_message(_: Event, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: Event, _: &Context) -> ConsumerEffect {
         ConsumerEffect::Done
     }
 }
@@ -90,7 +90,7 @@ impl Consumer for Disagreeing {
         Some(Publication::to("another"))
     }
 
-    fn on_message(_: Event, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: Event, _: &Context) -> ConsumerEffect {
         ConsumerEffect::Done
     }
 }

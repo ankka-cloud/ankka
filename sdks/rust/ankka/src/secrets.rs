@@ -14,10 +14,9 @@
 //! Every call blocks the handler until the runtime answers. A module that never calls the store
 //! imports none of its functions, and so runs on a runtime that predates it.
 
-use prost::Message;
-
-use crate::abi::imports::{Import, call_secret};
+use crate::abi::imports::Import;
 use crate::effects::{CommandError, ErrorCode};
+use crate::host;
 use crate::proto;
 
 /// The longest name a secret may have.
@@ -71,35 +70,31 @@ fn refusal(error: proto::Error) -> CommandError {
     CommandError::new(ErrorCode::from_proto(error.code), error.message)
 }
 
-fn answer<T: Message + Default>(import: Import, request: impl Message) -> T {
-    let reply = call_secret(import, &request.encode_to_vec());
-    T::decode(reply.as_slice())
-        .unwrap_or_else(|e| panic!("the runtime's answer to {import:?} does not decode: {e}"))
-}
-
 impl Secrets {
     pub(crate) fn new() -> Secrets {
         Secrets { _private: () }
     }
 
     /// Keeps `value` under `name`, replacing what was there.
-    pub fn put(&self, name: &str, value: &str) -> Result<(), CommandError> {
-        let reply: proto::PutSecretReply = answer(
+    pub async fn put(&self, name: &str, value: &str) -> Result<(), CommandError> {
+        let reply: proto::PutSecretReply = host::secret(
             Import::PutSecret,
             proto::PutSecretRequest {
                 name: name.into(),
                 value: value.into(),
             },
-        );
+        )
+        .await?;
         reply.error.map_or(Ok(()), |e| Err(refusal(e)))
     }
 
     /// The value kept under `name`, or `None` when there is none. Never an empty string.
-    pub fn get(&self, name: &str) -> Result<Option<String>, CommandError> {
-        let reply: proto::GetSecretReply = answer(
+    pub async fn get(&self, name: &str) -> Result<Option<String>, CommandError> {
+        let reply: proto::GetSecretReply = host::secret(
             Import::GetSecret,
             proto::GetSecretRequest { name: name.into() },
-        );
+        )
+        .await?;
         match reply.result {
             Some(proto::get_secret_reply::Result::Value(value)) => Ok(Some(value)),
             Some(proto::get_secret_reply::Result::Absent(_)) => Ok(None),
@@ -112,11 +107,12 @@ impl Secrets {
     }
 
     /// Removes what is kept under `name`. Removing nothing is not an error.
-    pub fn delete(&self, name: &str) -> Result<(), CommandError> {
-        let reply: proto::DeleteSecretReply = answer(
+    pub async fn delete(&self, name: &str) -> Result<(), CommandError> {
+        let reply: proto::DeleteSecretReply = host::secret(
             Import::DeleteSecret,
             proto::DeleteSecretRequest { name: name.into() },
-        );
+        )
+        .await?;
         reply.error.map_or(Ok(()), |e| Err(refusal(e)))
     }
 }

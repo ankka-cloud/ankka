@@ -24,11 +24,14 @@ import scala.jdk.CollectionConverters.*
  */
 abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends munit.FunSuite:
 
+  /** The template's id, which the switch names it by. */
+  protected def templateId: String = language.id
+
   override val munitTimeout: FiniteDuration = 10.minutes
 
   private def missingTools: Seq[String] = tools.filterNot(TemplateSwitch.onPath)
 
-  override def munitIgnore: Boolean = TemplateSwitch.skip(language.id, missingTools)
+  override def munitIgnore: Boolean = TemplateSwitch.skip(templateId, missingTools)
 
   /** Java and Kotlin are hosted in the runtime's own process: no sidecar, no protocol. */
   protected def embedded: Boolean = language == Language.Java || language == Language.Kotlin
@@ -46,8 +49,8 @@ abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends
 
   override def beforeAll(): Unit =
     if !munitIgnore then
-      TemplateSwitch.requireTools(language.id, missingTools)
-      workspace = Files.createTempDirectory(s"ankka-${language.id}-template")
+      TemplateSwitch.requireTools(templateId, missingTools)
+      workspace = Files.createTempDirectory(s"ankka-$templateId-template")
       val out  = ByteArrayOutputStream()
       val err  = ByteArrayOutputStream()
       val args = Seq("init", Name, "--language", language.id, "--dir", workspace.toString)

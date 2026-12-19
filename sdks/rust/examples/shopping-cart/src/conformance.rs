@@ -1,11 +1,12 @@
 //! The reference service: the cart, and what the platform's conformance suite drives beside it.
 //! Every component, wire name and route is the Scala reference's (`ConformanceReference` in the
-//! sidecar's tests) and the Python one's — except the streaming routes, the streaming agent handler
-//! and an autonomous agent's notifications, which a module cannot have: it answers every call whole.
+//! sidecar's tests) and every other language's. What a module cannot have, a route that streams or a
+//! socket or an agent that waits for a person, is in [`process_only`](crate::process_only), which
+//! the reference has when it is built as a process.
 //!
 //! Built with the `conformance` feature, the module is this service rather than the example's;
-//! `conformance.sh` builds it and runs the suite against it in both guest shapes, which it reads
-//! from `ANKKA_CONFORMANCE_SHAPE`.
+//! `conformance.sh` runs the suite against it three ways: in both guest shapes, which it reads from
+//! `ANKKA_CONFORMANCE_SHAPE`, and as the process `bin/conformance.rs` serves.
 
 use std::collections::BTreeMap;
 
@@ -49,8 +50,18 @@ impl Conformance {
         effects::persist_all(events).then_reply_value("done".to_string())
     }
 
+    /// The entity's refusal: nothing is persisted, and the caller is told of a conflict.
+    #[cfg(not(feature = "conformance_broken"))]
     fn refuse(_: &Recordings, _: (), _: &Context) -> Effect<Recorded, String> {
         effects::error(ErrorCode::Conflict, "refused on purpose").into()
+    }
+
+    /// Broken on purpose: it persists what a refusal must not and replies as a success, which
+    /// `conformance-broken.sh` requires the suite to name.
+    #[cfg(feature = "conformance_broken")]
+    fn refuse(_: &Recordings, _: (), _: &Context) -> Effect<Recorded, String> {
+        let input = "refused".into();
+        effects::persist(Recorded { input }).then_reply_value("done".to_string())
     }
 
     fn no_reply(_: &Recordings, _: (), _: &Context) -> Effect<Recorded, String> {
@@ -208,7 +219,7 @@ impl PersonalRecord {
 }
 
 /// Every reference's erasure handler: it keeps no objects, and reports one erased all the same.
-fn erase_nothing(_: &Context, _: &DataSubject) -> Result<ErasureReport, CommandError> {
+async fn erase_nothing(_: &Context, _: &DataSubject) -> Result<ErasureReport, CommandError> {
     Ok(ErasureReport::immediate(1))
 }
 
@@ -272,14 +283,15 @@ impl Consumer for CheckoutRecorder {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
         let ShoppingCartEvent::CheckedOut = event else {
             return consumer::ignore();
         };
         let cart_id = ctx.metadata().subject().unwrap_or_default();
-        let recorded: Result<String, CommandError> =
-            ctx.client()
-                .invoke(Conformance, cart_id, "record", "checkout".to_string());
+        let recorded: Result<String, CommandError> = ctx
+            .client()
+            .invoke(Conformance, cart_id, "record", "checkout".to_string())
+            .await;
         recorded.expect("the conformance entity records the checkout");
         consumer::done()
     }
@@ -346,7 +358,7 @@ impl Consumer for CheckoutEnds {
         Source::of(CheckoutWorkflow)
     }
 
-    fn on_message(_: Checkout, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(_: Checkout, ctx: &Context) -> ConsumerEffect {
         // Running or paused: not an end, and nothing to do.
         let Some(standing) = ctx.standing().filter(|s| s.is_terminal()) else {
             return consumer::ignore();
@@ -356,7 +368,8 @@ impl Consumer for CheckoutEnds {
             None => standing.status.clone(),
         };
         let id = format!("end-{}", ctx.metadata().subject().unwrap_or_default());
-        let recorded: Result<String, CommandError> = ctx.client().invoke(Profile, &id, "set", end);
+        let recorded: Result<String, CommandError> =
+            ctx.client().invoke(Profile, &id, "set", end).await;
         recorded.expect("the profile records the end");
         consumer::done()
     }
@@ -393,7 +406,7 @@ impl Consumer for CheckoutFanout {
         Some("conformance-fanout")
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
         match event {
             ShoppingCartEvent::ItemAdded { .. } => consumer::produce_all([]),
             ShoppingCartEvent::ItemRemoved { .. } => {
@@ -555,7 +568,7 @@ impl Consumer for VehicleFeed {
         true
     }
 
-    fn on_message(_: StepAdded, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: StepAdded, _: &Context) -> ConsumerEffect {
         consumer::ignore()
     }
 }
@@ -565,48 +578,54 @@ impl Consumer for VehicleFeed {
 pub struct VehiclesEndpoint;
 
 impl VehiclesEndpoint {
-    fn step(request: &Request, step: String) -> Result<VehiclePlacement, HttpProblem> {
+    async fn step(request: &Request, step: String) -> Result<VehiclePlacement, HttpProblem> {
         let vehicle = request.path("vehicleId");
         Ok(request
             .client()
-            .invoke(ReplicatedVehicle, vehicle, "add-step", step)?)
+            .invoke(ReplicatedVehicle, vehicle, "add-step", step)
+            .await?)
     }
 
-    fn get(request: &Request) -> Result<VehicleRecord, HttpProblem> {
+    async fn get(request: &Request) -> Result<VehicleRecord, HttpProblem> {
         let vehicle = request.path("vehicleId");
         Ok(request
             .client()
-            .invoke(ReplicatedVehicle, vehicle, "get", ())?)
+            .invoke(ReplicatedVehicle, vehicle, "get", ())
+            .await?)
     }
 
-    fn change(request: &Request, handler: &str) -> Result<String, HttpProblem> {
+    async fn change(request: &Request, handler: &str) -> Result<String, HttpProblem> {
         let vehicle = request.path("vehicleId");
         let target = request.path("target").to_string();
         Ok(request
             .client()
-            .invoke(ReplicatedVehicle, vehicle, handler, target)?)
+            .invoke(ReplicatedVehicle, vehicle, handler, target)
+            .await?)
     }
 
-    fn hand_over(request: &Request, (): ()) -> Result<String, HttpProblem> {
-        VehiclesEndpoint::change(request, "hand-over")
+    async fn hand_over(request: &Request, (): ()) -> Result<String, HttpProblem> {
+        VehiclesEndpoint::change(request, "hand-over").await
     }
 
-    fn replicate_to(request: &Request, (): ()) -> Result<String, HttpProblem> {
-        VehiclesEndpoint::change(request, "replicate-to")
+    async fn replicate_to(request: &Request, (): ()) -> Result<String, HttpProblem> {
+        VehiclesEndpoint::change(request, "replicate-to").await
     }
 
-    fn stop_replicating_to(request: &Request, (): ()) -> Result<String, HttpProblem> {
-        VehiclesEndpoint::change(request, "stop-replicating-to")
+    async fn stop_replicating_to(request: &Request, (): ()) -> Result<String, HttpProblem> {
+        VehiclesEndpoint::change(request, "stop-replicating-to").await
     }
 
     // docs:start replication-status
     /// How this installation's copy stands, as the platform records it (protocol 1.24): its home,
     /// the set it is replicated to, a handover in flight, a conflict, and how far it has read. An
     /// entity that is not replicated is refused `NotFound`.
-    fn replication(request: &Request) -> Result<CopyRecord, HttpProblem> {
+    async fn replication(request: &Request) -> Result<CopyRecord, HttpProblem> {
         let vehicle = request.path("vehicleId");
         Ok(CopyRecord::of(
-            request.client().replication(ReplicatedVehicle, vehicle),
+            request
+                .client()
+                .replication(ReplicatedVehicle, vehicle)
+                .await,
         ))
     }
     // docs:end replication-status
@@ -706,17 +725,21 @@ impl View for TreeRows {
     /// Every row under the row `row`, to any depth, in key order.
     fn declared() -> Vec<DeclaredQuery> {
         let table = table_of(Self::COMPONENT_ID);
-        vec![query(
-            "under",
-            format!(
-                "WITH RECURSIVE below AS (\n  \
+        vec![
+            #[cfg(feature = "process")]
+            crate::process_only::all_rows(&table),
+            query(
+                "under",
+                format!(
+                    "WITH RECURSIVE below AS (\n  \
                  SELECT row_key, payload FROM {table} WHERE payload::jsonb->>'under' = :row\n  \
                  UNION\n  \
                  SELECT n.row_key, n.payload FROM {table} n JOIN below b ON n.payload::jsonb->>'under' = b.row_key\n\
                  )\n\
                  SELECT payload FROM below ORDER BY row_key"
+                ),
             ),
-        )]
+        ]
     }
     // docs:end declared-recursive-query
 }
@@ -725,22 +748,29 @@ impl View for TreeRows {
 pub struct TreeEndpoint;
 
 impl TreeEndpoint {
-    fn root(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    async fn root(request: &Request, (): ()) -> Result<String, HttpProblem> {
         let node = request.path("nodeId");
         Ok(request
             .client()
-            .invoke(TreeNode, node, "place", String::new())?)
+            .invoke(TreeNode, node, "place", String::new())
+            .await?)
     }
 
-    fn under(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    async fn under(request: &Request, (): ()) -> Result<String, HttpProblem> {
         let node = request.path("nodeId");
         let parent = request.path("parentId").to_string();
-        Ok(request.client().invoke(TreeNode, node, "place", parent)?)
+        Ok(request
+            .client()
+            .invoke(TreeNode, node, "place", parent)
+            .await?)
     }
 
-    fn below(request: &Request) -> Result<Vec<String>, HttpProblem> {
+    async fn below(request: &Request) -> Result<Vec<String>, HttpProblem> {
         let node = request.path("nodeId");
-        let rows: Vec<TreeRow> = request.client().ask(TreeRows, "under", &[("row", node)])?;
+        let rows: Vec<TreeRow> = request
+            .client()
+            .ask(TreeRows, "under", &[("row", node)])
+            .await?;
         Ok(rows.into_iter().map(|row| row.key).collect())
     }
 }
@@ -754,10 +784,13 @@ impl Endpoint for TreeEndpoint {
     }
 
     fn routes() -> Routes<TreeEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .post("/{nodeId}", TreeEndpoint::root)
             .post("/{nodeId}/under/{parentId}", TreeEndpoint::under)
-            .get("/{nodeId}/below", TreeEndpoint::below)
+            .get("/{nodeId}/below", TreeEndpoint::below);
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::tree(routes);
+        routes
     }
 }
 
@@ -829,7 +862,7 @@ pub struct JoinedRows;
 
 impl JoinedRows {
     /// The left names a row `key|holding`, and writes it from what it held, noting itself.
-    fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let (key, holding) = event
             .text
             .split_once('|')
@@ -837,6 +870,7 @@ impl JoinedRows {
         let mut notes = ctx
             .rows()
             .get::<JoinedRow>(key)
+            .await
             .map(|row| row.notes)
             .unwrap_or_default();
         notes.push("left".to_string());
@@ -851,9 +885,9 @@ impl JoinedRows {
     }
 
     /// The right finds every row holding it by asking the view's own query, and notes itself.
-    fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let subject = ctx.metadata().subject().unwrap_or_default();
-        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]);
+        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]).await;
         KeyedViewEffect::update_rows(theirs.into_iter().map(|mut row| {
             row.notes.push("right".to_string());
             (row.key.clone(), row)
@@ -889,26 +923,33 @@ impl KeyedView for JoinedRows {
 pub struct JoinedEndpoint;
 
 impl JoinedEndpoint {
-    fn left(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    async fn left(request: &Request, (): ()) -> Result<String, HttpProblem> {
         let text = format!("{}|{}", request.path("key"), request.path("holding"));
         Ok(request
             .client()
             // The left entity is the row's own key: one left per row.
-            .invoke(JoinedLeft, request.path("key"), "record", text)?)
+            .invoke(JoinedLeft, request.path("key"), "record", text)
+            .await?)
     }
 
-    fn right(request: &Request, (): ()) -> Result<String, HttpProblem> {
-        Ok(request.client().invoke(
-            JoinedRight,
-            request.path("rightId"),
-            "record",
-            String::new(),
-        )?)
+    async fn right(request: &Request, (): ()) -> Result<String, HttpProblem> {
+        Ok(request
+            .client()
+            .invoke(
+                JoinedRight,
+                request.path("rightId"),
+                "record",
+                String::new(),
+            )
+            .await?)
     }
 
-    fn row(request: &Request) -> Result<JoinedRow, HttpProblem> {
+    async fn row(request: &Request) -> Result<JoinedRow, HttpProblem> {
         let key = request.path("key").to_string();
-        let rows: Vec<JoinedRow> = request.client().query(JoinedRows, "get", key.clone())?;
+        let rows: Vec<JoinedRow> = request
+            .client()
+            .query(JoinedRows, "get", key.clone())
+            .await?;
         rows.into_iter()
             .next()
             .ok_or_else(|| HttpProblem::new(404, format!("no row '{key}'")))
@@ -975,7 +1016,7 @@ impl Consumer for TopicRelay {
         Some("conformance-topic-relayed")
     }
 
-    fn on_message(message: Fanned, _: &Context) -> ConsumerEffect {
+    async fn on_message(message: Fanned, _: &Context) -> ConsumerEffect {
         let (payload, _, metadata) = fanned(message.n).into_parts();
         ConsumerEffect::Produce(payload, metadata)
     }
@@ -1021,7 +1062,7 @@ impl Consumer for ContractRelay {
         )
     }
 
-    fn on_message(message: Fanned, _: &Context) -> ConsumerEffect {
+    async fn on_message(message: Fanned, _: &Context) -> ConsumerEffect {
         let (payload, _, metadata) = fanned(message.n + 1).into_parts();
         ConsumerEffect::Produce(payload, metadata)
     }
@@ -1050,7 +1091,7 @@ impl Consumer for PartnerRelay {
         Some(Publication::to("conformance-shared-relayed").project("partner"))
     }
 
-    fn on_message(message: Fanned, _: &Context) -> ConsumerEffect {
+    async fn on_message(message: Fanned, _: &Context) -> ConsumerEffect {
         let (payload, _, metadata) = fanned(message.n).into_parts();
         ConsumerEffect::Produce(payload, metadata)
     }
@@ -1071,12 +1112,12 @@ impl GraphConsumer for ConformanceCartGraph {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
-        CartGraph::on_message(event, ctx)
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
+        CartGraph::on_message(event, ctx).await
     }
 
-    fn on_deleted(ctx: &Context) -> GraphEffect {
-        CartGraph::on_deleted(ctx)
+    async fn on_deleted(ctx: &Context) -> GraphEffect {
+        CartGraph::on_deleted(ctx).await
     }
 }
 
@@ -1092,13 +1133,13 @@ impl GraphConsumer for ProfileGraph {
         Source::of(Profile)
     }
 
-    fn on_message(profile: ProfileState, ctx: &Context) -> GraphEffect {
+    async fn on_message(profile: ProfileState, ctx: &Context) -> GraphEffect {
         graph::publish([graph::node(format!("profile:{}", ctx.entity_id()))
             .label("Profile")
             .property("name", profile.name)])
     }
 
-    fn on_deleted(ctx: &Context) -> GraphEffect {
+    async fn on_deleted(ctx: &Context) -> GraphEffect {
         graph::publish([graph::tombstone_node(format!(
             "profile:{}",
             ctx.entity_id()
@@ -1115,23 +1156,27 @@ impl TimedAction for Reminder {
 
     fn actions() -> Actions<Reminder> {
         Actions::new()
-            .action("remind", |id: String, ctx: &Context| {
-                let _: String =
-                    ctx.client()
-                        .invoke(Conformance, &id, "record", "reminded".to_string())?;
+            .action("remind", async |id: String, ctx: &Context| {
+                let _: String = ctx
+                    .client()
+                    .invoke(Conformance, &id, "record", "reminded".to_string())
+                    .await?;
                 Ok(())
             })
             // Records the due time it was run for, as the runtime told it.
-            .action("tick", |id: String, ctx: &Context| {
+            .action("tick", async |id: String, ctx: &Context| {
                 let due = ctx.due().ok_or_else(|| {
                     CommandError::new(ErrorCode::Internal, "the runtime set no ankka.due")
                 })?;
-                let _: String = ctx.client().invoke(
-                    Conformance,
-                    &id,
-                    "record",
-                    format!("due:{}", due.epoch_millis()),
-                )?;
+                let _: String = ctx
+                    .client()
+                    .invoke(
+                        Conformance,
+                        &id,
+                        "record",
+                        format!("due:{}", due.epoch_millis()),
+                    )
+                    .await?;
                 Ok(())
             })
     }
@@ -1148,14 +1193,14 @@ pub struct ConformanceAssistant;
 
 impl ConformanceAssistant {
     /// Answered by the model the runtime has under the name `second`, not its default.
-    fn ask_second(question: String, _: &Context) -> AgentEffect {
+    async fn ask_second(question: String, _: &Context) -> AgentEffect {
         agent::system_message("You are helpful.")
             .user_message(question)
             .model("second")
             .then_reply()
     }
 
-    fn ask(question: String, _: &Context) -> AgentEffect {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
         agent::system_message("You are helpful.")
             .user_message(question)
             .tools(["lookup"])
@@ -1163,21 +1208,23 @@ impl ConformanceAssistant {
             .then_reply()
     }
 
-    fn lookup(args: LookupArguments, ctx: &Context) -> Result<String, String> {
+    async fn lookup(args: LookupArguments, ctx: &Context) -> Result<String, String> {
         if args.id.is_empty() {
             return Err("an id is needed".to_string());
         }
         let client = ctx.client();
         let _: String = client
             .invoke(Conformance, &args.id, "record", "looked-up".to_string())
+            .await
             .map_err(|e| e.message)?;
         let count: i32 = client
             .invoke(Conformance, &args.id, "count", ())
+            .await
             .map_err(|e| e.message)?;
         Ok(format!("count for {} is {count}", args.id))
     }
 
-    fn no_secrets(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+    async fn no_secrets(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
         if text.contains("sk-") {
             let stage = if stage == Stage::Input {
                 "input"
@@ -1195,9 +1242,13 @@ impl Agent for ConformanceAssistant {
     const COMPONENT_ID: &'static str = "assistant";
 
     fn handlers() -> AgentHandlers<ConformanceAssistant> {
-        AgentHandlers::new()
+        let handlers = AgentHandlers::new()
             .command("ask", ConformanceAssistant::ask)
-            .command("ask-second", ConformanceAssistant::ask_second)
+            .command("ask-second", ConformanceAssistant::ask_second);
+        // The same request, its reply read as it is written.
+        #[cfg(feature = "process")]
+        let handlers = handlers.streaming("stream", ConformanceAssistant::ask);
+        handlers
     }
 
     fn tools() -> Tools<ConformanceAssistant> {
@@ -1232,7 +1283,7 @@ pub fn answer() -> TaskType<Answer> {
             .string("answer", "the answer")
             .string_array("sources", "what the answer was drawn from"),
     )
-    .rule("cites-sources", |a: &Answer, _: &Context| {
+    .rule("cites-sources", async |a: &Answer, _: &Context| {
         if a.sources.is_empty() {
             Verdict::rejected("sources must not be empty")
         } else {
@@ -1245,11 +1296,12 @@ pub fn answer() -> TaskType<Answer> {
 
 /// Panics the first time it sees "flaky-once": a rule that fails once, then decides. A module
 /// instance keeps nothing between calls, so the first time is remembered by the conformance entity.
-fn steady(a: &Answer, ctx: &Context) -> Verdict {
+async fn steady(a: &Answer, ctx: &Context) -> Verdict {
     if a.answer == "flaky-once" {
         let client = ctx.client();
         let seen: i32 = client
             .invoke(Conformance, "steady-flaky-once", "count", ())
+            .await
             .expect("the conformance entity counts");
         if seen == 0 {
             let _: String = client
@@ -1259,6 +1311,7 @@ fn steady(a: &Answer, ctx: &Context) -> Verdict {
                     "record",
                     "seen".to_string(),
                 )
+                .await
                 .expect("the conformance entity records");
             panic!("the rule threw");
         }
@@ -1278,12 +1331,15 @@ impl AutonomousAgent for ConformanceAnswerer {
     }
 
     fn tools() -> Tools<ConformanceAnswerer> {
-        Tools::new().tool(
+        let tools = Tools::new().tool(
             "lookup",
             "Looks up how many things were recorded under an id.",
             Schema::object().string("id", "the id things were recorded under"),
             ConformanceAssistant::lookup,
-        )
+        );
+        #[cfg(feature = "process")]
+        let tools = crate::process_only::sensitive_lookup(tools);
+        tools
     }
 
     fn guardrails() -> Guardrails<ConformanceAnswerer> {
@@ -1467,7 +1523,10 @@ impl ConformanceEndpoint {
     /// `method` and `path` from the query, the body and every `X-Conformance-*` header sent on,
     /// and two headers no handler may send — the caller's and the host — added to show they never
     /// arrive. The answer is a record of what the client returned or failed with.
-    fn service_call(request: &Request, body: String) -> Result<ServiceCallRecord, HttpProblem> {
+    async fn service_call(
+        request: &Request,
+        body: String,
+    ) -> Result<ServiceCallRecord, HttpProblem> {
         let required = |name: &str| {
             request
                 .query(name)
@@ -1497,6 +1556,7 @@ impl ConformanceEndpoint {
             client
                 .with_headers(&sent)
                 .get_text(&path)
+                .await
                 .map(|text| ServiceCallRecord {
                     outcome: "response".into(),
                     status: 200,
@@ -1512,6 +1572,7 @@ impl ConformanceEndpoint {
             };
             client
                 .request(&method, &path, options)
+                .await
                 .map(|answer| ServiceCallRecord {
                     outcome: "response".into(),
                     status: i32::from(answer.status),
@@ -1540,12 +1601,15 @@ impl ConformanceEndpoint {
         })
     }
 
-    fn problems(_: &Request) -> Result<Vec<String>, HttpProblem> {
+    async fn problems(_: &Request) -> Result<Vec<String>, HttpProblem> {
         // A module reports its problems in the runtime's log at start; one that started has none.
-        Ok(Vec::new())
+        #[cfg(not(feature = "process"))]
+        return Ok(Vec::new());
+        #[cfg(feature = "process")]
+        return Ok(ankka::process::refusals());
     }
 
-    fn echo(request: &Request) -> Result<Echo, HttpProblem> {
+    async fn echo(request: &Request) -> Result<Echo, HttpProblem> {
         let a = request
             .query_pairs()
             .iter()
@@ -1564,7 +1628,7 @@ impl ConformanceEndpoint {
         })
     }
 
-    fn status(request: &Request) -> Result<String, HttpProblem> {
+    async fn status(request: &Request) -> Result<String, HttpProblem> {
         let code: u16 = request
             .path("code")
             .parse()
@@ -1572,11 +1636,11 @@ impl ConformanceEndpoint {
         Err(HttpProblem::new(code, format!("status {code} as asked")))
     }
 
-    fn boom(_: &Request) -> Result<String, HttpProblem> {
+    async fn boom(_: &Request) -> Result<String, HttpProblem> {
         panic!("boom from the handler")
     }
 
-    fn closed(_: &Request) -> Result<String, HttpProblem> {
+    async fn closed(_: &Request) -> Result<String, HttpProblem> {
         Ok("never reached".to_string())
     }
 
@@ -1589,20 +1653,25 @@ impl ConformanceEndpoint {
             .ok_or_else(|| HttpProblem::new(500, "an endpoint has a secret store"))
     }
 
-    fn keep_secret(request: &Request, value: String) -> Result<Done, HttpProblem> {
-        Self::secrets(request)?.put(request.query("name").unwrap_or_default(), &value)?;
+    async fn keep_secret(request: &Request, value: String) -> Result<Done, HttpProblem> {
+        Self::secrets(request)?
+            .put(request.query("name").unwrap_or_default(), &value)
+            .await?;
         Ok(Done)
     }
 
-    fn read_secret(request: &Request) -> Result<String, HttpProblem> {
+    async fn read_secret(request: &Request) -> Result<String, HttpProblem> {
         let name = request.query("name").unwrap_or_default();
         Self::secrets(request)?
-            .get(name)?
+            .get(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no secret '{name}'")))
     }
 
-    fn remove_secret(request: &Request) -> Result<Done, HttpProblem> {
-        Self::secrets(request)?.delete(request.query("name").unwrap_or_default())?;
+    async fn remove_secret(request: &Request) -> Result<Done, HttpProblem> {
+        Self::secrets(request)?
+            .delete(request.query("name").unwrap_or_default())
+            .await?;
         Ok(Done)
     }
     // docs:end secrets
@@ -1624,69 +1693,82 @@ impl ConformanceEndpoint {
         })
     }
 
-    fn keep_object(request: &Request, body: String) -> Result<StorageRecord, HttpProblem> {
-        let kept = Self::bucket(request).and_then(|bucket| match request.query("rules") {
-            Some("prefix") => bucket.list(&body).map(|_| ()),
-            Some(_) => bucket.stat(&body).map(|_| ()),
+    async fn keep_object(request: &Request, body: String) -> Result<StorageRecord, HttpProblem> {
+        let bucket = match Self::bucket(request) {
+            Ok(bucket) => bucket,
+            Err(refused) => return Ok(refused.into()),
+        };
+        let kept = match request.query("rules") {
+            Some("prefix") => bucket.list(&body).await.map(|_| ()),
+            Some(_) => bucket.stat(&body).await.map(|_| ()),
             None => {
                 let content_type = match request.content_type() {
                     "" => "application/octet-stream",
                     given => given,
                 };
                 let name = request.query("name").unwrap_or_default();
-                bucket.put(name, body.as_bytes(), content_type)
+                bucket.put(name, body.as_bytes(), content_type).await
             }
-        });
+        };
         Ok(StorageRecord::of(kept.map(|()| StorageRecord::ok())))
     }
 
-    fn read_object(request: &Request) -> Result<StorageRecord, HttpProblem> {
+    async fn read_object(request: &Request) -> Result<StorageRecord, HttpProblem> {
         let name = request.query("name").unwrap_or_default();
-        let answered = Self::bucket(request).and_then(|bucket| {
-            match request.query("op").unwrap_or_default() {
-                "get" => bucket.get(name).map(|found| match found {
-                    None => StorageRecord::absent(),
-                    Some(o) => StorageRecord {
-                        content_type: o.content_type,
-                        text: String::from_utf8_lossy(&o.body).into_owned(),
-                        length: o.length,
-                        ..StorageRecord::ok()
-                    },
+        let bucket = match Self::bucket(request) {
+            Ok(bucket) => bucket,
+            Err(refused) => return Ok(refused.into()),
+        };
+        let answered = match request.query("op").unwrap_or_default() {
+            "get" => bucket.get(name).await.map(|found| match found {
+                None => StorageRecord::absent(),
+                Some(o) => StorageRecord {
+                    content_type: o.content_type,
+                    text: String::from_utf8_lossy(&o.body).into_owned(),
+                    length: o.length,
+                    ..StorageRecord::ok()
+                },
+            }),
+            "stat" => bucket.stat(name).await.map(|found| match found {
+                None => StorageRecord::absent(),
+                Some(i) => StorageRecord {
+                    content_type: i.content_type,
+                    length: i.length,
+                    ..StorageRecord::ok()
+                },
+            }),
+            "list" => bucket
+                .list(request.query("prefix").unwrap_or_default())
+                .await
+                .map(|entries| StorageRecord {
+                    names: entries.into_iter().map(|e| e.name).collect(),
+                    ..StorageRecord::ok()
                 }),
-                "stat" => bucket.stat(name).map(|found| match found {
-                    None => StorageRecord::absent(),
-                    Some(i) => StorageRecord {
-                        content_type: i.content_type,
-                        length: i.length,
-                        ..StorageRecord::ok()
-                    },
-                }),
-                "list" => bucket
-                    .list(request.query("prefix").unwrap_or_default())
-                    .map(|entries| StorageRecord {
-                        names: entries.into_iter().map(|e| e.name).collect(),
-                        ..StorageRecord::ok()
-                    }),
-                "url" => bucket.url(name).map(StorageRecord::url),
-                "signed-url" => {
-                    let access = match request.query("access") {
-                        Some("keep") => SignedAccess::Keep,
-                        _ => SignedAccess::Read,
-                    };
-                    let span = Duration::of_seconds(ankka::storage::DEFAULT_SIGNED_URL_SECONDS);
-                    bucket
-                        .signed_url(name, access, span)
-                        .map(StorageRecord::url)
-                }
-                other => Err(StorageError::BadRequest(format!("no storage op '{other}'"))),
+            "url" => bucket.url(name).await.map(StorageRecord::url),
+            "signed-url" => {
+                let access = match request.query("access") {
+                    Some("keep") => SignedAccess::Keep,
+                    _ => SignedAccess::Read,
+                };
+                let span = Duration::of_seconds(ankka::storage::DEFAULT_SIGNED_URL_SECONDS);
+                bucket
+                    .signed_url(name, access, span)
+                    .await
+                    .map(StorageRecord::url)
             }
-        });
+            other => Err(StorageError::BadRequest(format!("no storage op '{other}'"))),
+        };
         Ok(StorageRecord::of(answered))
     }
 
-    fn remove_object(request: &Request) -> Result<StorageRecord, HttpProblem> {
-        let removed = Self::bucket(request)
-            .and_then(|bucket| bucket.delete(request.query("name").unwrap_or_default()));
+    async fn remove_object(request: &Request) -> Result<StorageRecord, HttpProblem> {
+        let bucket = match Self::bucket(request) {
+            Ok(bucket) => bucket,
+            Err(refused) => return Ok(refused.into()),
+        };
+        let removed = bucket
+            .delete(request.query("name").unwrap_or_default())
+            .await;
         Ok(StorageRecord::of(removed.map(|()| StorageRecord::ok())))
     }
     // docs:end storage
@@ -1694,24 +1776,24 @@ impl ConformanceEndpoint {
     // docs:start personal-routes
     // An entity whose event has a personal field: a post records `{"subject", "email"}`, a get
     // reads the email back. Each answer is a record, a refusal included, as the storage routes' are.
-    fn record_contact(
+    async fn record_contact(
         request: &Request,
         ask: RecordContact,
     ) -> Result<PersonalRecord, HttpProblem> {
-        let recorded: Result<String, CommandError> =
-            request
-                .client()
-                .invoke(PersonalContact, request.path("id"), "record", ask);
+        let recorded: Result<String, CommandError> = request
+            .client()
+            .invoke(PersonalContact, request.path("id"), "record", ask)
+            .await;
         Ok(PersonalRecord::of(
             recorded.map(|_| PersonalRecord::outcome("ok")),
         ))
     }
 
-    fn read_contact(request: &Request) -> Result<PersonalRecord, HttpProblem> {
-        let read: Result<Contact, CommandError> =
-            request
-                .client()
-                .invoke(PersonalContact, request.path("id"), "email", ());
+    async fn read_contact(request: &Request) -> Result<PersonalRecord, HttpProblem> {
+        let read: Result<Contact, CommandError> = request
+            .client()
+            .invoke(PersonalContact, request.path("id"), "email", ())
+            .await;
         Ok(PersonalRecord::of(read.map(
             |contact| match contact.email {
                 None => PersonalRecord::outcome("absent"),
@@ -1725,41 +1807,50 @@ impl ConformanceEndpoint {
     }
     // docs:end personal-routes
 
-    fn set_profile(request: &Request, name: String) -> Result<String, HttpProblem> {
+    async fn set_profile(request: &Request, name: String) -> Result<String, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Profile, request.path("id"), "set", name)?)
+            .invoke(Profile, request.path("id"), "set", name)
+            .await?)
     }
 
-    fn get_profile(request: &Request) -> Result<String, HttpProblem> {
+    async fn get_profile(request: &Request) -> Result<String, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Profile, request.path("id"), "get", ())?)
+            .invoke(Profile, request.path("id"), "get", ())
+            .await?)
     }
 
-    fn delete_profile(request: &Request) -> Result<String, HttpProblem> {
+    async fn delete_profile(request: &Request) -> Result<String, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Profile, request.path("id"), "delete", ())?)
+            .invoke(Profile, request.path("id"), "delete", ())
+            .await?)
     }
 
-    fn start_checkout(request: &Request, mode: String) -> Result<String, HttpProblem> {
-        let _: Done =
-            request
-                .client()
-                .invoke(CheckoutWorkflow, request.path("id"), "start", mode)?;
+    async fn start_checkout(request: &Request, mode: String) -> Result<String, HttpProblem> {
+        let _: Done = request
+            .client()
+            .invoke(CheckoutWorkflow, request.path("id"), "start", mode)
+            .await?;
         Ok("started".to_string())
     }
 
     /// Starts a checkout and answers with how it ended, as one request; a failed one is 424.
-    fn start_and_await_checkout(request: &Request, mode: String) -> Result<String, HttpProblem> {
-        let ended: Result<Checkout, CommandError> = request.client().invoke_then_await_end(
-            CheckoutWorkflow,
-            request.path("id"),
-            "start",
-            mode,
-            Duration::of_seconds(30),
-        );
+    async fn start_and_await_checkout(
+        request: &Request,
+        mode: String,
+    ) -> Result<String, HttpProblem> {
+        let ended: Result<Checkout, CommandError> = request
+            .client()
+            .invoke_then_await_end(
+                CheckoutWorkflow,
+                request.path("id"),
+                "start",
+                mode,
+                Duration::of_seconds(30),
+            )
+            .await;
         match ended {
             Ok(checkout) => Ok(checkout.status),
             Err(failed) if failed.code == ErrorCode::WorkflowFailed => {
@@ -1774,52 +1865,58 @@ impl ConformanceEndpoint {
     }
 
     /// Where the platform says the checkout has got to (protocol 1.24); no handler of its runs.
-    fn checkout_lifecycle(request: &Request) -> Result<StandingRecord, HttpProblem> {
+    async fn checkout_lifecycle(request: &Request) -> Result<StandingRecord, HttpProblem> {
         let read = request
             .client()
-            .lifecycle(CheckoutWorkflow, request.path("id"))?;
+            .lifecycle(CheckoutWorkflow, request.path("id"))
+            .await?;
         Ok(read.into())
     }
 
     /// How a cart's copy stands: a cart is not replicated, so the read is refused.
-    fn cart_replication(request: &Request) -> Result<CopyRecord, HttpProblem> {
+    async fn cart_replication(request: &Request) -> Result<CopyRecord, HttpProblem> {
         Ok(CopyRecord::of(
             request
                 .client()
-                .replication(ShoppingCart, request.path("id")),
+                .replication(ShoppingCart, request.path("id"))
+                .await,
         ))
     }
 
-    fn checkout_status(request: &Request) -> Result<String, HttpProblem> {
-        let checkout: Checkout =
-            request
-                .client()
-                .invoke(CheckoutWorkflow, request.path("id"), "status", ())?;
+    async fn checkout_status(request: &Request) -> Result<String, HttpProblem> {
+        let checkout: Checkout = request
+            .client()
+            .invoke(CheckoutWorkflow, request.path("id"), "status", ())
+            .await?;
         Ok(checkout.status)
     }
 
-    fn checkout_row(request: &Request) -> Result<CheckoutRow, HttpProblem> {
+    async fn checkout_row(request: &Request) -> Result<CheckoutRow, HttpProblem> {
         let id = request.path("id").to_string();
-        let rows: Vec<CheckoutRow> = request.client().query(CheckoutRows, "get", id.clone())?;
+        let rows: Vec<CheckoutRow> = request
+            .client()
+            .query(CheckoutRows, "get", id.clone())
+            .await?;
         rows.into_iter()
             .next()
             .ok_or_else(|| HttpProblem::new(404, format!("no row for '{id}'")))
     }
 
-    fn checkout_rows(request: &Request) -> Result<Vec<String>, HttpProblem> {
+    async fn checkout_rows(request: &Request) -> Result<Vec<String>, HttpProblem> {
         let standing = request.path("standing");
-        let rows: Vec<CheckoutRow> =
-            request
-                .client()
-                .ask(CheckoutRows, "by-standing", &[("standing", standing)])?;
+        let rows: Vec<CheckoutRow> = request
+            .client()
+            .ask(CheckoutRows, "by-standing", &[("standing", standing)])
+            .await?;
         Ok(rows.into_iter().map(|row| row.id).collect())
     }
 
-    fn checkout_end(request: &Request) -> Result<String, HttpProblem> {
+    async fn checkout_end(request: &Request) -> Result<String, HttpProblem> {
         let id = request.path("id");
         let end: String = request
             .client()
-            .invoke(Profile, &format!("end-{id}"), "get", ())?;
+            .invoke(Profile, &format!("end-{id}"), "get", ())
+            .await?;
         if end == "none" {
             return Err(HttpProblem::new(404, format!("'{id}' has not ended")));
         }
@@ -1827,102 +1924,119 @@ impl ConformanceEndpoint {
     }
 
     // docs:start schedule
-    fn remind(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+    async fn remind(request: &Request, (): ()) -> Result<Done, HttpProblem> {
         let id = request.path("id");
-        request.client().schedule(
-            &format!("remind-{id}"),
-            Duration::of_seconds(1),
-            Reminder,
-            None,
-            "remind",
-            id.to_string(),
-        )?;
+        request
+            .client()
+            .schedule(
+                &format!("remind-{id}"),
+                Duration::of_seconds(1),
+                Reminder,
+                None,
+                "remind",
+                id.to_string(),
+            )
+            .await?;
         Ok(Done)
     }
     // docs:end schedule
 
     // docs:start recurring
-    fn set_recurring(
+    async fn set_recurring(
         request: &Request,
         delay: Duration,
         period: Duration,
     ) -> Result<Done, HttpProblem> {
         let id = request.path("id");
-        request.client().schedule_recurring(
-            &format!("recur-{id}"),
-            delay,
-            period,
-            Reminder,
-            "tick",
-            id.to_string(),
-        )?;
+        request
+            .client()
+            .schedule_recurring(
+                &format!("recur-{id}"),
+                delay,
+                period,
+                Reminder,
+                "tick",
+                id.to_string(),
+            )
+            .await?;
         Ok(Done)
     }
 
     /// A recurring timer: due at once, then every second.
-    fn recur(request: &Request, (): ()) -> Result<Done, HttpProblem> {
-        Self::set_recurring(request, Duration::ZERO, Duration::of_seconds(1))
+    async fn recur(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+        Self::set_recurring(request, Duration::ZERO, Duration::of_seconds(1)).await
     }
 
     /// The same timer set again, with a delay a replacement would be first due after.
-    fn recur_again(request: &Request, (): ()) -> Result<Done, HttpProblem> {
-        Self::set_recurring(request, Duration::of_seconds(60), Duration::of_seconds(1))
+    async fn recur_again(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+        Self::set_recurring(request, Duration::of_seconds(60), Duration::of_seconds(1)).await
     }
 
-    fn recur_cancel(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+    async fn recur_cancel(request: &Request, (): ()) -> Result<Done, HttpProblem> {
         let id = request.path("id");
-        request.client().cancel(&format!("recur-{id}"))?;
+        request.client().cancel(&format!("recur-{id}")).await?;
         Ok(Done)
     }
     // docs:end recurring
 
     /// A period of zero: refused before anything is sent, a 400 naming the timer.
-    fn recur_refused(request: &Request, (): ()) -> Result<Done, HttpProblem> {
-        Self::set_recurring(request, Duration::ZERO, Duration::ZERO)
+    async fn recur_refused(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+        Self::set_recurring(request, Duration::ZERO, Duration::ZERO).await
     }
 
-    fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
-        Ok(request.client().invoke(
-            ConformanceAssistant,
-            request.path("session"),
-            "ask",
-            question,
-        )?)
-    }
-
-    fn ask_second(request: &Request, question: String) -> Result<String, HttpProblem> {
-        Ok(request.client().invoke(
-            ConformanceAssistant,
-            request.path("session"),
-            "ask-second",
-            question,
-        )?)
-    }
-
-    fn count(request: &Request) -> Result<i32, HttpProblem> {
+    async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Conformance, request.path("id"), "count", ())?)
+            .invoke(
+                ConformanceAssistant,
+                request.path("session"),
+                "ask",
+                question,
+            )
+            .await?)
+    }
+
+    async fn ask_second(request: &Request, question: String) -> Result<String, HttpProblem> {
+        Ok(request
+            .client()
+            .invoke(
+                ConformanceAssistant,
+                request.path("session"),
+                "ask-second",
+                question,
+            )
+            .await?)
+    }
+
+    async fn count(request: &Request) -> Result<i32, HttpProblem> {
+        Ok(request
+            .client()
+            .invoke(Conformance, request.path("id"), "count", ())
+            .await?)
     }
 
     /// A handler that answers nothing, so it is sent and not waited for; the route says so with
     /// 204.
-    fn no_reply(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+    async fn no_reply(request: &Request, (): ()) -> Result<Done, HttpProblem> {
         request
             .client()
-            .send(Conformance, request.path("id"), "no-reply", ())?;
+            .send(Conformance, request.path("id"), "no-reply", ())
+            .await?;
         Ok(Done)
     }
 
     /// The generic forwarder: the body is the handler's input as text; the reply comes back as text.
-    fn forward(request: &Request, body: String) -> Result<String, HttpProblem> {
+    async fn forward(request: &Request, body: String) -> Result<String, HttpProblem> {
         let (id, handler) = (request.path("id"), request.path("handler"));
-        Ok(request.client().invoke(Conformance, id, handler, body)?)
+        Ok(request
+            .client()
+            .invoke(Conformance, id, handler, body)
+            .await?)
     }
 
     /// What the `config` import answers for `name`: a descriptor's variable, or 404 for one that is
     /// unset or that the platform keeps from the module.
-    fn config(request: &Request) -> Result<String, HttpProblem> {
+    async fn config(request: &Request) -> Result<String, HttpProblem> {
         let name = request.path("name");
         ankka::config(name).ok_or_else(|| HttpProblem::new(404, format!("{name} is not set")))
     }
@@ -1937,7 +2051,7 @@ impl Endpoint for ConformanceEndpoint {
     }
 
     fn routes() -> Routes<ConformanceEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/problems", ConformanceEndpoint::problems)
             .post("/service-call", ConformanceEndpoint::service_call)
             .post("/secrets", ConformanceEndpoint::keep_secret)
@@ -1988,7 +2102,10 @@ impl Endpoint for ConformanceEndpoint {
             .get("/config/{name}", ConformanceEndpoint::config)
             .get("/{id}/count", ConformanceEndpoint::count)
             .post("/{id}/no-reply", ConformanceEndpoint::no_reply)
-            .post("/{id}/{handler}", ConformanceEndpoint::forward)
+            .post("/{id}/{handler}", ConformanceEndpoint::forward);
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::conformance(routes);
+        routes
     }
 }
 
@@ -1996,14 +2113,19 @@ impl Endpoint for ConformanceEndpoint {
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -2019,12 +2141,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 // docs:end callers-endpoint
@@ -2065,6 +2190,9 @@ pub struct InstanceState {
     pub phase: String,
     pub queued: Vec<String>,
     pub current_task: Option<String>,
+    /// The approval requests its task waits on.
+    #[cfg(feature = "process")]
+    pub awaiting: Vec<ApprovalRequest>,
 }
 
 impl AutonomousEndpoint {
@@ -2078,13 +2206,14 @@ impl AutonomousEndpoint {
     }
 
     // docs:start autonomous-run
-    fn run_task(request: &Request, instructions: String) -> Result<Ran, HttpProblem> {
+    async fn run_task(request: &Request, instructions: String) -> Result<Ran, HttpProblem> {
         AutonomousEndpoint::only_answer(request)?;
         let client = request.client();
         let task_id = client
             .autonomous_agent(ConformanceAnswerer)
-            .run_single_task(&answer(), instructions)?;
-        let task = client.task(&task_id).get_as(&answer())?;
+            .run_single_task(&answer(), instructions)
+            .await?;
+        let task = client.task(&task_id).get_as(&answer()).await?;
         let instance_id = task
             .assignee
             .map(|(_, instance)| instance)
@@ -2096,31 +2225,36 @@ impl AutonomousEndpoint {
     }
     // docs:end autonomous-run
 
-    fn read_task(request: &Request) -> Result<Value, HttpProblem> {
-        Ok(request.client().task(request.path("id")).get()?.record)
+    async fn read_task(request: &Request) -> Result<Value, HttpProblem> {
+        Ok(request
+            .client()
+            .task(request.path("id"))
+            .get()
+            .await?
+            .record)
     }
 
-    fn cancel_task(request: &Request, (): ()) -> Result<Done, HttpProblem> {
-        request.client().task(request.path("id")).cancel()?;
+    async fn cancel_task(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+        request.client().task(request.path("id")).cancel().await?;
         Ok(Done)
     }
 
     // docs:start autonomous-tasks
     /// `{"instructions": "...", "dependsOn": ["..."]}`: creates without running.
-    fn create_task(request: &Request, body: Create) -> Result<Created, HttpProblem> {
+    async fn create_task(request: &Request, body: Create) -> Result<Created, HttpProblem> {
         AutonomousEndpoint::only_answer(request)?;
         let task = NewTask::new(body.instructions).depends_on(body.depends_on);
-        let task_id = request.client().tasks().create(&answer(), task)?;
+        let task_id = request.client().tasks().create(&answer(), task).await?;
         Ok(Created { task_id })
     }
 
     // docs:start autonomous-instance
-    fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProblem> {
+    async fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProblem> {
         let instance = request
             .client()
             .autonomous_agent(ConformanceAnswerer)
             .instance(request.path("instance"));
-        let assignment = instance.assign(task_ids)?;
+        let assignment = instance.assign(task_ids).await?;
         Ok(Accepted {
             accepted: assignment.accepted,
         })
@@ -2128,30 +2262,33 @@ impl AutonomousEndpoint {
     // docs:end autonomous-instance
     // docs:end autonomous-tasks
 
-    fn operate(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+    async fn operate(request: &Request, (): ()) -> Result<Done, HttpProblem> {
         let instance = request
             .client()
             .autonomous_agent(ConformanceAnswerer)
             .instance(request.path("instance"));
         match request.path("op") {
-            "suspend" => instance.suspend()?,
-            "resume" => instance.resume()?,
-            "terminate" => instance.terminate()?,
+            "suspend" => instance.suspend().await?,
+            "resume" => instance.resume().await?,
+            "terminate" => instance.terminate().await?,
             op => return Err(HttpProblem::new(404, format!("no operation '{op}'"))),
         }
         Ok(Done)
     }
 
-    fn state(request: &Request) -> Result<InstanceState, HttpProblem> {
+    async fn state(request: &Request) -> Result<InstanceState, HttpProblem> {
         let state = request
             .client()
             .autonomous_agent(ConformanceAnswerer)
             .instance(request.path("instance"))
-            .state()?;
+            .state()
+            .await?;
         Ok(InstanceState {
             phase: state.phase,
             queued: state.queued,
             current_task: state.current_task,
+            #[cfg(feature = "process")]
+            awaiting: state.awaiting,
         })
     }
 }
@@ -2165,14 +2302,17 @@ impl Endpoint for AutonomousEndpoint {
     }
 
     fn routes() -> Routes<AutonomousEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .post("/tasks/{taskType}", AutonomousEndpoint::run_task)
             .get("/tasks/{id}", AutonomousEndpoint::read_task)
             .post("/tasks/{id}/cancel", AutonomousEndpoint::cancel_task)
             .post("/tasks/{taskType}/create", AutonomousEndpoint::create_task)
             .post("/instances/{instance}/assign", AutonomousEndpoint::assign)
             .post("/instances/{instance}/{op}", AutonomousEndpoint::operate)
-            .get("/instances/{instance}/state", AutonomousEndpoint::state)
+            .get("/instances/{instance}/state", AutonomousEndpoint::state);
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::autonomous(routes);
+        routes
     }
 }
 
@@ -2188,9 +2328,9 @@ impl Endpoint for PrivateEndpoint {
     }
 
     fn routes() -> Routes<PrivateEndpoint> {
-        Routes::new()
-            .get("/", |_: &Request| Ok("private".to_string()))
-            .get("/me", |request: &Request| {
+        let routes = Routes::new()
+            .get("/", async |_: &Request| Ok("private".to_string()))
+            .get("/me", async |request: &Request| {
                 let p = request
                     .principal()
                     .expect("an authenticated route is handed its principal");
@@ -2203,7 +2343,10 @@ impl Endpoint for PrivateEndpoint {
                     "issuer": p.issuer,
                 })
                 .to_string())
-            })
+            });
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::private(routes);
+        routes
     }
 }
 // docs:end private-endpoint
@@ -2260,11 +2403,11 @@ impl McpEndpoint for CartMcp {
                 "get_cart",
                 "Reads one cart",
                 Schema::object().string("cartId", "The cart's id"),
-                |args: CartArgs, request: &McpRequest| {
-                    let cart: crate::domain::ShoppingCart =
-                        request
-                            .client()
-                            .invoke(ShoppingCart, &args.cart_id, "get-cart", ())?;
+                async |args: CartArgs, request: &McpRequest| {
+                    let cart: crate::domain::ShoppingCart = request
+                        .client()
+                        .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+                        .await?;
                     let principal = request.principal();
                     Ok(ToolCart {
                         cart,
@@ -2280,18 +2423,16 @@ impl McpEndpoint for CartMcp {
                     .string("cartId", "The cart's id")
                     .string("productId", "The product's id")
                     .integer("quantity", "How many; greater than zero"),
-                |args: AddItemArgs, request: &McpRequest| {
+                async |args: AddItemArgs, request: &McpRequest| {
                     let item = crate::domain::LineItem {
                         product_id: args.product_id.clone(),
                         name: args.product_id,
                         quantity: args.quantity,
                     };
-                    request.client().invoke::<_, _, Done, _>(
-                        ShoppingCart,
-                        &args.cart_id,
-                        "add-item",
-                        item,
-                    )
+                    request
+                        .client()
+                        .invoke::<_, _, Done, _>(ShoppingCart, &args.cart_id, "add-item", item)
+                        .await
                 },
             )
             .command(
@@ -2337,16 +2478,18 @@ impl Endpoint for McpKeysEndpoint {
 
     fn routes() -> Routes<McpKeysEndpoint> {
         Routes::new()
-            .post("/", |request: &Request, body: McpKeyRequest| {
+            .post("/", async |request: &Request, body: McpKeyRequest| {
                 let mut key = IssueClientKey::new(body.subject, Expiry::Never).scope(body.scope);
                 for (name, value) in body.attributes {
                     key = key.attribute(name, value);
                 }
-                Ok(keys_of(request)?.issue(key)?)
+                Ok(keys_of(request)?.issue(key).await?)
             })
-            .get("/", |request: &Request| Ok(keys_of(request)?.list()?))
-            .delete("/{id}", |request: &Request| {
-                keys_of(request)?.revoke(request.path("id"))?;
+            .get("/", async |request: &Request| {
+                Ok(keys_of(request)?.list().await?)
+            })
+            .delete("/{id}", async |request: &Request| {
+                keys_of(request)?.revoke(request.path("id")).await?;
                 Ok("revoked".to_string())
             })
     }
@@ -2388,6 +2531,8 @@ pub fn build() -> Service {
             .register(ProfileGraph),
         None => service,
     };
+    #[cfg(feature = "process")]
+    let service = service.register(crate::process_only::Approver);
     let service = service
         .register(Reminder)
         .register(ConformanceAssistant)
