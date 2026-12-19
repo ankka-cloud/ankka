@@ -111,6 +111,10 @@ feature also says what that feature does not do.
 - **On a managed database host the login refuses another project, not the network.** A workload of another
   project can open a connection to the shared database host and is refused there; a database in the
   cluster is closed to it by a network policy.
+- **Services on the shared database host share its capacity and see each other's names.** Each has a limit on
+  its connections and none on processor, memory or disk, so a busy one slows the others; and Postgres shows
+  any login the names of every database and role, which are made of the project's and the service's. A
+  project that can accept neither asks for a database host of its own.
 - **`verify-ca` proves the authority and not the name.** Where a cloud's certificate does not name the host a
   service connects to, the service checks only that the host's authority issued it, so another host of the
   same authority would be believed.

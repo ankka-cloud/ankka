@@ -237,7 +237,8 @@ A project with a database host of its own is restored, switched and rehearsed wi
 one in the cluster. A restore is a new host beside the current one; a switched service is given a
 credential of its own there, and every login the copy carried is refused. A rehearsal's host is
 removed by the cloud provider when the rehearsal ends, or a day after it was asked for at the latest, and it
-is the only host the platform ever has removed.
+is the only host the platform ever has removed. Each rehearsal is billed as a database host is, so a member
+who is not an owner may ask for one a day; an owner, and the project's schedule, are not limited.
 
 The shared database host is restored as a whole, by a platform administrator, for every project on it.
 [Backups and recovery](../operate/recovery.md#restore-the-shared-database-host) has the procedure.

@@ -228,6 +228,13 @@ What a provider does for one:
 
 - **Make it with a private address only**, encrypted, with backups and an archive on, and report what was
   made rather than what was asked. Report `Waiting` with a detail a member can read while it is being made.
+- **Run Postgres 15 or newer, and close what no service may open**: revoke `CONNECT` on `postgres` and
+  `template1` from `PUBLIC`. A session held open in a template stops every other service's database from being
+  made.
+- **End every login a copy carried before you first report it `Ready`**, on a host made from another. A
+  login ended since the moment is live again in the copy, and a rehearsal, or a restore whose check fails,
+  is never asked for a database there.
+- **Never change `host` or `port`** once they are reported.
 - **Keep the outputs current**: write them again at least every five minutes, and on any change it learns
   of, with the request's generation unchanged. The operator reads a `reportedAt` older than fifteen
   minutes as a provider that has stopped, and reports the project's backups as failing.
@@ -247,10 +254,15 @@ removed.
 
 ## A database and its login
 
-For a `database`, a provider makes a role that cannot log in, the database owned by it, and revokes
-`CONNECT` from `PUBLIC`, in that order; each step is safe to repeat. On a host whose purpose is `restore` or
-`rehearsal` it also ends every login the copy carried for that database, before it answers. It tells a
-login the copy carried from one made on that host since, for instance by a comment on the role naming the
+For a `database`, a provider makes a role that cannot log in and marks it with the request's `subject`, for
+instance in a comment; makes the database, owned by that role, from `template0` and with a limit on its
+connections, so that one service cannot take all the host has; and revokes `CONNECT` from `PUBLIC`. Each
+step is safe to repeat. **A role or a database already there under the name is refused, unless it is marked
+with the same subject**: it may be the cloud's, yours or another service's, and adopting it would give a
+service its rights.
+
+On a host whose purpose is `restore` or `rehearsal` it also ends every login the copy carried for that
+database, before it answers. It tells a login the copy carried from one made on that host since, for instance by a comment on the role naming the
 host it was made on.
 
 A `database-credential` with `access: own` is a login to one database, written as any credential is, with
@@ -266,10 +278,16 @@ working through the rotation grace only if it is another role. The arrangement t
   the report every other login is ended with `NOLOGIN`. A provider that was told the Secret is already
   there does not know which login it holds, and ends only the one it just made.
 
+Ending a login is `NOLOGIN` **and** ending its sessions (`pg_terminate_backend`), since the first stops only the
+next connection. Issuing again puts nothing off: a login replaced by a generation you reported ends a
+grace after that report, whatever you have reported since. One replaced by a generation you never reported
+ends a grace after the next report, because no instance was told of it. Nothing here needs a connection to a
+service's own database as your administrator, where the service chooses what an unqualified name means.
+
 A database's name is at most 55 characters, which leaves room for the suffix under Postgres's limit of 63.
 
 A `database-credential` with `access: read` is the platform's, to verify a restore: one login that may read
-every database `database` lists and write nothing. It is made only on a `restore` or a `rehearsal`, skips a
+every database `database` lists, connect to `postgres` to see which are there, and write nothing. It is made only on a `restore` or a `rehearsal`, skips a
 listed database the host does not hold, and is ended when `expiresAt` passes. A restore of the shared host
 is verified for every project on it at once, one request a project, so name the login by the request's
 subject as well as its host: one login for them all has its password set again by each project's request,

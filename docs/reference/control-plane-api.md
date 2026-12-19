@@ -846,6 +846,7 @@ database cluster in the project's rehearsal namespace, `ankka-<project>-rehearsa
 restore is checked, records how long it took and removes it. Answers the rehearsal, `{ "name":
 "ankka-db-x202610090000", "line": "ankka-db", "moment": "…", "outcome": "Running" }`. A moment outside
 the line's window is refused with `400` naming both ends, a second rehearsal while one runs with `409`,
+a member's second in 24 hours of a project whose database is managed with `409` (an owner is not limited),
 and every rehearsal with `400` when the installation has no backup target.
 
 ### `GET /projects/{projectId}/rehearsals`
