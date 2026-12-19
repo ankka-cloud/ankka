@@ -884,3 +884,62 @@ class OutputSuite extends munit.FunSuite:
     )
     assert(Output.installation(withModels, Format.Json).contains("\"clusters\""))
   }
+
+  // ── protection at the gateway (feature 070) ────────────────────────────────
+
+  private def protectedBy(edge: EdgeStatus) =
+    status("cart", hostname = Some("https://cart-checkout.example.test"), exposed = true)
+      .copy(edge = Some(edge))
+
+  private val stated = EdgeStatus(
+    Some(RequestLimit(300, "minute")),
+    rules = Vector(
+      EdgeRule("/login", Some(Vector("POST")), Some(RequestLimit(10, "minute"))),
+      EdgeRule("/admin", allowFrom = Some(Vector("203.0.113.0/24", "2001:db8::/32")))
+    ),
+    state = EdgeStatus.Holding
+  )
+
+  private def shown(edge: EdgeStatus): Vector[String] =
+    Output
+      .service(protectedBy(edge), Format.Table)
+      .linesIterator
+      .toVector
+      .dropWhile(!_.startsWith("protection"))
+      .map(_.stripPrefix("protection").trim)
+
+  test("a service's protection is shown with its limit and each path rule, aligned") {
+    assertEquals(
+      shown(stated),
+      Vector(
+        "holding",
+        "300 requests a minute for each client address",
+        "/login  POST  10 requests a minute",
+        "/admin        admits 203.0.113.0/24, 2001:db8::/32"
+      )
+    )
+  }
+
+  test("a service that states nothing is shown the installation's default as that") {
+    assertEquals(
+      shown(EdgeStatus(Some(RequestLimit(1200, "minute")), default = true, state = "holding")),
+      Vector(
+        "holding",
+        "1200 requests a minute for each client address (the installation's default)"
+      )
+    )
+  }
+
+  test("protection the gateway refused is shown with its reason, and that it does not hold") {
+    val lines = shown(stated.copy(state = "rejected", reason = Some("Invalid: no such secret")))
+    assertEquals(lines.head, "rejected: Invalid: no such secret")
+    assert(lines(1).contains("does not hold"), lines)
+  }
+
+  test("the listing marks a hostname whose protection the gateway has not accepted") {
+    def listed(state: String) =
+      Output.services(Vector(protectedBy(stated.copy(state = state))), Format.Table)
+    for state <- Vector("pending", "rejected") do
+      assert(listed(state).contains("cart-checkout.example.test!"), listed(state))
+    assert(!listed("holding").contains("!"), listed("holding"))
+  }

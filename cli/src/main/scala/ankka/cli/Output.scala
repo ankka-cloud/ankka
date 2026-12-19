@@ -599,12 +599,15 @@ object Output:
 
   /**
    * The listing's column: the derived hostname, then each custom one, a `!` after one that is not
-   * serving (feature 045).
+   * serving (feature 045) and after the derived one while the service's protection does not hold.
    */
   private def hostnames(row: ServiceStatus): String =
     val custom =
       row.customHostnames.map(h => if h.state == "serving" then h.hostname else s"${h.hostname}!")
-    val all = row.hostname.toVector ++ custom
+    // Nor one whose protection the gateway has not accepted (feature 070): a closed path may not be.
+    val unprotected =
+      row.edge.exists(e => e.state == EdgeStatus.Pending || e.state == EdgeStatus.Rejected)
+    val all = row.hostname.toVector.map(h => if unprotected then s"$h!" else h) ++ custom
     if all.isEmpty then "-" else all.mkString(", ")
 
   /** `CNAME app.example.com → cart-checkout.example.test`. */
@@ -748,6 +751,7 @@ object Output:
             .flatten
             .map(r => "proof record" -> s"${r.kind} ${r.name} \"${r.value}\"")
             .toVector ++
+          row.edge.map("protection" -> protectionLines(_)).toVector ++
           row.detail.map("detail" -> _) ++ webFields(row)
         val width = fields.map(_._1.length).max
         // A value of several lines (a web-hosted service's mounts) continues under the first.
@@ -758,6 +762,29 @@ object Output:
               .mkString("\n")
           }
           .mkString("\n")
+
+  /**
+   * What holds for the service at the installation's gateway (feature 070): whether it does, the
+   * request limit, then each path rule, its columns aligned across them.
+   */
+  private def protectionLines(edge: EdgeStatus): String =
+    val state = edge.reason.fold(edge.state)(why => s"${edge.state}: $why")
+    val note  = Option.when(edge.state == EdgeStatus.Rejected)(
+      "what follows does not hold; a closed path answers nobody meanwhile"
+    )
+    val limit = edge.rateLimit.map(l =>
+      s"$l for each client address${if edge.default then " (the installation's default)" else ""}"
+    )
+    val paths           = edge.rules.map(r => (r.path, r.methods.fold("")(_.mkString(",")), r))
+    val (wide, methods) =
+      (paths.map(_._1.length).maxOption.getOrElse(0), paths.map(_._2.length).maxOption.getOrElse(0))
+    val rules = paths.map { (path, named, r) =>
+      val says = r.rateLimit.map(_.toString).toVector ++
+        r.allowFrom.map(ranges => s"admits ${ranges.mkString(", ")}")
+      val shown = if methods == 0 then "" else s"${named.padTo(methods, ' ')}  "
+      s"${path.padTo(wide, ' ')}  $shown${says.mkString("; ")}"
+    }
+    ((state +: note.toVector) ++ limit ++ rules).mkString("\n")
 
   /**
    * A web-hosted service's own facts (feature 021): the port its process listens on, who it admits
@@ -1002,8 +1029,13 @@ object Output:
             case None if r.unbounded => "unbounded"
             case None                => NotStated)
         }
+        // Feature 070: what a member reads before writing a descriptor's own limits.
+        val limits = "limits" -> installation.requestLimits.fold(NotStated)(l =>
+          s"${l.default} by default, ${l.ceiling.requests} at most, for each client address"
+        )
         val fields =
-          (("platform" -> installation.platformVersion) +: (cloud ++ secrets ++ broker ++ retention))
+          (("platform" -> installation.platformVersion) +:
+            (cloud ++ secrets ++ broker ++ retention :+ limits))
             .map((label, value) => f"$label%-10s $value")
             .mkString("\n")
         fields + "\n" + models(installation.models)
