@@ -422,6 +422,10 @@ docker compose up -d
 cargo run
 ```
 
+On Linux the sidecar's container cannot reach a
+process on loopback: there, start it with `ankka::process::run_on("0.0.0.0", …)` while it runs locally
+([Rust SDK](../reference/rust-sdk.md#choosing-the-hosting)).
+
 In another terminal:
 
 ```bash

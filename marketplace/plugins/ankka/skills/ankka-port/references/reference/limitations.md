@@ -533,7 +533,9 @@ feature also says what that feature does not do.
   bytes; it resumes on time only while it stays in memory, and the service logs a warning.
 - **A socket carries text frames only.** A frame that is not text closes the socket `1003`, not text. A
   frame over 64 KiB closes it `1009`, too large, unread; more than 64 frames waiting for a handler that
-  has not received them close it `1008`, unread.
+  has not received them close it `1008`, unread. A Rust process takes frames from the platform as they come and
+  has a bound of its own, 1,024 frames or 4 MiB of them, which no setting moves and which closes the socket
+  `1011`, failed.
 - **The platform keeps nothing of a socket.** No frame is stored and nothing records who holds a socket
   open: presence, fan-out and catching a reconnecting client up are a service's own entities and
   consumers.

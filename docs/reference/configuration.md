@@ -192,7 +192,7 @@ Settings with no environment variable, overridable in the service's own `applica
   Behind a sidecar it may be at most `3MiB`, since each frame crosses to the process as one gRPC message.
 - `ANKKA_SOCKET_UNREAD_FRAMES` is how many frames may wait for a socket's handler that has not received
   them, `64` by default. One more closes the socket `1008`, unread: a handler that only sends must still
-  read.
+  read. A Rust process has a [bound of its own](limitations.md).
 - `ANKKA_SOCKET_KEEP_ALIVE` is how long a socket may be quiet before the platform pings it, `20s` by
   default. It must be shorter than the server's idle timeout, `pekko.http.server.idle-timeout` (`60s`),
   which would otherwise cut a quiet socket off; a service whose keep-alive is not shorter does not start.

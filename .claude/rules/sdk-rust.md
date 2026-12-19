@@ -59,12 +59,9 @@ language has and `Scaffold.template` picks the directory. Both are held to `carg
   panic hook `service!` installs.
 - **A tokio runtime may not be dropped inside another** (2026-12-19). `Serving` dropped from an async test
   panicked in the drop; its shutdown runs on a scoped thread.
-- **A socket's frames are kept in `Waiting`, not a channel** (`live/routes.rs`): taken as they come, up to
-  1,024 of them or 4 MiB. Do not put a bounded channel back in its place.
-- **`Keyring::prepare` fetches at most 128 keys ahead** and stops at the first it cannot have; the codec
-  fetches any other a field needs.
 - **Two architectures built at once share a cache mount** (2026-12-19). `target/` in one
-  `--mount=type=cache` for both lets each copy out the other's executable: its id names `TARGETARCH`.
+  `--mount=type=cache` for both lets each copy out the other's executable, and one cargo registry for both
+  fails at random (`File exists`), its lock being outside the mount: each mount's id names `TARGETARCH`.
 - **A socket's `send` does not fail after the client has closed** (2026-12-19). Frames already received
   are still the handler's to answer, so `send` is infallible and a handler that outlives its socket
   by ten seconds is dropped.

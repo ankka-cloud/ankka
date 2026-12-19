@@ -282,7 +282,7 @@ first (S4)**: read `.claude/rules/kubernetes.md` for how earlier rendering chang
 and whether the suite that holds "an upgrade replaces no instance it need not" names an exception
 list. **Fallback**: if a roll on upgrade is not acceptable, leave the field off and report the
 second case as "the process exited at once and never declared its components", which names the
-symptom without the cause.
+symptom without the cause. (The words are now "left no message": see `## Found during implementation`.)
 
 ## R13 — Rows, backing, and the tests that read a language
 

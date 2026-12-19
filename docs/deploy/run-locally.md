@@ -161,6 +161,10 @@ cargo run                                    # your process, listening on 9010; 
 curl localhost:9000/carts/c1
 ```
 
+On Linux the sidecar's container cannot reach a
+process on loopback: there, start it with `ankka::process::run_on("0.0.0.0", …)` while it runs locally
+([Rust SDK](../reference/rust-sdk.md#choosing-the-hosting)).
+
 A Rust service can be [built to a WebAssembly module](../concepts/hosting.md) instead, which ankka's
 runtime loads into its own process: there is one container and no process of yours to start. The ankka repository's `docker-compose.yml` has
 the runtime under the `wasm` profile, with the module bind-mounted read-only:
