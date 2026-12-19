@@ -277,7 +277,14 @@ class ServiceEntitySuite extends munit.FunSuite with LogCapturing:
 
     val unexposed = kit.call(ServiceEntity.unexpose)
     assertEquals(unexposed.events, Vector(ServiceUnexposed()))
-    assertEquals(unexposed.replyValue, before.copy(exposed = false))
+    // What holds at the gateway is the one thing that goes with it: nothing does, until it is
+    // exposed again.
+    assertEquals(before.edge.map(_.state), Some(EdgeStatus.Holding))
+    assertEquals(unexposed.replyValue.edge.map(_.state), Some(EdgeStatus.NotExposed))
+    assertEquals(
+      unexposed.replyValue,
+      before.copy(exposed = false, edge = unexposed.replyValue.edge)
+    )
     assertEquals(unexposed.replyValue.lifecycle, ServiceLifecycle.Ready)
 
     val again = kit.call(ServiceEntity.unexpose)
