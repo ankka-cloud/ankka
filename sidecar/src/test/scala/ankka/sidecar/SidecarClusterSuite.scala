@@ -1345,6 +1345,16 @@ spec:
       )
       callersStarted = true
 
+  /**
+   * The two leave the node, for the cases that need its room; the next `startCallers` makes them.
+   */
+  private def stopCallers(): Unit =
+    Vector(CartsService, OrdersService).foreach(name =>
+      scala.util.Try(resources.withName(name).delete()): Unit
+    )
+    waitFor(180.seconds)(Vector(CartsService, OrdersService).forall(podsOf(_).isEmpty))
+    callersStarted = false
+
   test(
     "a service in every language is admitted by name by a route that admits only it (Python, on a cluster)"
   ) {
@@ -1620,7 +1630,8 @@ spec:
 
     def start(): Unit =
       if !started then
-        val others = Vector(Service, RustService, OrdersService, GoService)
+        stopCallers()
+        val others = Vector(Service, RustService, GoService)
         others.foreach(name => scala.util.Try(resources.withName(name).delete()): Unit)
         waitFor(180.seconds)(others.forall(podsOf(_).isEmpty))
         deployPostgres(database)
@@ -1874,9 +1885,7 @@ spec:
       assertEquals(refusedCode, 403, refusedBody)
       cart.admitted(cart)
       // The services this case needed leave the node before the rollout cases.
-      Vector(CartsService, OrdersService).foreach(name =>
-        scala.util.Try(resources.withName(name).delete()): Unit
-      )
+      stopCallers()
     }
 
     test(
