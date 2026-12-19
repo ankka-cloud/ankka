@@ -61,14 +61,14 @@ Steps, in order, each failing the job:
    that read the broken refusal fail, for the module and for the process.
 9. `cargo package`, and the package built alone both ways.
 10. `-Dankka.template.tests=rust,rust-wasm 'cli/testOnly *RustTemplateSuite *RustWasmTemplateSuite'`.
-11. the static image builds and holds one file besides the base's.
+11. the static image builds for `linux/amd64` and `linux/arm64` and holds one file besides the base's.
 
 ## Cluster (`SidecarClusterSuite`, nightly and on demand)
 
 New cases named "… (Rust)" for the process: ready only when both programs are; says which SDK;
 runs the platform's own program at the installation's version; the trace; not given the secret
-key; scales into one cluster; restarted one instance at a time; a process that stops is started
-again. Two cases for the report: a process's image as a module; a module's image as a process. The
+key; scales into one cluster; restarted one instance at a time with no read refused; exposed, paused and
+resumed; a process that stops is started again. Two cases for the report: a process's image as a module; a module's image as a process. The
 existing "wasm:" cases are the "Rust WASM" rows and do not change.
 
 ## Release (`release.yml`, job `sdk-rust`)
@@ -87,7 +87,9 @@ three steps of "What a module author changes" from the SDK contract.
 3. Each SDK reference page links the hosting page and does not carry the hosting page's table.
 4. `docs/reference/rust-sdk.md` shows a tested sample of a process's `main` and of a module's
    `service!`, and says which a project is when it names neither.
-5. The rendered `ankka-rust` skill says a process is written when no hosting is asked for.
+5. The rendered `ankka-rust` skill says a process is written when no hosting is asked for, and no
+   skill under `tools/docs/skill/` names Rust together with a module as the reason for a limit
+   (check 2's rule).
 
 Each fails on a page written the old way: the suite's own tests feed it a limitation that says "a
 Rust service cannot hold a socket" and expect red.

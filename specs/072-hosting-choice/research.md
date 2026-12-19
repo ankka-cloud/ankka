@@ -370,7 +370,7 @@ one (FR-032, R11, R14). What was found today:
 
 Provisional recommendations: Go, wait; TypeScript, wait and spike a plugin; Python, decline for now.
 The reasons, the sources and the table are in [module-languages.md](./module-languages.md), with the
-five measurements still to make.
+six measurements still to make.
 
 ## Model check, in full
 
@@ -383,3 +383,7 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
   case and a server test.
 - **The operator's new reasons.** One actor reading a pod's state and writing its own report.
 - **Workers and the I/O runtime.** One process's own threads; no state two parties hold copies of.
+
+## Design finished
+
+2026-12-19: analyze reported nothing above LOW.

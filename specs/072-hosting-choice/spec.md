@@ -382,9 +382,10 @@ and a recommendation; the documentation's hosting page lists the languages with 
   registration a module is built from. A component written for one hosting MUST need no change to
   be built for the other unless it uses what only a process can do.
 - **FR-004a**: A handler that may call or wait (a workflow step, a consumer, a timed action, a
-  tool, a guardrail, a task rule, a route, a socket's handler) MUST be asynchronous, in the one
-  form, for both hostings; a handler that only returns an effect (a command, a query, a view's
-  update, an event's application) MUST stay synchronous. In a process a waiting handler MUST hold
+  tool, a guardrail, a task rule, a route, a socket's handler, and a keyed view's handler, which
+  reads rows) MUST be asynchronous, in the one
+  form, for both hostings; a handler that only returns an effect (a command, a query, a plain
+  view's update, an event's application) MUST stay synchronous and can call nothing. In a process a waiting handler MUST hold
   no thread; in a module it MUST run to its end where it is called. The SDK MUST say how work that
   blocks a thread is run in a process.
 - **FR-005**: A Rust process MUST support every kind of component and every client capability the
@@ -412,7 +413,8 @@ and a recommendation; the documentation's hosting page lists the languages with 
 - **FR-012**: A Rust process MUST offer what a process can do and a module cannot: socket routes,
   streamed route replies, an agent's reply as a stream, an agent instance's notifications, a
   view's rows as a stream and a watch on them, a tool that waits for a person's decision, a wait
-  for a workflow from any handler, and calls made at the same time.
+  for a workflow that holds nothing while it waits, from any handler that may call, and calls made
+  at the same time.
 - **FR-013**: The Rust SDK MUST refuse, when a service is built as a module, code that declares
   what only a process can do; the developer MUST learn it from the build and not from a deployment.
 - **FR-014**: The conformance suite MUST pass against the Rust reference service as a process, as a

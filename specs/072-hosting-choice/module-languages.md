@@ -107,5 +107,6 @@ One export decodes and re-encodes a 1,142 byte cart 5,000 times after warm-up.
 2. Handling a command with the module holding state, for TinyGo and standard Go: 016's 40 µs case.
 3. TinyGo 0.45 with a collecting GC; a code-generated codec in place of `encoding/json`.
 4. The same modules under Endive 1.3.1, if its coordinates resolve: is the JVM-side gap smaller?
-5. A Javy module's JSON round trip and its instantiate cost, with and without pre-initialisation,
+5. CPython's WASI build run as a command: its start cost and one command's work.
+6. A Javy module doing one command's work, and its instantiate cost, with and without pre-initialisation,
    and whether it compiles whole or falls back to the interpreter.
