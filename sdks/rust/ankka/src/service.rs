@@ -512,7 +512,7 @@ impl Service {
 
     /// Runs one export over its encoded request, answering the encoded reply.
     ///
-    /// Each export's decoding, work and encoding are a function of its own ([`through`]) rather than
+    /// Each export's decoding, work and encoding are a function of its own (`through`) rather than
     /// arms of this one: the runtime compiles a module's functions to the JVM's, and one too large
     /// for a JVM method is left to an interpreter, a hundred times slower, with every export in it.
     pub fn call(&self, export: Export, request: &[u8]) -> Vec<u8> {

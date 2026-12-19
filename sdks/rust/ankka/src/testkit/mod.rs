@@ -1,7 +1,7 @@
 //! Testing a service at two levels, as every ankka SDK does.
 //!
 //! The unit kits run asynchronous handlers themselves, so a test needs no async runtime. A test that
-//! awaits something of its own, a client's call say, runs it with [`block_on`].
+//! awaits something of its own, a client's call say, runs it with [`block_on()`].
 //!
 //! [`unit`](mod@unit) runs one component natively — no module, no runtime, no Docker — driving it through the
 //! same dispatch its exports use, so every input, event, state and reply crosses its codec as it
