@@ -354,12 +354,14 @@ is stopped only by lacking a certificate.
 Every limit and every closed path is decided by the address the gateway sees. A load balancer that puts its
 own address in place of the caller's makes all callers one: their allowance is shared, and a closed path
 admits everyone or no one. From a machine outside the cluster, ask for something that is answered to anyone,
-then read the address the gateway recorded for it:
+then read the address the gateway recorded for it. A proxy writes its log a few seconds late, so wait before
+reading it:
 
 ```bash
 curl -s https://checkip.amazonaws.com                     # the address you call from
 curl -s -o /dev/null "https://api.example.com/auth?check=addresses"
-kubectl -n envoy-gateway-system logs --since=1m -c envoy \
+sleep 15
+kubectl -n envoy-gateway-system logs --since=5m --tail=-1 -c envoy \
   -l gateway.envoyproxy.io/owning-gateway-name=ankka | grep 'check=addresses' | grep -o '"downstream_remote_address":"[^"]*"'
 ```
 
