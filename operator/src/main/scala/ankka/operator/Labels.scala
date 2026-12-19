@@ -28,6 +28,12 @@ object Labels:
    */
   val EdgeKey: String = "ankka.cloud/edge"
 
+  /** On the route of one path rule, beside the key above: what is pruned when the rule goes. */
+  val EdgeRuleKey: String = "ankka.cloud/edge-rule"
+
+  /** An annotation on a service's authorization: which rules it was written with. */
+  val EdgeDigestKey: String = "ankka.cloud/edge-digest"
+
   /**
    * The generation is an annotation, never a label.
    *

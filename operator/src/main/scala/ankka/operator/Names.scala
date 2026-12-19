@@ -165,11 +165,17 @@ object Names:
    * with one trailing `/` is the path without it.
    */
   def edgeRuleId(path: String, methods: Seq[String]): String =
-    val plain  = if path.length > 1 then path.stripSuffix("/") else path
-    val digest = java.security.MessageDigest
+    val plain = if path.length > 1 then path.stripSuffix("/") else path
+    digestOf(s"$plain\u0000${methods.sorted.mkString(",")}")
+
+  /** Ten hex characters that tell one text from another. */
+  def digestOf(text: String): String =
+    java.security.MessageDigest
       .getInstance("SHA-256")
-      .digest(s"$plain\u0000${methods.sorted.mkString(",")}".getBytes("UTF-8"))
-    digest.map(b => f"${b & 0xff}%02x").mkString.take(10)
+      .digest(text.getBytes("UTF-8"))
+      .map(b => f"${b & 0xff}%02x")
+      .mkString
+      .take(10)
 
   def serviceNameProblems(serviceName: String): Vector[String] =
     if serviceName.isEmpty then Vector("service name must not be empty")

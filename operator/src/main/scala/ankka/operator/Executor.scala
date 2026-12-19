@@ -43,6 +43,15 @@ trait Executor:
   def observeRoute(namespace: String, name: String): Option[RouteView]
 
   /**
+   * What the gateway has and says of a service's protection (feature 070). An executor with nothing
+   * to read has seen nothing, which is a service that is not serving yet.
+   */
+  def observeEdge(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused serviceName: String
+  ): EdgeView = EdgeView.none
+
+  /**
    * What serves each custom hostname of a service (feature 045): its certificate, the newest
    * challenge for it, its listener in the service's set, and the route's word on the set. Only
    * read; cert-manager's and the gateway's objects are theirs. An executor with nothing to read
@@ -509,6 +518,41 @@ final class Fabric8Executor(
         log.debug("removed httproute {}/{}: the service is no longer exposed", namespace, name)
       else if existing.isDefined then
         log.debug("left httproute {}/{} alone: not owned by this resource", namespace, name)
+
+    case Action.EnsureEdgePolicy(policy) =>
+      val _ = client.resource(policy).fieldManager(FieldManager).forceConflicts().serverSideApply()
+      log.debug(
+        "ensured {} {}/{}",
+        policy.getKind.toLowerCase,
+        policy.getMetadata.getNamespace,
+        policy.getMetadata.getName
+      )
+
+    case Action.PruneEdgeRoutes(namespace, serviceName, ownerUid, keep) =>
+      edgeRoutes(namespace, serviceName)
+        .filter(r => ownedBy(r.getMetadata, ownerUid) && !keep.contains(r.getMetadata.getName))
+        .foreach { r =>
+          val _ = client
+            .resources(classOf[HTTPRoute])
+            .inNamespace(namespace)
+            .withName(r.getMetadata.getName)
+            .delete()
+          log.debug("removed httproute {}/{}: no such path rule", namespace, r.getMetadata.getName)
+        }
+
+    case Action.PruneEdgePolicies(namespace, serviceName, ownerUid, keep) =>
+      for
+        kind   <- Vector(EdgeReconciler.BackendTrafficPolicy, EdgeReconciler.SecurityPolicy)
+        policy <- edgePolicies(kind, namespace, serviceName)
+        name = policy.getMetadata.getName
+        if ownedBy(policy.getMetadata, ownerUid) && !keep.contains(PolicyRef(kind, name))
+      do
+        val _ = client
+          .genericKubernetesResources(EdgeReconciler.ApiVersion, kind)
+          .inNamespace(namespace)
+          .withName(name)
+          .delete()
+        log.debug("removed {} {}/{}", kind.toLowerCase, namespace, name)
 
     case Action.EnsureAdmissions(namespace, name, rules) =>
       val policy = new io.fabric8.kubernetes.api.model.GenericKubernetesResourceBuilder()
@@ -1120,27 +1164,78 @@ final class Fabric8Executor(
         )
         None
 
+  /** The routes of a service's path rules; none in a cluster without the Gateway API. */
+  private def edgeRoutes(namespace: String, serviceName: String): Vector[HTTPRoute] =
+    try
+      client
+        .resources(classOf[HTTPRoute])
+        .inNamespace(namespace)
+        .withLabel(Labels.EdgeKey, serviceName)
+        .withLabel(Labels.EdgeRuleKey)
+        .list()
+        .getItems
+        .asScala
+        .toVector
+    catch case e: KubernetesClientException if e.getCode == 404 => Vector.empty
+
+  /** A service's policies of one kind; none in a cluster without Envoy Gateway. */
+  private def edgePolicies(
+      kind: String,
+      namespace: String,
+      serviceName: String
+  ): Vector[io.fabric8.kubernetes.api.model.GenericKubernetesResource] =
+    try
+      client
+        .genericKubernetesResources(EdgeReconciler.ApiVersion, kind)
+        .inNamespace(namespace)
+        .withLabel(Labels.EdgeKey, serviceName)
+        .list()
+        .getItems
+        .asScala
+        .toVector
+    catch case e: KubernetesClientException if e.getCode == 404 => Vector.empty
+
+  override def observeEdge(namespace: String, serviceName: String): EdgeView =
+    val policies =
+      for
+        kind   <- Vector(EdgeReconciler.SecurityPolicy, EdgeReconciler.BackendTrafficPolicy)
+        policy <- edgePolicies(kind, namespace, serviceName)
+      yield PolicyRef(kind, policy.getMetadata.getName) -> PolicyView(
+        Option(policy.getMetadata.getGeneration).fold(0L)(_.longValue),
+        Generic.verdicts(policy),
+        Option(policy.getMetadata.getAnnotations).flatMap(a => Option(a.get(Labels.EdgeDigestKey)))
+      )
+    EdgeView(
+      serving = routeIfAny(namespace, Names.httpRoute(serviceName)).exists(route =>
+        Option(route.getSpec)
+          .flatMap(s => Option(s.getRules))
+          .exists(_.asScala.exists(r => Option(r.getBackendRefs).exists(!_.isEmpty)))
+      ),
+      policies = policies.toMap,
+      routes = edgeRoutes(namespace, serviceName).map(r => r.getMetadata.getName -> viewOf(r)).toMap
+    )
+
   override def observeRoute(namespace: String, name: String): Option[RouteView] =
-    routeIfAny(namespace, name)
-      .map { route =>
-        val parent = Option(route.getStatus)
-          .flatMap(s => Option(s.getParents))
-          .map(_.asScala)
-          .getOrElse(Nil)
-          .find { p =>
-            val ref = p.getParentRef
-            ref != null && ref.getName == Rendering.GatewayName &&
-            Option(ref.getNamespace).forall(_ == Rendering.GatewayNamespace)
-          }
-        def condition(kind: String): Option[(Boolean, String)] =
-          parent
-            .flatMap(p => Option(p.getConditions))
-            .map(_.asScala)
-            .getOrElse(Nil)
-            .find(_.getType == kind)
-            .map(c => (c.getStatus == "True", Option(c.getReason).getOrElse("")))
-        RouteView(accepted = condition("Accepted"), resolvedRefs = condition("ResolvedRefs"))
+    routeIfAny(namespace, name).map(viewOf)
+
+  private def viewOf(route: HTTPRoute): RouteView =
+    val parent = Option(route.getStatus)
+      .flatMap(s => Option(s.getParents))
+      .map(_.asScala)
+      .getOrElse(Nil)
+      .find { p =>
+        val ref = p.getParentRef
+        ref != null && ref.getName == Rendering.GatewayName &&
+        Option(ref.getNamespace).forall(_ == Rendering.GatewayNamespace)
       }
+    def condition(kind: String): Option[(Boolean, String)] =
+      parent
+        .flatMap(p => Option(p.getConditions))
+        .map(_.asScala)
+        .getOrElse(Nil)
+        .find(_.getType == kind)
+        .map(c => (c.getStatus == "True", Option(c.getReason).getOrElse("")))
+    RouteView(accepted = condition("Accepted"), resolvedRefs = condition("ResolvedRefs"))
 
   override def observeHostnames(
       namespace: String,

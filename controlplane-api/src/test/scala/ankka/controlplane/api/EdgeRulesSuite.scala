@@ -173,6 +173,15 @@ final class EdgeRulesSuite extends munit.FunSuite:
     )
   }
 
+  test("one path is closed by one rule, whichever methods two would name") {
+    def closing(method: String) =
+      limited("/admin", method).copy(allowFrom = Some(Vector("203.0.113.0/24")))
+    val found = problems(rules(closing("POST"), closing("GET")))
+    assertEquals(found.size, 1, found)
+    assert(found.head.startsWith("edge.rules[1].allowFrom: "), found)
+    assertEquals(problems(rules(closing("POST"), limited("/admin", "GET"))), Vector.empty)
+  }
+
   test("a limit is held to the ceiling as a rate, whatever its period") {
     def over(requests: Int, per: String) =
       EdgeRules.ceilingProblems(EdgeSpec(Some(RequestLimit(requests, per))), 50)
