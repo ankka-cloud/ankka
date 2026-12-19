@@ -6,17 +6,17 @@
  */
 import { redirect, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { act, guard, pageData, text, useConsoleContext, withShell } from "../context.ts";
-import { ConsoleForm, Submit, useConsole, when } from "../ui/console.tsx";
-import { Refused } from "../ui/refused.tsx";
+import { ConsoleForm, Field, Submit, useConsole, when } from "../ui/console.tsx";
+import { Refused, useRefusal } from "../ui/refused.tsx";
 import { ConsoleErrorBoundary } from "../ui/errors.tsx";
 import { ConsoleLink } from "../ui/console.tsx";
 import { Page } from "../ui/shell.tsx";
 import { HostActions, useHostActions } from "../extensions/render.tsx";
-import type { InstallationBroker, InstallationRetention } from "../client/schemas.ts";
+import type { InstallationBroker, InstallationRetention, SharedRestoreView } from "../client/schemas.ts";
 
 export const meta: MetaFunction = () => [{ title: "Organizations · ankka" }];
 
-export async function loader({ context }: LoaderFunctionArgs) {
+export async function loader({ request, context }: LoaderFunctionArgs) {
   const ctx = useConsoleContext(context);
   return guard(ctx, async () => {
     const [whoami, organizations, installation, hold] = await Promise.all([
@@ -26,12 +26,18 @@ export async function loader({ context }: LoaderFunctionArgs) {
       // Whether the control plane is held (feature 041); one that cannot say leaves it out.
       ctx.client.restoreHold().catch(() => undefined),
     ]);
+    // The shared database host (feature 071) is a platform administrator's to restore and to see restored.
+    const chosen = new URL(request.url).searchParams.get("restore");
+    const [sharedRestores, sharedRestore] =
+      whoami.platformAdmin && installation.database?.backend === "managed"
+        ? await Promise.all([ctx.client.listSharedRestores(), chosen ? ctx.client.getSharedRestore(chosen) : null])
+        : [null, null];
     const shell = {
       area: "organizations" as const,
       crumbs: [{ label: "Organizations" }],
       primary: { label: "Create an organization", to: "organizations/new", operation: "organization.create" as const },
     };
-    return { console: withShell(await pageData(ctx), shell), whoami, organizations, installation, hold };
+    return { console: withShell(await pageData(ctx), shell), whoami, organizations, installation, hold, sharedRestores, sharedRestore };
   });
 }
 
@@ -40,6 +46,16 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const form = await request.formData();
   const intent = text(form, "intent");
   return act(ctx, intent, form, async () => {
+    if (intent === "shared-restore") {
+      const made = await ctx.client.restoreSharedHost(text(form, "moment").trim());
+      return redirect(`${ctx.href("")}?restore=${encodeURIComponent(made.name)}`);
+    }
+    if (intent === "shared-switch") {
+      const to = text(form, "to");
+      await ctx.client.switchSharedHost(to);
+      // A project that stayed says so on the page: its own phase there, and why.
+      return redirect(to === "shared" ? ctx.href("") : `${ctx.href("")}?restore=${encodeURIComponent(to)}`);
+    }
     if (intent !== "release") throw new Response(`unknown operation '${intent}'`, { status: 400 });
     await ctx.client.releaseRestoreHold();
     return redirect(ctx.href(""));
@@ -49,7 +65,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
 const roleWords = { owner: "Owner", member: "Member" } as const;
 
 export default function Front() {
-  const { whoami, organizations, installation, hold } = useLoaderData<typeof loader>();
+  const { whoami, organizations, installation, hold, sharedRestores, sharedRestore } = useLoaderData<typeof loader>();
   const cloud = installation.cloud ?? null;
   const backups = installation.backups ?? null;
   const hostActions = useHostActions("organization.create");
@@ -188,7 +204,78 @@ export default function Front() {
           ) : null}
         </dl>
       </section>
+
+      {sharedRestores ? <SharedHost restores={sharedRestores} chosen={sharedRestore} /> : null}
     </Page>
+  );
+}
+
+/**
+ * The shared database host (feature 071): its restores, what each project's services hold in one, and
+ * the switch of every project on it, there and back.
+ */
+function SharedHost({ restores, chosen }: { restores: SharedRestoreView[]; chosen: SharedRestoreView | null }) {
+  const { shows } = useConsole();
+  const refusal = useRefusal("shared-restore");
+  const switchable = chosen?.phase === "Verified" || chosen?.phase === "InUse";
+  return (
+    <section className="ac-card" aria-labelledby="shared-host">
+      <h2 id="shared-host">The shared database host</h2>
+      <p>
+        Every project without a database host of its own is on it, so it is restored for all of them at once: beside the one in use, which
+        nothing changes until the projects are switched.
+      </p>
+      {restores.length === 0 ? (
+        <p className="ac-empty">It has never been restored.</p>
+      ) : (
+        <ul className="ac-topics" aria-label="Restores of the shared database host">
+          {restores.map((r) => (
+            <li key={r.name} data-shared-restore={r.name}>
+              <ConsoleLink to={`?restore=${encodeURIComponent(r.name)}`}>{r.name}</ConsoleLink>: to {when(r.moment)}, {r.phase}
+            </li>
+          ))}
+        </ul>
+      )}
+      {chosen ? (
+        <div data-chosen-restore={chosen.name}>
+          <h3>{chosen.name}</h3>
+          <ul className="ac-topics" aria-label="What each project holds in it">
+            {chosen.projects.map((p) => (
+              <li key={p.project}>
+                {p.project}: {p.phase}
+                {p.detail ? `, ${p.detail}` : ""}
+                {p.services.map((s) => `; ${s.name} ${s.present ? `${s.journalRows} events` : "had no database"}`).join("")}
+              </li>
+            ))}
+          </ul>
+          {switchable && shows("installation.database-switch") ? (
+            <div className="ac-inline">
+              <ConsoleForm intent="shared-switch">
+                <input type="hidden" name="to" value={chosen.name} />
+                <Submit intent="shared-switch">Switch every project to it</Submit>
+              </ConsoleForm>
+              <ConsoleForm intent="shared-switch">
+                <input type="hidden" name="to" value="shared" />
+                <Submit intent="shared-switch">Switch every project back</Submit>
+              </ConsoleForm>
+            </div>
+          ) : null}
+          <Refused intent="shared-switch" />
+        </div>
+      ) : null}
+      {shows("installation.database-restore") ? (
+        <details className="ac-more" open={refusal !== undefined || undefined}>
+          <summary>Restore the shared database host</summary>
+          <ConsoleForm intent="shared-restore" className="ac-form">
+            <Field label="Moment" name="moment" placeholder="2026-12-19T09:20:00Z" autoComplete="off" defaultValue={refusal?.values.moment} hint="RFC 3339. One that cannot be reached is refused with the earliest and latest that can." />
+            <Refused intent="shared-restore" />
+            <div>
+              <Submit intent="shared-restore">Restore it</Submit>
+            </div>
+          </ConsoleForm>
+        </details>
+      ) : null}
+    </section>
   );
 }
 

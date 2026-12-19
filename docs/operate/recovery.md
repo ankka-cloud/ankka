@@ -148,6 +148,9 @@ A project with a host of its own is not touched.
    there, and begins a line of history. The command names each project and service it did not switch, with
    why: one whose first database was made after the moment has nothing there, and stays where it is.
 
+The console's front page shows a platform administrator the same restores, with what each project's services
+hold in one, and switches every project to it and back.
+
 `ankka installation database switch --back` returns every project to the host it left, with every write that
 host had, and without what was written on the restore. The restore's record says who switched, when, and from and to which
 host, and each service's history says it too. The host left is kept, and is removed in the cloud account by

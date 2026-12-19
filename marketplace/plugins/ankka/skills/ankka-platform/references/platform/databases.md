@@ -205,7 +205,7 @@ Any member may have a credential issued again, for a leak or a rotation policy:
 ankka services database reissue cart -p shop
 ```
 
-The service is restarted onto the new credential once the cloud provider has it in place. The old one
+The service's page in the console has the same. The service is restarted onto the new credential once the cloud provider has it in place. The old one
 goes on working until the installation's rotation grace (`cloudRotationGrace`, an hour as shipped) has passed
 since then, and is refused afterwards, its open connections ended with it. Set a grace longer than your slowest
 rolling update.

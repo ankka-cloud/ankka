@@ -56,6 +56,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       return redirect(ctx.href(`projects/${encodeURIComponent(projectId)}`));
     }
     const self = ctx.href(`projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(name)}`);
+    if (intent === "database-credential") {
+      await ctx.client.reissueDatabaseCredential(projectId, name);
+      return redirect(self);
+    }
     if (intent === "storage-credential") {
       await ctx.client.reissueStorageCredential(projectId, name);
       return redirect(self);
@@ -84,6 +88,24 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
 
 /** The store a bucket is in, as the operator reported it. */
 const stores: Record<string, string> = { garage: "Garage", gcs: "Google Cloud Storage" };
+
+/**
+ * What members can do about a database the cloud provider made: issue its login again, for a leak or a
+ * rotation. One in the cluster is known by a certificate and has none.
+ */
+function ManagedDatabase({ s }: { s: ServiceStatus }) {
+  if (!s.database?.includes("(managed)")) return null;
+  return (
+    <section className="ac-ops" aria-labelledby="database-title">
+      <SectionTitle>
+        <span id="database-title">Database</span>
+      </SectionTitle>
+      <Operation intent="database-credential" label="Issue database credential again" operation="service.database-credential" entity={s} />
+      <p className="ac-hint">The service is restarted onto the new one; the old one is refused once the rotation grace has passed.</p>
+      <Refused intent="database-credential" />
+    </section>
+  );
+}
 
 /**
  * What members can do about a bucket the platform made: issue its credential again, reapply the
@@ -264,7 +286,8 @@ export default function Service() {
       {serviceOperations.map((op) => (
         <Refused key={op} intent={op} />
       ))}
-      <Storage s={s} />
+      <ManagedDatabase s={s} />
+          <Storage s={s} />
       <details className="ac-more" open={deleteRefused || undefined}>
         <summary>Delete</summary>
         <div className="ac-danger-zone">

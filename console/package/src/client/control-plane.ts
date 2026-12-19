@@ -19,6 +19,9 @@ import {
   restoreHoldStatusSchema,
   rehearsalViewSchema,
   restoreViewSchema,
+  managedCredentialReissuedSchema,
+  sharedRestoreViewSchema,
+  sharedSwitchedSchema,
   projectDetailSchema,
   projectSecretSummarySchema,
   projectSummarySchema,
@@ -28,6 +31,9 @@ import {
   serviceStatusSchema,
   serviceTopologySchema,
   type AuthDiscovery,
+  type ManagedCredentialReissued,
+  type SharedRestoreView,
+  type SharedSwitched,
   type BrokerDeclarationRequest,
   type ByteRatesRequest,
   type CreateDeployToken,
@@ -412,6 +418,25 @@ export class ControlPlaneClient {
     return this.#call("POST", "/installation/restore/release", { schema: restoreHoldStatusSchema });
   }
 
+  /** Every restore of the shared database host, oldest first; a platform administrator's alone. */
+  listSharedRestores(): Promise<SharedRestoreView[]> {
+    return this.#call("GET", "/installation/database/restores", { schema: arrayOf(sharedRestoreViewSchema) });
+  }
+
+  getSharedRestore(name: string): Promise<SharedRestoreView> {
+    return this.#call("GET", `/installation/database/restores/${segment(name)}`, { schema: sharedRestoreViewSchema });
+  }
+
+  /** Restores the shared database host to a moment, for every project on it, beside the one in use. */
+  restoreSharedHost(targetTime: string): Promise<SharedRestoreView> {
+    return this.#call("POST", "/installation/database/restores", { body: { targetTime }, schema: sharedRestoreViewSchema });
+  }
+
+  /** Switches every project on the shared database host to a checked restore, or back to `shared`. */
+  switchSharedHost(to: string): Promise<SharedSwitched> {
+    return this.#call("POST", "/installation/database/switch", { body: { to }, schema: sharedSwitchedSchema });
+  }
+
   getRestore(id: string, name: string): Promise<RestoreView> {
     return this.#call("GET", `/projects/${segment(id)}/restores/${segment(name)}`, { schema: restoreViewSchema });
   }
@@ -531,6 +556,11 @@ export class ControlPlaneClient {
     return this.#call("DELETE", `/services/${segment(projectId)}/${segment(name)}/hostnames/${segment(hostname)}`, {
       schema: serviceStatusSchema,
     });
+  }
+
+  /** Issues the service's managed database credential again; the old one works for the rotation grace. */
+  reissueDatabaseCredential(projectId: string, name: string): Promise<ManagedCredentialReissued> {
+    return this.#call("POST", `/projects/${segment(projectId)}/services/${segment(name)}/database/credential`, { schema: managedCredentialReissuedSchema });
   }
 
   /** Issues the service's storage credential again; the old one works for the rotation grace. */

@@ -317,6 +317,8 @@ interface Service {
   database: string | null;
   /** The restore a member switched it to (feature 041); the project database when absent. */
   databaseCluster?: string;
+  /** How many times its managed database credential was asked for again. */
+  databaseCredential?: number;
   history: {
     kind: string;
     generation: number;
@@ -887,6 +889,8 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
         sharesFailureDomain: true,
         encryption: "none: Garage holds no key the archiver can send",
       },
+      // Feature 071: managed once a project is seeded on a managed host.
+      database: { backend: [...projects.values()].some((p) => p.managedHost) ? "managed" : "cluster", ownHosts: true, sharedClass: "" },
     };
   });
 
@@ -1438,6 +1442,65 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     if (!isAdmin(c)) throw new HttpError(403, "only a platform administrator releases a held control plane");
     if (hold && hold.releasedAt === undefined) hold = { ...hold, releasedAt: now(), releasedBy: c.name ?? c.subject };
     return hold ? { held: false, targetTime: hold.targetTime, releasedAt: hold.releasedAt, releasedBy: hold.releasedBy } : { held: false };
+  });
+
+  // The shared database host (feature 071): a platform administrator's alone, for every project on it.
+  const sharedRestores: { name: string; moment: string; by: string; at: string; inUse: boolean; switches: { from: string; to: string; by: string; at: string }[] }[] = [];
+  const onSharedHost = () => [...projects.values()].filter((p) => p.managedHost === "shared");
+  const sharedView = (r: (typeof sharedRestores)[number]) => ({
+    name: r.name,
+    moment: r.moment,
+    phase: r.inUse ? "InUse" : "Verified",
+    requestedBy: r.by,
+    requestedAt: r.at,
+    reachedAt: r.moment,
+    projects: onSharedHost().map((p) => ({
+      project: p.id,
+      phase: r.inUse ? "InUse" : "Verified",
+      services: [...services.values()].filter((s) => s.projectId === p.id).map((s) => ({ name: s.name, present: true, journalRows: 1, highestSequence: 1 })),
+    })),
+    switches: r.switches,
+  });
+  const requireAdmin = (c: Caller) => {
+    if (!isAdmin(c)) throw new HttpError(403, "only a platform administrator restores or switches the shared database host");
+  };
+  const sharedNamed = (name: string) => {
+    const found = sharedRestores.find((r) => r.name === name);
+    if (!found) throw new HttpError(404, `the shared database host has no restore named ${name}`);
+    return found;
+  };
+
+  route("GET", "/installation/database/restores", (c) => {
+    requireAdmin(c);
+    return sharedRestores.map(sharedView);
+  });
+
+  route("GET", "/installation/database/restores/{name}", (c, p) => {
+    requireAdmin(c);
+    return sharedView(sharedNamed(p.name));
+  });
+
+  route("POST", "/installation/database/restores", (c, _p, body) => {
+    requireAdmin(c);
+    if (onSharedHost().length === 0) throw new HttpError(409, "no project's database is on the shared database host");
+    const moment = String((body as { targetTime?: string }).targetTime ?? "");
+    if (Number.isNaN(Date.parse(moment)) || Date.parse(moment) > Date.now())
+      throw new HttpError(400, `the shared database host can be restored between 2026-01-01T00:00:00Z and ${now()}`);
+    const made = { name: `ankka-db-r${moment.replace(/\D/g, "").slice(0, 12)}`, moment, by: c.name ?? c.subject, at: now(), inUse: false, switches: [] };
+    sharedRestores.push(made);
+    return sharedView(made);
+  });
+
+  route("POST", "/installation/database/switch", (c, _p, body) => {
+    requireAdmin(c);
+    const to = String((body as { to?: string }).to ?? "");
+    const from = sharedRestores.find((r) => r.inUse);
+    const target = to === "shared" ? undefined : sharedNamed(to);
+    const record = { from: from?.name ?? "ankka-db", to: target?.name ?? "ankka-db", by: c.name ?? c.subject, at: now() };
+    for (const r of sharedRestores) r.inUse = r === target;
+    for (const r of new Set([from, target])) r?.switches.push(record);
+    for (const p of onSharedHost()) remember(p, "database-switched", c, `the shared database host, from ${record.from} to ${record.to}`);
+    return { to, switched: onSharedHost().map((p) => p.id), notSwitched: [] };
   });
 
   route("GET", "/projects/{projectId}/restores", (c, p) => {
@@ -2230,6 +2293,16 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
 
   // A service's storage (feature 039): the control plane's refusals, and the history it records.
   const moving = (s: Service) => s.storageMove !== undefined && s.storageMove !== "moved" && s.storageMove !== "move failed";
+
+  // A managed database's login (feature 071); one in the cluster is known by a certificate.
+  route("POST", "/projects/{projectId}/services/{name}/database/credential", (c, p) => {
+    const { service: s, org } = requireService(c, p.projectId, p.name);
+    requireWrite(org);
+    if (!s.database?.includes("(managed)")) throw new HttpError(409, `the database of service '${s.name}' is in the cluster: it has a certificate and no credential`);
+    s.databaseCredential = (s.databaseCredential ?? 0) + 1;
+    s.history.push({ kind: "database-credential-reissued", generation: s.generation, actor: actor(c), at: now() });
+    return { project: s.projectId, service: s.name, generation: s.databaseCredential };
+  });
 
   route("POST", "/services/{projectId}/{name}/storage-credential", (c, p) => {
     const { service: s, org } = requireService(c, p.projectId, p.name);

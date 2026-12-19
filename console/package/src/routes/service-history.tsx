@@ -89,6 +89,7 @@ const words = {
   exposed: "Exposed",
   unexposed: "Unexposed",
   deleted: "Deleted",
+  "database-credential-reissued": "Database credential issued again",
   "storage-credential-reissued": "Storage credential issued again",
   "storage-moved": "Bucket move asked for",
   "storage-settings-reapplied": "Bucket settings reapplied",
