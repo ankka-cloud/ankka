@@ -13,8 +13,8 @@ import java.nio.file.{Files, Path}
  * how Scala templates are expanded. Neither Python nor Node has a standard template tool, and a
  * developer in any of them should not need one to start — so these templates are resources of this
  * CLI, at this CLI's version, and `ankka init` is their only front door. The build copies them from
- * `cli/src/main/templates/<language>` (plus `common/`, and the rendered agent skills) with an
- * `index.txt` per language, because a directory inside a jar or a native image cannot be listed.
+ * `cli/src/main/templates/<template>` (plus `common/`, and the rendered agent skills) with an
+ * `index.txt` per template, because a directory inside a jar or a native image cannot be listed.
  *
  * Rendering replaces exact tokens and nothing else — `{{name}}`, `{{module}}`, `{{module_snake}}`,
  * `{{ankka_version}}`, `{{protocol_version}}`, in paths and contents — so a GitHub expression such
@@ -110,14 +110,15 @@ object Scaffold:
   /** One file of a template, as its `index.txt` lists it: `path`, or `path  binary|exec`. */
   final case class Entry(path: String, mode: Mode)
 
-  def entries(language: Language): Vector[Entry] = entriesOf(template(language))
+  /**
+   * The template a service starts from: its language's, and the hosting beside it when that is not
+   * the language's first.
+   */
+  def template(request: Init.Request): String =
+    if request.hosted == request.language.hostings.head then request.language.id
+    else s"${request.language.id}-${request.hosted}"
 
-  /** The template a language's service starts from. */
-  private[cli] def template(language: Language): String = language match
-    case Language.Rust => "rust-wasm"
-    case other         => other.id
-
-  /** The entries of the template `id`: a language's, `project` or `project-service-scala`. */
+  /** The entries of the template `id`: a service's, `project` or `project-service-scala`. */
   def entriesOf(id: String): Vector[Entry] =
     resource(s"$id/index.txt") match
       case Some(bytes) =>
@@ -132,22 +133,20 @@ object Scaffold:
       case None => throw IllegalStateException(s"no $id template in this CLI")
 
   /** The template's files, as paths relative to its root, before rendering. */
-  def files(language: Language): Vector[String] = entries(language).map(_.path)
+  def files(request: Init.Request): Vector[String] =
+    entriesOf(template(request)).map(_.path)
 
   /** Writes the rendered template into `directory/name`; the directory must be absent or empty. */
   def render(request: Init.Request, version: String): Path =
     val target             = request.directory.resolve(request.name)
+    val id                 = template(request)
     val values             = tokens(request, version)
     def fill(text: String) = values.foldLeft(text) { case (acc, (token, value)) =>
       acc.replace(token, value)
     }
-    for Entry(path, mode) <- entries(request.language) do
-      val bytes = resource(s"${template(request.language)}/$path")
-        .getOrElse(
-          throw IllegalStateException(
-            s"the ${template(request.language)} template lists $path but lacks it"
-          )
-        )
+    for Entry(path, mode) <- entriesOf(id) do
+      val bytes = resource(s"$id/$path")
+        .getOrElse(throw IllegalStateException(s"the $id template lists $path but lacks it"))
       val out = target.resolve(fill(path))
       Files.createDirectories(out.getParent)
       mode match

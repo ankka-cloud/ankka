@@ -46,7 +46,7 @@ class SourceCommandsSuite extends munit.FunSuite:
       Seq("Cargo.toml" -> "[package]"),
       Language.Rust,
       _.resolve("services/orders"),
-      Vector("cargo", "module")
+      Vector("cargo", "run", "--release")
     ),
     (
       "go",
@@ -83,10 +83,18 @@ class SourceCommandsSuite extends munit.FunSuite:
       val (root, dir) = service(files*)
       assertEquals(SourceCommands.language(dir), Some(expected))
       assertEquals(
-        SourceCommands.default(root, "orders", expected),
+        SourceCommands.default(root, "orders", expected, hosting = "process"),
         Some(RunCommand(words, directory(root)))
       )
     }
+  }
+
+  test("a rust service hosted as a module is built, not run") {
+    val (root, dir) = service("Cargo.toml" -> "[package]")
+    assertEquals(
+      SourceCommands.default(root, "orders", Language.Rust, hosting = "wasm"),
+      Some(RunCommand(Vector("cargo", "module"), dir))
+    )
   }
 
   test("a directory the rules cannot tell has no language") {

@@ -71,7 +71,7 @@ services:
       # The port your process calls back on, published on loopback only.
       - "127.0.0.1:9011:9011"
 
-  # For a Rust service, built to a WebAssembly module: the same image loads the module into itself
+  # For a service built to a WebAssembly module: the same image loads the module into itself
   # instead of dialling a process. Started by name, `docker compose up -d runtime`, which starts
   # Postgres with it and not the sidecar above; `cargo module` builds what it loads.
   runtime:

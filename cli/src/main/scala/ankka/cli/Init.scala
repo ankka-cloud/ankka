@@ -1,22 +1,31 @@
 package ankka.cli
 
-import ankka.controlplane.api.ServiceDescriptor
+import ankka.controlplane.api.{ServiceDescriptor, ServiceSpec}
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
-/** The language a new service is written in. */
-enum Language(val id: String):
-  case Scala      extends Language("scala")
-  case Python     extends Language("python")
-  case TypeScript extends Language("typescript")
-  case Rust       extends Language("rust")
-  case Java       extends Language("java")
-  case Kotlin     extends Language("kotlin")
-  case Go         extends Language("go")
+/**
+ * The language a new service is written in, and how a service in it may be hosted: the first when
+ * none is asked for.
+ */
+enum Language(val id: String, val hostings: Vector[String]):
+  case Scala      extends Language("scala", Vector(ServiceSpec.Embedded))
+  case Python     extends Language("python", Vector(ServiceSpec.Process))
+  case TypeScript extends Language("typescript", Vector(ServiceSpec.Process))
+  case Rust       extends Language("rust", Vector(ServiceSpec.Process, ServiceSpec.Wasm))
+  case Java       extends Language("java", Vector(ServiceSpec.Embedded))
+  case Kotlin     extends Language("kotlin", Vector(ServiceSpec.Embedded))
+  case Go         extends Language("go", Vector(ServiceSpec.Process))
 
   /** Not a language a service is written in: a user interface, deployed as a web-hosted service. */
-  case Web extends Language("web")
+  case Web extends Language("web", Vector(ServiceSpec.Web))
+
+  /** Why a service in this language cannot be hosted as `hosting`, if it cannot. */
+  def hostingProblem(hosting: String): Option[String] =
+    Option.when(!hostings.contains(hosting))(
+      s"a $id service is hosted as ${hostings.mkString(" or ")}; not as $hosting"
+    )
 
 object Language:
   def parse(text: String): Either[String, Language] = text.toLowerCase match
@@ -51,9 +60,13 @@ object Init:
       template: Option[String] = None,
       pkg: Option[String] = None,
       directory: Path = Path.of("."),
-      language: Language = Language.Scala
+      language: Language = Language.Scala,
+      hosting: Option[String] = None
   ):
     def templateRef: String = template.getOrElse(DefaultTemplate)
+
+    /** How the service is hosted: as asked, or the language's first. */
+    def hosted: String = hosting.getOrElse(language.hostings.head)
 
   /**
    * The `sbt` invocation, as a value — so the argument shape is tested without a process.
@@ -111,7 +124,7 @@ object Init:
         template(request) ++ request.pkg
           .map(_ => "--package applies to scala, java, kotlin and python only")
           .toVector
-    name ++ occupied ++ options
+    name ++ occupied ++ request.hosting.flatMap(request.language.hostingProblem) ++ options
 
   private def template(request: Request): Vector[String] =
     request.template.map(_ => "--template applies to scala only; its template is sbt's").toVector

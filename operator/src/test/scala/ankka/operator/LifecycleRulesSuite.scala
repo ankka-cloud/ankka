@@ -164,6 +164,42 @@ class LifecycleRulesSuite extends munit.FunSuite:
     assertEquals(observe(c = Some(stuck)).detail, Some("ImagePullBackOff: manifest unknown"))
   }
 
+  test("a module's image described as a process is said to look built as a module") {
+    val held = PodProblem("cart-abc", "CrashLoopBackOff", PodProblem.HoldsAModule)
+    assertEquals(
+      LifecycleRules
+        .observe(
+          spec.copy(hosting = "process"),
+          Some(snapshot(readyReplicas = 0, problems = Vector(held)))
+        )
+        .detail,
+      Some("the image tried to hand over a module: it looks built as a module")
+    )
+  }
+
+  test("a process that ends at once and says nothing is reported by what can be seen") {
+    val silent = PodProblem(
+      "cart-abc",
+      "CrashLoopBackOff",
+      "back-off 10s restarting failed container",
+      exitedAtOnce = Some("cart-app")
+    )
+    def detail(hosting: String, problem: PodProblem) = LifecycleRules
+      .observe(
+        spec.copy(hosting = hosting),
+        Some(snapshot(readyReplicas = 0, problems = Vector(problem)))
+      )
+      .detail
+      .getOrElse("")
+    val said = detail("process", silent)
+    assert(said.contains("exited at once and never declared its components"), said)
+    assert(said.contains("back-off 10s restarting failed container"), said)
+    // The platform's own container beside it, and a service hosted another way, are as before.
+    val sidecar = silent.copy(exitedAtOnce = Some("cart"))
+    assertEquals(detail("process", sidecar), silent.describe)
+    assertEquals(detail("embedded", silent), silent.describe)
+  }
+
   test("an image with no build for the node's architecture is named, with the architecture") {
     val wrong = snapshot(
       readyReplicas = 0,

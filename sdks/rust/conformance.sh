@@ -11,10 +11,12 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 
 runs=("$@")
+# The reference as it is, or with one behaviour broken (conformance-broken.sh).
+features="${ANKKA_CONFORMANCE_FEATURES:-conformance}"
 [[ ${#runs[@]} -gt 0 ]] || runs=(stateless stateful process)
 
 if [[ " ${runs[*]} " == *" stateless "* || " ${runs[*]} " == *" stateful "* ]]; then
-  (cd "$here" && cargo module -p shopping-cart --features conformance)
+  (cd "$here" && cargo module -p shopping-cart --features "$features")
 fi
 module="$here/target/wasm32-unknown-unknown/release/shopping_cart.wasm"
 
@@ -32,7 +34,7 @@ for shape in "${runs[@]}"; do
   if [[ "$shape" == process ]]; then
     echo "conformance: the reference process"
     (cd "$here" && ANKKA_KAFKA_BOOTSTRAP_SERVERS="in-memory:9092" \
-      cargo run --release -p shopping-cart --features conformance --bin conformance)
+      cargo run --release -p shopping-cart --features "$features" --bin conformance)
     continue
   fi
   echo "conformance: the reference module, $shape"

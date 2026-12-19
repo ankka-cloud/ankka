@@ -21,18 +21,27 @@ impl ItemApi {
     }
 
     async fn get(request: &Request) -> Result<Item, HttpProblem> {
-        Ok(request.client().invoke(ItemEntity, request.path("id"), "get-item", ()).await?)
+        Ok(request
+            .client()
+            .invoke(ItemEntity, request.path("id"), "get-item", ())
+            .await?)
     }
 
     async fn add(request: &Request, body: AddItem) -> Result<Done, HttpProblem> {
         if body.name.is_empty() {
             return Err(HttpProblem::new(400, "an item needs a name"));
         }
-        Ok(request.client().invoke(ItemEntity, request.path("id"), "add-item", body).await?)
+        Ok(request
+            .client()
+            .invoke(ItemEntity, request.path("id"), "add-item", body)
+            .await?)
     }
 
     async fn remove(request: &Request, body: RemoveItem) -> Result<Done, HttpProblem> {
-        Ok(request.client().invoke(ItemEntity, request.path("id"), "remove-item", body).await?)
+        Ok(request
+            .client()
+            .invoke(ItemEntity, request.path("id"), "remove-item", body)
+            .await?)
     }
 }
 

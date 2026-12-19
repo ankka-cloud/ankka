@@ -3,6 +3,7 @@ package ankka.operator
 import io.fabric8.kubernetes.api.model.Pod
 import io.fabric8.kubernetes.api.model.apps.Deployment
 
+import java.time.Instant
 import scala.jdk.CollectionConverters.*
 
 /** One Deployment condition, reduced to the three things classification cares about. */
@@ -16,13 +17,15 @@ final case class ConditionState(status: Boolean, reason: String, message: String
  * starts and exits, and an image with no build for the node's architecture. The last carries the
  * container's image and, when the reconciler could read the node, its architecture
  * (`kubernetes.io/arch`), so the report can say which build is missing (feature 049).
+ * `exitedAtOnce` names a container that ended within seconds of starting and said nothing.
  */
 final case class PodProblem(
     pod: String,
     reason: String,
     message: String,
     image: Option[String] = None,
-    architecture: Option[String] = None
+    architecture: Option[String] = None,
+    exitedAtOnce: Option[String] = None
 ):
   def describe: String = if message.isEmpty then reason else s"$reason: $message"
 
@@ -42,6 +45,22 @@ object PodProblem:
 
   /** What containerd says of an image whose manifest list has no entry for the node's platform. */
   val NoMatchForPlatform: String = "no match for platform in manifest"
+
+  /**
+   * What a module's image says when it is run as a process, with nowhere to put its module (feature
+   * 072): the module template's Dockerfile writes it where the kubelet reads a container's last
+   * words.
+   */
+  val HoldsAModule: String = "this image holds an ankka module and was given nowhere to put it"
+
+  /** The reason reported for an init container that should have copied a module, and runs on. */
+  val ModuleNotHandedOver: String = "ModuleNotHandedOver"
+
+  /** How long a module's image has to copy its module: far longer than a copy takes. */
+  val ModuleHandoverSeconds: Long = 60L
+
+  /** A container that ends within this long of starting ended at once. */
+  private val AtOnceSeconds: Long = 10L
 
   /** What the kernel says of a binary built for another architecture. */
   val ExecFormatError: String = "exec format error"
@@ -106,6 +125,41 @@ object PodProblem:
     }
 
   /**
+   * A module's init container still running long after a copy would have ended (feature 072): an
+   * image built to run as a process, under a descriptor that says it holds a module. It starts,
+   * finds no one to serve, and never ends, so no state but how long it has run explains the pod.
+   */
+  def moduleNotHandedOver(pod: Pod, now: Instant): Option[PodProblem] =
+    for
+      status    <- Option(pod.getStatus)
+      statuses  <- Option(status.getInitContainerStatuses)
+      container <- statuses.asScala.find(_.getName.endsWith(Rendering.ModuleContainerSuffix))
+      running   <- Option(container.getState).flatMap(s => Option(s.getRunning))
+      started   <- instant(running.getStartedAt)
+      if started.plusSeconds(ModuleHandoverSeconds).isBefore(now)
+    yield PodProblem(
+      Option(pod.getMetadata).map(_.getName).getOrElse(""),
+      ModuleNotHandedOver,
+      "the image is still running and has handed over no module: it looks built as a process",
+      image = Option(container.getImage).filter(_.nonEmpty)
+    )
+
+  private def instant(text: String): Option[Instant] =
+    Option(text).flatMap(t => scala.util.Try(Instant.parse(t)).toOption)
+
+  /** The container, when it ended within seconds of starting and left no word of why. */
+  private def atOnce(
+      container: String,
+      ended: io.fabric8.kubernetes.api.model.ContainerStateTerminated
+  ): Option[String] =
+    for
+      started  <- instant(ended.getStartedAt)
+      finished <- instant(ended.getFinishedAt)
+      if Option(ended.getMessage).forall(_.trim.isEmpty)
+      if !started.plusSeconds(AtOnceSeconds).isBefore(finished)
+    yield container
+
+  /**
    * A container waiting for an actionable reason. For one that keeps exiting, the message is what
    * it said as it last exited, when it said anything — which is where a refusal names itself —
    * rather than the kubelet's "back-off restarting" line.
@@ -129,7 +183,10 @@ object PodProblem:
               pod,
               Option(w.getReason).getOrElse(""),
               lastWords.getOrElse(Option(w.getMessage).getOrElse("")),
-              image = Option(cs.getImage).filter(_.nonEmpty)
+              image = Option(cs.getImage).filter(_.nonEmpty),
+              exitedAtOnce = Option(cs.getLastState)
+                .flatMap(s => Option(s.getTerminated))
+                .flatMap(atOnce(cs.getName, _))
             )
           }
       }
@@ -161,7 +218,8 @@ object PodProblem:
               pod,
               Option(t.getReason).filter(_.nonEmpty).getOrElse("Error"),
               said.getOrElse(s"container '${cs.getName}' exited ${t.getExitCode}"),
-              image = Option(cs.getImage).filter(_.nonEmpty)
+              image = Option(cs.getImage).filter(_.nonEmpty),
+              exitedAtOnce = atOnce(cs.getName, t)
             )
           }
       }

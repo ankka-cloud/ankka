@@ -174,7 +174,10 @@ object LocalRun:
         .get(service)
         .filter(_.nonEmpty)
         .map(SourceCommands.RunCommand(_, directory))
-        .orElse(language.flatMap(SourceCommands.default(project.root, service, _)))
+        .orElse {
+          val hosting = project.descriptor(service).service.hosting
+          language.flatMap(SourceCommands.default(project.root, service, _, hosting))
+        }
 
   /**
    * Runs `command` with the terminal, and answers its exit code; stopped from outside, it and

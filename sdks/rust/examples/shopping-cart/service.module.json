@@ -1,0 +1,12 @@
+{
+  "name": "cart",
+  "service": {
+    "image": "sample-shopping-cart-rust-module:latest",
+    "hosting": "wasm",
+    "protocol": "1.24",
+    "provisionObjectStorage": true,
+    "buckets": [
+      { "name": "photos", "exposure": "public" }
+    ]
+  }
+}

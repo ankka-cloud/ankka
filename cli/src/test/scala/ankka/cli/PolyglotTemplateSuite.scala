@@ -24,8 +24,12 @@ import scala.jdk.CollectionConverters.*
  */
 abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends munit.FunSuite:
 
+  /** The hosting asked for; none, and the service has its language's first. */
+  protected def hosting: Option[String] = None
+
   /** The template's id, which the switch names it by. */
-  protected def templateId: String = language.id
+  protected def templateId: String =
+    Scaffold.template(Init.Request(Name, language = language, hosting = hosting))
 
   override val munitTimeout: FiniteDuration = 10.minutes
 
@@ -53,7 +57,8 @@ abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends
       workspace = Files.createTempDirectory(s"ankka-$templateId-template")
       val out  = ByteArrayOutputStream()
       val err  = ByteArrayOutputStream()
-      val args = Seq("init", Name, "--language", language.id, "--dir", workspace.toString)
+      val args = Seq("init", Name, "--language", language.id, "--dir", workspace.toString) ++
+        hosting.toSeq.flatMap(Seq("--hosting", _))
       val code = Main.run(args, PrintStream(out), PrintStream(err))
       assertEquals(code, 0, s"ankka init failed:\n$out\n$err")
 
@@ -160,22 +165,21 @@ abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends
     assertEquals(leaks, Vector.empty)
   }
 
-  test(
-    "the descriptor is valid, hosted in its language's mode, speaking this platform's protocol"
-  ) {
+  test("the descriptor is valid, hosted as was asked, speaking this platform's protocol") {
     val descriptor =
       readFromString[ServiceDescriptor](Files.readString(project.resolve("service.json")))
     assertEquals(descriptor.problems, Vector.empty)
     assertEquals(descriptor.name, Name)
-    // A Rust service is a module the runtime loads; Java and Kotlin are hosted in its process,
-    // declaring the runtime they were built against; the others are processes beside it.
+    assertEquals(
+      descriptor.service.hosting,
+      hosting.getOrElse(language.hostings.head),
+      descriptor.service.toString
+    )
+    // Java and Kotlin are hosted in the runtime's process, and declare the one they were built
+    // against; the others speak its protocol.
     if embedded then
       assert(!descriptor.service.isPolyglot, descriptor.service.toString)
       assertEquals(descriptor.service.protocol, None)
       assertEquals(descriptor.service.runtime, Some(Version))
-    else
-      if language == Language.Rust then
-        assert(descriptor.service.isModuleHosted, descriptor.service.toString)
-      else assert(descriptor.service.isProcessHosted, descriptor.service.toString)
-      assertEquals(descriptor.service.protocol, Some(Protocol.version.toString))
+    else assertEquals(descriptor.service.protocol, Some(Protocol.version.toString))
   }
