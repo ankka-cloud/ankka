@@ -15,8 +15,8 @@ plane's token route, and installation-wide denied ranges. A member states a serv
 protection in the descriptor's new `edge` object: a limit for the service, and path rules with a
 limit, admitted ranges or both. The control plane validates it (shape in `controlplane-api`, the
 ceiling at the endpoint), projects it into the `AnkkaService` resource, and the operator renders
-it as Envoy Gateway policies and one extra route per limited path, writing policies before routes
-and removing routes before policies, as the model `models/gateway/closedpath.qnt` requires. The
+it as Envoy Gateway policies and one extra route per limited path, holding
+a newly exposed route without a backend until its policy is accepted, as the model `models/gateway/closedpath.qnt` requires. The
 operator also fills the installation's address lists, stated once as platform values, into the
 policies the components ship closed. A member reads what holds, and whether the gateway accepted
 it, wherever they read a service. Envoy Gateway moves to v1.9.5. The build's first phase proves on
@@ -104,7 +104,7 @@ No violations; Complexity Tracking is empty.
 | What between them can be late, repeated or lost | the controller's read, which may fall between the operator's two writes; an acceptance read after the member has changed their mind |
 | What must never happen, one line each | a closed path answers an address outside its ranges when nobody stated it open; a member is shown that protection holds while the proxies answer the path openly |
 | The model, and an existing one it extends | `models/gateway/closedpath.qnt`, new; extends none |
-| What it found | at three changes: the route written before its policy opens a closed path from first exposure (`routeFirst violates neverOpenUnasked`); the policy removed before its route opens it on the way out (`policyRemovedFirst violates neverOpenUnasked`); acceptance read without its generation shows holding while open (`staleAcceptance violates shownOnlyWhenClosed`). The planned order holds both in every reachable state. Each is a decision already taken in R6, with one fix each, so none was put to the person; held by `status.feature` ("a path closed when a service is first exposed is never answered to an address outside its ranges", "a path closed on a service that is already exposed is shown as waiting until the gateway accepts it", "a closed path the gateway has refused answers nobody from outside") and by `EdgeRenderingSuite`'s order test |
+| What it found | at three changes: the route written before its policy opens a closed path from first exposure (`routeFirst violates neverOpenUnasked`); so does writing the policy first and waiting for nothing, because the controller's watches are separate (`policyFirstOnly violates neverOpenUnasked`), which was this plan until the build read it; acceptance read without its generation shows holding under a policy the member has replaced (`staleAcceptance violates shownOnlyWhenClosed`). Holding the route with no backend until the policy is accepted keeps both invariants in every reachable state; the person chose it over accepting the window. Held by `status.feature` ("a path closed when a service is first exposed is never answered to an address outside its ranges", "a path closed on a service that is already exposed is shown as waiting until the gateway accepts it") and by `EdgeRenderingSuite`'s order and held-route tests |
 
 The model's header says `mirrors: nothing yet`; the build marks the order of the edge actions in
 `Rendering.render` (`closedpath.order`) and `EdgeStatus.decide` (`closedpath.report`) as its

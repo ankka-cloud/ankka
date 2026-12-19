@@ -82,7 +82,13 @@ query string. An `HTTPRoute` holds 16 rules, which one route per path rule never
 
 **Consequence, stated in the spec (FR-002)**: Envoy keeps a bucket per route entry, and a
 hostname is a virtual host with entries of its own. A service's derived hostname, each custom
-hostname, its gRPC calls and each path rule are counted apart.
+hostname, its gRPC calls, each path rule and each method a path rule names are counted apart, and
+so are the two prefixes of the sign-in route (R7).
+
+**A limit on `/` for every method** would be a route with exactly the matches of the service's own,
+and between two such routes the older wins: the limit would never count. It is therefore rendered
+as the limit policy of the service's own route, in place of the service-wide limit, which it
+leaves nothing to count.
 
 **To prove (P2)**: a route's policy replaces the Gateway's rather than adding to it; a path
 rule's route wins over the service's for requests under its path, and the method route over the
@@ -125,7 +131,12 @@ that `targetSelectors` reaches a route created after the policy. Fallback for th
 
 ## R6. The order of writes, and what "holds" means
 
-**Decision**: the model `models/gateway/closedpath.qnt` is the rule. In one reconcile pass the
+**Decision**: the model `models/gateway/closedpath.qnt` is the rule. A service that closes a path
+and whose route does not exist, or exists with no backend, is **held**: its route is written with
+its hostnames, parents and matches and no `backendRefs`, which the gateway answers with a 500, until
+its `SecurityPolicy` is `Accepted` at its own generation; the next pass writes the backends. A route
+that already has backends keeps them. The operator watches the policies it owns, so acceptance
+starts that pass. In one reconcile pass the
 operator ensures policies before routes and removes routes before policies:
 `EnsureEdgeAuthorization`, `EnsureEdgeLimit*`, then `EnsureHttpRoute` (the service's, then the
 path rules'), and on the way out `RemoveHttpRoute` for path-rule routes and the service's route
@@ -134,10 +145,19 @@ carries an `Accepted: True` condition for the gateway whose `observedGeneration`
 policy's own `metadata.generation`, and every path rule's route is accepted; otherwise `pending`,
 or `rejected: <reason>` with the gateway's reason.
 
-**Rationale**: the model found three orders that fail: the route before its policy (a closed path
-open from first exposure), the policy removed before the route (open on the way out), and a
-report read from an acceptance of an earlier generation (shown as holding while open). The planned
-order holds both invariants in every reachable state at three changes of mind.
+**Rationale**: the gateway's controller lists each kind from a cache its own watch fills
+(`controller.go`, `r.client.List`), so the order of two writes is not the order it sees them in.
+The model found three designs that fail: the route before its policy; the policy first with
+nothing waited for, which is what this section said until 2026-12-19; and a report read from an
+acceptance of an earlier generation. The planned design holds both invariants in every reachable
+state at three changes of mind. An acceptance is enough because the controller never sees an older
+policy after a newer one: once it has the policy, it has it when the backends arrive.
+
+On the way out nothing is waited for: routes are removed before policies, and a path may be answered
+for a moment after the member unexposes the service or opens the path, which they asked for.
+
+**To prove (P5)**: a route with no backend is answered 500 and the policy on it is accepted.
+Fallback: a held route names a backend Service that does not exist, which is also a 500.
 
 ## R7. The sign-in host: three routes
 
@@ -293,7 +313,8 @@ the wire type whole, so the agent tool needs only its description changed. `Inst
 | P6 | every documented sign-in with the three routes; the sign-in host's spellings | add the missing public prefix |
 | P7 | 200 token posts in 12 seconds: 120 reach the issuer; the 429's headers; gRPC's status | assert what is seen; stop if not limited |
 
-Each is a case of `EdgeProofsClusterSuite`, kept afterwards as a regression of the gateway's
+P6 needs the sign-in host's three routes and is proved with them, in Phase 4 of the tasks; each
+other is a case of `EdgeProofsClusterSuite`, kept afterwards as a regression of the gateway's
 behaviour at the pinned release.
 
 ## Decisions the person made in this design
@@ -309,7 +330,13 @@ behaviour at the pinned release.
 - No address is exempt from the sign-in limit.
 - FR-036 is narrowed: closed from first exposure, closed when the gateway refuses, waiting (and
   shown as waiting) while a path newly closed on an exposed service is programmed.
+- A service that closes a path is held, with no backend, until the gateway accepts its policy.
+- Each method a path rule names, and the sign-in host's two kinds of post, are counted apart.
 
 ## Design finished
 
-2026-12-19: analyze reported nothing above LOW.
+2026-12-19: the build ran the analysis in full, because the design's last round had searched the
+text and not read it, and this section had been written on that. It found one HIGH (the order of
+two writes is not the order the gateway sees them in, R6), two MEDIUM (counts per method, R4 and R7;
+a limit on `/` that would never count, R4) and wording. All are applied above, two of them as the
+person decided. Nothing above LOW remains.

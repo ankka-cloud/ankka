@@ -23,7 +23,7 @@ two `holds`.
 caffeinate -i sbt 'controlPlane/testOnly *EdgeProofsClusterSuite'
 ```
 
-Expected: P1, P2, P4, P5, P6, P7 of `research.md` R14, each a case. A failure here is a finding
+Expected: P1, P2, P4, P5, P7 of `research.md` R14, each a case. A failure here is a finding
 about Envoy Gateway, read before anything else.
 
 ## 3. The scenarios, on k3s

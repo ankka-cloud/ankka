@@ -135,6 +135,14 @@ The descriptor's new object, with the names this spec settles:
   design delivers only from first exposure and when the gateway refuses a rule. Narrow it? → A:
   Yes. A path closed on a service that is already exposed is shown as waiting until the gateway
   accepts it, and never as holding (FR-036).
+- Q: The gateway sees policies and routes through watches of their own, so a policy written before
+  its route can still be seen after it, and a path closed at first exposure would be open for a
+  moment. How is a service that closes a path first exposed? → A: Its route is made with no backend,
+  which the gateway answers with an error, and is given one when the gateway has accepted the
+  policy (FR-036). Found by the build, before any code.
+- Q: The gateway counts each path and method it matches apart, so a path rule's limit that names two
+  methods is two allowances, and so are the sign-in host's token endpoint and its sign-in forms. One
+  count, or say so? → A: Say so (FR-002, FR-012). Found by the build, before any code.
 - Q: Are the installation's own addresses exempt from the sign-in limit? → A: No. They are
   admitted to the closed paths and held to the sign-in limit like any address; the gateway applies
   the strictest limit that matches, and nothing of the platform's own posts sign-in attempts
@@ -321,8 +329,8 @@ both shown as holding; make the gateway reject the policy and read the service a
   actor with more than that outruns the limit. Stated in the limitations.
 - **Several proxies.** Each counts for itself, so the effective limit is up to the limit times the
   number of proxies. Stated in the limitations.
-- **Several hostnames.** The gateway counts each hostname of a service apart, and its gRPC calls
-  apart from its HTTP requests, so a service with custom hostnames answers an address up to the
+- **Several hostnames, several methods.** The gateway counts each hostname of a service apart, its
+  gRPC calls apart from its HTTP requests, and each method a path rule names apart, so a service with custom hostnames answers an address up to the
   limit at each. Stated in the limitations.
 - **The installation calls its own public names.** A workload that reaches the sign-in host
   through the public name arrives from the installation's own addresses, all in one allowance; they
@@ -362,7 +370,7 @@ both shown as holding; make the gateway reject the policy and read the service a
   it is exposed, without stating one: the installation's default request limit.
 - **FR-002**: The default request limit MUST be counted for each service separately and for each
   client address separately. The gateway MAY count each hostname of a service, its HTTP requests
-  and its gRPC calls, and each path rule apart; at any one of them an address is never answered
+  and its gRPC calls, each path rule, and each method a path rule names apart; at any one of them an address is never answered
   more often than the limit.
 - **FR-003**: A request over a limit MUST be refused at the gateway and reach no instance. An HTTP
   request MUST be told that it is over its limit and when it may try again; a gRPC call ends with
@@ -395,8 +403,9 @@ both shown as holding; make the gateway reject the policy and read the service a
   prefixes matched by whole path element. A path that is not exactly under a public prefix, however
   it is written, MUST NOT be served as public.
 - **FR-012**: Posts to the sign-in host's token endpoint and sign-in forms, password reset included,
-  MUST be limited to 120 a minute per client address. The limit is the platform's and is the same on
-  every installation at the same release.
+  MUST be limited to 120 a minute per client address. The token endpoint and the sign-in forms MAY
+  be counted apart, 120 at each. The limit is the platform's and is the same on every installation
+  at the same release.
 - **FR-013**: The installation's own addresses MUST be admitted to the sign-in host's closed
   paths and MUST be held to its sign-in limit as any client address is: nothing is exempt from a
   limit.
@@ -473,7 +482,9 @@ both shown as holding; make the gateway reject the policy and read the service a
   each path rule, and whether the gateway has accepted them; when it has not, that they do not
   hold, and the gateway's reason.
 - **FR-036**: A path closed in the descriptor a service is first exposed with MUST never be
-  answered to an address outside its ranges, and MUST stay closed until the service is unexposed or
+  answered to an address outside its ranges: until the gateway has accepted the protection the
+  service is answered for by the gateway with an error, at every path, and the member is shown
+  that it is waiting. The path MUST stay closed until the service is unexposed or
   its descriptor opens it. Protection the gateway refuses MUST fail closed: no request under the
   service's closed paths reaches it from outside while the refusal stands. A path closed on a
   service that is already exposed stays as it was until the gateway accepts the rule; meanwhile
