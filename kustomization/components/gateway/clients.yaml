@@ -1,0 +1,25 @@
+# How the proxies hold their callers' connections: so many at once for each proxy, and ten seconds
+# for a request's headers to arrive, so a connection that says nothing is closed. The wait is for
+# the headers and not the body: a storage route takes bodies of gigabytes.
+#
+# An escaped slash in a path is unescaped and the caller sent to what it then says, so
+# /admin%2fx is decided as /admin/x. It is Envoy Gateway's default, written out because a closed path
+# rests on it. Nothing here tells the proxies to believe a header about who the caller is.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: ankka-clients
+  namespace: ankka-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+  connection:
+    connectionLimit:
+      value: 10000
+  timeout:
+    http:
+      requestHeadersReceivedTimeout: 10s
+  path:
+    escapedSlashesAction: UnescapeAndRedirect

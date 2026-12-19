@@ -1,0 +1,17 @@
+# The addresses refused at every hostname. It states no rules on purpose: the operator writes one for
+# each of ankka-platform's deniedRanges, into this and into every other policy, since a route's own
+# SecurityPolicy takes this one's place. Never add `rules` here.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: ankka-denied
+  namespace: ankka-gateway
+  labels:
+    ankka.cloud/edge-admits: all
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+  authorization:
+    defaultAction: Allow

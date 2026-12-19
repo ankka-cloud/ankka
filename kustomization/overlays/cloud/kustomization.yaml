@@ -292,11 +292,35 @@ replacements:
         options:
           delimiter: "."
           index: 1
+      - select:
+          kind: HTTPRoute
+          name: ankka-controlplane-token
+        fieldPaths:
+          - spec.hostnames.0
+        options:
+          delimiter: "."
+          index: 1
       # The identity provider's route and its own idea of its hostname — the latter is what every
       # token's issuer names, and the control plane derives the same string from ANKKA_BASE_DOMAIN.
       - select:
           kind: HTTPRoute
           name: ankka-keycloak
+        fieldPaths:
+          - spec.hostnames.0
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: HTTPRoute
+          name: ankka-keycloak-sign-in
+        fieldPaths:
+          - spec.hostnames.0
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: HTTPRoute
+          name: ankka-keycloak-closed
         fieldPaths:
           - spec.hostnames.0
         options:
@@ -446,6 +470,16 @@ replacements:
       - select:
           kind: HTTPRoute
           name: ankka-keycloak
+        fieldPaths:
+          - spec.rules.0.filters.0.requestHeaderModifier.set.0.value
+      - select:
+          kind: HTTPRoute
+          name: ankka-keycloak-sign-in
+        fieldPaths:
+          - spec.rules.0.filters.0.requestHeaderModifier.set.0.value
+      - select:
+          kind: HTTPRoute
+          name: ankka-keycloak-closed
         fieldPaths:
           - spec.rules.0.filters.0.requestHeaderModifier.set.0.value
       - select:
@@ -868,3 +902,31 @@ replacements:
           name: ankka-operator
         fieldPaths:
           - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DENIED_RANGES].value
+  # The installation's request limits: what the gateway holds every route to, as a number in its
+  # policy, and what the control plane reports and holds a descriptor to.
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.requestLimitDefault
+    targets:
+      - select:
+          kind: BackendTrafficPolicy
+          name: ankka-default-limit
+        fieldPaths:
+          - spec.rateLimit.local.rules.0.limit.requests
+          - spec.rateLimit.local.rules.1.limit.requests
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_REQUEST_LIMIT_DEFAULT].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.requestLimitCeiling
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_REQUEST_LIMIT_CEILING].value

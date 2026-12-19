@@ -23,6 +23,10 @@ spec:
     kubernetes:
       envoyService:
         type: NodePort
+        # The node that takes a connection answers it, so the proxy sees the caller's own address.
+        # Every limit and every closed path is decided by that address. Envoy Gateway's default,
+        # written out because it must not change under us.
+        externalTrafficPolicy: Local
         patch:
           type: StrategicMerge
           value:
