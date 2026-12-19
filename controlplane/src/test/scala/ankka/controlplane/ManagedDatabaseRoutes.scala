@@ -56,6 +56,14 @@ trait ManagedDatabaseRoutes extends munit.FunSuite with LogCapturing:
   /** Projects whose status the cluster will not give. */
   @volatile protected var unreadable: Set[String] = Set.empty
 
+  /** Each project's status is given once, and then no more. */
+  private val read                = java.util.concurrent.ConcurrentHashMap.newKeySet[String]()
+  @volatile private var once      = false
+  protected def readOnce: Boolean = once
+  protected def readOnce_=(v: Boolean): Unit =
+    read.clear()
+    once = v
+
   protected var testKit: AnkkaTestKit = null
   private var baseUrl: String         = ""
   private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
@@ -96,7 +104,8 @@ trait ManagedDatabaseRoutes extends munit.FunSuite with LogCapturing:
 
   override def beforeAll(): Unit =
     val reader: ProjectTopicsReader = projectId =>
-      if unreadable(projectId) then throw IllegalStateException("the API server is away")
+      val again = readOnce && !read.add(projectId)
+      if unreadable(projectId) || again then throw IllegalStateException("the API server is away")
       reported.get(projectId)
     val rehearse: RehearsalNamespaces = _ => ()
     val server                        = HttpServer.at("127.0.0.1", 0)(

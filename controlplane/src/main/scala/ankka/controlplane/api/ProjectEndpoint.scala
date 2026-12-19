@@ -509,12 +509,12 @@ final class ProjectEndpoint(
     factsOf(reportedOf(projectId))
 
   /**
-   * The same, for something about to be decided by them: where databases are managed, a project
-   * whose status cannot be read is not taken for one with no database yet, whose host is still to
-   * choose.
+   * The same, for something about to be decided by them: where databases are or may have been
+   * managed, which is wherever a cloud provider is named, a project whose status cannot be read is
+   * not taken for one with no database yet, nor for one in the cluster.
    */
   private def knownHostFacts(projectId: String): DatabaseHostFacts =
-    if !databases.managed then hostFacts(projectId)
+    if !databases.managed && !databases.cloud then hostFacts(projectId)
     else
       factsOf(
         topicsReader.flatMap(reader =>

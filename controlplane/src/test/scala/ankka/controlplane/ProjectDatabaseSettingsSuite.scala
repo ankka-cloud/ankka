@@ -173,7 +173,9 @@ class ProjectDatabaseSettingsSuite extends ManagedDatabaseRoutes:
     assertEquals(asked().backend -> asked().hostInUse, None -> None)
   }
 
-  test("a member rehearses a project on a host of its own once a day, and an owner as they like") {
+  test(
+    "a member who is not an owner rehearses a managed project database once a day, and an owner as they ask"
+  ) {
     // Each is a billed database host, which a member may not ask for.
     reported("shop") = onHost("own", "cart")
     def rehearse(token: String) = send("POST", "/projects/shop/rehearsals", token, Some("{}"))

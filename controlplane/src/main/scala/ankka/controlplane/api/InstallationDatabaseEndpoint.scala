@@ -74,8 +74,14 @@ final class InstallationDatabaseEndpoint(
           )
     )
 
-  /** Every project whose database is on the shared host now, with what was reported of it. */
-  private def onSharedHost: Vector[(String, AnkkaProjectStatus)] =
+  /** What was reported of each project on the shared host, by its id. */
+  private type Reports = Vector[(String, AnkkaProjectStatus)]
+
+  /**
+   * Every project whose database is on the shared host now, with what was reported of it. Read once
+   * for a request, before it writes anything: a read that fails then has moved nothing.
+   */
+  private def onSharedHost: Reports =
     projects
       .ordered(SqlFragment.empty, order = jsonText("name"))
       .map(_.id)
@@ -95,7 +101,7 @@ final class InstallationDatabaseEndpoint(
         ErrorCode.Conflict
       )
     record.restores
-      .map(view(_, record))
+      .map(view(_, record, affected))
       .find(_.phase == "Restoring")
       .foreach(running =>
         throw CommandError(
@@ -121,18 +127,19 @@ final class InstallationDatabaseEndpoint(
     affected.foreach((id, _) =>
       project(id).call(ProjectEntity.requestRestore).withMetadata(by).invoke(ask): Unit
     )
-    find(name)
+    find(name, affected)
   }
 
   get("/restores") { () =>
     authz.administrator(principal): Unit
     val record = host.call(SharedHostEntity.get).invoke()
-    record.restores.map(view(_, record))
+    val shared = onSharedHost
+    record.restores.map(view(_, record, shared))
   }
 
   get("/restores/{name}") { (name: String) =>
     authz.administrator(principal): Unit
-    find(name)
+    find(name, onSharedHost)
   }
 
   /**
@@ -145,10 +152,12 @@ final class InstallationDatabaseEndpoint(
     val to     = request.to.trim
     val target = Option.when(to != DatabaseSetting.SharedHost)(to)
     val record = host.call(SharedHostEntity.get).invoke()
+    val shared = onSharedHost
+    val moving = shared.map((id, status) => id -> provisionedServices(id, status)).toMap
     target.foreach { name =>
       val restore = record.restores
         .find(_.name == name)
-        .map(view(_, record))
+        .map(view(_, record, shared))
         .getOrElse(
           throw CommandError(
             s"$name is not a restore of the shared database host",
@@ -161,7 +170,7 @@ final class InstallationDatabaseEndpoint(
           ErrorCode.Conflict
         )
     }
-    val outcomes = onSharedHost.map { (id, status) =>
+    val outcomes = shared.map { (id, status) =>
       val held = target.map(name => status.restores.find(_.name == name))
       held match
         case Some(None) =>
@@ -184,7 +193,7 @@ final class InstallationDatabaseEndpoint(
           )
         case _ =>
           val present = held.flatten.map(_.services.filter(_.present).map(_.name).toSet)
-          id -> provisionedServices(id).flatMap { service =>
+          id -> moving(id).flatMap { service =>
             if present.exists(!_(service)) then
               Some(
                 NotSwitched(
@@ -210,7 +219,7 @@ final class InstallationDatabaseEndpoint(
     host.call(SharedHostEntity.switched).withMetadata(by).invoke(line): Unit
     // A project whose every service stayed was not switched, whatever was asked.
     val switched = outcomes.collect {
-      case (id, left) if left.isEmpty || provisionedServices(id).size > left.size => id
+      case (id, left) if left.isEmpty || moving(id).size > left.size => id
     }
     switched.foreach { id =>
       project(id)
@@ -222,8 +231,8 @@ final class InstallationDatabaseEndpoint(
   }
 
   /** The project's services with a database of the platform's. */
-  private def provisionedServices(projectId: String): Vector[String] =
-    reported(projectId).toVector.flatMap(_.clusters).flatMap(_.services).distinct match
+  private def provisionedServices(projectId: String, status: AnkkaProjectStatus): Vector[String] =
+    status.clusters.toVector.flatMap(_.services).distinct match
       case Vector() =>
         services
           .ordered(jsonText("projectId") ++ sql" = $projectId", order = jsonText("name"))
@@ -231,11 +240,11 @@ final class InstallationDatabaseEndpoint(
           .map(_.name)
       case reportedOnes => reportedOnes.sorted
 
-  private def find(name: String): SharedRestoreView =
+  private def find(name: String, shared: Reports): SharedRestoreView =
     val record = host.call(SharedHostEntity.get).invoke()
     record.restores
       .find(_.name == name)
-      .map(view(_, record))
+      .map(view(_, record, shared))
       .getOrElse(
         throw CommandError(
           s"the shared database host has no restore named $name",
@@ -244,11 +253,15 @@ final class InstallationDatabaseEndpoint(
       )
 
   /** A restore as the projects it is of report it, with who moved them to it or from it. */
-  private def view(restore: SharedRestore, record: SharedHost): SharedRestoreView =
-    val each = onSharedHost.map(_._1).flatMap { id =>
+  private def view(
+      restore: SharedRestore,
+      record: SharedHost,
+      shared: Reports
+  ): SharedRestoreView =
+    val each = shared.flatMap { (id, status) =>
       val recorded = project(id).call(ProjectEntity.restores).invoke().filter(_._1 == restore.name)
       BackupViews
-        .restoreViews(recorded, reported(id))
+        .restoreViews(recorded, Some(status))
         .headOption
         .map(r => id -> r)
     }

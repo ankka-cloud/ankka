@@ -125,6 +125,18 @@ class SharedHostRestoreSuite extends ManagedDatabaseRoutes:
     finally unreadable = Set.empty
   }
 
+  test("a status that cannot be read a second time is not read a second time") {
+    // A read that failed after the first write would leave a switch half done and say it was not.
+    readOnce = true
+    try
+      val (code, body) = switch(root, name)
+      assertEquals(code, 200, body)
+      assertEquals(readFromString[SharedSwitched](body).switched.sorted, Vector("games", "shop"))
+    finally
+      readOnce = false
+      switch(root, "shared"): Unit
+  }
+
   test("one project's failed check is its own: the others are switched, and it is said to stay") {
     val was = reported("games")
     reported("games") = was.copy(restores =
@@ -172,9 +184,12 @@ class SharedHostRestoreSuite extends ManagedDatabaseRoutes:
     val view = readFromString[SharedRestoreView](
       send("GET", s"/installation/database/restores/$name", root)._2
     )
-    // Switched and back for one project's failed check, and then for all of them.
+    // Switched and back by the two tests before, and then once more.
     val there = "ankka-db" -> name
-    assertEquals(view.switches.map(s => s.from -> s.to), Vector(there, there.swap, there))
+    assertEquals(
+      view.switches.map(s => s.from -> s.to),
+      Vector(there, there.swap, there, there.swap, there)
+    )
     assert(view.switches.forall(s => s.by.isDefined && s.at.isDefined), view.switches.toString)
     for (project, service) <- Vector("shop" -> "cart", "games" -> "lobby") do
       val (_, history) = send("GET", s"/services/$project/$service/history", alice)
@@ -195,6 +210,6 @@ class SharedHostRestoreSuite extends ManagedDatabaseRoutes:
     )
     assertEquals(
       view.switches.map(s => s.from -> s.to),
-      Vector.fill(2)(Vector("ankka-db" -> name, name -> "ankka-db")).flatten
+      Vector.fill(3)(Vector("ankka-db" -> name, name -> "ankka-db")).flatten
     )
   }

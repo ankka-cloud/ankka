@@ -27,5 +27,7 @@ class ManagedDatabaseClusterFeatures extends ManagedDatabaseSteps("../features/d
   override protected def ranElsewhere: Map[String, String] = Map(
     "a database host has no address outside the installation's network" ->
       ("ankka-gcp's run of this suite against a cloud account; here the host is a ClusterIP, and " +
-        "the contract's private address is the provider page's")
+        "the contract's private address is the provider page's"),
+    "a member who is not an owner rehearses a managed project database once a day, and an owner as they ask" ->
+      "ProjectDatabaseSettingsSuite, over the routes: what is refused never reaches a cluster"
   )
