@@ -33,6 +33,13 @@ final class ProjectReconciler(
 
   private val log: Logger = LoggerFactory.getLogger("ankka.operator.projects")
 
+  @volatile private var later: (ServiceRef, scala.concurrent.duration.FiniteDuration) => Unit =
+    (_, _) => ()
+
+  override def requeueWith(
+      f: (ServiceRef, scala.concurrent.duration.FiniteDuration) => Unit
+  ): Unit = later = f
+
   def reconcile(ref: ServiceRef): Unit =
     Option(
       client.resources(classOf[AnkkaProject]).inNamespace(ref.namespace).withName(ref.name).get()
@@ -44,45 +51,91 @@ final class ProjectReconciler(
         val observed =
           settings.broker.fold(Map.empty)(b => executor.observeTopics(b.namespace, names))
         // Feature 043: how many broker nodes there are, which only the operator can read.
-        val nodes    = settings.broker.flatMap(b => executor.brokerNodes(b.namespace, b.cluster))
-        val services = executor.servicesIn(ref.namespace)
-        val current  = Option(project.getStatus)
-        val restores =
-          ProjectReconciler.restores(
-            ref.namespace,
-            spec,
-            settings,
-            executor,
-            services,
-            current,
-            clock()
-          )
-        val backups =
-          ProjectReconciler.backups(ref.namespace, spec, settings, executor, clock(), services)
-        val rehearsals = ProjectReconciler.rehearsals(
-          spec,
-          settings,
-          executor,
-          services,
-          current,
-          backups.status,
-          clock()
-        )
-        (restores.actions ++ rehearsals.actions ++ ProjectReconciler.actions(
+        val nodes     = settings.broker.flatMap(b => executor.brokerNodes(b.namespace, b.cluster))
+        val current   = Option(project.getStatus)
+        val recovered = managed(ref, project, spec, current)
+          .getOrElse(inCluster(ref, spec, current))
+        recovered.again.foreach(later(ref, _))
+        (recovered.actions ++ ProjectReconciler.actions(
           ref,
           spec,
           settings.broker,
           observed,
           current,
-          backups.copy(
-            restores = restores.statuses,
-            clusters = restores.clusters,
-            rehearsals = rehearsals.statuses
-          ),
+          recovered.backups,
           settings.machines,
           brokerNodes = nodes,
           secretSyncs = ProjectSecretSync.requests(project, settings)
         )).foreach(executor.execute)
+
+  /** A project database in the cluster: feature 041, as it was. */
+  private def inCluster(
+      ref: ServiceRef,
+      spec: AnkkaProjectSpec,
+      current: Option[ankka.crd.AnkkaProjectStatus]
+  ): ProjectReconciler.Recovered =
+    val services = executor.servicesIn(ref.namespace)
+    val restores =
+      ProjectReconciler.restores(
+        ref.namespace,
+        spec,
+        settings,
+        executor,
+        services,
+        current,
+        clock()
+      )
+    val backups =
+      ProjectReconciler.backups(ref.namespace, spec, settings, executor, clock(), services)
+    val rehearsals = ProjectReconciler.rehearsals(
+      spec,
+      settings,
+      executor,
+      services,
+      current,
+      backups.status,
+      clock()
+    )
+    ProjectReconciler.Recovered(
+      restores.actions ++ rehearsals.actions,
+      backups.copy(
+        restores = restores.statuses,
+        clusters = restores.clusters,
+        rehearsals = rehearsals.statuses
+      )
+    )
+
+  /**
+   * A project on a managed database, or about to be (feature 071): what its hosts' fulfilments say,
+   * and its restores and rehearsals asked of the cloud provider. `None` when its database is in the
+   * cluster, or there is no cloud provider; then nothing more is read than was.
+   */
+  private def managed(
+      ref: ServiceRef,
+      project: AnkkaProject,
+      spec: AnkkaProjectSpec,
+      current: Option[ankka.crd.AnkkaProjectStatus]
+  ): Option[ProjectReconciler.Recovered] =
+    settings.cloud.flatMap { cloud =>
+      val observed =
+        ManagedDatabases.observe(ref.namespace, spec.projectId, Some(project), executor)
+      Option.when(ManagedDatabases.backendOf(observed, settings) == DatabaseBackend.Managed)(
+        ProjectReconciler.managed(
+          ManagedRecovery.World(
+            project,
+            settings,
+            cloud,
+            ManagedDatabases.ownHost(spec.database, observed),
+            executor.serviceResources(ref.namespace),
+            executor.observeCloudResource,
+            executor.observeJob,
+            clock()
+          ),
+          provisioned = observed.databaseRequested || observed.reportedBackend.isDefined,
+          current
+        )
+      )
+    }
 
 object ProjectReconciler:
 
@@ -94,6 +147,79 @@ object ProjectReconciler:
       clusters: List[ProjectClusterStatus] = Nil,
       rehearsals: List[ankka.crd.RehearsalStatus] = Nil
   )
+
+  /**
+   * A pass's actions and report of a project's database, wherever it is, and when to look again.
+   */
+  final case class Recovered(
+      actions: Vector[Action],
+      backups: Backups,
+      again: Option[scala.concurrent.duration.FiniteDuration] = None
+  )
+
+  /** How soon a managed restore or rehearsal under way is looked at again: no Job is watched. */
+  val RecoveryRecheck: scala.concurrent.duration.FiniteDuration =
+    scala.concurrent.duration.Duration(5, "seconds")
+
+  /** A managed project's pass (feature 071), from what was read of it. */
+  def managed(
+      world: ManagedRecovery.World,
+      provisioned: Boolean,
+      current: Option[ankka.crd.AnkkaProjectStatus]
+  ): Recovered =
+    val spec     = world.spec
+    val services = world.databases.map((s, _) => s.getSpec.serviceName -> s.getSpec.databaseCluster)
+    def seen(line: String, shared: Boolean) = world.observe.tupled(
+      ManagedDatabases.hostRequestAt(!shared, world.namespace, world.projectId, line)
+    )
+    val live    = seen(ankka.crd.Databases.Line, !world.own)
+    val refused = ManagedDatabases
+      .refusal(world.own, spec.bucketLocation.filter(_.nonEmpty), world.cloud)
+      .filter(_ => services.nonEmpty && !provisioned)
+    // Before the first database: only why there is none, and only once something waits for it.
+    val why = refused.orElse(
+      live
+        .filter(_ => services.nonEmpty)
+        .flatMap(_.status)
+        .filter(_.phase == ankka.crd.CloudKinds.Failed)
+        .flatMap(_.detail)
+    )
+    val facts    = ManagedBackups.facts(live)
+    val database = ManagedBackups.database(
+      world.own,
+      provisioned,
+      if refused.isDefined then None else facts,
+      if world.own then spec.database.fold(0)(_.replicas)
+      else world.settings.databases.sharedReplicas,
+      why
+    )
+    val inUse = services.flatMap(_._2).toSet
+    val lines =
+      if !provisioned then Nil
+      else
+        facts.map(ManagedBackups.line(ankka.crd.Databases.Line, _, world.now)).toList ++
+          spec.restores.filter(r => inUse(r.name)).flatMap { r =>
+            ManagedBackups
+              .facts(seen(r.name, r.shared))
+              .map(ManagedBackups.line(r.name, _, world.now))
+          }
+    val backups    = ManagedBackups.backups(lines, world.settings)
+    val restores   = ManagedRecovery.restores(world, current)
+    val rehearsals =
+      val entries = dueRehearsals(spec, current, Some(backups), world.now)
+      val pass    = ManagedRecovery.rehearsals(world, if world.own then entries else Nil, current)
+      pass.copy(statuses = keptRehearsals(current, entries, pass.statuses))
+    Recovered(
+      restores.actions ++ rehearsals.actions,
+      Backups(
+        Some(backups),
+        Some(database),
+        restores.statuses,
+        clusters(services, restores.statuses, spec.restores, current, world.now),
+        rehearsals.statuses
+      ),
+      Option.when(restores.inProgress || rehearsals.inProgress)(RecoveryRecheck)
+    )
 
   /** What a pass does about a project's rehearsals, and what it reports of them. */
   final case class Rehearsals(
@@ -193,6 +319,8 @@ object ProjectReconciler:
         readyInstances = status.readyInstances,
         primary = primary,
         synchronous = synchronous,
+        // Where it was made, so no later setting of the installation's moves it (feature 071).
+        backend = Some(ankka.crd.DatabaseBackends.Cluster),
         // A synchronous write waits for a replica in sync; with none, every write waits.
         writesWaitingOn = streaming.flatMap(rows =>
           Option.when(!rows.exists((_, state) => state == "sync" || state == "quorum"))(
@@ -316,36 +444,50 @@ object ProjectReconciler:
               )
       actions -> status
     }
-    val clusters =
-      val live         = CnpgRendering.projectClusterName
-      val liveServices = onCluster.getOrElse(live, Vector.empty)
-      val inUse        = rendered.map(_._2).filter(_.phase == "InUse").map(r => r.name -> r.line)
-      // When the last service left, kept from the pass that first saw it gone.
-      val wasLeft =
-        current.toList.flatMap(_.clusters).find(c => c.name == live && c.phase == "left")
-      val left = liveServices.isEmpty && inUse.nonEmpty
-      Option
-        .when(liveServices.nonEmpty || inUse.nonEmpty)(
-          ProjectClusterStatus(
-            live,
-            live,
-            if left then "left" else "live",
-            liveServices.sorted.toList,
-            leftAt = Option.when(left)(wasLeft.flatMap(_.leftAt).getOrElse(now.toString))
-          )
+    val statuses = rendered.map(_._2).toList
+    Restores(
+      rendered.flatMap(_._1),
+      statuses,
+      clusters(services, statuses, spec.restores, current, now)
+    )
+
+  /** The databases a project has had, the services on each, and when the last one left. */
+  def clusters(
+      services: Vector[(String, Option[String])],
+      restores: List[RestoreStatus],
+      entries: List[ankka.crd.RestoreEntry],
+      current: Option[ankka.crd.AnkkaProjectStatus],
+      now: Instant
+  ): List[ProjectClusterStatus] =
+    val live         = CnpgRendering.projectClusterName
+    val onCluster    = services.groupMap(_._2.getOrElse(live))(_._1)
+    val liveServices = onCluster.getOrElse(live, Vector.empty)
+    val inUse        = restores.filter(_.phase == "InUse").map(r => r.name -> r.line)
+    // When the last service left, kept from the pass that first saw it gone.
+    val wasLeft =
+      current.toList.flatMap(_.clusters).find(c => c.name == live && c.phase == "left")
+    val left = liveServices.isEmpty && inUse.nonEmpty
+    Option
+      .when(liveServices.nonEmpty || inUse.nonEmpty)(
+        ProjectClusterStatus(
+          live,
+          live,
+          if left then "left" else "live",
+          liveServices.sorted.toList,
+          leftAt = Option.when(left)(wasLeft.flatMap(_.leftAt).getOrElse(now.toString))
         )
-        .toList ++
-        rendered.map(_._2).zip(spec.restores).map { (r, entry) =>
-          ProjectClusterStatus(
-            r.name,
-            r.line,
-            "restore",
-            onCluster.getOrElse(r.name, Vector.empty).sorted.toList,
-            // A restore's age is from when it was asked for.
-            since = Option(entry.requestedAt).filter(_.nonEmpty)
-          )
-        }
-    Restores(rendered.flatMap(_._1), rendered.map(_._2).toList, clusters)
+      )
+      .toList ++
+      restores.zip(entries).map { (r, entry) =>
+        ProjectClusterStatus(
+          r.name,
+          r.line,
+          "restore",
+          onCluster.getOrElse(r.name, Vector.empty).sorted.toList,
+          // A restore's age is from when it was asked for.
+          since = Option(entry.requestedAt).filter(_.nonEmpty)
+        )
+      }
 
   /** Whether a restore or rehearsal begun at `begun` has had longer than it may to be healthy. */
   private def overdue(begun: String, settings: Settings, now: Instant): Boolean =
@@ -379,52 +521,15 @@ object ProjectReconciler:
       backups: Option[BackupsStatus],
       now: Instant
   ): Rehearsals =
-    import ankka.crd.{RehearsalEntry, RehearsalStatus, RestoreEntry}
+    import ankka.crd.{RehearsalStatus, RestoreEntry}
     if !settings.backups.enabled then Rehearsals(Vector.empty, current.toList.flatMap(_.rehearsals))
     else
       val ns                       = RehearsalRendering.namespace(settings, spec.projectId)
       val previous                 = current.toList.flatMap(_.rehearsals)
       val byName                   = previous.map(r => r.name -> r).toMap
-      def done(r: RehearsalStatus) = Set("Completed", "Failed", "NotRemoved").contains(r.outcome)
-      // A scheduled rehearsal is the operator's own: due when none began within the period, to
-      // the latest moment the project database's line can be restored to.
-      val period = spec.database.flatMap(_.rehearsalSchedule).collect {
-        case "daily"  => java.time.Duration.ofDays(1)
-        case "weekly" => java.time.Duration.ofDays(7)
-      }
-      val lastBegun = previous
-        .flatMap(_.startedAt)
-        .flatMap(t => scala.util.Try(Instant.parse(t)).toOption)
-        .maxOption
-      val running = previous.exists(r => !done(r)) || spec.rehearsals.exists(e =>
-        !byName.get(e.name).exists(done)
-      )
-      val scheduled =
-        for
-          every <- period
-          if !running && lastBegun.forall(_.plus(every).isBefore(now))
-          line   <- backups.toList.flatMap(_.lines).find(_.line == CnpgRendering.projectClusterName)
-          moment <- line.lastRestorable
-        yield RehearsalEntry(
-          ankka.crd.Recovery.rehearsalName(now),
-          line.line,
-          moment,
-          now.toString
-        )
-      // Those still running that the spec no longer names: a scheduled one, carried by its status.
-      val carried = previous
-        .filterNot(done)
-        .filterNot(r => spec.rehearsals.exists(_.name == r.name))
-        .map(r =>
-          RehearsalEntry(
-            r.name,
-            CnpgRendering.projectClusterName,
-            r.targetTime,
-            r.startedAt.getOrElse("")
-          )
-        )
-      val entries = (spec.rehearsals ++ carried ++ scheduled).distinctBy(_.name)
-      val gen     = spec.backups.map(_.credentialGeneration).getOrElse(0)
+      def done(r: RehearsalStatus) = ManagedRecovery.finished(r)
+      val entries                  = dueRehearsals(spec, current, backups, now)
+      val gen                      = spec.backups.map(_.credentialGeneration).getOrElse(0)
 
       val rendered = entries.toVector.map { entry =>
         byName.get(entry.name) match
@@ -508,11 +613,72 @@ object ProjectReconciler:
         .rehearsalClusters(ns)
         .filter((name, expires) => !stillRunning(name) && RehearsalRendering.expired(expires, now))
         .foreach((name, _) => executor.deleteRehearsalCluster(ns, name): Unit)
-      val statuses =
-        (previous.filterNot(r => entries.exists(_.name == r.name)) ++ rendered.map(_._2))
-          .sortBy(r => r.startedAt.getOrElse(""))
-          .takeRight(KeptRehearsals)
+      val statuses = keptRehearsals(current, entries, rendered.map(_._2).toList)
       Rehearsals(rendered.flatMap(_._1), statuses)
+
+  /**
+   * The rehearsals to look at this pass: those asked for, those still running that the spec no
+   * longer names, and one due on the project's schedule.
+   */
+  def dueRehearsals(
+      spec: AnkkaProjectSpec,
+      current: Option[ankka.crd.AnkkaProjectStatus],
+      backups: Option[BackupsStatus],
+      now: Instant
+  ): List[ankka.crd.RehearsalEntry] =
+    import ankka.crd.{RehearsalEntry, RehearsalStatus}
+    val previous                 = current.toList.flatMap(_.rehearsals)
+    val byName                   = previous.map(r => r.name -> r).toMap
+    def done(r: RehearsalStatus) = ManagedRecovery.finished(r)
+    // A scheduled rehearsal is the operator's own: due when none began within the period, to
+    // the latest moment the project database's line can be restored to.
+    val period = spec.database.flatMap(_.rehearsalSchedule).collect {
+      case "daily"  => java.time.Duration.ofDays(1)
+      case "weekly" => java.time.Duration.ofDays(7)
+    }
+    val lastBegun = previous
+      .flatMap(_.startedAt)
+      .flatMap(t => scala.util.Try(Instant.parse(t)).toOption)
+      .maxOption
+    val running = previous.exists(r => !done(r)) || spec.rehearsals.exists(e =>
+      !byName.get(e.name).exists(done)
+    )
+    val scheduled =
+      for
+        every <- period
+        if !running && lastBegun.forall(_.plus(every).isBefore(now))
+        line   <- backups.toList.flatMap(_.lines).find(_.line == CnpgRendering.projectClusterName)
+        moment <- line.lastRestorable
+      yield RehearsalEntry(
+        ankka.crd.Recovery.rehearsalName(now),
+        line.line,
+        moment,
+        now.toString
+      )
+    // Those still running that the spec no longer names: a scheduled one, carried by its status.
+    val carried = previous
+      .filterNot(done)
+      .filterNot(r => spec.rehearsals.exists(_.name == r.name))
+      .map(r =>
+        RehearsalEntry(
+          r.name,
+          CnpgRendering.projectClusterName,
+          r.targetTime,
+          r.startedAt.getOrElse("")
+        )
+      )
+    (spec.rehearsals ++ carried ++ scheduled).distinctBy(_.name)
+
+  /** Every rehearsal a project's status keeps, this pass's beside the earlier ones. */
+  def keptRehearsals(
+      current: Option[ankka.crd.AnkkaProjectStatus],
+      entries: List[ankka.crd.RehearsalEntry],
+      statuses: List[ankka.crd.RehearsalStatus]
+  ): List[ankka.crd.RehearsalStatus] =
+    (current.toList.flatMap(_.rehearsals).filterNot(r => entries.exists(_.name == r.name)) ++
+      statuses)
+      .sortBy(r => r.startedAt.getOrElse(""))
+      .takeRight(KeptRehearsals)
 
   /** A healthy restore, read once: which service databases it holds, and what each holds. */
   private def verify(

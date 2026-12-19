@@ -218,11 +218,20 @@ object ManagedDatabases:
    * project asks for the same one in the same words, and a second asks for nothing new.
    */
   def sharedHost(settings: Settings, cloud: CloudSettings): CloudResource =
+    sharedHostFor(settings, cloud, Databases.Line, HostPurpose.Shared)
+
+  /** The shared host on any line: a restore of it is its size, and the installation's as it is. */
+  def sharedHostFor(
+      settings: Settings,
+      cloud: CloudSettings,
+      line: String,
+      purpose: HostPurpose
+  ): CloudResource =
     CloudRequests.databaseHost(
       cloud,
       Requester.SharedDatabases,
-      Databases.Line,
-      HostPurpose.Shared,
+      line,
+      purpose,
       cloud.location,
       settings.databases.sharedClass,
       settings.databases.sharedReplicas,

@@ -219,6 +219,12 @@ enum Action:
   /** Gives that key its writes back: a move that failed while paused. */
   case ResumeWrites(bucket: String, generation: Int, buckets: List[String] = Nil)
 
+  /**
+   * The Job that counts what a managed restore holds (feature 071); it names its Secret and holds
+   * no value. One that exists is left as it is.
+   */
+  case EnsureVerifyJob(job: io.fabric8.kubernetes.api.model.batch.v1.Job)
+
   /** Applies one phase's Job of a move (feature 039); it names its Secrets and holds no value. */
   case EnsureMoveJob(job: io.fabric8.kubernetes.api.model.batch.v1.Job)
 
@@ -412,6 +418,8 @@ enum Action:
       s"pause writes to ${Action.bucketsPhrase(bucket, buckets)} (key of generation $generation)"
     case ResumeWrites(bucket, generation, buckets) =>
       s"resume writes to ${Action.bucketsPhrase(bucket, buckets)} (key of generation $generation)"
+    case EnsureVerifyJob(job) =>
+      s"ensure verify job ${job.getMetadata.getNamespace}/${job.getMetadata.getName}"
     case EnsureMoveJob(job) =>
       s"ensure move job ${job.getMetadata.getNamespace}/${job.getMetadata.getName}"
     case EnsureReferenceGrant(g) =>

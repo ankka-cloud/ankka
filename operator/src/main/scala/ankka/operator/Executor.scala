@@ -120,6 +120,12 @@ trait Executor:
       @scala.annotation.unused name: String
   ): Boolean = false
 
+  /** How far a Job of the operator's has got, and what it left behind (feature 071). */
+  def observeJob(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused name: String
+  ): JobState = JobState.Absent
+
   /** Every service's resource in a project's namespace. */
   def serviceResources(
       @scala.annotation.unused namespace: String
@@ -797,13 +803,9 @@ final class Fabric8Executor(
       storageCredentials.get.resumeWrites(bucket, generation, buckets)
       log.info("resumed writes to {}", Action.bucketsPhrase(bucket, buckets))
 
-    case Action.EnsureMoveJob(job) =>
-      // A Job's template is immutable once it exists, and the one a pass renders is the same one
-      // the last pass did, so an existing Job is left as it is.
-      val jobs = client.batch().v1().jobs().inNamespace(job.getMetadata.getNamespace)
-      if jobs.withName(job.getMetadata.getName).get() == null then
-        val _ = jobs.resource(job).fieldManager(FieldManager).forceConflicts().serverSideApply()
-        log.info("started {}/{}", job.getMetadata.getNamespace, job.getMetadata.getName)
+    case Action.EnsureVerifyJob(job) => ensureJob(job)
+
+    case Action.EnsureMoveJob(job) => ensureJob(job)
 
     case Action.SetBucketCors(bucket, origins) =>
       val s = requireStore()
@@ -942,6 +944,15 @@ final class Fabric8Executor(
         configMap.getMetadata.getNamespace,
         configMap.getMetadata.getName
       )
+
+  private def ensureJob(job: io.fabric8.kubernetes.api.model.batch.v1.Job): Unit =
+
+    // A Job's template is immutable once it exists, and the one a pass renders is the same one
+    // the last pass did, so an existing Job is left as it is.
+    val jobs = client.batch().v1().jobs().inNamespace(job.getMetadata.getNamespace)
+    if jobs.withName(job.getMetadata.getName).get() == null then
+      val _ = jobs.resource(job).fieldManager(FieldManager).forceConflicts().serverSideApply()
+      log.info("started {}/{}", job.getMetadata.getNamespace, job.getMetadata.getName)
 
   /**
    * Reads what the cluster currently has for one service.
@@ -1511,6 +1522,36 @@ final class Fabric8Executor(
     store.fold(Map.empty[String, ObjectStorageObservation])(
       StoreActions.observe(_, buckets, keyName)
     )
+
+  override def observeJob(namespace: String, name: String): JobState =
+    Option(client.batch().v1().jobs().inNamespace(namespace).withName(name).get()) match
+      case None      => JobState.Absent
+      case Some(job) =>
+        val status    = Option(job.getStatus)
+        val succeeded = status.flatMap(s => Option(s.getSucceeded)).exists(_.intValue > 0)
+        // Over only when Kubernetes says so: a pod that failed may be followed by one that does not.
+        val failed = status
+          .flatMap(s => Option(s.getConditions))
+          .flatMap(_.asScala.find(c => c.getType == "Failed" && c.getStatus == "True"))
+        def message = client
+          .pods()
+          .inNamespace(namespace)
+          .withLabel("job-name", name)
+          .list()
+          .getItems
+          .asScala
+          .sortBy(p => Option(p.getMetadata.getCreationTimestamp).getOrElse(""))
+          .flatMap(p => Option(p.getStatus).flatMap(s => Option(s.getContainerStatuses)))
+          .flatMap(_.asScala)
+          .flatMap(c => Option(c.getState).flatMap(s => Option(s.getTerminated)))
+          .flatMap(t => Option(t.getMessage))
+          .lastOption
+          .map(_.trim)
+        if succeeded then JobState.Succeeded(message.getOrElse(""))
+        else
+          failed.fold(JobState.Running)(why =>
+            JobState.Failed(message.filter(_.nonEmpty).orElse(Option(why.getMessage)).getOrElse(""))
+          )
 
   override def observeMoveJob(namespace: String, name: String): StorageMove.JobOutcome =
     Option(client.batch().v1().jobs().inNamespace(namespace).withName(name).get()) match

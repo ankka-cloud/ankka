@@ -313,6 +313,81 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     assert(script.contains("REVOKE CONNECT"), "the schema is applied as in the cluster")
   }
 
+  // ── A login issued again (R8) ─────────────────────────────────────────────
+
+  private def generationOn(d: Deployment): Option[String] =
+    Option(d.getSpec.getTemplate.getMetadata.getAnnotations.get(Labels.DatabaseCredentialKey))
+
+  test("a login issued again restarts the service once it is in place, and not before") {
+    assertEquals(generationOn(started()), Some("1"))
+    val again   = base.copy(databaseCredentialGeneration = 1)
+    val waiting = pass(World(Map(host, database, login(1L))), service(again)).get
+    val actions = render(Some(waiting), service(again))
+    assertEquals(
+      requested(actions).last.getSpec.credentialGeneration,
+      2L,
+      "the second is asked of the cloud provider"
+    )
+    assertEquals(deployment(actions), None, "and nothing is restarted onto what is not written")
+    assertEquals(generationOn(started(again, Map(host, database, login(2L)))), Some("2"))
+  }
+
+  // ── A service switched to a restore (R11) ─────────────────────────────────
+
+  private val Restore  = "ankka-db-r202612191200"
+  private val switched = base.copy(databaseCluster = Some(Restore))
+  private val restored = Map(
+    ("ankka-operator", "platform.database-host-r202612191200") -> answered(
+      CloudKinds.DatabaseHost,
+      hostOutputs ++ Map("hostId" -> "h-2", "host" -> "10.0.0.9", "port" -> "5434")
+    ),
+    ("ankka-shop", "cart-database-r202612191200") ->
+      answered(CloudKinds.Database, phase = "Recovered"),
+    host,
+    database
+  )
+  private val restoredLogin =
+    ("ankka-shop", "cart-database-credential-r202612191200") ->
+      answered(CloudKinds.DatabaseCredential, generation = Some(1L))
+
+  test("a switched service asks for a login on the restore's host, and waits for it") {
+    val of      = service(switched)
+    val actions = render(pass(World(restored), of), of)
+    val asked   = requested(actions).last
+    assertEquals(asked.getMetadata.getName, "cart-database-credential-r202612191200")
+    assertEquals(asked.getSpec.parameters("host"), "h-2")
+    assertEquals(asked.getSpec.parameters("secretName"), "cart-db-login-r202612191200")
+    assertEquals(deployment(actions), None)
+    assert(
+      !names(actions).exists(_.startsWith("platform.")),
+      "the restore's host is the project's pass to ask for"
+    )
+    assert(
+      !actions.exists(_.isInstanceOf[Action.EnsureCredentials]),
+      "where the project's database is was written once, and still says so"
+    )
+  }
+
+  test("a switched service's pod is told the restore's address and line, and reads its login") {
+    val pod = started(switched, restored + restoredLogin).getSpec.getTemplate.getSpec
+    for container <- Vector(pod.getContainers.get(0), pod.getInitContainers.asScala.last) do
+      val env = environment(container)
+      assertEquals(env.get("ANKKA_DB_HOST"), Some("10.0.0.9"))
+      assertEquals(env.get("ANKKA_DB_PORT"), Some("5434"))
+      assertEquals(env.get("ANKKA_DB_LINE"), Some(Restore))
+      assertEquals(secretsOf(container), Vector("cart-db", "cart-db-login-r202612191200"))
+    val volume = pod.getVolumes.asScala.find(_.getName == "ankka-database-ca").get
+    assertEquals(volume.getConfigMap.getName, s"ankka-db-authority-$Restore")
+  }
+
+  test("a service switched back is on the pod it had: its address from its Secret, its login") {
+    val requests = restored + restoredLogin + login()
+    val before   = started(requests = requests)
+    val pod      = before.getSpec.getTemplate.getSpec.getContainers.get(0)
+    assertEquals(environment(pod).get("ANKKA_DB_LINE"), None)
+    assertEquals(secretsOf(pod), Vector("cart-db", "cart-db-login"))
+  }
+
   // ── Which project is on it ────────────────────────────────────────────────
 
   test("a project whose database is in the cluster stays there on a managed installation") {

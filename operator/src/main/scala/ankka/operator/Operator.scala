@@ -53,6 +53,7 @@ final class Operator(
   private val projectReconciler: Reconciler =
     projects.getOrElse(ProjectReconciler(client, settings))
   private val projectQueue = new WorkQueue(settings, projectReconciler.reconcile, "projects")
+  projectReconciler.requeueWith(projectQueue.enqueueAfter)
 
   /**
    * Registered machines' broker users (feature 040), on a queue of their own, keyed by the
