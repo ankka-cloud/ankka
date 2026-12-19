@@ -205,7 +205,13 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     assertEquals(secrets.map(_.getMetadata.getName), Vector("cart-db"))
     assertEquals(
       secrets.head.getStringData.asScala.toMap,
-      Map("ANKKA_DB_HOST" -> "10.0.0.5", "ANKKA_DB_PORT" -> "5433", "ANKKA_DB_NAME" -> "shop_cart"),
+      Map(
+        "ANKKA_DB_HOST" -> "10.0.0.5",
+        "ANKKA_DB_PORT" -> "5433",
+        "ANKKA_DB_NAME" -> "shop_cart",
+        // What makes a message's id the event's own, which a service in the cluster has from its host.
+        "ANKKA_DB_LINE" -> "ankka-db"
+      ),
       "and no user or password: those are the cloud provider's to write"
     )
     val authority = actions.collectFirst { case Action.EnsureDatabaseAuthority(c) => c }.get

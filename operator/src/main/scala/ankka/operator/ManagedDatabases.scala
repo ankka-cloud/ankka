@@ -415,7 +415,12 @@ object ManagedDatabases:
       )
     }
 
-  /** `<service>-db`: where the database is, and nothing a person may not see. */
+  /**
+   * `<service>-db`: where the database is, and nothing a person may not see. It says the line too:
+   * in the cluster the runtime reads that from the host's name, `ankka-db-rw`, and a managed host's
+   * says nothing, so every message would carry a random id and one published again after a restore
+   * another.
+   */
   def locationSecret(spec: AnkkaServiceSpec, namespace: String, host: ManagedHost): Secret =
     new SecretBuilder()
       .withMetadata(
@@ -430,7 +435,8 @@ object ManagedDatabases:
         Map(
           "ANKKA_DB_HOST" -> host.host,
           "ANKKA_DB_PORT" -> host.port,
-          "ANKKA_DB_NAME" -> Databases.name(spec.projectId, spec.serviceName)
+          "ANKKA_DB_NAME" -> Databases.name(spec.projectId, spec.serviceName),
+          "ANKKA_DB_LINE" -> Databases.Line
         ).asJava
       )
       .build()

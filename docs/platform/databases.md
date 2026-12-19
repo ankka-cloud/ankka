@@ -199,7 +199,7 @@ connected to, and the service reports `the certificate of the database did not v
 
 | Secret or ConfigMap | Written by | Holds |
 |---|---|---|
-| `<service>-db` | the operator, once | `ANKKA_DB_HOST`, `ANKKA_DB_PORT`, `ANKKA_DB_NAME` |
+| `<service>-db` | the operator, once | `ANKKA_DB_HOST`, `ANKKA_DB_PORT`, `ANKKA_DB_NAME`, `ANKKA_DB_LINE` |
 | `<service>-db-login` | the cloud provider, once, and again when a credential is issued again | `ANKKA_DB_USER`, `ANKKA_DB_PASSWORD` |
 | `ankka-db-authority-ankka-db` | the operator | `ca.crt`, what the host's certificate is checked against |
 

@@ -999,3 +999,8 @@ operator's changed. `models/cloud/database-credential.qnt` is the credential's p
   project's database by an `AnkkaProject` that did not yet say `host: own` or name its location, and a
   project database cannot be moved. `ServiceProjector.projectOne` writes the project before the service
   on a managed installation. Anything decided once from both resources needs the same.
+- **The runtime reads its line of history from `ankka-db-rw`** (2026-12-19), so a service whose host is
+  named anything else must be told it (`ANKKA_DB_LINE`), or its messages carry random ids and one
+  published again after a restore is not recognised. A managed service has it in `<service>-db`.
+- **A login for a job that runs per project is named by the project** (2026-12-19). A restore of the
+  shared host is verified for every project at once; one login a host had its password set again by each.

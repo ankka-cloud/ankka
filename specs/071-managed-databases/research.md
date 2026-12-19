@@ -430,6 +430,11 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   for every project on it at once. The scripted provider named the login by the host, so the second
   project's request set the first one's password again and its check was refused. The provider's page
   says to name it by the request's subject too; the contract says "one login" a request, which it is.
+- **A managed service is told its line of history.** In the cluster the runtime reads the line from the
+  host's name (`ankka-db-rw`); a managed host's name says nothing, so every message had a random id and
+  one published again after a restore carried another. `<service>-db` holds `ANKKA_DB_LINE` beside the
+  three R5 lists (and `data-model.md`'s table), and a switched pod's literal beats it, as with the host.
+  Found by `restoring.feature`'s last scenario on k3s, and by nothing offline.
 
 ## Declined remediations
 
