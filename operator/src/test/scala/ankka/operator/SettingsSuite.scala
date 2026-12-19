@@ -44,6 +44,37 @@ class SettingsSuite extends munit.FunSuite:
     }
   }
 
+  test("the gateway's address ranges are read from three properties, and are none without them") {
+    assertEquals(Settings.fromEnvironment().edge, EdgeAddresses.none)
+    withProperties(
+      "ankka.operator.edge.trusted-ranges" -> "203.0.113.0/24, 2001:db8::/32",
+      "ankka.operator.edge.own-addresses"  -> "192.0.2.10",
+      "ankka.operator.edge.denied-ranges"  -> ""
+    ) {
+      assertEquals(
+        Settings.fromEnvironment().edge,
+        EdgeAddresses(
+          trusted = Vector("203.0.113.0/24", "2001:db8::/32"),
+          own = Vector("192.0.2.10/32"),
+          denied = Vector.empty
+        )
+      )
+    }
+  }
+
+  test("an address range the operator cannot read stops its start, naming the variable") {
+    for (property, variable) <- Vector(
+        "trusted-ranges" -> "ANKKA_TRUSTED_RANGES",
+        "own-addresses"  -> "ANKKA_OWN_ADDRESSES",
+        "denied-ranges"  -> "ANKKA_DENIED_RANGES"
+      )
+    do
+      withProperties(s"ankka.operator.edge.$property" -> "203.0.113.0/24,office") {
+        val e = intercept[IllegalArgumentException](Settings.fromEnvironment())
+        assert(e.getMessage.contains(variable) && e.getMessage.contains("'office'"), e.getMessage)
+      }
+  }
+
   test("the HTTPS port defaults to 443") {
     assertEquals(Settings.fromEnvironment().httpsPort, 443)
     assertEquals(Settings.default.httpsPort, 443)

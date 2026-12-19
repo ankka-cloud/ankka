@@ -167,6 +167,15 @@ rules:
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["httproutes", "backendtlspolicies"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  # What the gateway refuses (feature 070). A service's own limits and closed paths are policies
+  # in its namespace, owned by it and removed with it; and the operator writes the installation's
+  # trusted and denied addresses into the policies the platform's components ship for it to fill. So
+  # it can refuse an address and limit requests, on any route and on the Gateway. Nothing on
+  # envoyproxies or clienttrafficpolicies: how the proxies run and what connections they hold stay
+  # the installer's.
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["securitypolicies", "backendtrafficpolicies"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
   # A service's custom hostnames (feature 045): one ListenerSet in its namespace, a listener per
   # hostname, which the Gateway admits by selector. Still nothing on gateways: a set can add a
   # listener for a hostname and cannot change the Gateway's own, and the operator renders none under
@@ -323,6 +332,16 @@ spec:
             # ankka-platform.httpsPort, as the control plane's is.
             - name: ANKKA_HTTPS_PORT
               value: "443"
+            # Whom the gateway admits to closed paths of the platform's own hostnames, and whom it
+            # refuses everywhere: comma-separated address ranges, replaced by the overlay from
+            # ankka-platform. Empty trusts nobody and denies nobody. A value that is not a list of
+            # ranges stops the operator at its start, naming the variable.
+            - name: ANKKA_TRUSTED_RANGES
+              value: ""
+            - name: ANKKA_OWN_ADDRESSES
+              value: ""
+            - name: ANKKA_DENIED_RANGES
+              value: ""
             # Where every workload the operator renders exports its telemetry, and what it sends
             # with it: rendered onto each service's runtime container. The address is replaced by
             # the overlay from ankka-platform.otlpEndpoint; empty names no collector, and nothing
