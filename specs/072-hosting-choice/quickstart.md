@@ -1,0 +1,104 @@
+# Quickstart: proving the feature
+
+Commands run from the repository root unless a `cd` says otherwise. Docker is needed where a
+sidecar or a cluster is. Each proof names what it holds and what going red looks like.
+
+## 1. The breaking change is complete before any process exists (foundation)
+
+```bash
+cd sdks/rust
+cargo build -p shopping-cart --profile module --no-default-features --features module \
+  --target wasm32-unknown-unknown
+wasm-objdump -j Import -x target/wasm32-unknown-unknown/module/shopping_cart.wasm   # same imports as main
+cargo tree -p ankka --no-default-features --features module | diff - module-dependencies.txt
+cargo build -p ankka --target wasm32-unknown-unknown    # must FAIL, with the Cargo.toml line to write
+cd ../.. && sbt 'sidecar/testOnly *WasmHostSuite'
+```
+
+Holds FR-016, FR-016a, FR-017, SC-003. Red: an import the module did not have; a dependency only a
+process needs; a wasm32 build with default features that compiles.
+
+## 2. A Rust process passes the conformance suite (US1, US2)
+
+```bash
+cd sdks/rust && ./conformance.sh            # stateless, stateful, process
+./conformance-broken.sh                     # exactly the cases reading the broken refusal fail, both hostings
+ANKKA_CONFORMANCE_ONLY='*socket.*' ./conformance.sh    # a case a module is excused from, run for the process
+```
+
+Holds FR-004 to FR-014, SC-001, SC-002. Red: any case failing for the process that passes for Go;
+a broken reference that leaves the suite green.
+
+## 3. The kits (US1)
+
+```bash
+cd sdks/rust
+cargo test -p ankka                                          # component kits, async handlers, no runtime
+cargo test -p ankka --no-default-features --features module  # the same kits for a module project
+cargo test -p shopping-cart --features slow                  # Process::of(build) and Module::build(), restart included
+```
+
+Holds FR-021, SC-007 (a handler that panics fails one request; the next is answered).
+
+## 4. A thousand waiting handlers hold no thread (SC-010)
+
+`cargo test -p ankka --test process_waiting`: a process whose route awaits a fake sidecar that does
+not answer; a thousand requests are opened; the test reads the process's thread count before and
+during and expects no growth, then lets the sidecar answer and expects a thousand replies.
+
+## 5. The choice (US3)
+
+```bash
+sbt -Dankka.template.tests=rust,rust-wasm 'cli/testOnly *RustTemplateSuite *RustWasmTemplateSuite'
+sbt 'cli/testOnly *InitSuite *SourceCommandsSuite'     # --hosting; refusals; what local run runs
+```
+
+By hand, once:
+
+```bash
+ankka init shop --language rust && cd shop && cargo test && ankka local run     # a process answers
+ankka init shop2 --language rust --hosting wasm                                 # a module project
+ankka init shop3 --language python --hosting wasm                               # refused, names "process"
+```
+
+Holds FR-018 to FR-020, SC-004.
+
+## 6. An image built for the other hosting is named (US3)
+
+```bash
+sbt 'operator/testOnly *PodProblemSuite *ProcessHostingRenderingSuite *WasmHostingRenderingSuite'
+gh workflow run cluster --ref 072-hosting-choice -f suite=SidecarClusterSuite
+```
+
+Holds FR-022, FR-033, SC-008, SC-011. Red: a report that stays without a detail for a process's
+image described `wasm`; a detail that does not name the hosting.
+
+## 7. Said once (US4)
+
+```bash
+just docs
+sbt 'testkit/testOnly *HostingDocumentationSuite'
+just features
+```
+
+Holds FR-024 to FR-029, SC-005, SC-006. Red: a limitation naming Rust with a module; a hosting
+table that disagrees with the CLI; a feature row unbacked in `.claude/rules/sdk-rust.md`.
+
+## 8. Other module languages (US5)
+
+```bash
+sbt -Dankka.spikes=on 'sidecar/testOnly *WasmHostSpike'
+```
+
+with TinyGo, Go and Javy on `PATH`; a guest whose tool is missing is reported as not measured, not
+passed. The numbers are written into `specs/072-hosting-choice/module-languages.md` by hand from
+the run. Holds FR-030, FR-031, SC-009.
+
+## 9. Process against module, measured (R16)
+
+```bash
+cd sdks/rust && ANKKA_BENCHMARKS=on ./conformance.sh
+```
+
+The `bench` case's numbers for the three runs go in `research.md` under "Measured" and, a sentence
+each, on `docs/concepts/hosting.md`.
