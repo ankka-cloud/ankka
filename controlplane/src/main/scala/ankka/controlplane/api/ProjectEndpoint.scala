@@ -125,6 +125,7 @@ final class ProjectEndpoint(
       ankka.controlplane.deploy
         .InstanceTopologies(DeployConfig.default.namespacePrefix)
     )
+  private val log                      = org.slf4j.LoggerFactory.getLogger(classOf[ProjectEndpoint])
   private val authz                    = Authorization(clients, clock)
   private val usage                    = OrganizationUsage(clients)
   private def topicPolicy: TopicPolicy = policy
@@ -520,9 +521,10 @@ final class ProjectEndpoint(
           try reader.topicStatus(projectId)
           catch
             case NonFatal(failure) =>
+              log.warn(s"the status of the project $projectId could not be read", failure)
               throw CommandError(
                 s"the status of the project $projectId could not be read, so where its database is " +
-                  s"is not known: ${failure.getMessage}",
+                  "is not known; ask again",
                 ErrorCode.Unavailable
               )
         )
@@ -560,6 +562,28 @@ final class ProjectEndpoint(
       )
 
   /**
+   * A rehearsal of a managed project database makes a database host that is billed in the cloud
+   * account, and a member who may not ask for one may rehearse (feature 071): so once a day. The
+   * schedule's own are not counted, or a project rehearsed daily could never be rehearsed by hand.
+   */
+  private def onceADay(projectId: String): Unit =
+    val last = entity(projectId)
+      .call(ProjectEntity.rehearsals)
+      .invoke()
+      .values
+      .filter(_.requestedBy.isDefined)
+      .flatMap(_.requestedAt)
+      .maxOption
+    last.map(_.plus(ProjectEndpoint.BetweenRehearsals)).filter(_.isAfter(clock.instant())).foreach {
+      next =>
+        throw CommandError(
+          s"a rehearsal of $projectId makes a database host that is billed in the cloud account, so " +
+            s"a member may ask for one a day: the next at $next; an owner may ask sooner",
+          ErrorCode.Conflict
+        )
+    }
+
+  /**
    * Rehearses a restore (feature 041): any member's to ask, since it changes nothing of the
    * project. The project's rehearsal namespace, and the one grant there that lets the operator
    * remove the rehearsal's database, are written to the cluster before the rehearsal is recorded,
@@ -570,6 +594,10 @@ final class ProjectEndpoint(
     (projectId: String, request: ankka.controlplane.api.RehearsalRequest) =>
       val access = authz.project(principal, projectId, write = true)
       restorable(projectId, "rehearse a restore")
+      if access.role != Role.Owner && !authz.isAdmin(principal) && knownHostFacts(
+          projectId
+        ).projectManaged
+      then onceADay(projectId)
       val lines = reportedOf(projectId).flatMap(_.backups).toVector.flatMap(_.lines)
       val named = request.line.getOrElse(ankka.crd.Recovery.ProjectDatabase)
       val line  = lines
@@ -1111,6 +1139,9 @@ final class ProjectEndpoint(
     clients.componentClient.forEventSourcedEntity(EntityId(projectId))
 
 object ProjectEndpoint:
+
+  /** How far apart a member's rehearsals of a managed project are kept (feature 071). */
+  val BetweenRehearsals: java.time.Duration = java.time.Duration.ofHours(24)
 
   /** How many of a project's newest erasure requests its history shows the events of. */
   val ErasuresInHistory: Int = 200

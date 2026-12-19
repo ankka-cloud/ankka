@@ -55,6 +55,7 @@ final class ServiceEndpoint(
     with Attributing:
 
   private val services = clients.viewClient.forView(ServiceRows)
+  private val log      = org.slf4j.LoggerFactory.getLogger(classOf[ServiceEndpoint])
   private val authz    = ankka.controlplane.auth.Authorization(clients, clock)
   private val usage    = OrganizationUsage(clients)
 
@@ -228,7 +229,14 @@ final class ServiceEndpoint(
       val lastReport = projects
         .flatMap(reader =>
           try reader.topicStatus(projectId)
-          catch case NonFatal(_) => None
+          catch
+            case NonFatal(failure) =>
+              log.warn(s"the status of the project $projectId could not be read", failure)
+              throw CommandError(
+                s"the status of the project $projectId could not be read, so what can be switched " +
+                  "to is not known; ask again",
+                ErrorCode.Unavailable
+              )
         )
       // Feature 071: the shared host's projects move together, by a platform administrator.
       if lastReport

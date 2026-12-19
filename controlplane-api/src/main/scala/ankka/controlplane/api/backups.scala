@@ -189,11 +189,19 @@ final case class DatabaseSetting(
       Option.when(hostClass.isDefined && !wantsOwnHost)(
         "a class is asked of a database host of the project's own; the shared one's is the " +
           "installation's"
-      )
+      ),
+      hostClass
+        .filterNot(_.matches(DatabaseSetting.Class))
+        .map(_ =>
+          "a class is 1 to 63 letters, digits, '.', '_' and '-', beginning with a letter or a digit"
+        )
     ).flatten
 
 object DatabaseSetting:
-  val MaxReplicas: Int       = 4
+  val MaxReplicas: Int = 4
+
+  /** A cloud's own words for a size, and no more than words: the setting is kept for ever. */
+  val Class: String          = "[A-Za-z0-9][A-Za-z0-9._-]{0,62}"
   val Schedules: Set[String] = Set("daily", "weekly")
   val SharedHost: String     = "shared"
   val OwnHost: String        = "own"

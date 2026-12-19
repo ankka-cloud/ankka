@@ -173,6 +173,46 @@ class ProjectDatabaseSettingsSuite extends ManagedDatabaseRoutes:
     assertEquals(asked().backend -> asked().hostInUse, None -> None)
   }
 
+  test("a member rehearses a project on a host of its own once a day, and an owner as they like") {
+    // Each is a billed database host, which a member may not ask for.
+    reported("shop") = onHost("own", "cart")
+    def rehearse(token: String) = send("POST", "/projects/shop/rehearsals", token, Some("{}"))
+    def ended(body: String)     =
+      val made = readFromString[ankka.controlplane.api.RehearsalView](body)
+      testKit.componentClient
+        .forEventSourcedEntity(ankka.core.EntityId("shop"))
+        .call(ankka.controlplane.application.ProjectEntity.observeRehearsal)
+        .invoke(
+          ankka.controlplane.domain.ObserveRehearsal(
+            made.name,
+            made.line,
+            java.time.Instant.parse(Last),
+            "Completed",
+            Some(60L)
+          )
+        ): Unit
+    val (code, body) = rehearse(bob)
+    assertEquals(code, 200, body)
+    ended(body)
+    val at = readFromString[ankka.controlplane.api.RehearsalView](body).requestedAt.get
+    refused(rehearse(bob), 409, "one a day")
+    refused(rehearse(bob), 409, at.plus(java.time.Duration.ofHours(24)).toString)
+    // Names are by the minute, so an owner's straight after is refused for its name at the worst.
+    val (again, said) = rehearse(alice)
+    assert(again == 200 || !said.contains("one a day"), said)
+    if again == 200 then ended(said)
+    // A project in the cluster costs nothing more to rehearse.
+    reported("shop") =
+      AnkkaProjectStatus(backups = onHost("own").backups, database = database("cluster", None))
+    backups = BackupConfig(target = "object-store")
+    assert(!rehearse(bob)._2.contains("one a day"))
+  }
+
+  test("a class is a word or two of a cloud's, and the setting it is kept in is for ever") {
+    for bad <- Vector("", "x" * 64, "large; drop", "-large") do
+      refused(put(alice, s"""{"host":"own","hostClass":"$bad"}"""), 400, "a class is 1 to 63")
+  }
+
   // ── What is read of it ────────────────────────────────────────────────────
 
   private def status(project: String = "shop"): ProjectStatus =

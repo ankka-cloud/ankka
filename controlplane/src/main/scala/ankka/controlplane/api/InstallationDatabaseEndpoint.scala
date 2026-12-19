@@ -25,6 +25,8 @@ import ankka.http.*
 import ankka.runtime.SqlFragment
 import ankka.runtime.SqlSyntax.{jsonText, sql}
 
+import org.slf4j.LoggerFactory
+
 import java.time.Instant
 import scala.util.Try
 import scala.util.control.NonFatal
@@ -46,6 +48,7 @@ final class InstallationDatabaseEndpoint(
     clock: java.time.Clock = java.time.Clock.systemUTC()
 ) extends HttpEndpoint("/installation/database"):
 
+  private val log      = LoggerFactory.getLogger(classOf[InstallationDatabaseEndpoint])
   private val authz    = Authorization(clients, clock)
   private val projects = clients.viewClient.forView(ProjectRows)
   private val services = clients.viewClient.forView(ServiceRows)
@@ -63,9 +66,10 @@ final class InstallationDatabaseEndpoint(
       try r.topicStatus(projectId)
       catch
         case NonFatal(failure) =>
+          log.warn(s"the status of the project $projectId could not be read", failure)
           throw CommandError(
             s"the status of the project $projectId could not be read, so which projects are on " +
-              s"the shared database host is not known: ${failure.getMessage}",
+              "the shared database host is not known; ask again",
             ErrorCode.Unavailable
           )
     )
