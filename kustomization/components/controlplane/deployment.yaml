@@ -154,6 +154,13 @@ spec:
               value: ""
             - name: ANKKA_GATEWAY_ADDRESS
               value: ""
+            # The installation's request limits at its gateway, as requests a minute for each client
+            # address: what a service that states none is held to, which GET /installation reports, and
+            # the most a descriptor may state. Replaced by the overlay from ankka-platform.
+            - name: ANKKA_REQUEST_LIMIT_DEFAULT
+              value: "1200"
+            - name: ANKKA_REQUEST_LIMIT_CEILING
+              value: "12000"
             # Where the control plane, an ankka service itself, exports its telemetry, and what
             # it sends with it. The address is replaced by the overlay from
             # ankka-platform.otlpEndpoint; empty names no collector, and nothing is exported. The

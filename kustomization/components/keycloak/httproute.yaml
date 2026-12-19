@@ -1,7 +1,24 @@
 # The identity provider's external address: https://auth.<base domain>. The same mechanism as the
 # control plane's api.<base domain> — one label, so it can never collide with a service's
 # <service>-<project> hostname. The backend is the Service the Keycloak operator creates for the
-# instance, "<name>-service", on Keycloak's plain HTTP port; TLS is the gateway's.
+# instance, "<name>-service", on Keycloak's HTTPS port; TLS to the caller is the gateway's.
+#
+# Three routes on the one hostname, because what the public needs of an identity provider is a small
+# part of it. The longest path wins, and a path is matched by whole elements after the gateway has
+# normalised it, so whatever is not exactly under a public prefix is the last route's:
+#
+#   ankka-keycloak          the platform's realm and the files its sign-in pages load: anyone
+#   ankka-keycloak-sign-in  posts that try a password or a token: anyone, 120 a minute an address
+#   ankka-keycloak-closed   everything else, the administration and the master realm among it: the
+#                           installation's trusted ranges and its own addresses (closed.yaml)
+#
+# A path a sign-in turns out to need is added to the first. Keycloak's own guide names the same
+# two prefixes as the ones to expose.
+#
+# Each forwards the port a client reached the gateway on. Keycloak takes the issuer's scheme and
+# port from the forwarded headers, and the gateway forwards no port — so with kind's 8443 every token
+# named a port-less URL nothing could reach. Replaced by the overlay from ankka-platform.httpsPort,
+# like the redirect route's port; 443 makes Keycloak omit it.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -17,11 +34,67 @@ spec:
   hostnames:
     - auth.BASE_DOMAIN
   rules:
-    - filters:
-        # The port a client reached the gateway on. Keycloak takes the issuer's scheme and port
-        # from the forwarded headers, and the gateway forwards no port — so with kind's 8443 every
-        # token named a port-less URL nothing could reach. Replaced by the overlay from
-        # ankka-platform.httpsPort, like the redirect route's port; 443 makes Keycloak omit it.
+    - matches:
+        - path: { type: PathPrefix, value: /realms/ankka/ }
+        - path: { type: PathPrefix, value: /resources/ }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Port
+                value: "8443"
+      backendRefs:
+        - name: ankka-keycloak-service
+          port: 8443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ankka-keycloak-sign-in
+  namespace: ankka-auth
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+      namespace: ankka-gateway
+      sectionName: https
+  hostnames:
+    - auth.BASE_DOMAIN
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /realms/ankka/protocol/openid-connect/token }
+          method: POST
+        - path: { type: PathPrefix, value: /realms/ankka/login-actions/ }
+          method: POST
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Port
+                value: "8443"
+      backendRefs:
+        - name: ankka-keycloak-service
+          port: 8443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ankka-keycloak-closed
+  namespace: ankka-auth
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+      namespace: ankka-gateway
+      sectionName: https
+  hostnames:
+    - auth.BASE_DOMAIN
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
             set:

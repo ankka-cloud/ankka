@@ -1,0 +1,21 @@
+# How often one client address may ask for a machine's token: 120 at once and two a second after that,
+# the figure the sign-in host has.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: ankka-token-limit
+  namespace: ankka-controlplane
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ankka-controlplane-token
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: 0.0.0.0/0 }
+          limit: { requests: 120, unit: Minute }
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: "::/0" }
+          limit: { requests: 120, unit: Minute }

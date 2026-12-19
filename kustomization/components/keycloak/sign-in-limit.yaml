@@ -1,0 +1,23 @@
+# How often one client address may try to sign in: 120 posts at once and two a second after that, to
+# the token endpoint and again to the sign-in forms. It slows a guesser whom Keycloak's own lock,
+# which counts per account, never sees, and is far above what an office behind one address does. The
+# same at every installation of a release; an address family each, because a selector holds one.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: ankka-sign-in-limit
+  namespace: ankka-auth
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ankka-keycloak-sign-in
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: 0.0.0.0/0 }
+          limit: { requests: 120, unit: Minute }
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: "::/0" }
+          limit: { requests: 120, unit: Minute }
