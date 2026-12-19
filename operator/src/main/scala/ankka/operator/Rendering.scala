@@ -230,7 +230,11 @@ object Rendering:
       modelsHold: Option[String] = None,
       // The service's named buckets as the caller decided them (feature 055), each from its own
       // observation of the store. Empty renders exactly what was rendered before.
-      namedBuckets: Vector[ObjectStorage.NamedBucket] = Vector.empty
+      namedBuckets: Vector[ObjectStorage.NamedBucket] = Vector.empty,
+      // The service's pass on a managed database (feature 071), decided by the caller from the
+      // cloud provider's answers. `None` for every other service, whose `databasePlan` is the whole
+      // of it; with one, nothing of CNPG's is rendered whatever `databasePlan` says.
+      managedDatabase: Option[ManagedDatabases.Pass] = None
   ): Either[Vector[String], Vector[Action]] =
     val spec      = Option(resource.getSpec).getOrElse(AnkkaServiceSpec())
     val namespace = Names.namespace(settings.namespacePrefix, spec.projectId)
@@ -266,7 +270,9 @@ object Rendering:
     else
       Right(
         ((Action.EnsureNamespace(namespace) +:
-          databaseActions(resource, spec, namespace, settings, databasePlan, project)) ++
+          managedDatabase.fold(
+            databaseActions(resource, spec, namespace, settings, databasePlan, project)
+          )(ManagedDatabases.actions(spec, namespace, _))) ++
           identityActions(resource, spec, namespace, serviceAccountAnnotations) ++
           secretKeyAction(spec, namespace) ++
           telemetryAction(resource, spec, namespace, settings) ++
@@ -291,49 +297,54 @@ object Rendering:
               ObjectStorage
                 .withheld(objectStoragePlan, spec, settings, ObjectStorage.reported(resource))
                 .isEmpty && ObjectStorage.namedWithheld(namedBuckets).isEmpty &&
-                secretHold.isEmpty && modelsHold.isEmpty
+                secretHold.isEmpty && modelsHold.isEmpty &&
+                // Nor while a managed database is not there to connect to: where it is and what
+                // checks it are the cloud provider's to say.
+                managedDatabase.forall(_.ready)
             )(
               Action.ApplyDeployment(
                 BrokerMounts.attach(
-                  deployment(
-                    resource,
-                    deployed,
-                    namespace,
-                    databasePlan,
-                    settings.sidecarImage,
-                    settings.namespacePrefix,
-                    settings.proxyImage,
-                    settings.baseDomain,
-                    settings.httpsPort,
-                    settings.otlpEndpoint,
-                    settings.otlpHeaders.isDefined,
-                    withNamedStorage(
-                      storageEnv(
+                  withManagedDatabase(spec, managedDatabase)(
+                    deployment(
+                      resource,
+                      deployed,
+                      namespace,
+                      if managedDatabase.isDefined then ProvisioningPlan.Supplied else databasePlan,
+                      settings.sidecarImage,
+                      settings.namespacePrefix,
+                      settings.proxyImage,
+                      settings.baseDomain,
+                      settings.httpsPort,
+                      settings.otlpEndpoint,
+                      settings.otlpHeaders.isDefined,
+                      withNamedStorage(
+                        storageEnv(
+                          spec,
+                          settings,
+                          ObjectStorage.reported(resource),
+                          objectStoragePlan,
+                          ObjectStorage.credentialGeneration(
+                            objectStoragePlan,
+                            spec,
+                            ObjectStorage.inPlace(resource)
+                          )
+                        ),
                         spec,
                         settings,
-                        ObjectStorage.reported(resource),
-                        objectStoragePlan,
-                        ObjectStorage.credentialGeneration(
-                          objectStoragePlan,
-                          spec,
-                          ObjectStorage.inPlace(resource)
-                        )
+                        namedBuckets,
+                        ObjectStorage.inPlace(resource)
                       ),
-                      spec,
-                      settings,
-                      namedBuckets,
-                      ObjectStorage.inPlace(resource)
-                    ),
-                    settings.secretStore.env ++
-                      // The model server's door (feature 053), on every platform container while
-                      // the installation has one, so a service can name a model with no second
-                      // rollout for the variable.
-                      settings.models.map(m => PlatformVariables.ModelsAddress -> m.address) ++
-                      // The keyring's door (feature 042), only to a service that declares personal
-                      // fields, so no other service rolls when the keyring is added.
-                      settings.erasure
-                        .filter(_ => spec.personal)
-                        .map(k => PlatformVariables.KeyringAddress -> k.address)
+                      settings.secretStore.env ++
+                        // The model server's door (feature 053), on every platform container while
+                        // the installation has one, so a service can name a model with no second
+                        // rollout for the variable.
+                        settings.models.map(m => PlatformVariables.ModelsAddress -> m.address) ++
+                        // The keyring's door (feature 042), only to a service that declares personal
+                        // fields, so no other service rolls when the keyring is added.
+                        settings.erasure
+                          .filter(_ => spec.personal)
+                          .map(k => PlatformVariables.KeyringAddress -> k.address)
+                    )
                   ),
                   deployed,
                   declaredBrokers
@@ -351,6 +362,12 @@ object Rendering:
             backendTlsAction(resource, spec, namespace, settings.baseDomain)
           ) ++ HostnameRendering.prune(resource, spec, namespace, settings))
       )
+
+  private def withManagedDatabase(
+      spec: AnkkaServiceSpec,
+      pass: Option[ManagedDatabases.Pass]
+  )(deployment: Deployment): Deployment =
+    pass.fold(deployment)(ManagedDatabases.attach(deployment, spec, _))
 
   /**
    * The service's secret key, made once, before the Deployment that names it, unless the descriptor

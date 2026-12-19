@@ -1,7 +1,34 @@
 package ankka.operator
 
-import ankka.crd.{DatabaseHosts, ProjectDatabaseSpec}
-import ankka.operator.CloudRequests.Keys
+import ankka.crd.{
+  AnkkaProject,
+  AnkkaService,
+  AnkkaServiceSpec,
+  CloudKinds,
+  CloudResource,
+  CloudResourceStatus,
+  DatabaseHosts,
+  Databases,
+  ProjectDatabaseSpec
+}
+import ankka.operator.CloudRequests.{DatabaseAccess, HostPurpose, Keys, Requester}
+import io.fabric8.kubernetes.api.model.apps.Deployment
+import io.fabric8.kubernetes.api.model.{
+  ConfigMap,
+  ConfigMapBuilder,
+  ConfigMapVolumeSourceBuilder,
+  EnvFromSourceBuilder,
+  EnvVarBuilder,
+  KeyToPathBuilder,
+  ObjectMetaBuilder,
+  Secret,
+  SecretBuilder,
+  SecretEnvSourceBuilder,
+  VolumeBuilder,
+  VolumeMountBuilder
+}
+
+import scala.jdk.CollectionConverters.*
 
 /** Where a service connects to a managed database, as its host's fulfilment says (R6). */
 final case class ManagedHost(
@@ -105,6 +132,23 @@ object ManagedDatabases:
   ): Option[String] =
     Option.when(!ownHost && projectLocation.exists(_ != cloud.location))(NeedsOwnHost)
 
+  /** Reads what `Observed` says, in three calls whatever the project holds. */
+  def observe(
+      namespace: String,
+      projectId: String,
+      project: Option[AnkkaProject],
+      executor: Executor
+  ): Observed =
+    val reported = project.flatMap(p => Option(p.getStatus)).flatMap(_.database)
+    val requests = executor.observeCloudResources(namespace)
+    Observed(
+      reportedBackend = reported.flatMap(_.backend),
+      reportedHost = reported.flatMap(_.host),
+      clusterExists = executor.clusterExists(namespace, Databases.Line),
+      databaseRequested = requests.values.exists(_.spec.exists(_.kind == CloudKinds.Database)),
+      ownHostRequested = requests.contains(Databases.projectHostRequest(projectId, Databases.Line))
+    )
+
   /** What a service waits for when nothing has answered for the acknowledgement bound. */
   def unanswered(provider: String): String = s"no cloud provider for $provider has answered"
 
@@ -152,3 +196,353 @@ object ManagedDatabases:
       case (_, _, Some(_: CloudPlan.Ready), _) => waiting(WaitingForCredential)
       case _                                   => waiting(WaitingForDatabase)
     // model:end credential.decide
+
+  // ── What is asked ─────────────────────────────────────────────────────────
+
+  /** Whether a service is given a database by the platform at all, on either backend. */
+  def provisions(spec: AnkkaServiceSpec): Boolean =
+    spec.provisionDatabase && spec.hosting != Rendering.WebHosting && spec.database != "none"
+
+  /** Where a line's host request is, shared or the project's own: its namespace and its name. */
+  def hostRequestAt(
+      own: Boolean,
+      namespace: String,
+      projectId: String,
+      line: String
+  ): (String, String) =
+    if own then namespace        -> Databases.projectHostRequest(projectId, line)
+    else Names.OperatorNamespace -> Databases.sharedHostRequest(line)
+
+  /**
+   * The shared database host (FR-016): one for the installation, by name, so every pass of every
+   * project asks for the same one in the same words, and a second asks for nothing new.
+   */
+  def sharedHost(settings: Settings, cloud: CloudSettings): CloudResource =
+    CloudRequests.databaseHost(
+      cloud,
+      Requester.SharedDatabases,
+      Databases.Line,
+      HostPurpose.Shared,
+      cloud.location,
+      settings.databases.sharedClass,
+      settings.databases.sharedReplicas,
+      settings.databases.sharedSynchronous && settings.databases.sharedReplicas > 0,
+      settings.backups.retentionDays
+    )
+
+  /** A database host of the project's own, of its class, in its location when it names one. */
+  def projectHost(project: AnkkaProject, settings: Settings, cloud: CloudSettings): CloudResource =
+    ownHostFor(project, settings, cloud, Databases.Line, HostPurpose.Project)
+
+  /** A host of the project's own on any line: a restore's and a rehearsal's are its size too. */
+  def ownHostFor(
+      project: AnkkaProject,
+      settings: Settings,
+      cloud: CloudSettings,
+      line: String,
+      purpose: HostPurpose
+  ): CloudResource =
+    val spec     = project.getSpec
+    val database = spec.database.getOrElse(ProjectDatabaseSpec())
+    // A rehearsal is checked and gone: it is never written to, so it has no replica to pay for.
+    val replicas = purpose match
+      case _: HostPurpose.Rehearsal => 0
+      case _                        => database.replicas
+    CloudRequests.databaseHost(
+      cloud,
+      Requester.of(project),
+      line,
+      purpose,
+      spec.bucketLocation.filter(_.nonEmpty).getOrElse(cloud.location),
+      database.hostClass.getOrElse(""),
+      replicas,
+      database.synchronous && replicas > 0,
+      retentionDays(Some(database), settings)
+    )
+
+  /** The installation's window, or the project's when it asked for a longer one (FR-021). */
+  def retentionDays(database: Option[ProjectDatabaseSpec], settings: Settings): Int =
+    database
+      .flatMap(_.retentionDays)
+      .fold(settings.backups.retentionDays)(math.max(_, settings.backups.retentionDays))
+
+  // ── One service's pass ────────────────────────────────────────────────────
+
+  /**
+   * What one pass of a service on a managed database found and will ask (R3, R11): the plan, the
+   * requests as they are to be, and where the service connects once the cloud provider has said.
+   */
+  final case class Pass(
+      plan: ProvisioningPlan,
+      line: String,
+      requests: Vector[CloudResource],
+      host: Option[ManagedHost],
+      /** The generation of the login the provider says is in place. */
+      credentialGeneration: Long,
+      /** A request of this pass that no provider has read as it is. */
+      unacknowledged: Boolean
+  ):
+    def ready: Boolean = plan match
+      case _: ProvisioningPlan.Ready => true
+      case _                         => false
+
+  /**
+   * @param hostRequest
+   *   the line's host request: rendered by this pass on the line a project began on, and only read
+   *   on a restore's, which the project's pass renders
+   * @param observe
+   *   what the cluster holds of a request, by namespace and name
+   */
+  def pass(
+      resource: AnkkaService,
+      cloud: CloudSettings,
+      line: String,
+      hostAt: (String, String),
+      hostRequest: Option[CloudResource],
+      refused: Option[String],
+      observe: (String, String) => Option[CloudObservation],
+      now: java.time.Instant
+  ): Pass =
+    val spec      = resource.getSpec
+    val namespace = resource.getMetadata.getNamespace
+    val by        = Requester.of(resource)
+    // Only the provider's name is read of the request a plan is decided for.
+    val asked = hostRequest.getOrElse(
+      CloudResource(hostAt._1, hostAt._2, ankka.crd.CloudResourceSpec(provider = cloud.provider))
+    )
+    def answered(request: CloudResource, at: (String, String)) =
+      val seen = observe.tupled(at)
+      seen -> CloudProvisioning.decide(request, seen, now, cloud.acknowledgementBound)
+    if refused.isDefined then
+      val plan = decide(cloud.provider, refused, CloudPlan.Waiting(None), None, None, 1L)
+      Pass(plan, line, Vector.empty, None, 0L, unacknowledged = false)
+    else
+      val (hostSeen, hostPlan) = answered(asked, hostAt)
+      val host                 = hostPlan match
+        case CloudPlan.Ready(outputs, _, _, _) => Some(ManagedHost.of(outputs))
+        case _                                 => None
+      // A host no service can be sent to is refused as the provider's own refusal is.
+      val believed     = host.flatMap(_.left.toOption).fold(hostPlan)(CloudPlan.Failed(_))
+      val made         = host.flatMap(_.toOption)
+      val name         = Databases.name(spec.projectId, spec.serviceName)
+      val database     = made.map(h => CloudRequests.database(cloud, by, line, h.hostId, name))
+      val databaseSeen = database.map(r => answered(r, namespace -> r.getMetadata.getName))
+      val login        = databaseSeen
+        .collect { case (_, _: CloudPlan.Ready) => made.get }
+        .map(h =>
+          CloudRequests.databaseCredential(
+            cloud,
+            by,
+            line,
+            h.hostId,
+            Vector(name),
+            DatabaseAccess.Own,
+            Databases.loginSecret(spec.serviceName, line),
+            spec.databaseCredentialGeneration
+          )
+        )
+      val loginSeen = login.map(r => answered(r, namespace -> r.getMetadata.getName))
+      val seen      = Vector(Some(hostSeen), databaseSeen.map(_._1), loginSeen.map(_._1)).flatten
+      Pass(
+        plan = decide(
+          cloud.provider,
+          None,
+          believed,
+          databaseSeen.map(_._2),
+          loginSeen.map(_._2),
+          spec.databaseCredentialGeneration + 1L
+        ),
+        line = line,
+        requests = hostRequest.toVector ++ database ++ login,
+        host = made,
+        credentialGeneration = loginSeen
+          .map(_._2)
+          .collect { case r: CloudPlan.Ready => r.credentialGeneration }
+          .flatten
+          .getOrElse(0L),
+        unacknowledged = seen.exists(!_.exists(_.acknowledged))
+      )
+
+  // ── What is applied ───────────────────────────────────────────────────────
+
+  /**
+   * The requests, and what the operator itself can write once the host has said where it is: where
+   * the service's database is, what its certificate is checked against, and the schema. The login
+   * is never among them: the cloud provider writes it, and nobody reads it back.
+   */
+  def actions(spec: AnkkaServiceSpec, namespace: String, pass: Pass): Vector[Action] =
+    pass.requests.map(Action.EnsureCloudResource(_)) ++ pass.host.toVector.flatMap { host =>
+      // Where the database is, is written once and says the host the project began on; a switched
+      // service is told its own on its pod, as in the cluster.
+      Option
+        .when(pass.line == Databases.Line)(
+          Action.EnsureCredentials(locationSecret(spec, namespace, host))
+        )
+        .toVector ++ Vector(
+        Action.EnsureDatabaseAuthority(
+          authorityConfigMap(namespace, spec.projectId, pass.line, host)
+        ),
+        Action.EnsureSchemaConfig(CnpgRendering.schemaConfigMap(namespace))
+      )
+    }
+
+  /** `<service>-db`: where the database is, and nothing a person may not see. */
+  def locationSecret(spec: AnkkaServiceSpec, namespace: String, host: ManagedHost): Secret =
+    new SecretBuilder()
+      .withMetadata(
+        new ObjectMetaBuilder()
+          .withNamespace(namespace)
+          .withName(CnpgRendering.credentialSecretName(spec.serviceName))
+          .withLabels(Labels.identity(spec.projectId, spec.serviceName).asJava)
+          .build()
+      )
+      .withType("Opaque")
+      .withStringData(
+        Map(
+          "ANKKA_DB_HOST" -> host.host,
+          "ANKKA_DB_PORT" -> host.port,
+          "ANKKA_DB_NAME" -> Databases.name(spec.projectId, spec.serviceName)
+        ).asJava
+      )
+      .build()
+
+  def authorityConfigMap(
+      namespace: String,
+      projectId: String,
+      line: String,
+      host: ManagedHost
+  ): ConfigMap =
+    new ConfigMapBuilder()
+      .withMetadata(
+        new ObjectMetaBuilder()
+          .withNamespace(namespace)
+          .withName(Databases.authorityConfigMap(line))
+          .withLabels(
+            Map(
+              Labels.ManagedByKey -> Labels.ManagedByAnkka,
+              Labels.ProjectKey   -> projectId
+            ).asJava
+          )
+          .build()
+      )
+      .withData(Map("ca.crt" -> host.authority).asJava)
+      .build()
+
+  /** The volume and path the host's authority is read at, by a service and by a verification. */
+  val AuthorityVolume: String = "ankka-database-ca"
+
+  def authorityVolume(line: String) =
+    new VolumeBuilder()
+      .withName(AuthorityVolume)
+      .withConfigMap(
+        new ConfigMapVolumeSourceBuilder()
+          .withName(Databases.authorityConfigMap(line))
+          .withItems(new KeyToPathBuilder().withKey("ca.crt").withPath("ca.crt").build())
+          .build()
+      )
+      .build()
+
+  def authorityMount =
+    new VolumeMountBuilder()
+      .withName(AuthorityVolume)
+      .withMountPath(ZeroTrust.DatabaseCaMount)
+      .withReadOnly(true)
+      .build()
+
+  /**
+   * How a container checks the host and which line it is on: paths and names, never a secret. A
+   * service on a restore's host is told where that host is as literals, which beat the same names
+   * from its Secret.
+   */
+  def environment(line: String, host: ManagedHost): Vector[(String, String)] =
+    Vector(
+      "ANKKA_DB_SSL_MODE"      -> host.verification,
+      "ANKKA_DB_SSL_ROOT_CERT" -> s"${ZeroTrust.DatabaseCaMount}/ca.crt"
+    ) ++ (
+      if line == Databases.Line then Vector.empty
+      else
+        Vector(
+          "ANKKA_DB_HOST" -> host.host,
+          "ANKKA_DB_PORT" -> host.port,
+          "ANKKA_DB_LINE" -> line
+        )
+    )
+
+  /** The two Secrets a service's containers read its database from, whole. */
+  def secrets(serviceName: String, line: String) =
+    Vector(
+      CnpgRendering.credentialSecretName(serviceName),
+      Databases.loginSecret(serviceName, line)
+    ).map(name =>
+      new EnvFromSourceBuilder()
+        .withSecretRef(new SecretEnvSourceBuilder().withName(name).build())
+        .build()
+    )
+
+  def variables(line: String, host: ManagedHost) =
+    environment(line, host).map((name, value) =>
+      new EnvVarBuilder().withName(name).withValue(value).build()
+    )
+
+  /**
+   * A Deployment rendered as for a service that has no database of the platform's, given this one:
+   * the platform's container and the schema step read where it is, the login and the authority, and
+   * the pod template says which generation of the login is in place. Nothing of it names a client
+   * certificate, which a managed database would not know.
+   */
+  def attach(deployment: Deployment, spec: AnkkaServiceSpec, pass: Pass): Deployment =
+    pass.host.foreach { host =>
+      val template = deployment.getSpec.getTemplate
+      val pod      = template.getSpec
+      pod.getContainers.asScala.filter(_.getName == Names.container(spec.serviceName)).foreach {
+        container =>
+          container.setEnvFrom(
+            (container.getEnvFrom.asScala.toVector ++ secrets(spec.serviceName, pass.line)).asJava
+          )
+          container.setEnv(
+            (container.getEnv.asScala.toVector ++ variables(pass.line, host)).asJava
+          )
+          container.setVolumeMounts(
+            (container.getVolumeMounts.asScala.toVector :+ authorityMount).asJava
+          )
+      }
+      pod.setInitContainers(
+        (Option(pod.getInitContainers).toVector.flatMap(_.asScala) :+
+          SchemaInit.managedContainer(spec.serviceName, pass.line, host)).asJava
+      )
+      pod.setVolumes(
+        (Vector(SchemaInit.volume(), authorityVolume(pass.line)) ++
+          pod.getVolumes.asScala.toVector).asJava
+      )
+      val annotations =
+        Option(template.getMetadata.getAnnotations).map(_.asScala.toMap).getOrElse(Map.empty)
+      template.getMetadata.setAnnotations(
+        (annotations +
+          (Labels.DatabaseCredentialKey -> pass.credentialGeneration.toString)).asJava
+      )
+    }
+    deployment
+
+  // ── What wakes whom ───────────────────────────────────────────────────────
+
+  /**
+   * Whether a change of a database host's answer is one a service waits for. A provider writes a
+   * host's outputs every few minutes with nothing new but its backups' facts, which a project
+   * reports and no service reads: every service of every project would be reconciled for each.
+   */
+  def changesForServices(before: CloudResource, now: CloudResource): Boolean =
+    def read(r: CloudResource) =
+      val status = Option(r.getStatus).getOrElse(CloudResourceStatus())
+      (
+        status.observedGeneration,
+        status.phase,
+        status.detail,
+        status.outputs.view.filterKeys(ServiceFacts).toMap
+      )
+    before.getSpec != now.getSpec || read(before) != read(now)
+
+  private val ServiceFacts: Set[String] =
+    Set(Keys.HostId, Keys.Host, Keys.Port, Keys.Authority, Keys.Verification)
+
+  def isHost(request: CloudResource): Boolean =
+    Option(request.getSpec).exists(_.kind == CloudKinds.DatabaseHost)

@@ -96,6 +96,30 @@ final class Operator(
       case (Operator.Owner.Project, ref) => projectQueue.enqueue(ref)
     }
 
+  /**
+   * Wakes everything a database host's answer is for (feature 071): the services waiting for it, of
+   * its project or, for the shared host, of every project; and the projects that report its
+   * backups. `services` is false when only the backups' facts were written again.
+   */
+  private def wakeForHost(request: CloudResource, services: Boolean): Unit =
+    val namespace = request.getMetadata.getNamespace
+    val shared    = namespace == Names.OperatorNamespace
+    if services then
+      val all = client.resources(classOf[AnkkaService])
+      (if shared then all.inAnyNamespace().list()
+       else all.inNamespace(namespace).list()).getItems.asScala
+        .foreach(s => refOf(s).foreach(queue.enqueue))
+    if shared then
+      client
+        .resources(classOf[AnkkaProject])
+        .inAnyNamespace()
+        .list()
+        .getItems
+        .asScala
+        .map(p => ServiceRef(p.getMetadata.getNamespace, p.getMetadata.getName))
+        .filter(ref => watched(ref.namespace))
+        .foreach(projectQueue.enqueue)
+
   private def handler[T](toRef: T => Option[ServiceRef])(using
       target: WorkQueue = queue
   ): ResourceEventHandler[T] =
@@ -219,8 +243,14 @@ final class Operator(
             .inform(
               new ResourceEventHandler[CloudResource]:
                 def onAdd(r: CloudResource): Unit                        = wake(r)
-                def onUpdate(old: CloudResource, r: CloudResource): Unit = wake(r)
-                def onDelete(r: CloudResource, unknown: Boolean): Unit   = wake(r)
+                def onUpdate(old: CloudResource, r: CloudResource): Unit =
+                  wake(r)
+                  // A resync delivers what did not change, and every service has its own.
+                  val changed =
+                    old.getMetadata.getResourceVersion != r.getMetadata.getResourceVersion
+                  if changed && ManagedDatabases.isHost(r) then
+                    wakeForHost(r, ManagedDatabases.changesForServices(old, r))
+                def onDelete(r: CloudResource, unknown: Boolean): Unit = wake(r)
               ,
               resyncMillis
             )

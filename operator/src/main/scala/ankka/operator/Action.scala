@@ -260,6 +260,13 @@ enum Action:
   case EnsureSchemaConfig(configMap: ConfigMap)
 
   /**
+   * What a managed database host's certificate is checked against (feature 071), as the cloud
+   * provider reported it: one `ConfigMap` per line of history, mounted by every service on it.
+   * Re-applied on every pass, so an authority the cloud replaces reaches the pods in place.
+   */
+  case EnsureDatabaseAuthority(configMap: ConfigMap)
+
+  /**
    * The project's declarations `ConfigMap` (feature 037), one per project namespace, mounted by
    * every platform container and read at start. Re-applied on every project reconcile.
    */
@@ -421,6 +428,8 @@ enum Action:
       s"cloud request ${r.getSpec.kind} ${r.getMetadata.getNamespace}/${r.getMetadata.getName}"
     case EnsureSchemaConfig(cm) =>
       s"ensure schema config ${cm.getMetadata.getNamespace}/${cm.getMetadata.getName}"
+    case EnsureDatabaseAuthority(cm) =>
+      s"ensure database authority ${cm.getMetadata.getNamespace}/${cm.getMetadata.getName}"
     case EnsureProjectConfig(cm) =>
       s"ensure project config ${cm.getMetadata.getNamespace}/${cm.getMetadata.getName}"
     case NoAction             => "nothing to do"

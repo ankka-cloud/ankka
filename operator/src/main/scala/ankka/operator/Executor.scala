@@ -99,6 +99,32 @@ trait Executor:
    * One cloud request as the API server holds it (feature 044): its generation, when it was made
    * and the provider's answer. None when it, or the type, does not exist yet.
    */
+  /**
+   * Every cloud request in a namespace, by name, in one call (feature 071): which backend a
+   * project's database is on is read from what its services have asked for.
+   */
+  def observeCloudResources(
+      @scala.annotation.unused namespace: String
+  ): Map[String, CloudObservation] =
+    Map.empty
+
+  /** A project's resource whole: its spec, what was last reported of it, and who owns what. */
+  def projectResource(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused projectId: String
+  ): Option[ankka.crd.AnkkaProject] = None
+
+  /** Whether a CNPG cluster of this name exists, on a cluster that has CNPG at all. */
+  def clusterExists(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused name: String
+  ): Boolean = false
+
+  /** Every service's resource in a project's namespace. */
+  def serviceResources(
+      @scala.annotation.unused namespace: String
+  ): Vector[ankka.crd.AnkkaService] = Vector.empty
+
   def observeCloudResource(namespace: String, name: String): Option[CloudObservation] =
     val _ = (namespace, name)
     None
@@ -899,6 +925,15 @@ final class Fabric8Executor(
         configMap.getMetadata.getName
       )
 
+    case Action.EnsureDatabaseAuthority(configMap) =>
+      val _ =
+        client.resource(configMap).fieldManager(FieldManager).forceConflicts().serverSideApply()
+      log.debug(
+        "ensured database authority {}/{}",
+        configMap.getMetadata.getNamespace,
+        configMap.getMetadata.getName
+      )
+
     case Action.EnsureProjectConfig(configMap) =>
       val _ =
         client.resource(configMap).fieldManager(FieldManager).forceConflicts().serverSideApply()
@@ -1523,16 +1558,42 @@ final class Fabric8Executor(
   override def observeCloudResource(namespace: String, name: String): Option[CloudObservation] =
     ifTypeExists(
       client.resources(classOf[CloudResource]).inNamespace(namespace).withName(name).get()
-    ).map { found =>
-      CloudObservation(
-        generation = Option(found.getMetadata.getGeneration).map(_.longValue).getOrElse(0L),
-        createdAt = parseTimestamp(found.getMetadata.getCreationTimestamp).getOrElse(Instant.EPOCH),
-        status = Option(found.getStatus),
-        spec = Option(found.getSpec),
-        annotations =
-          Option(found.getMetadata.getAnnotations).map(_.asScala.toMap).getOrElse(Map.empty)
-      )
-    }
+    ).map(observation)
+
+  private def observation(found: CloudResource): CloudObservation =
+    CloudObservation(
+      generation = Option(found.getMetadata.getGeneration).map(_.longValue).getOrElse(0L),
+      createdAt = parseTimestamp(found.getMetadata.getCreationTimestamp).getOrElse(Instant.EPOCH),
+      status = Option(found.getStatus),
+      spec = Option(found.getSpec),
+      annotations =
+        Option(found.getMetadata.getAnnotations).map(_.asScala.toMap).getOrElse(Map.empty)
+    )
+
+  override def observeCloudResources(namespace: String): Map[String, CloudObservation] =
+    ifTypeExists(client.resources(classOf[CloudResource]).inNamespace(namespace).list().getItems)
+      .map(_.asScala.map(r => r.getMetadata.getName -> observation(r)).toMap)
+      .getOrElse(Map.empty)
+
+  override def projectResource(
+      namespace: String,
+      projectId: String
+  ): Option[ankka.crd.AnkkaProject] =
+    ifTypeExists(
+      client
+        .resources(classOf[ankka.crd.AnkkaProject])
+        .inNamespace(namespace)
+        .withName(projectId)
+        .get()
+    )
+
+  override def clusterExists(namespace: String, name: String): Boolean =
+    ifTypeExists(
+      client.resources(classOf[PostgresCluster]).inNamespace(namespace).withName(name).get()
+    ).isDefined
+
+  override def serviceResources(namespace: String): Vector[AnkkaService] =
+    client.resources(classOf[AnkkaService]).inNamespace(namespace).list().getItems.asScala.toVector
 
   override def resourceCreatedAt(namespace: String, name: String): Option[Instant] =
     Option(client.resources(classOf[AnkkaService]).inNamespace(namespace).withName(name).get())

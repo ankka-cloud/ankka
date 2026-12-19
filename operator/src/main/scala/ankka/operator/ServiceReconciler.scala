@@ -54,7 +54,8 @@ final class ServiceReconciler(
     val spec      = Option(resource.getSpec).getOrElse(AnkkaServiceSpec())
     val namespace = Names.namespace(settings.namespacePrefix, spec.projectId)
 
-    val databasePlan = decideDatabasePlan(ref, spec)
+    val managed      = decideManagedDatabase(ref, resource, spec)
+    val databasePlan = managed.fold(decideDatabasePlan(ref, spec))(_.plan)
     val brokerSeen   = observeBroker(ref, spec)
     val brokerPlan   = BrokerProvisioning.decide(spec, settings.broker, brokerSeen)
     val cloudBucket  = decideCloudBucket(ref, resource, spec)
@@ -96,7 +97,8 @@ final class ServiceReconciler(
         brokerPlan,
         storagePlan,
         moveStatus,
-        namedBuckets
+        namedBuckets,
+        managed.isDefined
       )
       // A Deployment held back for a cloud bucket's answer, or for its access to its secrets, is an
       // update in progress, saying why; one held back for a bucket the provider refused is a
@@ -128,7 +130,15 @@ final class ServiceReconciler(
                 if afterSecrets.lifecycle != "UpdateInProgress" || afterSecrets.detail.isEmpty =>
               afterSecrets.copy(lifecycle = "UpdateInProgress", detail = Some(why))
             case _ => afterSecrets
-        withModels.copy(installationModels = InstallationModels.status(modelsPlan))
+        // A managed database that is not there holds the Deployment back (feature 071): what the
+        // service waits for, or why it will not come, is the first thing a member should read.
+        val withDatabase = managed.map(_.plan) match
+          case Some(ProvisioningPlan.Failed(why)) =>
+            withModels.copy(lifecycle = "Failed", detail = Some(why.mkString("; ")))
+          case Some(ProvisioningPlan.Waiting(_, _, _, why)) if withModels.lifecycle != "Failed" =>
+            withModels.copy(lifecycle = "UpdateInProgress", detail = why)
+          case _ => withModels
+        withDatabase.copy(installationModels = InstallationModels.status(modelsPlan))
 
     Rendering.render(
       resource,
@@ -161,7 +171,8 @@ final class ServiceReconciler(
       if settings.broker.isDefined then executor.grantsNaming(spec.projectId, spec.serviceName)
       else Vector.empty,
       InstallationModels.withheld(modelsPlan),
-      namedBuckets
+      namedBuckets,
+      managed
     ) match
       case Left(problems) =>
         // A resource that cannot be rendered leaves nothing half-applied. The status says
@@ -209,7 +220,8 @@ final class ServiceReconciler(
             // A request nobody has acknowledged yet: look again when the bound passes, so its
             // absence is reported then, not at the next resync (feature 044, SC-004).
             if cloudBucket.orElse(movePass.map(_.bucket)).exists(_.unacknowledged) ||
-              secretAccess.exists(_.unacknowledged) || secretSyncs.unacknowledged
+              secretAccess.exists(_.unacknowledged) || secretSyncs.unacknowledged ||
+              managed.exists(_.unacknowledged)
             then settings.cloud.foreach(cloud => later(ref, cloud.acknowledgementBound))
             // A model still being fetched, or a server not answering: look again in thirty seconds.
             modelsPlan match
@@ -224,6 +236,45 @@ final class ServiceReconciler(
               resource,
               if transitioning then observed.copy(detail = Some(Transition.Detail)) else observed
             )
+
+  /**
+   * The service's managed database (feature 071), or none when its project's is in the cluster:
+   * which of the two is read from what exists, so one edit of the installation's setting moves
+   * nothing. An installation with no cloud provider has no managed database and reads nothing more
+   * than it did.
+   */
+  private[operator] def decideManagedDatabase(
+      ref: ServiceRef,
+      resource: AnkkaService,
+      spec: AnkkaServiceSpec
+  ): Option[ManagedDatabases.Pass] =
+    settings.cloud.filter(_ => ManagedDatabases.provisions(spec)).flatMap { cloud =>
+      val project  = executor.projectResource(ref.namespace, spec.projectId)
+      val observed =
+        ManagedDatabases.observe(ref.namespace, spec.projectId, project, executor)
+      ManagedDatabases.backendOf(observed, settings) match
+        case DatabaseBackend.Cluster => None
+        case DatabaseBackend.Managed =>
+          val asked = project.flatMap(p => Option(p.getSpec))
+          val own   = ManagedDatabases.ownHost(asked.flatMap(_.database), observed)
+          val line  = spec.databaseCluster.getOrElse(ankka.crd.Databases.Line)
+          Some(
+            ManagedDatabases.pass(
+              resource,
+              cloud,
+              line,
+              ManagedDatabases.hostRequestAt(own, ref.namespace, spec.projectId, line),
+              // A restore's host is the project's pass to ask for; here it is only read.
+              if line != ankka.crd.Databases.Line then None
+              else if own then project.map(ManagedDatabases.projectHost(_, settings, cloud))
+              else Some(ManagedDatabases.sharedHost(settings, cloud)),
+              ManagedDatabases
+                .refusal(own, asked.flatMap(_.bucketLocation).filter(_.nonEmpty), cloud),
+              executor.observeCloudResource,
+              Instant.now(clock)
+            )
+          )
+    }
 
   /**
    * Reads what the cluster has for this service's database and decides what to do about it — once
@@ -538,7 +589,8 @@ final class ServiceReconciler(
       brokerPlan: BrokerPlan,
       objectStoragePlan: ObjectStoragePlan,
       move: Option[ankka.crd.MoveStatus],
-      named: Vector[ObjectStorage.NamedBucket]
+      named: Vector[ObjectStorage.NamedBucket],
+      managed: Boolean
   ) =
     val base = LifecycleRules.observe(
       spec,
@@ -555,7 +607,9 @@ final class ServiceReconciler(
       database = LifecycleRules.databaseStatus(
         databasePlan,
         spec.databaseCluster.getOrElse(CnpgRendering.projectClusterName),
-        spec.serviceName
+        if managed then ankka.crd.Databases.name(spec.projectId, spec.serviceName)
+        else spec.serviceName,
+        managed
       ),
       broker = LifecycleRules.brokerStatus(brokerPlan),
       objectStorage = ObjectStorage

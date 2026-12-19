@@ -203,7 +203,8 @@ object LifecycleRules:
   def databaseStatus(
       plan: ProvisioningPlan,
       clusterName: String,
-      serviceName: String
+      serviceName: String,
+      managed: Boolean = false
   ): Option[ankka.crd.DatabaseStatus] =
     // A web-hosted service has no database, so nothing is reported about one (feature 021).
     val reported: Option[(String, Option[String])] = plan match
@@ -221,6 +222,7 @@ object LifecycleRules:
           case ProvisioningPlan.Ready(recovered, _) => recovered
           case _                                    => false
         ,
-        detail = detail
+        detail = detail,
+        managed = managed
       )
     }
