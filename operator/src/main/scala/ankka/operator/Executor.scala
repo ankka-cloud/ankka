@@ -478,6 +478,26 @@ final class Fabric8Executor(
       else if existing.isDefined then
         log.debug("left httproute {}/{} alone: not owned by this resource", namespace, name)
 
+    case Action.EnsureAdmissions(namespace, name, rules) =>
+      val policy = new io.fabric8.kubernetes.api.model.GenericKubernetesResourceBuilder()
+        .withApiVersion(EdgeReconciler.ApiVersion)
+        .withKind(EdgeReconciler.SecurityPolicy)
+        .withMetadata(
+          new io.fabric8.kubernetes.api.model.ObjectMetaBuilder()
+            .withNamespace(namespace)
+            .withName(name)
+            .build()
+        )
+        .withAdditionalProperties(
+          Map[String, AnyRef](
+            "spec" -> java.util.Map
+              .of("authorization", java.util.Map.of("rules", rules.map(_.rendered).asJava))
+          ).asJava
+        )
+        .build()
+      val _ = client.resource(policy).fieldManager(FieldManager).forceConflicts().serverSideApply()
+      log.debug("ensured {} rules on securitypolicy {}/{}", rules.size, namespace, name)
+
     case Action.SetMachineStatus(name, status) =>
       val resources = client
         .resources(classOf[ankka.crd.AnkkaMachine])
