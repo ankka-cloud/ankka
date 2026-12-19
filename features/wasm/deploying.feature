@@ -1,5 +1,6 @@
 Feature: Deploying a module
-  A member deploys a service written in Rust from an image whose only job is to hand over its module.
+  A member deploys a service hosted as a module from an image whose only job is to hand over its
+  module.
   The service runs as one program, the platform's own, with the module handed over once when each
   instance starts. What goes wrong handing it over or loading it is said in the service's report.
 

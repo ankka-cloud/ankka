@@ -15,6 +15,7 @@ Feature: Service secrets in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -31,6 +32,7 @@ Feature: Service secrets in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -46,6 +48,7 @@ Feature: Service secrets in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -62,6 +65,7 @@ Feature: Service secrets in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

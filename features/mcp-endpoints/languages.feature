@@ -15,6 +15,7 @@ Feature: An MCP endpoint in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a service's own code is asked to run a tool with typed arguments and the principal, and never sees the credential
@@ -29,6 +30,7 @@ Feature: An MCP endpoint in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a service's own code issues, lists and revokes client keys through its client
@@ -45,8 +47,11 @@ Feature: An MCP endpoint in every language
       | TypeScript | lists the client keys of "cart"                   | each client key is listed with its id and subject and never itself      |
       | TypeScript | revokes a client key                             | a request carrying the client key is refused                            |
       | Rust       | issues a client key for the subject "acme"       | a request carrying the client key runs "get_cart" as the subject "acme" |
+      | Rust WASM  | issues a client key for the subject "acme"       | a request carrying the client key runs "get_cart" as the subject "acme" |
       | Rust       | lists the client keys of "cart"                   | each client key is listed with its id and subject and never itself      |
+      | Rust WASM  | lists the client keys of "cart"                   | each client key is listed with its id and subject and never itself      |
       | Rust       | revokes a client key                             | a request carrying the client key is refused                            |
+      | Rust WASM  | revokes a client key                             | a request carrying the client key is refused                            |
       | Go         | issues a client key for the subject "acme"       | a request carrying the client key runs "get_cart" as the subject "acme" |
       | Go         | lists the client keys of "cart"                   | each client key is listed with its id and subject and never itself      |
       | Go         | revokes a client key                             | a request carrying the client key is refused                            |

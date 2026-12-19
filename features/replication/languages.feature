@@ -17,6 +17,7 @@ Feature: Replicated entities in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

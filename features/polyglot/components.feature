@@ -16,6 +16,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -33,6 +34,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -49,6 +51,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -64,6 +67,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -81,6 +85,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -96,6 +101,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Go         |
+      | Rust       |
 
   Scenario Outline: a workflow's steps run in the developer's code and each step is recorded
     Given a service "shop" written in "<language>" with a workflow "checkout" of the steps "reserve" and "charge"
@@ -109,6 +115,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -125,6 +132,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -141,6 +149,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -157,6 +166,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -172,6 +182,7 @@ Feature: Every kind of component in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

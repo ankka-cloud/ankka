@@ -30,8 +30,9 @@ Feature: The secret key of a deployed service
       | Python     |
       | TypeScript |
       | Go         |
+      | Rust       |
 
   Scenario: a module is not shown the secret key
-    Given a service "payments" written in "Rust" with a secret key
+    Given a service "payments" written in "Rust WASM" with a secret key
     When "payments" asks for the variable "ANKKA_SECRET_KEY"
     Then "payments" is told that the variable is not set

@@ -14,6 +14,7 @@ Feature: The documentation of each language
       | language   | tools                           |
       | TypeScript | Node and Docker                 |
       | Rust       | the Rust toolchain and Docker   |
+      | Rust WASM  | the Rust toolchain and Docker   |
       | Go         | the Go toolchain and Docker     |
 
   Scenario Outline: the documentation of a language states every kind of component with a tested sample
@@ -32,9 +33,13 @@ Feature: The documentation of each language
       | Kotlin     | each kind of component          |
       | Kotlin     | the component test kit and the test kit |
       | Go         | each kind of component          |
+      | Rust       | each kind of component          |
       | Go         | calling a component             |
+      | Rust       | calling a component             |
       | Go         | the component test kit and the test kit |
+      | Rust       | the component test kit and the test kit |
       | Go         | how a service runs              |
+      | Rust       | how a service runs              |
 
   Scenario Outline: a coding agent writing a component in a language is told how the language differs
     Given a coding agent holding the platform's skills

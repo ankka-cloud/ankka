@@ -1,5 +1,5 @@
 Feature: Loading a module
-  A service written in Rust is a module the platform's own program loads into itself and calls
+  A service hosted as a module is one the platform's own program loads into itself and calls
   directly, with no second process and no port for the developer's code. The platform loads only a
   module made for an ABI version it speaks, and refuses one it cannot host before it serves anything.
 

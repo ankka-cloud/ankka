@@ -17,6 +17,7 @@ Feature: Entities in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a refused command records nothing and its caller is told the refusal
@@ -31,6 +32,7 @@ Feature: Entities in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -50,6 +52,7 @@ Feature: Entities in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -67,6 +70,7 @@ Feature: Entities in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -84,6 +88,7 @@ Feature: Entities in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -101,7 +106,9 @@ Feature: Entities in every language
       | Scala      | TypeScript |
       | TypeScript | Scala      |
       | Scala      | Rust       |
+      | Scala      | Rust WASM  |
       | Rust       | Scala      |
+      | Rust WASM  | Scala      |
       | Scala      | Java       |
       | Java       | Scala      |
       | Java       | Kotlin     |

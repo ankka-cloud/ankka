@@ -18,7 +18,7 @@ Feature: The platform's own settings
       | ANKKA_DB_HOST     |
 
   Scenario Outline: a module that asks for a platform setting is told that it is not set
-    Given a service "payments" written in "Rust" whose environment has the variable "<variable>"
+    Given a service "payments" written in "Rust WASM" whose environment has the variable "<variable>"
     When "payments" asks for the variable "<variable>"
     Then "payments" is told that the variable is not set
 

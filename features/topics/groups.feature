@@ -67,6 +67,7 @@ Feature: A topic source's group
       | python     |
       | typescript |
       | rust       |
+      | rust wasm  |
       | go         |
 
   Scenario: no project is named "local"
