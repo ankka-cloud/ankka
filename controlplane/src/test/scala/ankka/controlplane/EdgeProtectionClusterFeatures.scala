@@ -135,6 +135,9 @@ class EdgeProtectionClusterFeatures
           deployConfig,
           auth = Some(identity.config()),
           proofs = Some(proofs),
+          // The one that ships reads pods through the machine's own kubeconfig: somebody's cluster
+          // on a laptop, and on a runner nothing, which costs every read of a service its retries.
+          topology = Some(new ScriptedTopologies),
           edge = limits
         )*
       )

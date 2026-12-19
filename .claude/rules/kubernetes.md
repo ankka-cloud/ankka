@@ -789,6 +789,14 @@ gains goes in `ErasureReplay.Table` and its own `ALTER`, never in a DDL file.
   `exposeObjectStorage` (or the bucket) leaves no route; that is why `RenderingUnchangedSuite` was repinned
   for feature 034, gaining one action line per fixture and no object. A repin that changes an object is a
   service rolling on upgrade, and is never accepted.
+- **A k3s suite that reads a service through an in-JVM control plane passes `topology`**
+  (2026-12-19). The one that ships (`InstanceTopologies`) builds its client from the machine's
+  kubeconfig, not from the suite's k3s, and is asked on every read of a service with an instance
+  ready. On a laptop that is whatever cluster the current context names, a real one included; on a
+  runner there is none, and each read costs its retries: `EdgeProtectionClusterFeatures` took over
+  90 minutes there and 22 on a laptop whose cluster answered. `Some(new ScriptedTopologies)` says no
+  instance reports one; `ObserverPod` reads the k3s pods. Run a new suite once with `KUBECONFIG`
+  naming an empty file: that is what a runner has.
 - **A k3s suite that runs a control plane applies `ankkaproject.yaml` beside `ankkaservice.yaml`**
   (2026-10-24), whether or not it declares a topic: `ProjectTopicsTrigger` writes every project's
   resource, and without the type its consumer failed the same envelope for ever, `Not Found`
