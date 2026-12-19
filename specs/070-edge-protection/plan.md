@@ -68,9 +68,9 @@ installation-specific enters the repository (the example ranges are the document
 keeps `crd` as its only ankka dependency.
 
 **Scale/Scope**: one descriptor object (four case classes), one resource object, one status word,
-two wire additions, two settings classes, one renderer and one reconciler in the operator, four
-new action pairs, about ten kustomize objects across four components, five platform values in two
-overlays, three cluster suites, one model, 61 scenarios in five feature files, one new
+two wire additions, two settings classes, one renderer and one reconciler in the operator, five
+new actions, about ten kustomize objects across four components, five platform values in two
+overlays, three cluster suites, one model, 63 scenarios in five feature files, one new
 documentation page and edits to about nine.
 
 ## Constitution Check
@@ -104,7 +104,7 @@ No violations; Complexity Tracking is empty.
 | What between them can be late, repeated or lost | the controller's read, which may fall between the operator's two writes; an acceptance read after the member has changed their mind |
 | What must never happen, one line each | a closed path answers an address outside its ranges when nobody stated it open; a member is shown that protection holds while the proxies answer the path openly |
 | The model, and an existing one it extends | `models/gateway/closedpath.qnt`, new; extends none |
-| What it found | at three changes: the route written before its policy opens a closed path from first exposure (`routeFirst violates neverOpenUnasked`); the policy removed before its route opens it on the way out (`policyRemovedFirst violates neverOpenUnasked`); acceptance read without its generation shows holding while open (`staleAcceptance violates shownOnlyWhenClosed`). The planned order holds both in every reachable state. Each is a decision already taken in R6, with one fix each, so none was put to the person; held by `status.feature` ("a closed path the gateway has not accepted answers nobody from outside", "a member is shown protection the gateway has not accepted, and why") and by `EdgeRenderingSuite`'s order test |
+| What it found | at three changes: the route written before its policy opens a closed path from first exposure (`routeFirst violates neverOpenUnasked`); the policy removed before its route opens it on the way out (`policyRemovedFirst violates neverOpenUnasked`); acceptance read without its generation shows holding while open (`staleAcceptance violates shownOnlyWhenClosed`). The planned order holds both in every reachable state. Each is a decision already taken in R6, with one fix each, so none was put to the person; held by `status.feature` ("a path closed when a service is first exposed is never answered to an address outside its ranges", "a path closed on a service that is already exposed is shown as waiting until the gateway accepts it", "a closed path the gateway has refused answers nobody from outside") and by `EdgeRenderingSuite`'s order test |
 
 The model's header says `mirrors: nothing yet`; the build marks the order of the edge actions in
 `Rendering.render` (`closedpath.order`) and `EdgeStatus.decide` (`closedpath.report`) as its

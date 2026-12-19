@@ -307,3 +307,5 @@ behaviour at the pinned release.
 - The local platform states 60,000 a minute.
 - The operator fills in the address lists.
 - No address is exempt from the sign-in limit.
+- FR-036 is narrowed: closed from first exposure, closed when the gateway refuses, waiting (and
+  shown as waiting) while a path newly closed on an exposed service is programmed.

@@ -136,7 +136,7 @@ InstallationRequestLimits
 |---|---|
 | not exposed | `not exposed` |
 | exposed, states nothing | `holding`, with `default: true` (the Gateway's policy holds without the operator) |
-| exposed, states protection, `status.edge` absent or `pending` | `pending` |
+| exposed, states protection, `status.edge` absent or `pending` | `pending` (shown as waiting for the gateway) |
 | `status.edge` is `accepted` | `holding` |
 | `status.edge` is `rejected: r` | `rejected`, `reason` r |
 
