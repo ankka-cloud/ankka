@@ -43,6 +43,9 @@ curl localhost:9000/items/i1
 curl localhost:9000/items/
 ```
 
+On Linux the sidecar's container cannot reach your machine's loopback, where the process listens. There,
+write `ankka::process::run_on("0.0.0.0", …)` in `src/main.rs` while you run it locally; on a platform, `run`.
+
 The listing comes from the view, which follows the journal: a new item appears in it a moment after
 the write, not in the same instant.
 

@@ -277,6 +277,79 @@ class InitSuite extends munit.FunSuite:
       assert(out.contains(runs), out)
   }
 
+  test("a project checks and builds a rust service as its hosting needs") {
+    assume(TemplateSwitch.onPath("jq"), "jq reads the descriptor in the workflows")
+    val workspace          = Files.createTempDirectory("init")
+    val project            = workspace.resolve("shop")
+    def ran(args: String*) =
+      val (code, _, err) = cli(args*)
+      assertEquals(code, 0, err)
+    ran("init", "shop", "--project", "--services", "orders,billing", "--dir", workspace.toString)
+    ran("init", "stock", "--language", "rust", "--dir", project.toString)
+    ran("init", "prices", "--language", "rust", "--hosting", "wasm", "--dir", project.toString)
+
+    // Programs that say how they were called; cargo has the aliases its project declares, no others.
+    val tools                            = Files.createDirectories(workspace.resolve("tools"))
+    val calls                            = workspace.resolve("calls")
+    def tool(name: String, body: String) =
+      val file = Files.writeString(
+        tools.resolve(name),
+        s"#!/bin/sh\necho \"$name $$*\" >> $calls\n$body\n"
+      )
+      file.toFile.setExecutable(true): Unit
+    tool("docker", "")
+    tool(
+      "cargo",
+      """if [ "$1" = module ] && ! grep -qs '^module' .cargo/config.toml; then
+        |  echo "error: no such command: module" >&2; exit 101
+        |fi""".stripMargin
+    )
+
+    def workflow(name: String) =
+      Files.readString(project.resolve(s".github/workflows/$name.yml"))
+
+    /** The shell of the step that starts at `from`, as a runner would be given it. */
+    def script(text: String, from: String): String =
+      val step = text.substring(text.indexOf(from)).linesIterator.toVector
+      val body = step.dropWhile(!_.contains("run: |")).drop(1)
+      val deep = body.head.takeWhile(_ == ' ').length
+      body.takeWhile(l => l.isBlank || l.startsWith(" " * deep)).map(_.drop(deep)).mkString("\n")
+
+    def called(shell: String, in: java.nio.file.Path, env: (String, String)*): Vector[String] =
+      Files.deleteIfExists(calls): Unit
+      val builder = new ProcessBuilder("bash", "-e", "-c", shell).directory(in.toFile)
+      val log     = workspace.resolve("log")
+      builder.redirectErrorStream(true).redirectOutput(log.toFile)
+      builder.environment.put("PATH", s"$tools:${sys.env("PATH")}"): Unit
+      env.foreach((k, v) => builder.environment.put(k, v))
+      assertEquals(builder.start().waitFor(), 0, Files.readString(log))
+      Files.readAllLines(calls).asScala.toVector
+
+    // The step with a script: the one before it, for the same language, sets the toolchain up.
+    val checks = script(workflow("service-checks"), "if: inputs.language == 'rust'\n        run: |")
+    // `${x,,}` is bash 4's, and macOS has bash 3.
+    val build = script(workflow("deploy"), "- name: Build and push the image")
+      .replace("${DOCKER_REPOSITORY,,}", "$DOCKER_REPOSITORY")
+    for (service, module) <- Vector("stock" -> false, "prices" -> true) do
+      val checked = called(checks, project.resolve(s"services/$service"))
+      assertEquals(checked.contains("cargo module"), module, checked.toString)
+      assert(checked.contains("cargo test --features slow"), checked.toString)
+      val built = called(
+        build,
+        project,
+        "SERVICE"           -> service,
+        "LANGUAGE"          -> "rust",
+        "SERVICE_VERSION"   -> "1.0.0",
+        "DOCKER_REPOSITORY" -> "ghcr.io/acme",
+        "GITHUB_ENV"        -> workspace.resolve("env").toString
+      )
+      assertEquals(built.contains("cargo module"), module, built.toString)
+      val both = "docker buildx build --platform linux/amd64,linux/arm64 --push " +
+        s"-t ghcr.io/acme/$service:1.0.0 services/$service"
+      assertEquals(built.contains(both), !module, built.toString)
+      assertEquals(built.contains(s"docker push ghcr.io/acme/$service:1.0.0"), module)
+  }
+
   test("a hosting its language does not have is refused, naming those it has") {
     for (language, hosting, hostings) <- Seq(
         ("python", "wasm", "process"),

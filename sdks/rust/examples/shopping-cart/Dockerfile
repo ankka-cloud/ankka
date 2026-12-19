@@ -4,7 +4,10 @@ FROM rust:1.99.1-alpine AS build
 WORKDIR /src
 COPY . .
 ARG FEATURES=
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+# A cache for each architecture: two built at once would copy out one another's executable.
+ARG TARGETARCH
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=target-$TARGETARCH,target=/src/target \
     cargo build --locked --release -p shopping-cart --bin shopping-cart --features "$FEATURES" && \
     cp target/release/shopping-cart /service
 
