@@ -1,6 +1,8 @@
-# How the proxies hold their callers' connections: so many at once for each proxy, and ten seconds
-# for a request's headers to arrive, so a connection that says nothing is closed. The wait is for
-# the headers and not the body: a storage route takes bodies of gigabytes.
+# How the proxies hold their callers' connections: so many at once for each proxy, ten seconds for a
+# request's headers to arrive once it has begun, and a minute with no request in progress. Both are
+# needed: the first wait starts at a request's first byte, so a connection that says nothing would be
+# held for Envoy's hour. Neither is a wait for a body, which a storage route takes gigabytes of, and a
+# stream or a WebSocket is a request in progress.
 #
 # An escaped slash in a path is unescaped and the caller sent to what it then says, so
 # /admin%2fx is decided as /admin/x. It is Envoy Gateway's default, written out because a closed path
@@ -21,5 +23,6 @@ spec:
   timeout:
     http:
       requestHeadersReceivedTimeout: 10s
+      idleTimeout: 60s
   path:
     escapedSlashesAction: UnescapeAndRedirect

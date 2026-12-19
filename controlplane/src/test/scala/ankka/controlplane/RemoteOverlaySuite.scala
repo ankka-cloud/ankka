@@ -1596,6 +1596,8 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
         at(clients, "spec", "timeout", "http", "requestHeadersReceivedTimeout"),
         "10s": Any
       )
+      // The wait above begins at a request's first byte; this one closes a connection with none.
+      assertEquals(at(clients, "spec", "timeout", "http", "idleTimeout"), "60s": Any)
       assertEquals(
         at(clients, "spec", "connection", "connectionLimit", "value"),
         Integer.valueOf(10000): Any

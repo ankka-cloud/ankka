@@ -90,3 +90,8 @@ Feature: A request limit for every exposed service
     Given a connection from the internet to the gateway that has sent no complete request
     When the gateway's wait for a request has passed
     Then the gateway closes the connection
+
+  Scenario: the gateway closes a connection that sends nothing
+    Given a connection from the internet to the gateway that has sent nothing
+    When the gateway's wait for a connection with no request has passed
+    Then the gateway closes the connection
