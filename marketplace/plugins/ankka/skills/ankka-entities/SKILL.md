@@ -140,8 +140,8 @@ optional `STATE_MANIFEST`/`EVENT_MANIFEST`; `empty_state(entity_id)`, `apply(sta
 `.then_reply(|s| ..)`, `.delete_entity()`, `.expire_after(d)`), a query `ReadOnlyEffect<R>`
 (`effects::reply`), and `query` accepts only the latter, so a persisting query does not compile. Events are
 an enum with `#[serde(tag = "type")]` and camelCase fields renamed to the stored spelling. A key value
-entity's deletion is `effects::delete_state()`. `const SHAPE: Shape = Shape::Stateful` keeps the decoded
-state in the module between commands. Register by value (`.register(ShoppingCart)`); test with
+entity's deletion is `effects::delete_state()`. A process keeps the
+decoded state while the entity is in memory; in a module `const SHAPE: Shape = Shape::Stateful` does. Register by value (`.register(ShoppingCart)`); test with
 `EventSourcedTestKit::<C>::new(id).command(name, input)` and `KeyValueEntityTestKit`.
 
 ## Java differences

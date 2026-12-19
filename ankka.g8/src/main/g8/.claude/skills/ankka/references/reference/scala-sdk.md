@@ -5,6 +5,8 @@
 Source: https://docs.ankka.cloud/reference/scala-sdk/
 The Scala SDK is seven libraries, published at `https://maven.ankka.cloud` under `cloud.ankka` for Scala 3 and
 JDK 21. This page lists what each component kind is made of. The guides under Build show each one in use.
+A Scala service runs in the runtime's own JVM; [How a service is hosted](../concepts/hosting.md) says what the
+other hostings are.
 
 ## Artifacts
 
@@ -24,7 +26,7 @@ the service descriptor's validation, and depends on `ankka-core` alone. See
 [Control plane HTTP API](control-plane-api.md#from-scala).
 
 ```scala
-val ankkaVersion = "0.20.1"
+val ankkaVersion = "0.21.0"
 
 resolvers += "ankka" at "https://maven.ankka.cloud"
 

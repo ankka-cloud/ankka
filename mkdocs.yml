@@ -198,6 +198,7 @@ nav:
       - Designing with agents: concepts/designing-agents.md
       - Autonomous agents and tasks: concepts/autonomous-agents.md
       - Clusters and instances: concepts/clustering.md
+      - How a service is hosted: concepts/hosting.md
       - Services in other languages: concepts/polyglot.md
       - Desired and observed state: concepts/control-plane.md
       - Tenancy and access: concepts/tenancy-and-access.md

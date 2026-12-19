@@ -67,9 +67,9 @@ again. Nothing else in the project changes: the build, the checks, the change de
 release job each find a service by its directory.
 
 A service in another language is that language's template without the parts the project already
-owns: no workflows, no commit hooks, no agent skills and no MCP configuration of its own. A Python,
-TypeScript or Go service keeps a compose file for its sidecar, and a Rust service one for the
-runtime that loads its module; each points at the project's Postgres and Kafka rather than starting
+owns: no workflows, no commit hooks, no agent skills and no MCP configuration of its own. A
+service hosted as a process keeps a compose file for its sidecar, and one hosted as a module for the
+runtime that loads it; each points at the project's Postgres and Kafka rather than starting
 its own.
 
 `--add` says the directory must be a project. Outside one, `ankka init stock --add` is refused,

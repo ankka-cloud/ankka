@@ -10,8 +10,8 @@ and a platform to deploy to. This page installs the first two. The third has its
 The CLI is installed with Homebrew, or unpacked from a release; the Scala libraries and the Java and
 Kotlin SDKs come from ankka's Maven repository, `https://maven.ankka.cloud`, the Python SDK from PyPI, the TypeScript SDK from npm, the Go module
 from its own repository through the Go module proxy and the Rust crate from crates.io. One piece is not
-yet packaged: the sidecar image that hosts a Python, TypeScript or Go
-service is built from the repository,
+yet packaged: the sidecar image that runs beside a service hosted as a
+process is built from the repository,
 and this page says where that applies.
 
 ## Prerequisites
@@ -24,7 +24,7 @@ and this page says where that applies.
 | [uv](https://docs.astral.sh/uv/) and Python | Python services | Python 3.12 |
 | [Node.js](https://nodejs.org/) | TypeScript services | 22.22 or later; 24 recommended |
 | [Go](https://go.dev/) | Go services | 1.26 or later |
-| [rustup](https://rustup.rs/) and the `wasm32-unknown-unknown` target | Rust services | stable Rust, edition 2024 |
+| [rustup](https://rustup.rs/) | Rust services; with the `wasm32-unknown-unknown` target for one built to a WebAssembly module | stable Rust, edition 2024 |
 | [kind](https://kind.sigs.k8s.io/) and `kubectl` | a local platform to deploy to | recent |
 | [just](https://github.com/casey/just) | optional shortcuts in the repository | any |
 
@@ -52,7 +52,7 @@ no JVM to install: `linux-x64`, `linux-arm64`, `macos-arm64` and `macos-x64`, ea
 Linux builds need glibc 2.35 or later, so they do not run on Alpine.
 
 ```bash
-ankka_version=0.20.1                                  # a release from the releases page
+ankka_version=0.21.0                                  # a release from the releases page
 platform=linux-x64                                   # or linux-arm64, macos-arm64, macos-x64
 base="https://github.com/ankka-cloud/ankka/releases/download/v$ankka_version"
 curl -LO "$base/ankka-cli-$ankka_version-$platform.tar.gz" -LO "$base/ankka-cli-$ankka_version-$platform.tar.gz.sha256"
@@ -69,7 +69,7 @@ Every release also carries the CLI as a zip that runs on a JDK 21 on the `PATH` 
 platform with no native build: unpack it and put its `bin` directory on your `PATH`.
 
 ```bash
-ankka_version=0.20.1                                  # a release from the releases page
+ankka_version=0.21.0                                  # a release from the releases page
 curl -LO "https://github.com/ankka-cloud/ankka/releases/download/v$ankka_version/ankka-cli-$ankka_version.zip"
 unzip "ankka-cli-$ankka_version.zip"
 export PATH="$PWD/ankka-cli-$ankka_version/bin:$PATH"
@@ -78,7 +78,7 @@ ankka version
 
 ## Get the repository
 
-The Python, TypeScript and Go SDKs and the local platform are built from the ankka repository, and so is a CLI newer than
+The Python, TypeScript, Rust and Go SDKs and the local platform are built from the ankka repository, and so is a CLI newer than
 the last release:
 
 ```bash
@@ -146,10 +146,10 @@ release with the platform's version. Add it to your own project, pinned to the v
 you deploy to:
 
 ```bash
-uv add "ankka==0.20.1"
+uv add "ankka==0.21.0"
 ```
 
-The `testkit` extra (`uv add "ankka[testkit]==0.20.1"`) brings the dependencies of the integration
+The `testkit` extra (`uv add "ankka[testkit]==0.21.0"`) brings the dependencies of the integration
 testkit, which starts Postgres and the sidecar in containers. To use an SDK that is not released yet,
 install it from a checkout of the repository instead: generate its protocol stubs with `uv run python
 scripts/proto.py` in `sdks/python`, then `uv add --editable /path/to/ankka/sdks/python`.
@@ -158,7 +158,7 @@ A Python service also needs the ankka sidecar image, which runs beside your proc
 everything stateful. It is public on GitHub Container Registry, tagged with the platform's version:
 
 ```bash
-docker pull ghcr.io/ankka-cloud/ankka-sidecar:0.20.1
+docker pull ghcr.io/ankka-cloud/ankka-sidecar:0.21.0
 ```
 
 SDKs from version 0.7.0 start that image in the integration testkit by default, at their own version, and
@@ -174,7 +174,7 @@ release with the platform's version. Add it to your own project, pinned to the v
 deploy to:
 
 ```bash
-npm install ankka@0.20.1
+npm install ankka@0.21.0
 npm install -D testcontainers @testcontainers/postgresql      # only for the integration testkit
 ```
 
@@ -190,7 +190,7 @@ published at every release with the platform's version and fetched through the G
 your own module, pinned to the version of the platform you deploy to:
 
 ```bash
-go get github.com/ankka-cloud/ankka-go@v0.20.1
+go get github.com/ankka-cloud/ankka-go@v0.21.0
 ```
 
 The test kits are the package `github.com/ankka-cloud/ankka-go/testkit` in the same module, so
@@ -206,17 +206,19 @@ version `0.0.0`.
 ## Install the Rust crate
 
 The Rust SDK is the crate [`ankka`](https://crates.io/crates/ankka) on crates.io, published at every release
-with the platform's version. A Rust service is built to a WebAssembly module, so add the target once, then
-the crate to your own project, pinned to the version of the platform you deploy to:
+with the platform's version. Add it to your own project, pinned to the version of the platform you deploy to:
 
 ```bash
-rustup target add wasm32-unknown-unknown
-cargo add ankka@0.20.1 serde --features serde/derive
-cargo add --dev ankka@0.20.1 --features testkit                 # the integration testkit, which needs Docker
+cargo add ankka@0.21.0 serde --features serde/derive
+cargo add --dev ankka@0.21.0 --features testkit                 # the integration testkit, which needs Docker
 ```
 
-The runtime that loads a module is the same `ankka-sidecar` image a Python, TypeScript or Go service runs
-beside, chosen the same way: the crate's integration testkit takes `ANKKA_SIDECAR_IMAGE`, else the published
+That builds a service hosted as a process. One built to a WebAssembly module needs the target,
+`rustup target add wasm32-unknown-unknown`, and asks the crate for it; see
+[Choosing the hosting](../reference/rust-sdk.md#choosing-the-hosting).
+
+The image that runs beside a process and the one that loads a module are the same, `ankka-sidecar`: the
+crate's integration testkit takes `ANKKA_SIDECAR_IMAGE`, else the published
 image at the crate's version. To use a crate that is not released yet, depend on it by path from a checkout
 of the repository, `ankka = { path = "/path/to/ankka/sdks/rust/ankka" }`; it is version `0.0.0` and starts
 `ankka-sidecar:latest`, built from the same checkout with `sbt sidecar/Docker/publishLocal`.
@@ -225,7 +227,7 @@ of the repository, `ankka = { path = "/path/to/ankka/sdks/rust/ankka" }`; it is 
 
 - `ankka` on your `PATH`, for creating services, running the local console and operating a platform.
 - The Scala libraries resolvable by sbt, the Java or Kotlin SDK resolvable by Maven or Gradle, or the
-  Python, TypeScript or Go SDK or the Rust crate in your project.
+  Python, TypeScript, Rust or Go SDK in your project.
 - For Python, TypeScript, Go or Rust, the `ankka-sidecar` image, pulled from `ghcr.io/ankka-cloud/ankka-sidecar`.
 
 Continue with [your first service in Scala](first-service-scala.md),

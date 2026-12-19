@@ -819,24 +819,28 @@ impl PhotosEndpoint {
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))
     }
 
-    fn keep(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
-        Self::bucket(request)?.put(&keep.name, keep.text.as_bytes(), &keep.content_type)?;
+    async fn keep(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
+        Self::bucket(request)?
+            .put(&keep.name, keep.text.as_bytes(), &keep.content_type)
+            .await?;
         Ok(Done)
     }
 
     /// The object as it was kept, under its own content type.
-    fn read(request: &Request) -> Result<Response, HttpProblem> {
+    async fn read(request: &Request) -> Result<Response, HttpProblem> {
         let name = Self::name(request)?;
         let object = Self::bucket(request)?
-            .get(name)?
+            .get(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no object '{name}'")))?;
         Ok(Response::bytes(object.content_type, object.body))
     }
 
-    fn stat(request: &Request) -> Result<Described, HttpProblem> {
+    async fn stat(request: &Request) -> Result<Described, HttpProblem> {
         let name = Self::name(request)?;
         let info = Self::bucket(request)?
-            .stat(name)?
+            .stat(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no object '{name}'")))?;
         Ok(Described {
             name: name.to_string(),
@@ -845,29 +849,33 @@ impl PhotosEndpoint {
         })
     }
 
-    fn list(request: &Request) -> Result<Vec<String>, HttpProblem> {
+    async fn list(request: &Request) -> Result<Vec<String>, HttpProblem> {
         let prefix = request.query("prefix").unwrap_or_default();
-        let entries = Self::bucket(request)?.list(prefix)?;
+        let entries = Self::bucket(request)?.list(prefix).await?;
         Ok(entries.into_iter().map(|e| e.name).collect())
     }
 
-    fn remove(request: &Request) -> Result<Done, HttpProblem> {
-        Self::bucket(request)?.delete(Self::name(request)?)?;
+    async fn remove(request: &Request) -> Result<Done, HttpProblem> {
+        Self::bucket(request)?.delete(Self::name(request)?).await?;
         Ok(Done)
     }
 
     /// Keeps the bytes, then gives the entity the name: the entity never sees the bytes.
-    fn photo(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
-        Self::bucket(request)?.put(&keep.name, keep.text.as_bytes(), &keep.content_type)?;
+    async fn photo(request: &Request, keep: KeepObject) -> Result<Done, HttpProblem> {
+        Self::bucket(request)?
+            .put(&keep.name, keep.text.as_bytes(), &keep.content_type)
+            .await?;
         Ok(request
             .client()
-            .invoke(Listing, request.path("id"), "record-photo", keep.name)?)
+            .invoke(Listing, request.path("id"), "record-photo", keep.name)
+            .await?)
     }
 
-    fn photos(request: &Request) -> Result<ListingState, HttpProblem> {
+    async fn photos(request: &Request) -> Result<ListingState, HttpProblem> {
         Ok(request
             .client()
-            .invoke(Listing, request.path("id"), "photos", ())?)
+            .invoke(Listing, request.path("id"), "photos", ())
+            .await?)
     }
 }
 
@@ -1002,12 +1010,13 @@ In Python, an endpoint, a consumer, a timed action, an agent and a workflow step
 `self.storage`, and every call is awaited; a body may be bytes or an async iterable of bytes with its
 length. In TypeScript the same components have `storage`, and a body may be a `Uint8Array` or a
 `ReadableStream<Uint8Array>` with its length. In Rust, `ctx.storage()` answers the client, or `None` in
-an entity, a view and a workflow's command handler; a module's put and get carry a whole object of at
-most 4,000,000 bytes, and anything larger goes through a signed URL. In Go, `ankka.StorageFrom(ctx)`
+an entity, a view and a workflow's command handler; `put_stream` and
+`get_stream` carry an object of any size a part at a time. A service hosted as a module has neither: its
+put and get carry a whole object of at most 4,000,000 bytes, and anything larger goes through a signed URL. In Go, `ankka.StorageFrom(ctx)`
 answers the client, or `nil` for an entity's, a view's or a workflow command's context, and a put reads
 its body from an `io.Reader` of a declared length.
 
-A Python, TypeScript or Go service speaks to its store itself, from the same variables, so an object
+A service hosted as a process speaks to its store itself, from the same variables, so an object
 never passes through the platform's own program on its way.
 
 ## A data subject's objects

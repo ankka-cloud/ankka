@@ -123,7 +123,8 @@ named `ankka.g8` because sbt's Giter8 resolver only accepts `owner/repo.g8` and
 new` at all, which is why the release workflow subtree-pushes it to `ankka-cloud/ankka.g8`.
 
 **The Python, TypeScript and Rust templates are the CLI's own**, in `cli/src/main/templates/{python,
-typescript,rust,common}`, rendered by `ankka init --language` (`Scaffold`). The Rust template's
+typescript,rust,rust-wasm,common}`, rendered by `ankka init --language` (`Scaffold`), which takes
+`--hosting` where a language has more than one: `rust` is the process and `rust-wasm` the module, whose
 `.cargo/config.toml` defines `cargo module` (the release build for `wasm32-unknown-unknown`) rather
 than setting a build target, so a plain `cargo test` in the project still runs natively. Neither language has a template
 tool its developers all have, so there is no second front door to drift from, and the template is
@@ -280,7 +281,8 @@ and 24 (the floor and the documented line) and the Docker-backed tests and the c
 version is `version` in `sdks/rust/ankka/Cargo.toml` — `0.0.0` in the tree, like the other placeholders —
 and the crate reports `env!("CARGO_PKG_VERSION")` in discovery, so the version a module declares is the
 one on crates.io. The job writes the tag's version with `sed`, diffs the crate's protocol copy against
-`protocol/`, tests, packages, builds the package alone for `wasm32-unknown-unknown`, and publishes under
+`protocol/`, tests, packages, builds the package alone as a process and, with `module` in place of the
+defaults, for `wasm32-unknown-unknown` (`scripts/pack-smoke.sh`), and publishes under
 **trusted publishing** (`rust-lang/crates-io-auth-action` exchanges the OIDC token for a short-lived one),
 environment `crates-io`, beside `npm` and `pypi`. **crates.io, like npm, attaches a trusted publisher only
 to a crate that exists**, so the first release that carries the crate publishes it once by hand, after

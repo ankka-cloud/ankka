@@ -169,13 +169,14 @@ partitions with no ankka configuration.
 A view implements `View` (`Row`, `Event`, `COMPONENT_ID`, `ROW_MANIFEST`; `source()` is
 `Source::of(ShoppingCart)` or `Source::topic("name")`; `on_event(row, event, ctx) -> ViewEffect<Row>` with
 `view::update_row`/`delete_row`/`ignore`; `on_deleted`; `queries()`, `get` and `all` by default). A consumer
-implements `Consumer` (`Message`, `source()`, `on_message(message, ctx) -> ConsumerEffect` with
+implements `Consumer` (`Message`, `source()`, `async fn on_message(message, ctx) -> ConsumerEffect` with
 `consumer::produce`/`produce_all`/`done`/`ignore`, `produces_to()`); several messages are
 `consumer::produce_all([consumer::message(x).key("k"), …])`; a panic redelivers the message. A graph
 consumer implements `GraphConsumer` (`Message`, `COMPONENT_ID`, `TOPIC`, `source()`,
-`on_message(message, ctx) -> GraphEffect`) and returns `graph::publish([graph::node(id).label(…).property(…, …), …])`;
+`async fn on_message(message, ctx) -> GraphEffect`) and returns `graph::publish([graph::node(id).label(…).property(…, …), …])`;
 its elements are checked when the result is dispatched. The source's id is `ctx.entity_id()` and the
-change's sequence number `ctx.sequence()`. Rows are queried with `ctx.client().query(CartRows, "all", ())`.
+change's sequence number `ctx.sequence()`. Rows are queried with `ctx.client().query(CartRows, "all", ()).await`;
+a process also reads them with `query_stream` and follows them with `watch`, over a `query(..).watched()`.
 `ViewTestKit`, `ConsumerTestKit` and `GraphConsumerTestKit` run them natively.
 
 ## Java differences

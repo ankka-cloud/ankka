@@ -553,9 +553,9 @@ const service = Ankka.service({ client }).erasureHandler(async (ctx, subject) =>
 
 <!-- include: sdks/rust/examples/shopping-cart/tests/personal_data.rs#erasure-handler -->
 ```rust
-Service::new("players").erasure_handler(|ctx, subject| {
+Service::new("players").erasure_handler(async |ctx: &Context, subject: &DataSubject| {
     let storage = ctx.storage().expect("an erasure handler has the buckets");
-    Ok(storage.bucket("kyc").erase(subject)?)
+    Ok(storage.bucket("kyc").erase(subject).await?)
 })
 ```
 
@@ -666,7 +666,9 @@ const asked = await this.erasures.ask({ subject: "player/8c1f", reason: "aml-ret
 <!-- include: sdks/rust/examples/shopping-cart/tests/personal_data.rs#ask-erasure -->
 ```rust
 let erasures = ctx.erasures().expect("an endpoint may ask");
-let asked = erasures.ask(AskErasure::of(subject).reason("aml-retention"))?;
+let asked = erasures
+    .ask(AskErasure::of(subject).reason("aml-retention"))
+    .await?;
 ```
 
 A WebAssembly module asks through the `erasure_ask` import, wherever it may make a request.

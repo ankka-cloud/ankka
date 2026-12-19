@@ -10,6 +10,7 @@ Kotlin's own form needs: data classes in the codec, `OrNull` forms of every `Opt
 and calls, and blocks for effects, routes and tools. The Java SDK's page is the full list of its API; this
 page says what is different in Kotlin. [Your first service in Kotlin](../get-started/first-service-kotlin.md)
 builds one from the template.
+[How a service is hosted](../concepts/hosting.md) says what the other hostings are.
 
 ## Installing
 

@@ -71,50 +71,53 @@ const state = await cart.call(ShoppingCartEntity.handlers.getCart).invoke() // S
 pub struct CartApi;
 
 impl CartApi {
-    fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
+    async fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "get-cart", ())?)
+            .invoke(ShoppingCart, cart_id, "get-cart", ())
+            .await?)
     }
 
-    fn total(request: &Request) -> Result<i32, HttpProblem> {
+    async fn total(request: &Request) -> Result<i32, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "total-quantity", ())?)
+            .invoke(ShoppingCart, cart_id, "total-quantity", ())
+            .await?)
     }
 
-    fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
+    async fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "add-item", item)?)
+            .invoke(ShoppingCart, cart_id, "add-item", item)
+            .await?)
     }
 
-    fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
         let (cart_id, product_id) = (request.path("cartId"), request.path("productId"));
-        let removed = request.client().invoke(
-            ShoppingCart,
-            cart_id,
-            "remove-item",
-            product_id.to_string(),
-        )?;
+        let removed = request
+            .client()
+            .invoke(ShoppingCart, cart_id, "remove-item", product_id.to_string())
+            .await?;
         Ok(removed)
     }
 
-    fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
+    async fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "checkout", ())?)
+            .invoke(ShoppingCart, cart_id, "checkout", ())
+            .await?)
     }
 
-    fn discard(request: &Request) -> Result<Done, HttpProblem> {
+    async fn discard(request: &Request) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "discard", ())?)
+            .invoke(ShoppingCart, cart_id, "discard", ())
+            .await?)
     }
 }
 ```
@@ -230,6 +233,26 @@ totals: post("/totals", s.list(s.string), s.list(s.int), (ep: ShoppingCartEndpoi
 ),
 ```
 
+**Rust**
+
+```rust
+/// Every cart asked at once; the whole takes as long as the slowest. Each call is the handler's,
+/// so it joins the request's trace.
+async fn totals(
+    request: &Request,
+    cart_ids: Vec<String>,
+) -> Result<BTreeMap<String, i32>, HttpProblem> {
+    let client = request.client();
+    let totals = cart_ids.into_iter().map(async |id| {
+        let total: i32 = client
+            .invoke(ShoppingCart, &id, "total-quantity", ())
+            .await?;
+        Ok((id, total))
+    });
+    ankka::join_all(totals).await.into_iter().collect()
+}
+```
+
 **Go**
 
 ```go
@@ -330,12 +353,12 @@ tryAdd: post("/{cartId}/items/try", LineItem, s.string, async (ep: ShoppingCartE
 ```rust
 /// A refused command is an `Err` carrying the entity's code and message, whichever node the
 /// entity ran on; nothing was persisted. Here one code is handled and the rest passed on.
-fn add_item_or_explain(request: &Request, item: LineItem) -> Result<String, HttpProblem> {
+async fn add_item_or_explain(request: &Request, item: LineItem) -> Result<String, HttpProblem> {
     let cart_id = request.path("cartId");
-    let added: Result<Done, CommandError> =
-        request
-            .client()
-            .invoke(ShoppingCart, cart_id, "add-item", item);
+    let added: Result<Done, CommandError> = request
+        .client()
+        .invoke(ShoppingCart, cart_id, "add-item", item)
+        .await;
     match added {
         Ok(Done) => Ok("added".to_string()),
         Err(e) if e.code == ErrorCode::BadRequest => Ok(format!("not added: {}", e.message)),
@@ -437,11 +460,12 @@ rows: get("/rows", s.list(CartRow), (ep: ShoppingCartEndpoint) => ep.client.view
 **Rust**
 
 ```rust
-fn row(request: &Request) -> Result<CartRow, HttpProblem> {
+async fn row(request: &Request) -> Result<CartRow, HttpProblem> {
     let cart_id = request.path("cartId");
     let rows: Vec<CartRow> = request
         .client()
-        .query(CartRows, "by-id", cart_id.to_string())?;
+        .query(CartRows, "by-id", cart_id.to_string())
+        .await?;
     rows.into_iter()
         .next()
         .ok_or_else(|| HttpProblem::new(404, format!("no row for cart '{cart_id}'")))
@@ -537,11 +561,12 @@ startCheckout: post("/{cartId}/checkouts", s.string, Done, (ep: ShoppingCartEndp
 
 ```rust
 /// `mode` is the body: `ok`, `fail` or `pause`.
-fn start_checkout(request: &Request, mode: String) -> Result<Done, HttpProblem> {
+async fn start_checkout(request: &Request, mode: String) -> Result<Done, HttpProblem> {
     let cart_id = request.path("cartId");
     Ok(request
         .client()
-        .invoke(CheckoutWorkflow, cart_id, "start", mode)?)
+        .invoke(CheckoutWorkflow, cart_id, "start", mode)
+        .await?)
 }
 ```
 

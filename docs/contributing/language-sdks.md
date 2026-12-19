@@ -2,7 +2,7 @@
 title: Adding a language SDK
 description: What an SDK for a new language must do to host services on ankka, and how the encoding fixtures and the conformance suite prove it compatible without the platform knowing the language exists.
 kind: contributing
-related: [reference/sidecar-protocol.md, reference/wasm-abi.md, reference/java-sdk.md, reference/kotlin-sdk.md, reference/python-sdk.md, reference/typescript-sdk.md, reference/go-sdk.md, reference/rust-sdk.md, concepts/polyglot.md]
+related: [reference/sidecar-protocol.md, reference/wasm-abi.md, reference/java-sdk.md, reference/kotlin-sdk.md, reference/python-sdk.md, reference/typescript-sdk.md, reference/go-sdk.md, reference/rust-sdk.md, concepts/hosting.md, concepts/polyglot.md]
 ---
 
 # Adding a language SDK
@@ -13,16 +13,17 @@ end. A new language therefore needs no change to the platform, only an SDK, and 
 passes two things: the encoding fixtures and the conformance suite. The Python SDK in
 [`sdks/python`](https://github.com/ankka-cloud/ankka/blob/main/sdks/python), the TypeScript SDK in
 [`sdks/typescript`](https://github.com/ankka-cloud/ankka/blob/main/sdks/typescript) and the Go SDK in
-[`sdks/go`](https://github.com/ankka-cloud/ankka/blob/main/sdks/go) are the working examples; the Go
-SDK, a compiled language with no code generation at build time, is described in
+[`sdks/go`](https://github.com/ankka-cloud/ankka/blob/main/sdks/go) are the working examples, and the Rust
+crate in [`sdks/rust`](https://github.com/ankka-cloud/ankka/blob/main/sdks/rust) is one that is also a guest
+library; the Go SDK, a compiled language with no code generation at build time, is described in
 [The Go SDK as an example](#the-go-sdk-as-an-example).
 
 There is a second route for a language that compiles to WebAssembly: a **guest library**, which builds a
 service to a module the runtime loads into its own process instead of running a process beside it. It
 answers the same discovery and the same messages, across the module's linear memory rather than over gRPC,
-and passes the same fixtures and the same suite. The Rust crate in
-[`sdks/rust`](https://github.com/ankka-cloud/ankka/blob/main/sdks/rust) is the working example; see
-[A guest library](#a-guest-library).
+and passes the same fixtures and the same suite. The Rust crate is the working example; see
+[A guest library](#a-guest-library). It is a second hosting for a language that has an SDK, not a substitute
+for one: [How a service is hosted](../concepts/hosting.md) says what a module cannot do.
 
 There is a third route for a language that runs on the JVM: an **embedded SDK**, a facade over the Scala SDK
 that the runtime hosts in its own process, as it hosts a Scala service. There is no sidecar, no protocol and
@@ -174,7 +175,7 @@ sbt 'sidecar/testOnly *ConformanceSuite' -Dankka.conformance.target=wasm:/path/t
 sbt 'sidecar/testOnly *ConformanceSuite' -Dankka.conformance.target=wasm:/path/to/service.wasm -Dankka.conformance.shape=stateful
 ```
 
-The Rust crate's `conformance.sh` builds its reference module and runs both.
+The Rust crate's `conformance.sh` runs both, and then the same reference as a process.
 
 ## An embedded SDK
 

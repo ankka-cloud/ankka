@@ -4,7 +4,7 @@ description: A compact map of the Kotlin SDK — installing it, data classes in 
 kind: reference
 languages: [kotlin]
 components: [event-sourced-entity, key-value-entity, view, consumer, workflow, timed-action, http-endpoint]
-related: [get-started/first-service-kotlin.md, reference/java-sdk.md, build/serialization.md, reference/limitations.md]
+related: [concepts/hosting.md, get-started/first-service-kotlin.md, reference/java-sdk.md, build/serialization.md, reference/limitations.md]
 ---
 
 # Kotlin SDK
@@ -16,6 +16,7 @@ Kotlin's own form needs: data classes in the codec, `OrNull` forms of every `Opt
 and calls, and blocks for effects, routes and tools. The Java SDK's page is the full list of its API; this
 page says what is different in Kotlin. [Your first service in Kotlin](../get-started/first-service-kotlin.md)
 builds one from the template.
+[How a service is hosted](../concepts/hosting.md) says what the other hostings are.
 
 ## Installing
 

@@ -7,6 +7,7 @@ The Go SDK is the module `github.com/ankka-cloud/ankka-go`, for Go 1.26 and late
 is a program that the ankka sidecar hosts: the sidecar owns the journal, sharding, projections, timers,
 HTTP and the agent loop, and your functions decide what each command does. This page lists what each
 component kind is made of. [Services in other languages](../concepts/polyglot.md) explains the model.
+[How a service is hosted](../concepts/hosting.md) says what a service hosted as a process cannot do.
 
 ## Installing
 
@@ -14,7 +15,7 @@ The module is published at the same version as every ankka release, so pin the v
 you deploy to:
 
 ```bash
-go get github.com/ankka-cloud/ankka-go@v0.20.1
+go get github.com/ankka-cloud/ankka-go@v0.21.0
 ```
 
 The floor is Go 1.26. A service runs with the standard toolchain, `go run .`, and builds to one static
