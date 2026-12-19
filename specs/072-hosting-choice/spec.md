@@ -69,6 +69,11 @@ platform's, one container, and code that can reach nothing but the platform.
   builds a module says so; an existing module project changes when it takes the new SDK.
 - Q: What happens when an image built for one hosting is described as the other? → A: The service's
   report says so. The operator recognises both cases.
+- Q: How does the operator learn that a module's image was described as a process, without an
+  upgrade of the operator replacing every process-hosted service? (asked during the build) → A: The
+  module's image says it: its copy step writes the reason where the platform reads why a container
+  ended. An image that does not say it (built before this release, or by hand) is reported by the
+  symptom: the process exited at once and declared nothing.
 
 ## User Scenarios & Testing *(mandatory)*
 

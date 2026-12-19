@@ -36,10 +36,11 @@ What is built and run for a Rust project follows the descriptor's hosting, not t
 | a module's image, described `process` | once the app container has ended: detail "the image tried to hand over a module: it looks built as a module" | lifecycle `Failed`, the same detail |
 | either, then a descriptor and image that agree | ready, as any corrected deployment | |
 
-The app container of every process-hosted service gains `terminationMessagePolicy:
-FallbackToLogsOnError`. Nothing else in what the operator renders changes; S4 (research R12)
-decides whether that one field ships or the second row falls back to a detail that names only the
-symptom.
+Nothing the operator renders changes, so its upgrade replaces no instance. The second row is read
+from the message the module's image leaves when it has nowhere to put its module, which the module
+template's and the example's Dockerfiles write to `/dev/termination-log`. An image that writes
+nothing (built before this release, or by hand) is reported by the symptom: "the process exited at
+once and never declared its components".
 
 ## CI (`.github/workflows/ci.yml`, job `sdk-rust`)
 

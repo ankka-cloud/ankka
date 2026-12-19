@@ -70,7 +70,7 @@ Two reasons join those a pod problem can carry; nothing in the `AnkkaService` sc
 | Reason | Seen when | Detail |
 |---|---|---|
 | `ModuleNotHandedOver` | the init container `<service>-module` has been running more than 60 seconds | "the image is still running and has handed over no module: it looks built as a process" |
-| (existing reason, rewritten detail) | the container `<service>-app` ended or is backing off and its termination message names `/ankka/module` | "the image tried to hand over a module: it looks built as a module" |
+| (existing reason, rewritten detail) | the container `<service>-app` ended or is backing off and its termination message is the one a module's image leaves ("holds an ankka module") | "the image tried to hand over a module: it looks built as a module" |
 
 Both leave the lifecycle as it would be (`UpdateInProgress`, then `Failed` at the progress
 deadline); they change only what the report says while it waits and why it failed.

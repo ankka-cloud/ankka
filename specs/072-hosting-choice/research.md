@@ -384,6 +384,42 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
 - **The operator's new reasons.** One actor reading a pod's state and writing its own report.
 - **Workers and the I/O runtime.** One process's own threads; no state two parties hold copies of.
 
+## Verified
+
+2026-12-19, on one Apple silicon machine.
+
+- **S1 (R3), T001: holds.** `F: AsyncFn(&S, In, &Context) -> Out + 'static` takes an `async fn` item
+  and an `async` closure, both with borrowed arguments, and erases to
+  `Box<dyn for<'a> Fn(&'a S, Option<&'a Payload>, &'a Context) -> Pin<Box<dyn Future<Output = …> + 'a>>>`
+  when the handler is held in an `Rc` the future clones (borrowing it from the box's own `&self` does
+  not compile: the future would outlive the borrow). A plain `fn` is refused with
+  "`StepEffect<…>` is not a future", at the call that registers it. No `Send` bound anywhere.
+- **S2 (R5, R10), T002: no module profile is needed.** `wasm32-unknown-unknown`'s own panic strategy is
+  `abort` (its target specification), so the module without `panic = "abort"` in `[profile.release]`
+  has the same imports and is 4 bytes smaller. `cargo module` keeps `--release`; the profile loses
+  the line for the process's sake. Baselines: the example 912,196 bytes and 10 imports; the
+  conformance reference 1,985,464 bytes and 24 imports.
+- **S3 (R10), T003: holds, by another base.** tonic 0.14.11, tonic-prost 0.14.11, tokio 1.54.2, hyper
+  1.13.1, hyper-rustls 0.27.11 (rustls 0.23.49 with ring 0.17.14), aes-gcm 0.10.3, hmac 0.13.0 build
+  statically in `rust:1.99.1-alpine`, whose own target is musl and which carries a C compiler (ring
+  needs one); the result ran on `gcr.io/distroless/static:nonroot` as `linux/arm64` and
+  `linux/amd64`, 10 MB each. So the image names no `--target`, and `rust-toolchain.toml` gains no
+  musl target. Licences beyond MIT and Apache-2.0: ISC (ring, rustls-webpki, untrusted), BSD-3-Clause
+  (subtle), Unicode-3.0 (unicode-ident, already there), CDLA-Permissive-2.0 (webpki-roots). The
+  person accepted them.
+- **S4 (R12), T004: the field may not ship.** `.claude/rules/kubernetes.md`: "a repin that changes an
+  object is a service rolling on upgrade, and is never accepted" (`RenderingUnchangedSuite`). See below.
+
+## Found during implementation
+
+- **2026-12-19, T004: the module's image says why it ended.** The person chose this over a roll or a
+  report of the symptom only. The module Dockerfiles' copy step, when `/ankka/module` is not there,
+  writes "this image holds an ankka module and was given nowhere to put it" to
+  `/dev/termination-log` and exits 1. The operator reads a container's termination message today, so
+  no pod template changes. `LifecycleRules` rewrites the problem of `<service>-app` on that message.
+  For an image that says nothing, the report is the symptom. R12's `terminationMessagePolicy` is
+  withdrawn, and with it the note about services rolling on upgrade.
+
 ## Design finished
 
 2026-12-19: analyze reported nothing above LOW.
