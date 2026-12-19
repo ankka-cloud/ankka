@@ -1,8 +1,9 @@
-Feature: Each need of the platform is one of six cloud requests
-  Everything the platform asks of a cloud account is one of six cloud requests: an identity
+Feature: Each need of the platform is one of nine cloud requests
+  Everything the platform asks of a cloud account is one of nine cloud requests: an identity
   request, a secret access request, a secret sync request, a bucket request, a bucket credential
-  request or a wrapping key request. Project secrets kept in the cloud account, backups kept in it
-  and a keyring wrapped by it each ask in those words and no others, so a cloud provider is one
+  request, a wrapping key request, a database host request, a database request or a database
+  credential request. Project secrets kept in the cloud account, backups kept in it, a keyring
+  wrapped by it and project databases made in it each ask in those words and no others, so a cloud provider is one
   program, and nothing a cloud request asks is in a cloud's own words.
 
   Background:
@@ -59,3 +60,6 @@ Feature: Each need of the platform is one of six cloud requests
       | bucket request            |
       | bucket credential request |
       | wrapping key request      |
+      | database host request     |
+      | database request          |
+      | database credential request |

@@ -32,6 +32,7 @@ Feature: An installation with no cloud provider says so
       | make the object store of "shop" the cloud account's     |
       | keep the backups of "shop" in the cloud account         |
       | wrap the keys of the keyring with a wrapping key        |
+      | make the database backend managed                       |
 
   Scenario: an installation with no cloud provider serves everything itself
     Given an installation whose cloud provider is "none"
