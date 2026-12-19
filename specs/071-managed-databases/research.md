@@ -387,6 +387,23 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   reads it. `NOLOGIN` is felt at the next connect and not before. `ScriptedDatabasesClusterSuite`.
 - **Verify first 4: holds.** A status whose `authority` output is over 6 kB is written and read back
   whole through fabric8 and k3s 1.35. The same suite.
+- **Verify first 1: one list per namespace.** `Executor.observeCloudResources` reads a project's requests
+  in one call, and the shared host, in another namespace, by name.
+- **Verify first 2: packed.** With the names of each service's secrets in it, plain text leaves 4096
+  bytes no room to grow, so the Job writes its report gzipped in base64, which holds forty services (`ManagedRecoverySuite`); no ConfigMap and no grant is
+  needed. The operator records the outcome on the project's status, so the message need only last to its
+  next pass.
+- **Verify first 5: answered otherwise.** No pass runs before a project's. The shared host is rendered by
+  the service pass of any project that needs it, and server-side apply of one name makes one request;
+  `hosts.feature`, "asked for once", passes on k3s with two first services applied together.
+- **Verify first 6: by verify first 3, not by a run of its own.** 042's replay makes its table as the
+  session's role, which is the owner whatever the login; no k3s scenario starts a service with personal
+  fields on a managed host.
+- **Verify first 7: it fits.** "a database host of its own needs the cloud provider gcp, and the
+  installation has none" (`ProjectDatabaseSettingsSuite`).
+- **Verify first 8: nowhere that fitted.** 041's hold is a row written by a restore, not a record of who
+  asked. The shared host's restores and switches are an entity, `SharedHostEntity`; a platform
+  administrator is told from an owner by the check every installation route already makes.
 
 ## Found during implementation
 
@@ -403,6 +420,12 @@ Found while building, 2026-12-19 on, each beside what it bears on.
 - **`pg_isready` cannot wait for a managed host.** Given a certificate it cannot check it answers "no
   response", the same as a host that is down, so the schema step waited for ever and never said why.
   It asks `psql` alone, whose error names the certificate.
+
+- **A project reaches the cluster before its first service.** The project's and the service's resources
+  are written by two consumers, each at its own pace, so a service applied straight after its project
+  named a location, or asked for its own host, could be placed on the shared host, for good. Seen on a
+  fast runner by `hosts.feature`. Where databases are managed the projector writes the project first
+  (`ManagedProjectFirstSuite`).
 
 ## Declined remediations
 

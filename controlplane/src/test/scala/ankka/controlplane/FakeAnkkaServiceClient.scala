@@ -16,7 +16,7 @@ import scala.collection.concurrent.TrieMap
  *
  * This is what lets the projector's retry, backoff and staleness behaviour be tested offline.
  */
-final class FakeAnkkaServiceClient extends AnkkaServiceClient:
+class FakeAnkkaServiceClient extends AnkkaServiceClient:
 
   private val resources = TrieMap.empty[(String, String), AnkkaServiceResource]
   private val watchers  = TrieMap.empty[Int, AnkkaServiceResource => Unit]

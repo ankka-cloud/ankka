@@ -352,7 +352,7 @@ object ControlPlane:
     val hold = new ankka.controlplane.deploy.RestoreHold(
       reconcilers = if erasure.enabled then Vector(erasurePlane.reconciler) else Vector.empty
     )
-    val projector = ServiceProjector(deploy, backups, hold)
+    val projector = ServiceProjector(deploy, backups, hold, databases)
     // Feature 040: a deployed control plane signs with the keys its Secret holds, mounted, and
     // writes a new one there; a local one keeps them in memory.
     val machines = MachineSettings.from(config)

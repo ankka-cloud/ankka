@@ -115,6 +115,9 @@ abstract class ManagedDatabaseSteps(directory: String)
   private var broker: Option[BrokerSettings]          = None
   private var cnpg: Boolean                           = false
 
+  private def databaseConfig: DatabaseConfig =
+    DatabaseConfig(managed = installed.managed, ownHosts = installed.ownHosts, cloud = true)
+
   private def operatorSettings: OperatorSettings = OperatorSettings.default.copy(
     resyncInterval = 3.seconds,
     cloud = Some(baseCloud.copy(kmsKey = installed.kmsKey.orElse(baseCloud.kmsKey))),
@@ -191,7 +194,8 @@ abstract class ManagedDatabaseSteps(directory: String)
       )
       val projector = ServiceProjector.withClient(
         deployConfig,
-        new Fabric8AnkkaServiceClient(k8s, Prefix, resyncMillis = 2000L)
+        new Fabric8AnkkaServiceClient(k8s, Prefix, resyncMillis = 2000L),
+        databases = databaseConfig
       )
       val server = HttpServer.at("127.0.0.1", 0)(
         ControlPlane.endpoints(
@@ -201,11 +205,7 @@ abstract class ManagedDatabaseSteps(directory: String)
           topics = Some(projector),
           platform = Some(projector),
           rehearsals = Some(projector),
-          databases = DatabaseConfig(
-            managed = installed.managed,
-            ownHosts = installed.ownHosts,
-            cloud = true
-          )
+          databases = databaseConfig
         )*
       )
       testKit = AnkkaTestKit.start(
