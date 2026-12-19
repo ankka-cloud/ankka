@@ -40,7 +40,7 @@
   Resolved: the three rewritten, with what a change may not lean on, e852804
 
 - `specs/070-edge-protection/tasks.md:82,172` — todo: T025 (every documented sign-in from outside the trusted ranges, FR-018) and T064 (the whole cluster workflow, and the quickstart by hand on a local platform) are unticked. Every existing k3s suite now runs on Envoy Gateway v1.9.5 behind new policies, and SC-005 rests on that run. T064 itself says to read the result before the pull request is marked ready. Expected before merge.
-  Open: ticked when the cluster workflow on the fixed code has finished; the quickstart was walked by hand on a throwaway local platform
+  Resolved: every suite of the cluster workflow has passed on both architectures, 117 of 119 jobs in run 50508296429 (six of them on its retry) and `EdgeProtectionClusterFeatures` in run 50536041696. It ran past the 90 minute limit in the first, its control plane reading pods through a kubeconfig no runner has: tests only, 1ec28a2, 57fce7d. The quickstart was walked by hand on a throwaway local platform
 
 - `operator/src/main/scala/ankka/operator/ServiceReconciler.scala:81` — issue (non-blocking) (if-minor): leftovers can be orphaned. The policies are read, and so pruned, only when the spec states `edge` or the last status reported some. If a pass writes the policies and then fails before its status is written (a later action throws, or the operator restarts), and the member's next apply drops `edge`, no later pass looks. The `BackendTrafficPolicy` `<service>` stays on the route and goes on limiting, while the member is shown the installation's default as `holding`. This is from reading; I did not reproduce it.
   Suggestion: also observe when an owned policy is known to exist, which `EdgeReconciler`'s labelled informer already knows; or write `status.edge: pending` before the first policy. A test: no `edge` in the spec or the status, a policy in the view, and a prune asked for.
@@ -155,7 +155,7 @@ None.
 | The upgrade steps for an overlay of one's own | in part: the replacements and the five keys are right (a missing `deniedRanges` does fail the render, run here); the check is the first should-fix above |
 | A public bucket's limit | yes |
 | The playbook's three stale statements | yes |
-| T025 and T064 | Open: waits for the cluster workflow, not counted |
+| T025 and T064 | Open at this round; resolved since, as noted above |
 | Orphaned leftovers | yes: every service is looked at once by each operator process, forgotten as clear when it states protection, and looked at again until nothing is there. A failed read throws and records nothing, and one operator runs at a time |
 | The local platform's ports | yes: the sentence and the comment are true, and `listenAddress` is the right setting |
 | `!` on custom hostnames | yes, with a test; the page is a nit above |
