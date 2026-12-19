@@ -66,7 +66,7 @@ final class EdgeClients(k3s: K3sContainer, names: Vector[String]):
 
   /**
    * `times` requests one after another on one connection, as fast as they go: what the features
-   * call "at once". One status per request, in order. A path is sent as written, never normalised.
+   * call "at once". One answer per request, in order. A path is sent as written, never normalised.
    */
   def send(
       client: String,
@@ -75,14 +75,58 @@ final class EdgeClients(k3s: K3sContainer, names: Vector[String]):
       times: Int = 1,
       method: String = "GET",
       more: Vector[String] = Vector.empty
-  ): Vector[Int] =
+  ): Vector[Int] = replies(client, host, path, times, method, more).map(_.status)
+
+  /** As `send`, each with whether a service of the installation answered it, or the gateway did. */
+  def replies(
+      client: String,
+      host: String,
+      path: String,
+      times: Int = 1,
+      method: String = "GET",
+      more: Vector[String] = Vector.empty
+  ): Vector[Reply] =
     val out = exec(
       client,
       Vector("curl", "-sk", "--path-as-is", "--globoff", "-m", "30") ++ resolve(host) ++
-        Vector("-X", method) ++ more ++ Vector("-w", "%{http_code}\\n") ++
+        Vector("-X", method) ++ more ++ Vector("-w", "%{http_code} %header{x-instance}\\n") ++
         Vector.fill(times)(Vector("-o", "/dev/null", s"https://$host$path")).flatten
     )
-    out.linesIterator.map(_.trim).filter(_.nonEmpty).flatMap(_.toIntOption).toVector
+    out.linesIterator
+      .map(_.trim.split(' ').toVector)
+      .flatMap(p => p.headOption.flatMap(_.toIntOption).map(Reply(_, p.lift(1).exists(_.nonEmpty))))
+      .toVector
+
+  /**
+   * One request after another from a client until `stopHammering`, in the background, so a moment
+   * in which a path is open is a moment in which a request is made.
+   */
+  def hammer(client: String, host: String, path: String): Unit =
+    val request = (Vector("curl", "-sk", "--path-as-is", "-m", "5") ++ resolve(host) ++
+      Vector(
+        "-o",
+        "/dev/null",
+        "-w",
+        "'%{http_code} %header{x-instance}\\n'",
+        s"https://$host$path"
+      ))
+      .mkString(" ")
+    exec(
+      client,
+      Vector(
+        "sh",
+        "-c",
+        s"rm -f /tmp/stop /tmp/out; (while [ ! -f /tmp/stop ]; do $request; done) >/tmp/out 2>/dev/null </dev/null &"
+      )
+    ): Unit
+
+  def hammered(client: String): Vector[Reply] =
+    exec(client, Vector("cat", "/tmp/out")).linesIterator
+      .map(_.trim.split(' ').toVector)
+      .flatMap(p => p.headOption.flatMap(_.toIntOption).map(Reply(_, p.lift(1).exists(_.nonEmpty))))
+      .toVector
+
+  def stopHammering(client: String): Unit = exec(client, Vector("touch", "/tmp/stop")): Unit
 
   /** One request, its status line, headers and body. */
   def show(
@@ -111,6 +155,11 @@ final class EdgeClients(k3s: K3sContainer, names: Vector[String]):
   def apply(yaml: String): Unit = EdgeClients.manifest(k3s, yaml)
 
 object EdgeClients:
+
+  /**
+   * One answer. `served` when the suite's own process gave it: nothing of the gateway's says so.
+   */
+  final case class Reply(status: Int, served: Boolean)
 
   val Namespace: String = "edge-clients"
   val Image: String     = "curlimages/curl:8.10.1"
