@@ -604,7 +604,6 @@ async fn workflow(
                             ))),
                         })),
                     };
-                    running.set(true);
                     if answers.send(Ok(beside)).await.is_err() {
                         return Ok(());
                     }
@@ -1034,12 +1033,13 @@ async fn socket(
     };
     let (socket, relay) = conversed.socket();
     let closed = async {
-        relay.await;
+        let refused = relay.await;
         tokio::time::sleep(AFTER_CLOSE).await;
+        refused
     };
     let failed = tokio::select! {
         ended = guard(handler(Rc::new(request), socket)) => handler_failed(ended),
-        () = closed => None,
+        refused = closed => refused,
     };
     if let Some(error) = &failed {
         log(Level::Warn, &format!("{route}: {}", error.message));

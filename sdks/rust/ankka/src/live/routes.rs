@@ -1,6 +1,7 @@
 //! Routes answered by more than one response: text or events as they are made, and sockets.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::future::Future;
 use std::rc::Rc;
 
@@ -12,7 +13,7 @@ use tonic::{Status, Streaming};
 use super::client::ENDED;
 use super::{Live, RowChange};
 use crate::components::{Endpoint, Request, Routes, Running};
-use crate::effects::{CommandError, HttpProblem};
+use crate::effects::{CommandError, ErrorCode, HttpProblem};
 use crate::proto::{self, socket_in, socket_out, stream_frame};
 
 /// Where a route's frames go.
@@ -115,16 +116,20 @@ impl EventSink {
 /// the handler ten seconds to return before ending it where it waits. Both halves take `&self`, so
 /// one handler may read and write at once, with [`join!`](crate::join!).
 pub struct Socket {
-    frames: tokio::sync::Mutex<mpsc::Receiver<String>>,
+    waiting: Rc<Waiting>,
     answers: Answers,
     reason: Rc<RefCell<Option<String>>>,
 }
 
 impl Socket {
     /// The next text frame the client sent, in order, or `None` once the socket is closed and every
-    /// frame before the close has been read.
+    /// frame before the close has been read. The ten seconds a closed socket gives its handler are
+    /// for those frames too.
+    ///
+    /// A client that sends on while its handler reads none has its socket closed as `unread` when
+    /// 1,024 frames, or 4 MiB of them, are waiting.
     pub async fn next(&self) -> Option<String> {
-        self.frames.lock().await.recv().await
+        self.waiting.next().await
     }
 
     /// Sends the client a text frame, waiting while it has not read what came before. Once the socket
@@ -148,8 +153,71 @@ fn out(message: socket_out::Message) -> proto::SocketOut {
     }
 }
 
-/// How many frames a client may have sent that its handler has not read.
-const UNREAD: usize = 64;
+impl Drop for Socket {
+    fn drop(&mut self) {
+        self.waiting.unwanted.set(true);
+        self.waiting.take_all();
+    }
+}
+
+/// How many frames a client may have sent that its handler has not read, and how many bytes of them.
+const UNREAD_FRAMES: usize = 1024;
+const UNREAD_BYTES: usize = 4 * 1024 * 1024;
+
+/// The frames a client has sent that its handler has not read. They are taken from the platform as
+/// they come, up to a bound.
+#[derive(Default)]
+struct Waiting {
+    frames: RefCell<VecDeque<String>>,
+    bytes: Cell<usize>,
+    closed: Cell<bool>,
+    /// Whether the handler has let go of its socket, and reads no more.
+    unwanted: Cell<bool>,
+    changed: tokio::sync::Notify,
+}
+
+impl Waiting {
+    async fn next(&self) -> Option<String> {
+        loop {
+            // Asked for before looking, so what comes in between is told.
+            let changed = self.changed.notified();
+            if let Some(text) = self.frames.borrow_mut().pop_front() {
+                self.bytes.set(self.bytes.get() - text.len());
+                return Some(text);
+            }
+            if self.closed.get() {
+                return None;
+            }
+            changed.await;
+        }
+    }
+
+    /// Keeps `text` for the handler, or answers that too much waits for it already.
+    fn keep(&self, text: String) -> bool {
+        if self.unwanted.get() {
+            return true;
+        }
+        let mut frames = self.frames.borrow_mut();
+        let bytes = self.bytes.get() + text.len();
+        if !frames.is_empty() && (frames.len() >= UNREAD_FRAMES || bytes > UNREAD_BYTES) {
+            return false;
+        }
+        self.bytes.set(bytes);
+        frames.push_back(text);
+        self.changed.notify_waiters();
+        true
+    }
+
+    fn close(&self) {
+        self.closed.set(true);
+        self.changed.notify_waiters();
+    }
+
+    fn take_all(&self) {
+        self.frames.borrow_mut().clear();
+        self.bytes.set(0);
+    }
+}
 
 /// A socket and what the platform says on it, for the process's server.
 pub(crate) struct Conversed {
@@ -177,16 +245,18 @@ impl Conversed {
         })
     }
 
-    /// The socket its handler is given, and the work that fills it until it closes.
-    pub(crate) fn socket(self) -> (Socket, impl Future<Output = ()>) {
-        let (frame, frames) = mpsc::channel(UNREAD);
+    /// The socket its handler is given, and the work that fills it until it closes, answering why
+    /// when it was closed here.
+    pub(crate) fn socket(self) -> (Socket, impl Future<Output = Option<CommandError>>) {
+        let waiting = Rc::new(Waiting::default());
         let socket = Socket {
-            frames: tokio::sync::Mutex::new(frames),
+            waiting: waiting.clone(),
             answers: self.answers,
             reason: self.reason.clone(),
         };
         let (mut input, reason) = (self.input, self.reason);
         let relay = async move {
+            let mut refused = None;
             let why = loop {
                 let message = match input.message().await {
                     Ok(Some(message)) => message.message,
@@ -196,8 +266,10 @@ impl Conversed {
                     Some(socket_in::Message::Frame(proto::SocketFrame {
                         kind: Some(proto::socket_frame::Kind::Text(text)),
                     })) => {
-                        if frame.send(text).await.is_err() {
-                            return;
+                        if !waiting.keep(text) {
+                            let said = "the client sent more than the socket's handler reads";
+                            refused = Some(CommandError::new(ErrorCode::Unavailable, said));
+                            break "unread".to_string();
                         }
                     }
                     Some(socket_in::Message::Closed(closed)) => break closed.reason,
@@ -205,6 +277,8 @@ impl Conversed {
                 }
             };
             *reason.borrow_mut() = Some(why);
+            waiting.close();
+            refused
         };
         (socket, relay)
     }

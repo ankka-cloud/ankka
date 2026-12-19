@@ -441,7 +441,7 @@ impl Store {
                 let bytes = read(body)
                     .await
                     .map_err(|e| bad(format!("the body could not be read: {e}")))?;
-                m.answer(proto::StorageRequest {
+                let answered = m.answer(proto::StorageRequest {
                     bucket: bucket.map(str::to_string),
                     op: Op::Put as i32,
                     name: name.to_string(),
@@ -449,7 +449,10 @@ impl Store {
                     body: Some(bytes),
                     ..Default::default()
                 });
-                Ok(())
+                match answered.reply {
+                    Some(Reply::Error(e)) => Err((ErrorCode::from_proto(e.code), e.message)),
+                    _ => Ok(()),
+                }
             }
             Store::None => unreachable!("refused above"),
         };

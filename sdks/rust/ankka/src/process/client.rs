@@ -15,12 +15,15 @@ use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Status};
 
-use crate::abi::imports::Import;
+use crate::abi::imports::{Import, Level};
 use crate::effects::{CommandError, ErrorCode};
 use crate::proto;
 
 /// The longest the client leaves between two tries to connect.
 const LONGEST_WAIT: Duration = Duration::from_secs(1);
+
+/// How long a call waits for a connection before the log says so: longer than a restart takes.
+const SILENT_WAIT: Duration = Duration::from_secs(10);
 
 /// The channel to the platform's own program. It is opened when it is first used and again
 /// whenever it is lost, and a call made while there is none waits for it: that program starts after
@@ -145,9 +148,22 @@ impl SidecarClient {
         F: Future<Output = Result<T, Status>>,
     {
         let mut wait = Duration::from_millis(50);
+        let since = std::time::Instant::now();
+        let mut said = false;
         loop {
             match once(self.grpc()).await {
                 Err(status) if never_sent(&status) => {
+                    if !said && since.elapsed() > SILENT_WAIT {
+                        said = true;
+                        super::log(
+                            Level::Warn,
+                            &format!(
+                                "a call has waited {SILENT_WAIT:?} for the platform's own program, \
+                                 which does not answer at ANKKA_SIDECAR_ADDRESS; it waits on: {}",
+                                status.message()
+                            ),
+                        );
+                    }
                     tokio::time::sleep(wait).await;
                     wait = (wait * 2).min(LONGEST_WAIT);
                 }
@@ -337,7 +353,13 @@ impl super::Process {
             // Sent and not waited for: nothing it answers comes back.
             Import::Send => {
                 self.io.spawn(async move {
-                    let _ = client.unary(method, request.into()).await;
+                    if let Err(status) = client.unary(method, request.into()).await {
+                        let said = status.message();
+                        super::log(
+                            Level::Warn,
+                            &format!("a command sent on was not taken: {said}"),
+                        );
+                    }
                 });
                 Ok(Vec::new())
             }

@@ -127,6 +127,21 @@ fn a_field_is_sealed_in_the_journal_and_read_back_with_a_key_asked_for_once() {
 }
 
 #[test]
+fn the_keys_fetched_ahead_of_a_payload_are_bounded() {
+    beside(Keys::default(), async |channel, keys| {
+        let envelope = |n| json!({"$personal": 1, "project": "brand", "subject": n, "c": ""});
+        let extra: Vec<Value> = (0..5000).map(|n| envelope(format!("player/{n}"))).collect();
+        let mut entity = Entity::open(channel.clone(), "player", "8c1f", None).await;
+        entity.command("email", payload(&extra)).await;
+        assert_eq!(keys.lock().unwrap().asked.len(), 128);
+        // One no keyring could hold is not asked for at all.
+        let nobody = [envelope("not a subject".to_string())];
+        entity.command("email", payload(&nobody)).await;
+        assert_eq!(keys.lock().unwrap().asked.len(), 128);
+    });
+}
+
+#[test]
 fn an_erasure_drops_the_key_before_it_is_acknowledged_and_the_field_reads_erased() {
     beside(Keys::default(), async |channel, keys| {
         let mut entity = Entity::open(channel.clone(), "player", "8c1f", None).await;

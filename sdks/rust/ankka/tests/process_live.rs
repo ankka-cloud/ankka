@@ -180,6 +180,21 @@ impl Endpoint for Api {
                 socket.next().await;
                 Ok(())
             })
+            .socket("/push", async |_: &Request, socket: Socket| {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    socket.send("tick").await;
+                }
+            })
+            .socket("/slow", async |_: &Request, socket: Socket| {
+                let mut read = 0;
+                while socket.next().await.is_some() {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    read += 1;
+                }
+                socket.send(format!("read {read}")).await;
+                Ok(())
+            })
             .socket("/fails", async |_: &Request, socket: Socket| {
                 socket.next().await;
                 panic!("the socket handler broke")
@@ -330,6 +345,31 @@ fn a_socket_carries_frames_both_ways_and_closes_when_its_handler_returns() {
         let failed = converse(&channel, "/fails", &["a"], false).await;
         assert_eq!(failed.len(), 1);
         assert!(failed[0].contains("the socket handler broke"), "{failed:?}");
+    });
+}
+
+#[test]
+fn a_closed_sockets_handler_has_ten_seconds() {
+    let serving = serve(build, NOWHERE);
+    platform().block_on(async {
+        let channel = channel(serving.address()).await;
+        let (began, unread) = (std::time::Instant::now(), vec!["x"; 200]);
+        // One handler only sends; the other has more to read than it has time for.
+        let (push, slow, flood) = tokio::join!(
+            converse(&channel, "/push", &unread, true),
+            converse(&channel, "/slow", &["x"; 900], true),
+            converse(&channel, "/slow", &["x"; 5000], true),
+        );
+        assert!(began.elapsed() < std::time::Duration::from_secs(14));
+        assert_eq!(push.last().unwrap(), "completed");
+        assert_eq!(slow, ["completed"]);
+        assert!(
+            flood[0].starts_with("failed: the client sent more"),
+            "{flood:?}"
+        );
+        // What a handler reads in time is all of it.
+        let read = converse(&channel, "/slow", &["x"; 100], true).await;
+        assert_eq!(read, ["read 100", "completed"]);
     });
 }
 

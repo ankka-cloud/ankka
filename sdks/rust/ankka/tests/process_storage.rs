@@ -86,6 +86,17 @@ async fn contract(storage: Storage) {
     let large: Vec<u8> = (0..LARGE).map(|i| (i % 251) as u8).collect();
     bucket.put("large", &large, "x/y").await.unwrap();
     assert!(bucket.get("large").await.unwrap().unwrap().body == large);
+    // The same a part at a time, and refused where the whole is.
+    let part = async || bucket.get_stream("large").await.unwrap().unwrap();
+    let length = LARGE as u64;
+    let copied = bucket.put_stream("copy", part().await, length, "x/y");
+    copied.await.unwrap();
+    assert!(bucket.get("copy").await.unwrap().unwrap().body == large);
+    let undeclared = storage.bucket("nope");
+    let refused = undeclared.put_stream("a", part().await, length, "x/y");
+    let refused = refused.await.unwrap_err();
+    assert!(matches!(refused, StorageError::Unavailable(_)), "{refused}");
+    bucket.delete("copy").await.unwrap();
     bucket.delete("large").await.unwrap();
     // A listing, by prefix and in order, over more than one page.
     for name in ["paged/c", "paged/a", "paged/e&f", "paged/b", "other/x"] {

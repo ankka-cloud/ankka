@@ -21,7 +21,7 @@ use tonic::{Code, Status};
 
 use super::client::SidecarClient;
 use crate::codec::base64;
-use crate::personal::{CORRUPT, ENVELOPE_VERSION, ERROR_KEY};
+use crate::personal::{CORRUPT, DataSubject, ENVELOPE_VERSION, ERROR_KEY};
 use crate::proto;
 
 /// The most keys held: the least recently used goes first.
@@ -178,8 +178,15 @@ fn open_field(key: &[u8; 32], boxed: &[u8], aad: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// Every envelope in `value`, as the key each needs.
+/// How many keys are fetched before one payload is decoded. A key past the bound is fetched by the
+/// codec, for the field it decodes.
+const AHEAD: usize = 128;
+
+/// The envelopes in `value`, as the key each needs, up to [`AHEAD`] of them.
 fn envelopes(value: &Value, found: &mut HashSet<(String, String)>) {
+    if found.len() >= AHEAD {
+        return;
+    }
     match value {
         Value::Array(items) => items.iter().for_each(|v| envelopes(v, found)),
         Value::Object(fields) => {
@@ -187,6 +194,7 @@ fn envelopes(value: &Value, found: &mut HashSet<(String, String)>) {
                 && fields.contains_key("c")
                 && let (Some(Value::String(project)), Some(Value::String(subject))) =
                     (fields.get("project"), fields.get("subject"))
+                && DataSubject::new(subject.as_str()).is_ok()
             {
                 found.insert((project.clone(), subject.clone()));
             }
@@ -382,7 +390,8 @@ impl Keyring {
     }
 
     /// Fetches the keys of every envelope in `payloads` before they are decoded, so that decoding
-    /// them stands still for none. A key that cannot be had is left for the codec to refuse.
+    /// them stands still for none. A key that cannot be had is left for the codec to refuse, and so
+    /// are those after it: a keyring that does not answer is not waited for once for each.
     pub(crate) async fn prepare(
         self: &Arc<Self>,
         payloads: &[Option<&proto::Payload>],
@@ -405,11 +414,14 @@ impl Keyring {
                 home: home.to_string(),
             };
             let keyring = self.clone();
-            let _ = super::client::Awaited::new(
+            let fetched = super::client::Awaited::new(
                 self.io
                     .spawn(async move { keyring.answer(&asked, false).await.map(|_| ()) }),
             )
             .await;
+            if !matches!(fetched, Ok(Ok(()))) {
+                return;
+            }
         }
     }
 

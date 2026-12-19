@@ -14,11 +14,14 @@
 //! that blocks, for a long computation or a library that waits by itself, holds its worker, so such
 //! work goes through [`blocking`](crate::blocking()).
 //!
+//! Only the platform's own program on the same machine or in the same pod may reach it, so [`run`]
+//! listens on loopback. [`run_on`] listens on every interface for a sidecar in a container on Linux.
+//!
 //! A handler that panics fails its own request, with the panic's words, and nothing else.
 //!
 //! | Variable | What it says | Unset |
 //! |---|---|---|
-//! | `ANKKA_PROCESS_PORT` | the port the process listens on, on loopback | `9010` |
+//! | `ANKKA_PROCESS_PORT` | the port the process listens on | `9010` |
 //! | `ANKKA_SIDECAR_ADDRESS` | where the platform's own program answers | `127.0.0.1:9011` |
 //! | `ANKKA_PROCESS_WORKERS` | how many worker threads run handlers | the machine's parallelism |
 
@@ -41,7 +44,7 @@ use crate::service::{PROTOCOL_VERSION, Service};
 const GRACE: Duration = Duration::from_secs(25);
 
 /// Where a process listens, whom it calls and how many workers it has.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[doc(hidden)]
 pub struct Settings {
     /// The address it listens on.
@@ -54,6 +57,19 @@ pub struct Settings {
     pub environment: BTreeMap<String, String>,
     /// Where it runs: its `service.json` and, on a developer's machine, its objects are here.
     pub directory: PathBuf,
+}
+
+/// The environment by the names in it alone: it holds credentials.
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("listen", &self.listen)
+            .field("sidecar", &self.sidecar)
+            .field("workers", &self.workers)
+            .field("environment", &self.environment.keys())
+            .field("directory", &self.directory)
+            .finish()
+    }
 }
 
 impl Settings {
@@ -80,6 +96,23 @@ impl Settings {
             directory: std::env::current_dir()
                 .map_err(|e| format!("the process has no directory to run in: {e}"))?,
         })
+    }
+
+    /// These, listening on `host`.
+    fn on(mut self, host: &str) -> Result<Settings, String> {
+        let ip = match host {
+            "localhost" => Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            _ => host.parse().ok(),
+        };
+        let allowed = |ip: &IpAddr| ip.is_loopback() || *ip == IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+        let ip = ip.filter(allowed).ok_or_else(|| {
+            format!(
+                "the process listens on loopback or 0.0.0.0, never '{host}': the platform's own \
+                 program is the only thing that may reach it"
+            )
+        })?;
+        self.listen.set_ip(ip);
+        Ok(self)
     }
 }
 
@@ -128,6 +161,16 @@ pub(crate) fn log(level: crate::abi::imports::Level, text: &str) {
 /// A service with problems is never served: each is logged, and the process exits with a status
 /// of 1 before it listens.
 pub fn run(build: impl Fn() -> Service + Send + Sync + 'static) {
+    run_on("127.0.0.1", build)
+}
+
+/// As [`run`], listening on `host`: loopback, or `"0.0.0.0"` for a developer's machine where the
+/// platform's own program is in a container that cannot reach the machine's loopback, as on Linux.
+/// On the platform a process listens on loopback.
+///
+/// Any other address is logged and the process exits with a status of 1: whoever reaches the
+/// process may call every handler of it, and only the platform's own program should.
+pub fn run_on(host: &str, build: impl Fn() -> Service + Send + Sync + 'static) {
     use crate::abi::imports::Level;
     let refused = |problems: Vec<String>| -> ! {
         for problem in &problems {
@@ -135,7 +178,8 @@ pub fn run(build: impl Fn() -> Service + Send + Sync + 'static) {
         }
         std::process::exit(1)
     };
-    let settings = Settings::from_env().unwrap_or_else(|problem| refused(vec![problem]));
+    let settings = Settings::from_env().and_then(|settings| settings.on(host));
+    let settings = settings.unwrap_or_else(|problem| refused(vec![problem]));
     let serving = start(build, settings).unwrap_or_else(|problems| refused(problems));
     log(
         Level::Info,
@@ -295,5 +339,26 @@ async fn signalled() {
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn a_process_listens_on_loopback_or_every_interface_and_nowhere_else() {
+        let on = |host: &str| Settings::from_env().unwrap().on(host);
+        for (host, listens) in [
+            ("127.0.0.1", "127.0.0.1"),
+            ("localhost", "127.0.0.1"),
+            ("::1", "::1"),
+            ("0.0.0.0", "0.0.0.0"),
+        ] {
+            assert_eq!(on(host).unwrap().listen.ip().to_string(), listens);
+        }
+        for host in ["192.168.1.4", "::", "example.com", ""] {
+            assert!(on(host).unwrap_err().contains(host), "{host}");
+        }
     }
 }

@@ -89,7 +89,10 @@ Present only when built natively with `process`; code naming them does not build
 fn main() { ankka::process::run(my_service::build) }
 ```
 
-- Listens on `127.0.0.1:$ANKKA_PROCESS_PORT` (9010); calls the sidecar at `$ANKKA_SIDECAR_ADDRESS`.
+- Listens on `127.0.0.1:$ANKKA_PROCESS_PORT` (9010). `ankka::process::run_on("0.0.0.0", build)` listens on
+  every interface, for a sidecar in a container on a Linux machine; any address but that and loopback is
+  refused, and the process exits non-zero.
+- Calls the sidecar at `$ANKKA_SIDECAR_ADDRESS`.
 - `build()` is called once on each of `$ANKKA_PROCESS_WORKERS` threads (default: the available
   parallelism). Problems `Service::build` reports are logged together and the process exits
   non-zero before it listens.

@@ -18,7 +18,11 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(answer) => answer,
         Poll::Pending => {
-            panic!("a handler in a module waited on something the platform did not answer")
+            panic!(
+                "a handler in a module, or in a unit test kit, waited on something the platform did \
+                 not answer: a timer or a library's own input and output, say, which a process may \
+                 wait on and its integration kit runs"
+            )
         }
     }
 }

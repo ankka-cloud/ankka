@@ -11,9 +11,10 @@
 //! these calls read and write them, and call the agent, through the same `invoke` import every call
 //! uses, and each is awaited.
 //!
-//! An instance's notifications are not offered here: they are a stream that stays open while the
-//! instance works, and a module answers every call whole. Read the task's record instead —
-//! [`TaskCalls::get`], or [`TaskCalls::wait`] for a short wait.
+//! An instance's notifications are a stream that stays open while the instance works, so a process
+//! has them (`InstanceCalls::notifications`) and a module, whose every call is answered whole, has
+//! not: there, read the task's record, with [`TaskCalls::get`] or [`TaskCalls::wait`] for a short
+//! wait.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
