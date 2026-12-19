@@ -140,6 +140,13 @@ new sensitive action is asked where its record is.
 - **ANKKA-7. Does the change alter what the platform says it does not do?** Then
   `docs/reference/limitations.md` changes with it. A security property the docs claim and the code
   does not keep is a vulnerability by `SECURITY.md`'s own scope.
+- **ANKKA-8. Does one place decide on a value that another place reads again?** The gateway, a proxy
+  and ankka's own server each decode and normalise a path, a host or a header by rules of their own,
+  so a check in front holds only for the values all of them read alike. List the spellings (percent
+  encoding of each class of character, case, `;parameters`, doubled and encoded slashes, dots), send
+  each to both, and refuse at validation what they read differently.
+- **ANKKA-9. Is a bound on waiting tried with nothing sent at all?** A timeout often starts at the
+  first byte. Test it with a connection that says nothing, beside one that says half of something.
 
 ## When the change touches a model
 

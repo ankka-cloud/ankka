@@ -143,6 +143,12 @@ The descriptor's new object, with the names this spec settles:
 - Q: The ceiling was compared as a rate alone, and an address may send a whole limit at once, so an
   hourly limit within the rate was a burst of sixty times the ceiling. What does the ceiling bound? →
   A: Both: a limit's rate, and its number of requests (FR-026). Found by the review.
+- Q: The gateway compares a path after decoding letters, digits, `-`, `.`, `_` and `~` alone, and the
+  service's server decodes every character, so `/%40admin` reached a closed `/@admin`. How is it
+  closed? → A: A path rule may hold only those characters and `/` (FR-025). Found by the attack review.
+- Q: The wait for a request begins at its first byte, so a connection that sends nothing was held for
+  an hour. How long is one kept? → A: 60 seconds with no request in progress (FR-007). Found by the
+  attack review.
 - Q: The gateway sees policies and routes through watches of their own, so a policy written before
   its route can still be seen after it, and a path closed at first exposure would be open for a
   moment. How is a service that closes a path first exposed? → A: Its route is made with no backend,
@@ -230,6 +236,7 @@ second service, and a second address, are still answered.
 - added `features/edge-protection/default-limit.feature`: an installation that states no limits has the platform's
 - added `features/edge-protection/default-limit.feature`: a local platform has a default request limit no developer's own use reaches
 - added `features/edge-protection/default-limit.feature`: the gateway closes a connection that sends no complete request
+- added `features/edge-protection/default-limit.feature`: the gateway closes a connection that sends nothing
 
 ---
 
@@ -396,7 +403,8 @@ both shown as holding; make the gateway reject the policy and read the service a
   refused at every hostname the gateway serves, before any limit or admitted range is considered.
   The list is empty unless the installation states it.
 - **FR-007**: The gateway MUST bound the number of connections it holds and how long it waits for a
-  request to arrive on a connection, and close a connection that exceeds the wait.
+  request to arrive on a connection, and close a connection that exceeds the wait, one on which
+  nothing was ever sent included.
 - **FR-008**: Calls between services of an installation, which do not pass the gateway, MUST NOT be
   counted or refused by anything in this feature.
 - **FR-009**: The installation's report of itself MUST include its default request limit and its
