@@ -201,9 +201,9 @@ FROM rust:1.99.1-alpine AS build
 WORKDIR /src
 COPY . .
 # The caches hold the dependencies between builds; what is built is copied out of them. Each
-# architecture has its own: two built at once would otherwise copy out one another's executable.
+# architecture has its own: two built at once would otherwise write over one another's.
 ARG TARGETARCH
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,id=registry-$TARGETARCH,target=/usr/local/cargo/registry \
     --mount=type=cache,id=target-$TARGETARCH,target=/src/target \
     cargo build --release && cp target/release/{{module}} /service
 

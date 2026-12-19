@@ -8,7 +8,7 @@ COPY . .
 RUN sed -i "s/^version = \"0.0.0\"/version = \"${SDK_VERSION}\"/" ankka/Cargo.toml
 # A cache for each architecture: two built at once would copy out one another's executable.
 ARG TARGETARCH
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,id=registry-$TARGETARCH,target=/usr/local/cargo/registry \
     --mount=type=cache,id=target-$TARGETARCH,target=/src/target \
     cargo build --release -p shopping-cart --bin shopping-cart && cp target/release/shopping-cart /cart
 
