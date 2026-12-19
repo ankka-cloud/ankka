@@ -91,8 +91,9 @@ Choose a process unless you have a reason not to. It can do everything ankka off
 works in it, and it is how services in every other language outside the JVM run.
 
 Choose a module when a service is many small decisions and nothing else: entities, workflows, views and
-request routes that call only other ankka services. It saves the sidecar's second container and the round
-trip on every command. What it takes away is in the table, and moving back to a process later is a
+request routes that call only other ankka services. It saves the second container. Do not choose it for speed
+alone: it also saves the round trip on loopback, but in ankka's own measurement of a small request, read
+and written through a route, the two could not be told apart. Measure your own. What it takes away is in the table, and moving back to a process later is a
 change of build and descriptor, not of components: the journal, the rows and the wire names are the same.
 
 Changing a deployed service's hosting is a new image and a new `hosting` in its descriptor, applied
