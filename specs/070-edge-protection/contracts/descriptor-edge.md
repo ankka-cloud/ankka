@@ -47,8 +47,11 @@ Public. This is what `docs/reference/service-descriptor.md` documents and what
   sensitive.
 - The installation's denied ranges are refused whatever a service states.
 - Calls between services of the installation are not affected.
-- Each gateway proxy counts for itself, and counts each hostname of a service, its gRPC calls and
-  each path rule apart.
+- Each gateway proxy counts for itself, and counts each hostname of a service, its gRPC calls,
+  each path rule and each method a path rule names apart: a limit of 10 for `POST` and `PUT` is 10 of
+  each.
+- A service that closes a path answers `500` at every path from the moment it is first exposed until
+  the gateway has accepted its protection, a few seconds; its status is `pending` meanwhile.
 
 ## Refusals
 

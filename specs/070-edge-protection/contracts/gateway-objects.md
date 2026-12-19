@@ -42,7 +42,7 @@ spec:
 |---|---|---|---|
 | `keycloak` | `HTTPRoute ankka-keycloak` | | `/realms/ankka/`, `/resources/` |
 | `keycloak` | `HTTPRoute ankka-keycloak-sign-in` | | `POST` under `/realms/ankka/protocol/openid-connect/token`, `/realms/ankka/login-actions/` |
-| `keycloak` | `BackendTrafficPolicy ankka-sign-in-limit` | `ankka-keycloak-sign-in` | 120 a minute per address, IPv4 and IPv6 |
+| `keycloak` | `BackendTrafficPolicy ankka-sign-in-limit` | `ankka-keycloak-sign-in` | 120 a minute per address, IPv4 and IPv6, counted apart for each of the two prefixes |
 | `keycloak` | `HTTPRoute ankka-keycloak-closed` | | `/` |
 | `keycloak` | `SecurityPolicy ankka-keycloak-closed`, label `trusted` | `ankka-keycloak-closed` | `defaultAction: Deny`, no rules |
 | `controlplane` | `HTTPRoute ankka-controlplane-token` | | `POST`, `Exact /oauth/token` |
@@ -110,7 +110,9 @@ Units: `second` → `Second`, `minute` → `Minute`, `hour` → `Hour`.
 ## Order
 
 Ensure: `SecurityPolicy`, `BackendTrafficPolicy` objects, the service's `HTTPRoute`, path-rule
-`HTTPRoute`s. Remove: path-rule `HTTPRoute`s, the service's `HTTPRoute`, then policies. Held by
+`HTTPRoute`s. A service with a closed path whose route has no backend yet has every route written
+without `backendRefs` until its `SecurityPolicy` is `Accepted` at its `metadata.generation`.
+Remove: path-rule `HTTPRoute`s, the service's `HTTPRoute`, then policies. Held by
 `models/gateway/closedpath.qnt` and `EdgeRenderingSuite`.
 
 ## The operator's role

@@ -94,13 +94,15 @@ copied. The schema declares every level; `CrdSchemaSuite` holds the nested objec
 | Object | Name | When | Holds |
 |---|---|---|---|
 | `SecurityPolicy` | `<service>-edge` | any `allowFrom` | `targetSelectors` on the service's routes; denied ranges, then each closed path longest first (R5) |
-| `BackendTrafficPolicy` | `<service>` | `edge.rateLimit` | targets the service's route; two per-address rules |
-| `HTTPRoute` | `<service>-edge-<id>` | each rule with a `rateLimit` | hostnames and parents of the service's route; path and method matches; HTTP and gRPC backends |
-| `BackendTrafficPolicy` | `<service>-edge-<id>` | each rule with a `rateLimit` | targets that route |
+| `BackendTrafficPolicy` | `<service>` | `edge.rateLimit`, or a rule on `/` for every method with a `rateLimit`, whose figure is used | targets the service's route; two per-address rules |
+| `HTTPRoute` | `<service>-edge-<id>` | each other rule with a `rateLimit` | hostnames and parents of the service's route; path and method matches; HTTP and gRPC backends |
+| `BackendTrafficPolicy` | `<service>-edge-<id>` | each such rule | targets that route |
 
 All carry the owner reference and the service's labels. A service that states no protection, or is
 not exposed, renders none of them and a `Remove…` for each kind, read first and owner-checked, as
-the route is. Order within a pass: policies, then routes; removal: routes, then policies (R6).
+the route is. Order within a pass: policies, then routes; removal: routes, then policies. While a service that
+closes a path has no route with a backend and its `SecurityPolicy` is not accepted, all its routes
+are written with no `backendRefs` (R6).
 
 ## What the operator fills in (installation-wide)
 

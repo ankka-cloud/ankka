@@ -1,186 +1,181 @@
 // -*- mode: Bluespec; -*-
 // A closed path of an exposed service: a path rule with admitted ranges. The operator writes two
-// kinds of object, a route that serves requests under the path and a policy that admits only the
-// ranges, and the gateway's controller programs the proxies from whatever it last read. A route
-// with no policy answers anyone, so the order the objects are written in, and the order they are
-// taken away in, decides whether the path is ever open when nobody asked for that. "ruled" below
-// is a route that serves the path while the member wants it closed; "open" one that serves it
-// while they do not.
+// objects, a route that serves requests under the path and a policy that admits only the ranges.
+// The gateway's controller watches the two kinds apart, so it can see one write before another
+// that was made first, and programs the proxies from whatever it has seen. A route whose policy it
+// has not seen answers anyone.
 //
 // The parties: a member, who applies descriptors and exposes; the operator, which makes one write
-// per step towards what the member last stated; the gateway's controller, which at any moment
-// programs the proxies from the objects as they then are and marks the policy accepted for the
-// generation it read; and the operator again, reporting to the member that the protection holds.
+// per step towards what the member last stated; the gateway's controller, which sees each kind of
+// object when its own watch delivers it, programs the proxies from what it has seen and marks the
+// policy accepted for the generation it saw; and the operator again, reporting to the member.
 //
-// What the model leaves out: the request limit (a limit that is late lets requests through that
-// the previous limit would also have let through, never a closed path); a change to a rule's
-// ranges (one object written in place); a second closed path (each has its own rule and policy
-// and they do not interact); and the proxies' own delay after the controller has programmed them.
+// The route is "none", "held" (it exists and has no backend: every request is answered by the
+// gateway with an error) or "serving". It is the same route whether the path is open or closed:
+// the policy alone closes the path.
 //
-// mirrors: nothing yet, the operator's EdgeRendering.actions and EdgeStatus.decide are not written
+// What the model leaves out: the request limit (a limit that is late lets through nothing the
+// previous limit would not); a second closed path (they share one policy); the proxies' own delay after the controller has programmed
+// them; and the moments after a member unexposes or opens the path, when an answer is something
+// they asked for.
+//
+// mirrors: nothing yet, the operator's order of writes and EdgeStatus.decide are not written
 //
 // check: routeFirst violates neverOpenUnasked
-// check: policyRemovedFirst violates neverOpenUnasked
+// check: policyFirstOnly violates neverOpenUnasked
 // check: staleAcceptance violates shownOnlyWhenClosed
 // check: asPlanned holds neverOpenUnasked
 // check: asPlanned holds shownOnlyWhenClosed
 module closedpath {
-  // The operator writes the policy before the route rule that needs it.
-  const POLICY_BEFORE_RULE: bool
-  // The operator takes the route rule away before the policy.
-  const RULE_REMOVED_BEFORE_POLICY: bool
+  // The operator writes the policy before the route that needs it.
+  const POLICY_BEFORE_ROUTE: bool
+  // A route made for a closed path has no backend until the gateway accepted the policy.
+  const HELD_UNTIL_ACCEPTED: bool
   // The operator reports that protection holds only for the generation the policy was accepted at.
   const ACCEPTANCE_NAMES_GENERATION: bool
   // How many times the member may change their mind.
   const CHANGES: int
 
-  // What the member last stated: is the service exposed, and does its descriptor close the path.
+  // What the member last stated. Each change is a new generation.
   var wantExposed: bool
   var wantClosed: bool
-  // Each change the member makes is a new generation of the resource.
   var generation: int
 
-  // The objects as the cluster holds them. The route is "none", "open" (it has no rule for the
-  // path, so the service's own rule serves it) or "ruled" (it has the path's rule).
+  // The objects as the cluster holds them: the policy is the generation it was written for, or -1.
   var route: str
-  var policy: bool
-  // The generation the policy was last written for.
-  var policyGeneration: int
-
-  // What the proxies are programmed with: the objects as the controller last read them.
-  var liveRoute: str
-  var livePolicy: bool
-  // The generation of the policy the controller last marked accepted, or -1.
+  var policy: int
+  // The generation the policy object's status says was accepted, or -1. It goes with the object.
   var accepted: int
+
+  // The objects as the controller's two watches have delivered them.
+  var seenRoute: str
+  var seenPolicy: int
+
+  // What the proxies are programmed with: the policy's generation, or -1.
+  var liveRoute: str
+  var livePolicy: int
 
   // What the member is shown.
   var shownHolding: bool
-  // True from the moment the member states the path open while exposed, until everything has
-  // settled closed again: the only time an open path is something somebody asked for.
+  // True from the moment the member states anything but "exposed, with the path closed" until
+  // everything has settled on a state in which the path is not open.
   var openAsked: bool
 
-  // A request from outside the admitted ranges is answered under the path.
-  val servedOpen = liveRoute == "open" or (liveRoute == "ruled" and not(livePolicy))
-  // The objects are what the member last stated, and the proxies are programmed with them.
-  val settled =
-    if (not(wantExposed)) route == "none" and not(policy) and liveRoute == "none"
-    else if (wantClosed) route == "ruled" and policy and liveRoute == "ruled" and livePolicy
-    else route == "open" and not(policy) and liveRoute == "open"
+  // A request from outside the admitted ranges is answered by the service under the path.
+  val servedOpen = liveRoute == "serving" and livePolicy == -1
+
+  val settled = and {
+    seenRoute == route, seenPolicy == policy, liveRoute == route, livePolicy == policy,
+    if (not(wantExposed)) route == "none" and policy == -1
+    else if (wantClosed) route == "serving" and policy == generation
+    else route == "serving" and policy == -1,
+  }
 
   action init = all {
-    wantExposed' = false,
-    wantClosed' = true,
-    generation' = 0,
-    route' = "none",
-    policy' = false,
-    policyGeneration' = 0,
-    liveRoute' = "none",
-    livePolicy' = false,
-    accepted' = -1,
-    shownHolding' = false,
-    openAsked' = false,
+    wantExposed' = false, wantClosed' = true, generation' = 0,
+    route' = "none", policy' = -1, accepted' = -1,
+    seenRoute' = "none", seenPolicy' = -1,
+    liveRoute' = "none", livePolicy' = -1,
+    shownHolding' = false, openAsked' = false,
   }
 
-  action unchangedCluster = all {
-    route' = route,
-    policy' = policy,
-    policyGeneration' = policyGeneration,
+  action sameMember = all {
+    wantExposed' = wantExposed, wantClosed' = wantClosed, generation' = generation,
+    openAsked' = openAsked,
+  }
+  action sameGateway = all {
+    seenRoute' = seenRoute, seenPolicy' = seenPolicy,
+    liveRoute' = liveRoute, livePolicy' = livePolicy,
   }
 
-  action unchangedGateway = all {
-    liveRoute' = liveRoute,
-    livePolicy' = livePolicy,
-    accepted' = accepted,
-  }
-
-  /// The member exposes or unexposes, or applies a descriptor that closes or opens the path.
+  /// The member exposes or unexposes, or applies a descriptor that closes or opens the path. A
+  /// change that leaves both as they were is one to the rule's ranges.
   action memberChanges = all {
     generation < CHANGES,
     nondet exposed = Set(true, false).oneOf()
     nondet closed = Set(true, false).oneOf()
     all {
-      exposed != wantExposed or closed != wantClosed,
       wantExposed' = exposed,
       wantClosed' = closed,
-      openAsked' = (openAsked or (exposed and not(closed))),
+      openAsked' = (openAsked or not(exposed and closed)),
     },
     generation' = generation + 1,
     shownHolding' = false,
-    unchangedCluster,
-    unchangedGateway,
+    route' = route, policy' = policy, accepted' = accepted,
+    sameGateway,
   }
 
-  /// The operator's pass, one write: towards an exposed service with a closed path.
-  action operatorCloses = all {
+  /// The operator writes the policy of a closed path.
+  action operatorWritesPolicy = all {
     wantExposed and wantClosed,
-    any {
-      all {
-        not(policy) or policyGeneration != generation,
-        POLICY_BEFORE_RULE or route == "ruled",
-        policy' = true,
-        policyGeneration' = generation,
-        route' = route,
-      },
-      all {
-        route != "ruled",
-        not(POLICY_BEFORE_RULE) or (policy and policyGeneration == generation),
-        route' = "ruled",
-        policy' = policy,
-        policyGeneration' = policyGeneration,
-      },
-    },
-    wantExposed' = wantExposed, wantClosed' = wantClosed, generation' = generation,
-    shownHolding' = shownHolding, openAsked' = openAsked,
-    unchangedGateway,
+    policy != generation,
+    POLICY_BEFORE_ROUTE or route != "none",
+    policy' = generation,
+    route' = route, accepted' = accepted,
+    shownHolding' = shownHolding,
+    sameMember, sameGateway,
   }
 
-  /// The operator's pass, one write: towards an exposed service whose path is open, or towards
-  /// a service that is not exposed. The target route is "open" or "none".
+  /// The operator writes the route of a closed path. One that does not exist is made held; one
+  /// that already serves the service goes on serving it.
+  action operatorWritesRoute = all {
+    wantExposed and wantClosed,
+    not(POLICY_BEFORE_ROUTE) or policy == generation,
+    any {
+      all { route == "none", route' = if (HELD_UNTIL_ACCEPTED) "held" else "serving" },
+      all { route == "held", policy == generation, accepted == generation, route' = "serving" },
+    },
+    policy' = policy, accepted' = accepted,
+    shownHolding' = shownHolding,
+    sameMember, sameGateway,
+  }
+
+  /// The operator's pass towards a service that is not exposed, or whose path is open: the route,
+  /// then the policy, whose acceptance goes with it.
   action operatorOpensOrRemoves = all {
     not(wantExposed and wantClosed),
-    val target = if (wantExposed) "open" else "none"
+    val target = if (wantExposed) "serving" else "none"
     any {
-      all {
-        route != target,
-        route' = target,
-        policy' = policy,
-        policyGeneration' = policyGeneration,
-      },
-      all {
-        policy,
-        not(RULE_REMOVED_BEFORE_POLICY) or route != "ruled",
-        policy' = false,
-        policyGeneration' = policyGeneration,
-        route' = route,
-      },
+      all { route != target, route' = target, policy' = policy, accepted' = accepted },
+      all { route == target, policy >= 0, policy' = -1, accepted' = -1, route' = route },
     },
-    wantExposed' = wantExposed, wantClosed' = wantClosed, generation' = generation,
-    shownHolding' = shownHolding, openAsked' = openAsked,
-    unchangedGateway,
+    shownHolding' = shownHolding,
+    sameMember, sameGateway,
   }
 
-  /// The gateway's controller programs the proxies from the objects as they are now, and marks
-  /// the policy accepted when it has both the policy and the rule it attaches to.
+  /// One of the controller's watches delivers the latest of its kind.
+  action gatewaySees = all {
+    any {
+      all { seenRoute != route, seenRoute' = route, seenPolicy' = seenPolicy },
+      all { seenPolicy != policy, seenPolicy' = policy, seenRoute' = seenRoute },
+    },
+    liveRoute' = liveRoute, livePolicy' = livePolicy,
+    route' = route, policy' = policy, accepted' = accepted,
+    shownHolding' = shownHolding,
+    sameMember,
+  }
+
+  /// The controller programs the proxies from what it has seen, and marks the policy it saw
+  /// accepted when it also saw a route for it. A policy object that is gone takes no status.
   action gatewayPrograms = all {
-    liveRoute' = route,
-    livePolicy' = policy,
-    accepted' = if (policy and route == "ruled") policyGeneration else accepted,
-    wantExposed' = wantExposed, wantClosed' = wantClosed, generation' = generation,
-    shownHolding' = shownHolding, openAsked' = openAsked,
-    unchangedCluster,
+    liveRoute' = seenRoute,
+    livePolicy' = seenPolicy,
+    accepted' = if (seenPolicy >= 0 and policy >= 0 and seenRoute != "none") seenPolicy else accepted,
+    seenRoute' = seenRoute, seenPolicy' = seenPolicy,
+    route' = route, policy' = policy,
+    shownHolding' = shownHolding,
+    sameMember,
   }
 
   /// The operator reads the policy's acceptance and reports that the protection holds.
   action operatorReports = all {
     wantExposed and wantClosed,
-    route == "ruled" and policy,
-    if (ACCEPTANCE_NAMES_GENERATION) accepted == generation and policyGeneration == generation
+    route == "serving" and policy >= 0,
+    if (ACCEPTANCE_NAMES_GENERATION) accepted == generation and policy == generation
     else accepted >= 0,
     shownHolding' = true,
-    wantExposed' = wantExposed, wantClosed' = wantClosed, generation' = generation,
-    openAsked' = openAsked,
-    unchangedCluster,
-    unchangedGateway,
+    route' = route, policy' = policy, accepted' = accepted,
+    sameMember, sameGateway,
   }
 
   /// Everything has settled on a state in which the path is not open: an open path from here on
@@ -191,46 +186,49 @@ module closedpath {
     openAsked' = false,
     wantExposed' = wantExposed, wantClosed' = wantClosed, generation' = generation,
     shownHolding' = shownHolding,
-    unchangedCluster,
-    unchangedGateway,
+    route' = route, policy' = policy, accepted' = accepted,
+    sameGateway,
   }
 
   action step = any {
-    memberChanges, operatorCloses, operatorOpensOrRemoves, gatewayPrograms, operatorReports, settles,
+    memberChanges, operatorWritesPolicy, operatorWritesRoute, operatorOpensOrRemoves,
+    gatewaySees, gatewayPrograms, operatorReports, settles,
   }
 
-  /// A closed path is never answered to an address outside its ranges unless the member stated it
-  /// open at some point since it last settled closed.
+  /// A closed path is never answered by the service to an address outside its ranges, unless the
+  /// member unexposed the service or stated the path open since it last settled.
   /// Held by features/edge-protection/status.feature ("a path closed when a service is first
   /// exposed is never answered to an address outside its ranges").
   val neverOpenUnasked = servedOpen implies openAsked
 
-  /// The member is never shown that protection holds while the proxies answer the path openly.
+  /// The member is never shown that protection holds while the proxies are programmed with anything
+  /// but the policy of what they last stated: none, or one that admits ranges they have taken away.
   /// Held by features/edge-protection/status.feature ("a path closed on a service that is already
   /// exposed is shown as waiting until the gateway accepts it").
-  val shownOnlyWhenClosed = shownHolding implies not(servedOpen)
+  val shownOnlyWhenClosed = shownHolding implies livePolicy == generation
 }
 
-// The order nobody thinks about: the route rule first, then its policy.
+// The order nobody thinks about: the route first, then its policy.
 module routeFirst {
-  import closedpath(POLICY_BEFORE_RULE = false, RULE_REMOVED_BEFORE_POLICY = true,
+  import closedpath(POLICY_BEFORE_ROUTE = false, HELD_UNTIL_ACCEPTED = false,
     ACCEPTANCE_NAMES_GENERATION = true, CHANGES = 3).*
 }
 
-// Taking the policy away while the rule it guarded is still there.
-module policyRemovedFirst {
-  import closedpath(POLICY_BEFORE_RULE = true, RULE_REMOVED_BEFORE_POLICY = false,
+// The policy written first and nothing waited for: the controller sees the route before it.
+module policyFirstOnly {
+  import closedpath(POLICY_BEFORE_ROUTE = true, HELD_UNTIL_ACCEPTED = false,
     ACCEPTANCE_NAMES_GENERATION = true, CHANGES = 3).*
 }
 
-// Reporting from an acceptance that was true of an earlier generation.
+// Reporting without asking which generation was accepted.
 module staleAcceptance {
-  import closedpath(POLICY_BEFORE_RULE = true, RULE_REMOVED_BEFORE_POLICY = true,
+  import closedpath(POLICY_BEFORE_ROUTE = true, HELD_UNTIL_ACCEPTED = true,
     ACCEPTANCE_NAMES_GENERATION = false, CHANGES = 3).*
 }
 
-// The plan: the policy before the rule, the rule away before the policy, acceptance by generation.
+// The plan: the policy, a held route, its backend once the policy is accepted, acceptance by
+// generation.
 module asPlanned {
-  import closedpath(POLICY_BEFORE_RULE = true, RULE_REMOVED_BEFORE_POLICY = true,
+  import closedpath(POLICY_BEFORE_ROUTE = true, HELD_UNTIL_ACCEPTED = true,
     ACCEPTANCE_NAMES_GENERATION = true, CHANGES = 3).*
 }
