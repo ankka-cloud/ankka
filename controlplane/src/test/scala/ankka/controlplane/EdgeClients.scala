@@ -144,3 +144,18 @@ object EdgeClients:
         catch case _: Exception => false
       if !passed then Thread.sleep(1000)
     if !passed then throw new AssertionError(s"$what did not happen within $timeout")
+
+/**
+ * The scenarios of one file under `features/edge-protection/`, by name, for a suite that runs some
+ * of them and says who runs the rest.
+ */
+object EdgeScenarios:
+
+  def of(feature: String): Vector[String] =
+    val line = """\s*Scenario(?: Outline)?: (.+)""".r
+    val file = java.nio.file.Path.of(s"../features/edge-protection/$feature.feature")
+    java.nio.file.Files.readString(file).linesIterator.collect { case line(name) => name }.toVector
+
+  /** Every scenario of the file but these, each with the suite that runs it. */
+  def allBut(feature: String, run: Set[String], elsewhere: String): Map[String, String] =
+    of(feature).filterNot(run).map(_ -> elsewhere).toMap

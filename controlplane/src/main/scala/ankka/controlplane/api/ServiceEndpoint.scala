@@ -50,7 +50,12 @@ final class ServiceEndpoint(
     proofs: ProofLookup = ProofLookup.jndi(None),
     /** Feature 042: whether the installation erases personal data. */
     erasure: => ankka.controlplane.tenancy.ErasureSettings =
-      ankka.controlplane.tenancy.ErasureSettings.off
+      ankka.controlplane.tenancy.ErasureSettings.off,
+    /**
+     * Feature 070: the installation's default request limit and the most a descriptor may state.
+     */
+    edge: => ankka.controlplane.tenancy.EdgeSettings =
+      ankka.controlplane.tenancy.EdgeSettings.default
 ) extends HttpEndpoint("/services")
     with Attributing:
 
@@ -167,7 +172,8 @@ final class ServiceEndpoint(
       // the descriptor's own rules cannot see; the projection says the same words.
       val problems = descriptor.problems ++
         ServiceProjection.objectStorageProblems(projectId, name, descriptor.service, deploy) ++
-        ServiceEndpoint.erasureProblems(descriptor.service, erasure)
+        ServiceEndpoint.erasureProblems(descriptor.service, erasure) ++
+        overCeiling(descriptor)
       if problems.nonEmpty then
         throw CommandError(
           problems.mkString("invalid descriptor: ", "; ", ""),
@@ -268,7 +274,7 @@ final class ServiceEndpoint(
       val authorized = authz.project(principal, projectId, write = true)
       val by         = authz.metadata(authorized)
       val target     = entity(projectId, name).call(ServiceEntity.rollbackTarget).invoke(request)
-      val problems   = target.descriptor.problems
+      val problems   = target.descriptor.problems ++ overCeiling(target.descriptor)
       if problems.nonEmpty then
         throw CommandError(
           problems.mkString(s"invalid descriptor at generation ${target.generation}: ", "; ", ""),
@@ -506,8 +512,21 @@ final class ServiceEndpoint(
           case Some(_)                                         => "ok")
       })
 
+  /**
+   * The limits a descriptor states that are over the installation's ceiling (feature 070). Asked of
+   * a descriptor only as it is applied, so a ceiling lowered later leaves what a service already
+   * has.
+   */
+  private def overCeiling(descriptor: ServiceDescriptor): Vector[String] =
+    descriptor.service.edge.toVector.flatMap(EdgeRules.ceilingProblems(_, edge.ceilingPerMinute))
+
   private def withHostname(status: ServiceStatus): ServiceStatus =
     val located = status.copy(
+      // Where the service states no request limit, the installation's holds (feature 070).
+      edge = status.edge.map(e =>
+        if e.rateLimit.isDefined then e
+        else e.copy(rateLimit = Some(edge.default), default = true)
+      ),
       // Garage's is recorded as the bucket's path, and the address is the store's, which is
       // configuration. One in Google Cloud Storage is recorded whole, as the operator reported it.
       bucketAddress = status.bucketAddress.flatMap(address =>

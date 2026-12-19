@@ -554,7 +554,13 @@ enum ServiceEvent:
        * Each named bucket, as the operator reported it (feature 055). Empty for a service with none
        * and for events from before they existed.
        */
-      buckets: Vector[BucketReport] = Vector.empty
+      buckets: Vector[BucketReport] = Vector.empty,
+      /**
+       * The gateway's word on the service's protection, as the operator reported it (feature 070):
+       * `accepted`, `pending` or `rejected: <reason>`. `None` for a service that states none or is
+       * not exposed, and for events from before it existed.
+       */
+      edge: Option[String] = None
   )
 
   case ServiceDeleted(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -628,7 +634,8 @@ final case class ServiceObservation(
     storage: Option[StorageReport] = None,
     grants: Option[String] = None,
     hostnames: Vector[HostnameReport] = Vector.empty,
-    buckets: Vector[BucketReport] = Vector.empty
+    buckets: Vector[BucketReport] = Vector.empty,
+    edge: Option[String] = None
 )
 
 /**

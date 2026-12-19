@@ -210,7 +210,7 @@ class EdgeProofsClusterSuite extends munit.FunSuite with LogCapturing:
     for written <- Vector("/admin%2fx", "/items/..%2fadmin/x") do
       val answer = clients.show(One, host, written)
       assert(answer.linesIterator.next().contains("307"), s"$written: $answer")
-      assert(answer.toLowerCase.contains(s"location: https://$host/admin/x"), s"$written: $answer")
+      assert(answer.linesIterator.contains("location: /admin/x"), s"$written: $answer")
     // Other elements, to the gateway and to the platform's server alike.
     for written <- Vector("/administrator", "/ADMIN/x", "/admin%3bx/y") do
       assertEquals(clients.send(One, host, written), Vector(200), written)
@@ -279,15 +279,21 @@ class EdgeProofsClusterSuite extends munit.FunSuite with LogCapturing:
     assert(through >= 120 && through <= 120 + 2 * seconds, s"$answered in $seconds s")
     assertEquals(answered.values.sum, 200)
 
-    clients.send(One, host, "/token", times = 10): Unit
-    val refusal = clients.show(One, host, "/token").toLowerCase
+    // One a minute, so nothing is given back between one command and the next.
+    val told = serve("told")
+    clients.apply(limit("told", Namespace, "HTTPRoute", "told", 1))
+    waitUntil(60.seconds, "the limit is accepted") {
+      accepted(Namespace, "backendtrafficpolicy", "told")
+    }
+    settle()
+    assertEquals(clients.send(One, told, "/"), Vector(200))
+    val refusal = clients.show(One, told, "/").toLowerCase
     assert(refusal.linesIterator.next().contains("429"), refusal)
-    for header <- Vector("x-ratelimit-limit: 120", "x-ratelimit-remaining: 0", "x-ratelimit-reset:")
+    for header <- Vector("x-ratelimit-limit: 1", "x-ratelimit-remaining: 0", "x-ratelimit-reset:")
     do assert(refusal.contains(header), refusal)
 
-    clients.send(One, host, "/token", times = 10): Unit
     val call = clients
-      .show(One, host, "/a.B/C", Vector("-X", "POST", "-H", "content-type: application/grpc"))
+      .show(One, told, "/a.B/C", Vector("-X", "POST", "-H", "content-type: application/grpc"))
       .toLowerCase
     assert(call.contains("grpc-status: 14"), call)
   }

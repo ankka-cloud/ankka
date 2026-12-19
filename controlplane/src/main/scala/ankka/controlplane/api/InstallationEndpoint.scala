@@ -14,12 +14,12 @@ import scala.util.control.NonFatal
  * domain, how they are encrypted, and the control plane's own database's backups (feature 041); and
  * where it keeps its secrets (feature 038); the model server's models (feature 053); and the facts
  * a product's requirements ask of it: the broker's nodes and the copies a topic is given by
- * default, the longest retention a topic may be given, and erasure, each reported as not stated
- * (absent) when the control plane cannot read it, never guessed. Any member may read it: these are
- * facts about the platform a member builds on, and name no organization's data. The wrapping key's
- * name is shown only to an owner of an organization, or a platform administrator: who is an owner
- * is a fact of the organizations, so it is decided here, in the endpoint, as every check across
- * entities is.
+ * default, the longest retention a topic may be given, the request limits at its gateway, and
+ * erasure, each reported as not stated (absent) when the control plane cannot read it, never
+ * guessed. Any member may read it: these are facts about the platform a member builds on, and name
+ * no organization's data. The wrapping key's name is shown only to an owner of an organization, or
+ * a platform administrator: who is an owner is a fact of the organizations, so it is decided here,
+ * in the endpoint, as every check across entities is.
  */
 final class InstallationEndpoint(
     clients: EndpointClients,
@@ -44,7 +44,10 @@ final class InstallationEndpoint(
     brokerFacts: => ankka.controlplane.tenancy.BrokerFacts =
       ankka.controlplane.tenancy.BrokerFacts.unstated,
     erasure: => ankka.controlplane.tenancy.ErasureSettings =
-      ankka.controlplane.tenancy.ErasureSettings.off
+      ankka.controlplane.tenancy.ErasureSettings.off,
+    /** The request limits at the installation's gateway (feature 070). */
+    edge: => ankka.controlplane.tenancy.EdgeSettings =
+      ankka.controlplane.tenancy.EdgeSettings.default
 ) extends HttpEndpoint("/installation"):
 
   private val authz = ankka.controlplane.auth.Authorization(clients, clock)
@@ -88,7 +91,8 @@ final class InstallationEndpoint(
       broker = Some(brokerNow()),
       retention = Some(retentionNow()),
       // Feature 042: on or off as the keyring's component set it, never left unstated.
-      erasure = Some(InstallationErasure(erasure.enabled, erasure.keyringInstances))
+      erasure = Some(InstallationErasure(erasure.enabled, erasure.keyringInstances)),
+      requestLimits = Some(edge.limits)
     )
   }
 

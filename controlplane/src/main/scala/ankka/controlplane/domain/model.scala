@@ -939,7 +939,12 @@ final case class Service(
     /** The operator's last word on each of them. */
     hostnameReports: Vector[HostnameReport] = Vector.empty,
     /** The operator's last word on each named bucket, kept ones included (feature 055). */
-    buckets: Vector[BucketReport] = Vector.empty
+    buckets: Vector[BucketReport] = Vector.empty,
+    /**
+     * The gateway's last word on the protection as it now stands (feature 070). Forgotten whenever
+     * what is asked for changes, so a member is never shown an acceptance of something else.
+     */
+    edgeReport: Option[String] = None
 ):
   def name: String      = key.name
   def projectId: String = key.projectId
@@ -1086,7 +1091,8 @@ final case class Service(
       // An operator action supersedes whatever staleness was recorded: the question is now
       // about the new generation, which nothing has reported on yet.
       confirmed = true,
-      deleted = false
+      deleted = false,
+      edgeReport = None
     )
 
   def onSwitched(cluster: Option[String], generation: Long): Service =
@@ -1154,11 +1160,12 @@ final case class Service(
         storage = event.storage,
         grants = event.grants,
         hostnameReports = event.hostnames,
-        buckets = event.buckets
+        buckets = event.buckets,
+        edgeReport = event.edge
       )
 
-  def onExposed: Service   = copy(exposed = true)
-  def onUnexposed: Service = copy(exposed = false)
+  def onExposed: Service   = copy(exposed = true, edgeReport = None)
+  def onUnexposed: Service = copy(exposed = false, edgeReport = None)
 
   def holds(hostname: String): Boolean = customHostnames.contains(hostname)
 
@@ -1183,6 +1190,14 @@ final case class Service(
           case Some(report) => CustomHostname(hostname, report.state, report.reason)
           case None         => CustomHostname(hostname)
     }
+
+  /**
+   * What holds for the service at the gateway (feature 070). A service that states nothing has the
+   * installation's default, which the gateway applies to every route without being asked; one that
+   * states something waits for the gateway's word on it.
+   */
+  def edgeStatus: EdgeStatus =
+    Service.protection(descriptor.flatMap(_.service.edge), exposed, edgeReport)
 
   /** A paused service keeps saying `Paused`: its members' choice is the more specific fact. */
   def onSuspended: Service =
@@ -1217,6 +1232,7 @@ final case class Service(
       hostnameReports = Vector.empty,
       // The buckets themselves are kept; a re-applied service is told of them again.
       buckets = Vector.empty,
+      edgeReport = None,
       lifecycle = ServiceLifecycle.NotDeployed,
       readyInstances = 0,
       desiredInstances = 0
@@ -1273,7 +1289,9 @@ final case class Service(
       databaseCluster = databaseCluster,
       grants = grants,
       // The records to create are the endpoint's to add: they need the installation's settings.
-      customHostnames = hostnameStatuses
+      customHostnames = hostnameStatuses,
+      // The installation's default, where the service states no limit, is the endpoint's to add.
+      edge = Some(edgeStatus)
     )
 
 /** An applied descriptor and the generation that applied it (feature 033). */
@@ -1344,6 +1362,43 @@ object Service:
 
   /** Why every custom hostname of an unexposed service is pending (feature 045). */
   val NotExposedReason: String = "the service is not exposed"
+
+  /** Why nothing of an unexposed service's protection holds yet (feature 070). */
+  val ProtectionNotExposedReason: String = "it holds once the service is exposed"
+
+  /** How the operator's word on a refusal starts; the gateway's reason follows. */
+  private val Rejected: String = "rejected:"
+
+  /**
+   * What a member is shown of a service's protection (feature 070), from what its descriptor states
+   * and the gateway's last word: one function, for the entity's status and the listing's row.
+   */
+  def protection(
+      stated: Option[EdgeSpec],
+      exposed: Boolean,
+      report: Option[String]
+  ): EdgeStatus =
+    val (state, reason) =
+      if !exposed then (EdgeStatus.NotExposed, Some(ProtectionNotExposedReason))
+      else if stated.isEmpty then (EdgeStatus.Holding, None)
+      else
+        report match
+          case Some("accepted")                        => (EdgeStatus.Holding, None)
+          case Some(word) if word.startsWith(Rejected) =>
+            (EdgeStatus.Rejected, Some(word.stripPrefix(Rejected).trim))
+          case _ => (EdgeStatus.Pending, None)
+    EdgeStatus(
+      rateLimit = stated.flatMap(_.rateLimit),
+      rules = stated.fold(Vector.empty)(_.rules),
+      state = state,
+      reason = reason
+    )
+
+  /** What a listing's row says its service states, so the row is derived from the events alone. */
+  def statedProtection(row: Option[EdgeStatus]): Option[EdgeSpec] =
+    row
+      .map(e => EdgeSpec(e.rateLimit, e.rules))
+      .filter(e => e.rateLimit.isDefined || e.rules.nonEmpty)
 
   /**
    * How many applied descriptors a service keeps to roll back to: as many as its history shows, so
