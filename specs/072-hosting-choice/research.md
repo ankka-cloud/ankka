@@ -410,6 +410,15 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
 - **S4 (R12), T004: the field may not ship.** `.claude/rules/kubernetes.md`: "a repin that changes an
   object is a service rolling on upgrade, and is never accepted" (`RenderingUnchangedSuite`). See below.
 
+- **Phase 2, T024: a module is what it was, and larger.** The crate's tests pass under `module`; a wasm32
+  build with the default features is refused with the line to write in `Cargo.toml`;
+  `WasmHostSuite` passes; `conformance.sh` passes in both guest shapes (160 cases pass and 34 are
+  skipped in each, as on `main`). The example and the conformance reference import exactly what they
+  did (10 and 24), and `module-dependencies.txt` lists what `main`'s module depends on. The size grew,
+  by more than the plan's "a few percent": the example from 912,196 to 962,822 bytes (5.5%), the
+  reference from 1,985,464 to 2,177,608 (9.7%), which is the state machines of its 160 asynchronous
+  handlers.
+
 ## Found during implementation
 
 - **2026-12-19, T004: the module's image says why it ended.** The person chose this over a roll or a
@@ -419,6 +428,27 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
   no pod template changes. `LifecycleRules` rewrites the problem of `<service>-app` on that message.
   For an image that says nothing, the report is the symptom. R12's `terminationMessagePolicy` is
   withdrawn, and with it the note about services rolling on upgrade.
+
+- **2026-12-19, T018: an agent's request handler is asynchronous.** R2 listed it as synchronous
+  because it returns a plan, but it may call a component while planning (`CallSite.Permitted` holds
+  a plan, and the planner sample reads preferences there). The person decided it follows the rule
+  for every handler that may call.
+- **2026-12-19, T018: so is a graph consumer.** R2 said its context can call nothing; it has the
+  client, and the carts' contents graph reads a cart through it. FR-004a already names a consumer.
+- **2026-12-19, T007: the seam is one file.** `host/mod.rs` calls what `abi/imports.rs` already
+  holds (the wasm imports and the test kits' stand-ins) rather than moving both; the process's
+  client joins it there. The public `ankka::abi::imports` paths a test uses do not move.
+
+- **2026-12-19, T024: one function can cost a module its compiler.** With the asynchronous handlers
+  inlined into it, `Service::call` passed the JVM's bound on a method's size, and Chicory ran it in its
+  interpreter, in silence: every case passed, slower. Each export's work is now a function of its own,
+  and `WasmHostSuite` compiles both Rust modules with the fallback refused.
+- **2026-12-19, T026 to T029: the tests of a process are in two files, not four.** What a panic does is
+  in `process_conversations.rs` and `process_client.rs` beside the conversation it happens in, and the
+  thousand waiting handlers are in `process_client.rs`.
+- **2026-12-19, T030: what can only be seen from inside is tested there.** Writing an envelope exactly
+  needs its nonce, so the fixtures are held by unit tests of `process/keyring.rs`; what a conversation
+  does with them is in `process_personal.rs`.
 
 ## Design finished
 

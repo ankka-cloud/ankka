@@ -61,8 +61,8 @@ platform's, one container, and code that can reach nothing but the platform.
   becomes "Rust WASM"; the process's row is "Rust".
 - Q: What are a Rust process's handlers? → A: Asynchronous.
 - Q: How do asynchronous handlers relate to a module's? → A: One API for both hostings. A handler
-  that may call or wait (a workflow step, a consumer, a timed action, a tool, a guardrail, a task
-  rule, a route) is asynchronous in a process and in a module alike, and a module runs it to its
+  that may call or wait (a workflow step, a consumer, a timed action, an agent's request handler, a
+  tool, a guardrail, a task rule, a route) is asynchronous in a process and in a module alike, and a module runs it to its
   end where it is called. A handler that only returns an effect stays as it is.
 - Q: Are the things only a process can do all built for Rust in this feature? → A: All of them.
 - Q: What does the Rust SDK build when a project asks for nothing? → A: A process. A project that
@@ -74,6 +74,8 @@ platform's, one container, and code that can reach nothing but the platform.
   module's image says it: its copy step writes the reason where the platform reads why a container
   ended. An image that does not say it (built before this release, or by hand) is reported by the
   symptom: the process exited at once and declared nothing.
+- Q: An agent's request handler may call a component while it plans. Is it asynchronous? (asked
+  during the build) → A: Yes, as every handler that may call is.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -388,7 +390,7 @@ and a recommendation; the documentation's hosting page lists the languages with 
   be built for the other unless it uses what only a process can do.
 - **FR-004a**: A handler that may call or wait (a workflow step, a consumer, a timed action, a
   tool, a guardrail, a task rule, a route, a socket's handler, and a keyed view's handler, which
-  reads rows) MUST be asynchronous, in the one
+  reads rows) MUST be asynchronous, as MUST an agent's request handler, in the one
   form, for both hostings; a handler that only returns an effect (a command, a query, a plain
   view's update, an event's application) MUST stay synchronous and can call nothing. In a process a waiting handler MUST hold
   no thread; in a module it MUST run to its end where it is called. The SDK MUST say how work that

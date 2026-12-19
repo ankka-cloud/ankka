@@ -26,8 +26,7 @@ crate's, and keeps what only a process can do behind `#[cfg(feature = "process")
 ## Handlers
 
 Unchanged, synchronous: entity `command`, `query`, `apply`, `apply_at`; key value `command`,
-`query`; workflow `command`, `query`; `View::on_event`, `on_deleted`; `GraphConsumer::on_message`;
-agent `command`.
+`query`; workflow `command`, `query`; `View::on_event`, `on_deleted`.
 
 Asynchronous, the same form in both hostings:
 
@@ -50,7 +49,7 @@ Routes::new().get("/{id}", async |request: &Request| -> Result<Cart, HttpProblem
 })
 ```
 
-Likewise keyed view source handlers, timed actions, tools, guardrails, task rules, MCP tools and
+Likewise graph consumers, keyed view source handlers, timed actions, an agent's request handlers, tools, guardrails, task rules, MCP tools and
 the erasure handler. No handler needs to be `Send`.
 
 Every method that performs a call is `async`: on `Client` (invoke, send, query, ask, schedule,
@@ -118,7 +117,7 @@ fn main() { ankka::process::run(my_service::build) }
 
 1. In `Cargo.toml`: `default-features = false, features = ["module"]`.
 2. Mark `async`, and `.await` the calls in, every workflow step, consumer handler, keyed view source
-   handler, timed action, tool, guardrail, task rule, route, MCP tool and erasure handler.
+   handler, timed action, agent request handler, tool, guardrail, task rule, route, MCP tool and erasure handler.
 3. If the project sets `panic = "abort"` on `[profile.release]`, nothing; the template's alias
    `cargo module` now names the profile and features itself.
 
