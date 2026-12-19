@@ -48,7 +48,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 
 **⚠️ Blocks every story.**
 
-- [ ] T007 Write `models/cloud/database-credential.qnt` (R17): the operator, the provider with a restart between any two steps, a service's instances, one database, credential generations, a rehearsal and a non-rehearsal host; the four invariants; register it for `just models`. Run it; record in research under *Verified during implementation* any order it found
+- [X] T007 Write `models/cloud/database-credential.qnt` (R17): the operator, the provider with a restart between any two steps, a service's instances, one database, credential generations, a rehearsal and a non-rehearsal host; the four invariants; register it for `just models`. Run it; record in research under *Verified during implementation* any order it found
 - [ ] T008 [P] `OPT/SettingsSuite.scala`: red cases for `ManagedDatabaseSettings` — defaults; each bad value refused naming its setting; `managed` with no cloud provider refused; retention and rehearsal time to live read with no backup target
 - [ ] T009 In `OP/Settings.scala` add `ManagedDatabaseSettings` and its reading and refusals until T008 is green (contracts/operator.md, Settings)
 - [ ] T010 [P] `OPT/CloudRequestsSuite.scala`: red cases — each of the three kinds renders exactly its contract's parameter keys (contracts/cloud-resource.md); `location` verbatim; `HostPurpose.Rehearsal` alone renders `expiresAt` and `remove`; names and owners by data-model.md; `database-credential` generation is `databaseCredentialGeneration + 1`; extend the "no cloud request is in a cloud's own words" outline case to nine kinds

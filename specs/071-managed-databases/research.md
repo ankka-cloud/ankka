@@ -363,7 +363,24 @@ already designed, asked once for many projects.
 
 ## Verified during implementation
 
-*(empty until the build)*
+Found while building, 2026-12-19 on, each beside what it bears on.
+
+- **A login's name must be new each time one is made (R7, found by the model).** R7 and
+  `contracts/provider.md` recommend `<owner>_g<n>`. A provider that writes the Secret and stops before
+  it reports finds its request unanswered and makes the generation's login again; under the same name
+  that changes the password of the login the Secret already holds, and every instance that starts
+  afterwards is refused. `models/cloud/database-credential.qnt` shows it in four steps
+  (`namedByGeneration`). The contract's table already says the right thing ("make a login", "end the
+  login just made"), and allows another arrangement with the same outcome, so nothing in it changes:
+  the scripted provider takes the next free name (`_g<n>`, then `_g<n>_2`), and the provider's page
+  recommends that.
+- **What ends a replaced login is a mark in the database, not a memory (R7).** After writing the
+  Secret the scripted provider marks the login as the one the Secret holds; a grace after the report it
+  ends every other. Told "already there" for a request it never answered, it does not know which login
+  the Secret holds, so it clears the marks and ends nothing but the one it just made.
+- **A database's name is at most 55 characters, digest included (R5)**, so that a login's suffix fits
+  in Postgres's 63. Any name with a hyphen carries the digest too: `a-b` in `c` and `a` in `b-c`
+  read the same once `-` is `_`, and on a shared host that would be one service given another's data.
 
 ## Declined remediations
 
