@@ -158,12 +158,19 @@ final class EdgeRulesSuite extends munit.FunSuite:
   }
 
   test("a path rule matches what a path can be, and refuses what the gateway would never match") {
-    for path <- Vector("/", "/login", "/login/", "/a.b/c_d-e~f", "/shop.v1.Cart/Get", "/@me,x=1:2")
+    for path <- Vector("/", "/login", "/login/", "/a.b/c_d-e~f", "/shop.v1.Cart/Get")
     do assertEquals(problems(rules(limited(path))), Vector.empty, path)
     for path <- Vector("", "//", "/a//b", "/a/../b", "/..", "/.", "/%61", "/a;b", "/a?b", "/a#b")
     do
       val found = problems(rules(limited(path)))
       assert(found.exists(_.startsWith("edge.rules[0].path: ")), s"$path: $found")
+  }
+
+  test("a path rule holds no character a caller could write another way past the gateway") {
+    for c <- "!$&'()*+,=:@;%?# é" do
+      val path  = s"/a${c}b"
+      val found = problems(rules(limited(path)))
+      assert(found.exists(_.contains("holds a character a path rule cannot")), s"$path: $found")
   }
 
   test("two rules for one path stand when no method is in both, or the paths differ") {

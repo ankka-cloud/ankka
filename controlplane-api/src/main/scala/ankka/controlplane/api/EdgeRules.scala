@@ -127,16 +127,23 @@ object EdgeRules:
     if !path.startsWith("/") then Some(s"'$path' does not start with '/'")
     else if path.length > MaxPath then Some(s"a path is at most $MaxPath characters")
     else if !path.forall(c => c == '/' || isPathCharacter(c)) then
-      // `%`, `;`, `?` and `#` among them: the gateway compares the path after reading those, so a
-      // rule that held one would match nothing.
-      Some(s"'$path' holds a character a path rule cannot")
+      Some(
+        s"'$path' holds a character a path rule cannot: it is of letters, digits, '-', '.', '_', " +
+          "'~' and '/'"
+      )
     else if elements.dropRight(1).contains("") || elements.exists(e => e == "." || e == "..") then
       Some(s"'$path' holds an empty, '.' or '..' element")
     else None
 
+  /**
+   * The characters the gateway reads the same however a caller writes them (RFC 3986's unreserved
+   * ones). It decodes `%61` before it compares and leaves `%40` as it is, where the service's
+   * server reads both: a rule for `/@admin` would let `/%40admin` past, closed path and limit
+   * alike.
+   */
   private def isPathCharacter(c: Char): Boolean =
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-      "-._~!$&'()*+,=:@".indexOf(c.toInt) >= 0
+      "-._~".indexOf(c.toInt) >= 0
 
   private def methodProblems(
       field: String,
