@@ -3387,20 +3387,20 @@ repository.
 ## Protection at the gateway
 
 ### client address
-*Proposed.* The address a request or a call from the internet reaches the gateway from. Many
+The address a request or a call from the internet reaches the gateway from. Many
 people may share one, and one person may change theirs; it says where a request came from and
 never who sent it.
 
 Avoid: IP, source address, remote address
 
 ### range
-*Proposed.* A set of client addresses written as one address or as an address and a prefix
+A set of client addresses written as one address or as an address and a prefix
 length, of either family of addresses: "203.0.113.0/24", "2001:db8::/32".
 
 Avoid: CIDR, subnet, network range
 
 ### request limit
-*Proposed.* How many requests and calls one client address may send to one exposed service, or to
+How many requests and calls one client address may send to one exposed service, or to
 the paths a path rule names, in a period of a second, a minute or an hour. Each proxy of the
 gateway counts for itself. It is not a quota, which counts projects, services and instances, and
 not a byte rate, which is the broker's, nor the rate limit of a model provider.
@@ -3408,15 +3408,16 @@ not a byte rate, which is the broker's, nor the rate limit of a model provider.
 Avoid: throttle
 
 ### default request limit
-*Proposed.* The request limit an exposed service has when its descriptor states none. The
-installation states it; the platform's is "1200" requests a minute.
+The request limit an exposed service has when its descriptor states none. The
+installation states it; the platform's is "1200" requests a minute, and a local platform's
+"60000", since everything there comes from one machine.
 
 ### limit ceiling
-*Proposed.* The highest request limit a descriptor may state in an installation, compared as a
+The highest request limit a descriptor may state in an installation, compared as a
 rate whatever the period. The installation states it; the platform's is "12000" requests a minute.
 
 ### over the limit
-*Proposed.* Of a client address: having sent as many requests in the period as a request limit
+Of a client address: having sent as many requests in the period as a request limit
 allows. Of a request or a call: refused by the gateway for that reason, before it reaches an
 instance, and told when to try again. Nothing bans the address: it is answered again once the
 period has passed.
@@ -3424,70 +3425,70 @@ period has passed.
 Avoid: rate limited, banned
 
 ### protection
-*Proposed.* What a descriptor states holds at the gateway for its service once it is exposed: a
+What a descriptor states holds at the gateway for its service once it is exposed: a
 request limit for the whole service, path rules, or both. A service that states none has the
 default request limit.
 
 ### path rule
-*Proposed.* One entry of a service's protection: a path, matched as a prefix by whole elements,
+One entry of a service's protection: a path, matched as a prefix by whole elements,
 with a request limit for the requests under it, admitted ranges, or both, and optionally the
 methods its request limit counts. Where several match a request, the longest path decides.
 
 ### admitted ranges
-*Proposed.* The ranges a path rule names as the only client addresses that may send a request
+The ranges a path rule names as the only client addresses that may send a request
 under its path. They say where a request may come from; the ACL still decides who the caller is.
 
 Avoid: allowlist, whitelist
 
 ### closed path
-*Proposed.* A path that answers only some client addresses: of a service, one under a path rule
+A path that answers only some client addresses: of a service, one under a path rule
 with admitted ranges; of the sign-in host, every path that is not a public path.
 
 ### not admitted
-*Proposed.* Of a request refused by the gateway because of the client address it came from: one
+Of a request refused by the gateway because of the client address it came from: one
 in the installation's denied ranges, or one outside those a closed path answers. No handler runs.
 
 ### denied ranges
-*Proposed.* The ranges an installation names whose client addresses are refused at every hostname
+The ranges an installation names whose client addresses are refused at every hostname
 the gateway serves, whatever a service's protection says. None unless the installation names them.
 
 Avoid: blocklist, blacklist, ban list
 
 ### trusted ranges
-*Proposed.* The ranges an installation names as where the people who run it work from. The closed
+The ranges an installation names as where the people who run it work from. The closed
 paths of the sign-in host and the telemetry store answer them. An installation that names none
 trusts no address but its own; a local platform trusts the developer's machine.
 
 Avoid: staff ranges, office addresses
 
 ### own addresses
-*Proposed.* Of an installation: the client addresses its clusters reach its hostnames from, when
+Of an installation: the client addresses its clusters reach its hostnames from, when
 a workload calls one of them as the internet would. They are answered on the sign-in host's
 closed paths and are not held to its sign-in limit.
 
 Avoid: egress addresses
 
 ### sign-in host
-*Proposed.* The hostname at which the installation's issuer answers: where a member signs in, and
+The hostname at which the installation's issuer answers: where a member signs in, and
 where a service fetches the keys to check a token with.
 
 ### public path
-*Proposed.* Of the sign-in host: a path that answers any client address, because signing in or
+Of the sign-in host: a path that answers any client address, because signing in or
 checking a token needs it. The installation's issuer's own paths and what its pages load, and no
 other.
 
 ### issuer's administration
-*Proposed.* The part of the installation's issuer through which the issuer itself is managed: its
+The part of the installation's issuer through which the issuer itself is managed: its
 people, its clients and its settings. Members never need it; it is a closed path.
 
 Avoid: admin console
 
 ### sign-in attempt
-*Proposed.* One request to the sign-in host that offers something to be checked: a password, a
+One request to the sign-in host that offers something to be checked: a password, a
 token request or a reset. The sign-in limit, "120" a minute for each client address, counts them.
 
 ### sign-in limit
-*Proposed.* The request limit the platform puts on sign-in attempts, the same on every
+The request limit the platform puts on sign-in attempts, the same on every
 installation of a release.
 
 ## Everyday words
