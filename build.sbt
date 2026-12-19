@@ -1066,6 +1066,7 @@ lazy val cli = project
       Seq(
         "python",
         "typescript",
+        "rust",
         "rust-wasm",
         "go",
         "web",

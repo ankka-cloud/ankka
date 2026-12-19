@@ -1612,6 +1612,13 @@ object Main:
         .mapValidated(text => Validated.fromEither(Language.parse(text)).toValidatedNel)
         .withDefault(Language.Scala),
       Opts
+        .option[String](
+          "hosting",
+          "How the platform runs the service: a rust service is hosted as process (the default) or " +
+            "wasm, a WebAssembly module. Every other language has one hosting."
+        )
+        .orNone,
+      Opts
         .option[String]("template", "Scala only: a Giter8 template, e.g. file:///path/to/ankka.g8.")
         .orNone,
       Opts
@@ -1642,13 +1649,14 @@ object Main:
           "Add the service to the project in --dir, and refuse when --dir holds no project."
         )
         .orFalse
-    ).mapN { (name, language, template, pkg, dir, project, services, add) => () =>
+    ).mapN { (name, language, hosting, template, pkg, dir, project, services, add) => () =>
       val request = Init.Request(
         name,
         template,
         pkg,
         dir.map(java.nio.file.Path.of(_)).getOrElse(java.nio.file.Path.of(".")),
-        language
+        language,
+        hosting
       )
       val version = ankka.core.BuildInfo.version
       if project then
@@ -1705,7 +1713,10 @@ object Main:
         s"created $where\n\n  cd $name\n  npm install\n  npm test\n  docker compose up -d && npm start\n\nsee README.md for the rest"
       case Language.Rust =>
         Scaffold.render(request, ankka.core.BuildInfo.version): Unit
-        s"created $where\n\n  cd $name\n  cargo test\n  cargo module && docker compose up -d runtime\n\nsee README.md for the rest"
+        val start =
+          if request.hosted == ServiceSpec.Wasm then "cargo module && docker compose up -d runtime"
+          else "docker compose up -d && cargo run"
+        s"created $where\n\n  cd $name\n  cargo test\n  $start\n\nsee README.md for the rest"
       case Language.Go =>
         Scaffold.render(request, ankka.core.BuildInfo.version): Unit
         s"created $where\n\n  cd $name\n  go mod tidy\n  go vet ./...\n  go test ./...\n  ANKKA_SLOW=1 go test ./...\n  docker compose up -d && go run .\n\nsee README.md for the rest"

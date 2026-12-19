@@ -536,7 +536,7 @@ private[cli] final class AnkkaTools(
     Tool(
       "list_local_services",
       "List local services",
-      "Every ankka service running on this machine (started with `sbt run`, `./mvnw exec:java` or `./gradlew run`, as a Python, TypeScript or Go process beside a local sidecar, or as a Rust service's WebAssembly module loaded by a local runtime), with where its observability endpoint listens. Nothing here is deployed.",
+      "Every ankka service running on this machine (started with `sbt run`, `./mvnw exec:java` or `./gradlew run`, as a process beside a local sidecar, or as a WebAssembly module loaded by a local runtime), with where its observability endpoint listens. Nothing here is deployed.",
       schema(Nil),
       readOnly = true,
       idempotent = true

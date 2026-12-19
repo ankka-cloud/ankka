@@ -164,7 +164,13 @@ object Rendering:
 
   /** The volume a module is copied into, where the init container writes and the runtime reads. */
   val ModuleVolume: String = "ankka-module"
-  val ModuleMount: String  = "/ankka/module"
+
+  /** What ends the name of the init container that copies a module out of the service's image. */
+  val ModuleContainerSuffix: String = "-module"
+
+  /** What ends the name of the container the service's own image runs in. */
+  val AppContainerSuffix: String = "-app"
+  val ModuleMount: String        = "/ankka/module"
 
   /** Where the runtime loads the module from: what the module image's one job is to write. */
   val ModuleFile: String = s"$ModuleMount/service.wasm"
@@ -1758,7 +1764,7 @@ object Rendering:
     storage.fold(containers) { env =>
       val target =
         if spec.hosting == ProcessHosting || spec.hosting == WebHosting then
-          containers.indexWhere(_.getName == Names.container(spec.serviceName) + "-app")
+          containers.indexWhere(_.getName == Names.container(spec.serviceName) + AppContainerSuffix)
         else 0
       containers.updated(
         target,
@@ -1791,7 +1797,7 @@ object Rendering:
     else
       Vector(
         new ContainerBuilder()
-          .withName(Names.container(spec.serviceName) + "-module")
+          .withName(Names.container(spec.serviceName) + ModuleContainerSuffix)
           .withImage(spec.image)
           .withImagePullPolicy("IfNotPresent")
           .withVolumeMounts(
@@ -1898,7 +1904,7 @@ object Rendering:
       // The sidecar is the node: it holds every identity. The process beside it speaks only to the
       // sidecar, over the pod's loopback, and needs none.
       val app = new ContainerBuilder()
-        .withName(Names.container(spec.serviceName) + "-app")
+        .withName(Names.container(spec.serviceName) + AppContainerSuffix)
         .withImage(spec.image)
         .withImagePullPolicy("IfNotPresent")
         .withEnv(
@@ -2013,7 +2019,7 @@ object Rendering:
       "memory" -> new Quantity(s"${spec.memoryMiB}Mi")
     ).asJava
     val app = new ContainerBuilder()
-      .withName(Names.container(spec.serviceName) + "-app")
+      .withName(Names.container(spec.serviceName) + AppContainerSuffix)
       .withImage(spec.image)
       .withImagePullPolicy("IfNotPresent")
       .withEnv(

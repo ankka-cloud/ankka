@@ -179,7 +179,7 @@ class InitSuite extends munit.FunSuite:
     assert(Files.readString(target.resolve("pom.xml")).contains("<groupId>org.acme.shop</groupId>"))
     assert(Files.isExecutable(target.resolve("mvnw")), "mvnw is not executable")
     assert(!Files.isExecutable(target.resolve("pom.xml")), "pom.xml is executable")
-    assert(Scaffold.entries(Language.Java).contains(Scaffold.Entry("mvnw", Scaffold.Mode.Exec)))
+    assert(Scaffold.entriesOf("java").contains(Scaffold.Entry("mvnw", Scaffold.Mode.Exec)))
     val leftovers = Files
       .walk(target)
       .iterator()
@@ -260,6 +260,43 @@ class InitSuite extends munit.FunSuite:
     assert(Init.problems(request("orders", Some("Orders.App"))).exists(_.contains("is invalid")))
   }
 
+  test("a rust service is hosted as a process unless a module is asked for") {
+    for (asked, hosting, runs) <- Seq(
+        (Vector.empty, "process", "docker compose up -d && cargo run"),
+        (Vector("--hosting", "process"), "process", "docker compose up -d && cargo run"),
+        (Vector("--hosting", "wasm"), "wasm", "cargo module")
+      )
+    do
+      val dir  = Files.createTempDirectory("init")
+      val args = Vector("init", "shop", "--language", "rust", "--dir", dir.toString) ++ asked
+      val (code, out, err) = cli(args*)
+      assertEquals(code, 0, err)
+      val descriptor = Files.readString(dir.resolve("shop/service.json"))
+      assert(descriptor.contains(s"\"hosting\": \"$hosting\""), descriptor)
+      assertEquals(Files.exists(dir.resolve("shop/src/main.rs")), hosting == "process")
+      assert(out.contains(runs), out)
+  }
+
+  test("a hosting its language does not have is refused, naming those it has") {
+    for (language, hosting, hostings) <- Seq(
+        ("python", "wasm", "process"),
+        ("typescript", "wasm", "process"),
+        ("go", "wasm", "process"),
+        ("rust", "embedded", "process or wasm"),
+        ("scala", "process", "embedded")
+      )
+    do
+      val dir            = Files.createTempDirectory("init")
+      val args           = Vector("init", "shop", "--language", language, "--hosting", hosting)
+      val (code, _, err) = cli((args ++ Vector("--dir", dir.toString))*)
+      assertEquals(code, 1, err)
+      assert(
+        err.contains(s"a $language service is hosted as $hostings; not as $hosting"),
+        err
+      )
+      assert(!Files.exists(dir.resolve("shop")), "something was written")
+  }
+
   test("--services without --project is refused rather than ignored") {
     val dir            = Files.createTempDirectory("init")
     val (code, _, err) = cli("init", "orders", "--services", "a,b", "--dir", dir.toString)
@@ -294,11 +331,25 @@ class InitSuite extends munit.FunSuite:
   }
 
   test("each template renders every token, keeps GitHub's expressions, and carries its dotfiles") {
-    for language <- Seq(Language.Python, Language.TypeScript, Language.Go, Language.Web) do
+    for
+      language <- Seq(
+        Language.Python,
+        Language.TypeScript,
+        Language.Rust,
+        Language.Go,
+        Language.Web
+      )
+      hosting <- language.hostings
+    do
       val dir     = Files.createTempDirectory("init")
-      val request = Init.Request("probe", directory = dir, language = language)
-      val target  = Scaffold.render(request, "9.9.9")
-      val listed  = Scaffold.files(language)
+      val request = Init.Request(
+        "probe",
+        directory = dir,
+        language = language,
+        hosting = Some(hosting)
+      )
+      val target = Scaffold.render(request, "9.9.9")
+      val listed = Scaffold.files(request)
       assert(listed.contains(".gitignore"), listed.toString)
       assert(listed.contains(".github/workflows/deploy.yml"), listed.toString)
       assert(listed.contains(".github/pull_request_template.md"), listed.toString)
@@ -314,7 +365,6 @@ class InitSuite extends munit.FunSuite:
       assert(!deploy.contains("{{name}}"), deploy)
       val descriptor = Files.readString(target.resolve("service.json"))
       assert(descriptor.contains("\"name\": \"probe\""), descriptor)
-      val hosting = if language == Language.Web then "web" else "process"
       assert(descriptor.contains(s"\"hosting\": \"$hosting\""), descriptor)
   }
 

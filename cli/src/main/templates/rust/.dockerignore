@@ -1,0 +1,5 @@
+.git/
+.ankka/
+target/
+# The image's own toolchain builds the service.
+rust-toolchain.toml

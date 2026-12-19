@@ -158,7 +158,7 @@ object Projects:
         writeSkeleton(root, name, "plain", port, pkg, version, name, name)
       case language =>
         val values = Scaffold.tokens(request, version)
-        write(language.id, service, values, keep, identity)
+        write(Scaffold.template(request), service, values, keep, identity)
         withPort(service.resolve("service.json"), port)
         stripDeploy(service.resolve("README.md"))
         // A service of a project runs with the project (`ankka local up`), never from a compose

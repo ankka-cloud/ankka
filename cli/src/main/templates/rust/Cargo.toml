@@ -1,0 +1,22 @@
+# {{name}}: an ankka service in Rust, a process the ankka sidecar hosts.
+[package]
+name = "{{module}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ankka = { version = "{{ankka_version}}" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+ankka = { version = "{{ankka_version}}", features = ["testkit"] }
+
+[features]
+# The tests that start Postgres and the sidecar in Docker: `cargo test --features slow`.
+slow = []
+
+# A panic unwinds, which is what lets one request fail and the others go on: leave `panic` as it is.
+[profile.release]
+lto = "thin"
+strip = true
