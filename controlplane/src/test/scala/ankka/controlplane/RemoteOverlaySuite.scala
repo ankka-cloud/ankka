@@ -1369,6 +1369,60 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       Files.delete(probe)
   }
 
+  // ── protection at the gateway (feature 070) ───────────────────────────────
+
+  /**
+   * A copy of an overlay, beside it so its relative paths resolve, with other values in
+   * `ankka-platform`: the defaults agree with the components' literals, so an overlay rendered as
+   * shipped would pass with every replacement missing.
+   */
+  private def renderWith(overlay: String, values: Map[String, String]): String =
+    val probe =
+      repoRoot.resolve(s"kustomization/overlays/.edge-probe-$overlay-${ProcessHandle.current.pid}")
+    Files.createDirectories(probe)
+    try
+      Files
+        .list(repoRoot.resolve(s"kustomization/overlays/$overlay"))
+        .iterator
+        .asScala
+        .foreach(f => Files.copy(f, probe.resolve(f.getFileName)))
+      val configMap = probe.resolve("platform-configmap.yaml")
+      val lines     = Files.readString(configMap).linesIterator.toVector
+      for key <- values.keys do
+        assertEquals(lines.count(_.startsWith(s"  $key:")), 1, s"$overlay states $key once")
+      val rewritten = lines.map { line =>
+        values
+          .collectFirst { case (k, v) if line.startsWith(s"  $k:") => s"  $k: \"$v\"" }
+          .getOrElse(line)
+      }
+      Files.writeString(configMap, rewritten.mkString("\n") + "\n")
+      Process(Seq("kubectl", "kustomize", probe.toString)).!!
+    finally
+      Files.list(probe).iterator.asScala.foreach(Files.delete)
+      Files.delete(probe)
+
+  private val edgeValues = Map(
+    "trustedRanges" -> "203.0.113.0/24,2001:db8::/32",
+    "ownAddresses"  -> "192.0.2.10",
+    "deniedRanges"  -> "198.51.100.0/24"
+  )
+  private lazy val edgeRenders =
+    Vector("local", "cloud").map(o => o -> renderWith(o, edgeValues))
+
+  test("whom the gateway admits and refuses is written once and reaches the operator, in both") {
+    for (overlay, render) <- edgeRenders do
+      val operator = containerEnv(render, "ankka-operator")
+      assertEquals(operator("ANKKA_TRUSTED_RANGES"), edgeValues("trustedRanges"), overlay)
+      assertEquals(operator("ANKKA_OWN_ADDRESSES"), edgeValues("ownAddresses"), overlay)
+      assertEquals(operator("ANKKA_DENIED_RANGES"), edgeValues("deniedRanges"), overlay)
+  }
+
+  test("a local platform trusts the developer's machine") {
+    assertEquals(containerEnv(local, "ankka-operator")("ANKKA_TRUSTED_RANGES"), "0.0.0.0/0,::/0")
+    // An installation anyone can reach trusts nobody until it says whom.
+    assertEquals(containerEnv(remote, "ankka-operator")("ANKKA_TRUSTED_RANGES"), "")
+  }
+
   test("the cloud provider's grant has no delete and cannot read a Secret") {
     for (render, name) <- Vector(remote -> "cloud", local -> "local") do
       val role = documentsOfKind(render, "ClusterRole")
