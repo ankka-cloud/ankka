@@ -748,15 +748,19 @@ final class ProjectEndpoint(
    */
   putBody("/{projectId}/database") {
     (projectId: String, request: ankka.controlplane.api.DatabaseSetting) =>
-      val access   = authz.project(principal, projectId, write = true)
-      val setting  = request.asked
+      val access  = authz.project(principal, projectId, write = true)
+      val facts   = hostFacts(projectId)
+      val current = entity(projectId).call(ProjectEntity.database).invoke()
+      // Where a project's database is, is settled with its first one: a setting that leaves the host
+      // out is not asking for another, whoever wrote it knew nothing of hosts or nothing to say.
+      val setting =
+        if facts.backend.isEmpty then request.asked else request.asked.onHostOf(current)
       val problems = setting.problems(backups.retentionDays)
       if problems.nonEmpty then throw CommandError(problems.mkString("; "), ErrorCode.BadRequest)
-      val facts = hostFacts(projectId)
       DatabaseHostRules
         .refusal(
           setting,
-          entity(projectId).call(ProjectEntity.database).invoke(),
+          current,
           facts,
           owner = access.role == Role.Owner || authz.isAdmin(principal)
         )

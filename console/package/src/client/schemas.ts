@@ -123,6 +123,14 @@ export const installationErasureSchema = z.object({
 });
 export type InstallationErasure = z.infer<typeof installationErasureSchema>;
 
+/** Where project databases are made: `cluster` or `managed`, and whether a project may have a host of its own. */
+export const installationDatabaseSchema = z.object({
+  backend: z.string(),
+  ownHosts: z.boolean(),
+  sharedClass: z.string().default(""),
+});
+export type InstallationDatabase = z.infer<typeof installationDatabaseSchema>;
+
 /**
  * `GET /installation`: the platform's version, and its cloud when it names a provider; and its
  * backups (feature 041); where it keeps its secrets (feature 038); its model server (feature 053);
@@ -138,6 +146,7 @@ export const installationSchema = z.object({
   broker: optional(installationBrokerSchema),
   retention: optional(installationRetentionSchema),
   erasure: optional(installationErasureSchema),
+  database: optional(installationDatabaseSchema),
 });
 export type Installation = z.infer<typeof installationSchema>;
 
@@ -761,6 +770,12 @@ export const projectDatabaseSchema = z.object({
   primary: optional(z.string()),
   synchronous: z.boolean().default(false),
   writesWaitingOn: optional(z.string()),
+  /** `cluster` or `managed`; absent before the project's first database. */
+  backend: optional(z.string()),
+  /** `shared` or `own`: which managed database host the project is on. */
+  host: optional(z.string()),
+  replicasAsked: optional(z.number().int()),
+  detail: optional(z.string()),
 });
 export type ProjectDatabase = z.infer<typeof projectDatabaseSchema>;
 
@@ -1013,12 +1028,60 @@ export type ErasureOverride = z.input<typeof erasureOverrideSchema>;
 export const credentialReissuedSchema = z.object({ project: z.string(), generation: z.number().int() });
 export type CredentialReissued = z.infer<typeof credentialReissuedSchema>;
 
+/** A managed database credential asked for again: the generation asked. */
+export const managedCredentialReissuedSchema = z.object({
+  project: z.string(),
+  service: z.string(),
+  generation: z.number().int(),
+});
+export type ManagedCredentialReissued = z.infer<typeof managedCredentialReissuedSchema>;
+
+/** The shared database host's restore, a platform administrator's: asked, read, and switched to. */
+export const sharedRestoreRequestSchema = z.object({ targetTime: z.string() });
+export const sharedSwitchRequestSchema = z.object({ to: z.string() });
+
+export const sharedRestoreViewSchema = z.object({
+  name: z.string(),
+  moment: z.string(),
+  phase: z.string(),
+  requestedBy: optional(z.string()),
+  requestedAt: optional(z.string()),
+  reachedAt: optional(z.string()),
+  projects: z
+    .array(
+      z.object({
+        project: z.string(),
+        phase: z.string(),
+        services: z.array(serviceVerificationSchema).default([]),
+        detail: optional(z.string()),
+      }),
+    )
+    .default([]),
+  switches: z
+    .array(z.object({ from: z.string(), to: z.string(), by: optional(z.string()), at: optional(z.string()) }))
+    .default([]),
+});
+export type SharedRestoreView = z.infer<typeof sharedRestoreViewSchema>;
+
+export const sharedSwitchedSchema = z.object({
+  to: z.string(),
+  switched: z.array(z.string()).default([]),
+  notSwitched: z.array(z.object({ project: z.string(), service: optional(z.string()), why: z.string() })).default([]),
+});
+export type SharedSwitched = z.infer<typeof sharedSwitchedSchema>;
+
 /** What a project asks of its database, whole. */
 export const databaseSettingSchema = z.object({
   replicas: z.number().int().default(0),
   synchronous: z.boolean().default(false),
   retentionDays: optional(z.number().int()),
   rehearse: optional(z.string()),
+  /** `shared` or `own`, asked before the project's first database, and the class of its own. */
+  host: optional(z.string()),
+  hostClass: optional(z.string()),
+  /** Answered and never asked: where the project's database was made, and on which host. */
+  backend: optional(z.string()),
+  hostInUse: optional(z.string()),
 });
 export type DatabaseSetting = z.infer<typeof databaseSettingSchema>;
 
@@ -1201,6 +1264,11 @@ export const schemasByType: Record<string, z.ZodType> = {
   RehearsalRequest: rehearsalRequestSchema,
   RehearsalView: rehearsalViewSchema,
   RestoreHoldStatus: restoreHoldStatusSchema,
+  ManagedCredentialReissued: managedCredentialReissuedSchema,
+  SharedRestoreRequest: sharedRestoreRequestSchema,
+  SharedRestoreView: sharedRestoreViewSchema,
+  SharedSwitchRequest: sharedSwitchRequestSchema,
+  SharedSwitched: sharedSwitchedSchema,
   CredentialReissued: credentialReissuedSchema,
   GrantRequest: grantRequestSchema,
   GrantDetail: grantDetailSchema,

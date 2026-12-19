@@ -84,3 +84,33 @@ test("a held control plane lists what differs, and a platform administrator rele
   await page.getByRole("button", { name: "Release the control plane" }).click();
   await expect(page.locator('[data-held="released"]')).toBeVisible();
 });
+
+test("a managed project says which database host it is on, and keeps it when its replicas change", async ({ page, target, signIn, unique, audit }) => {
+  test.skip(target.kind !== "fake", "a project on a managed database host is seeded on the fake");
+  const org = unique("managed-org");
+  const project = unique("managed-proj");
+  seedTenancy(target, { org, project });
+  target.controlPlane!.seed({
+    projects: [
+      {
+        id: project,
+        name: project,
+        organizationId: org,
+        managedHost: "own",
+        database: { replicas: 3, synchronous: false, host: "own", hostClass: "large" },
+      },
+    ],
+  });
+  await signIn(page, "owner", `/projects/${project}`);
+  const database = page.locator("#database");
+  await expect(database).toContainText("Managed, on a database host of its own: 2 of 2 instances ready");
+  await expect(database).toContainText("3 replicas asked for and 1 made, as the cloud provider says");
+  await audit(page);
+
+  await page.getByText("Replicas, retention and rehearsals").click();
+  await page.getByLabel("Replicas").fill("1");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator('[data-setting="1"]')).toBeVisible();
+  await expect(database).not.toContainText("cannot be moved");
+  await expect(database).not.toContainText("asked for and");
+});

@@ -99,7 +99,9 @@ interface Project {
   rehearsals?: { name: string; line: string; moment: string; requestedBy?: string; requestedAt: string }[];
   databaseHistory?: { kind: string; by?: string; at: string; detail?: string }[];
   credentialGeneration?: number;
-  database?: { replicas: number; synchronous: boolean; retentionDays?: number; rehearse?: string };
+  database?: { replicas: number; synchronous: boolean; retentionDays?: number; rehearse?: string; host?: string; hostClass?: string };
+  /** Which managed database host the project is on; absent for a database in the cluster. */
+  managedHost?: "shared" | "own";
   /** The changes to its topics, newest first. */
   history?: ProjectHistoryRecord[];
   /** Feature 042: its erasure requests, oldest first. */
@@ -516,7 +518,14 @@ export interface FakeSeed {
   /** Feature 041: start held, as a control plane whose own database was restored. */
   held?: { targetTime: string; services?: { project: string; service: string; recordedImage?: string; clusterImage?: string }[] };
   organizations?: { id: string; name: string; owners?: string[]; members?: string[]; disabled?: boolean }[];
-  projects?: { id: string; name: string; organizationId: string }[];
+  projects?: {
+    id: string;
+    name: string;
+    organizationId: string;
+    /** A managed database, on the shared host or one of the project's own, and what it asks. */
+    managedHost?: "shared" | "own";
+    database?: { replicas: number; synchronous: boolean; host?: string; hostClass?: string };
+  }[];
   services?: {
     projectId: string;
     name: string;
@@ -1465,8 +1474,10 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
   route("PUT", "/projects/{projectId}/database", (c, p, body) => {
     const { project, org } = requireProject(c, p.projectId);
     requireWrite(org);
-    const b = body as { replicas?: number; synchronous?: boolean; retentionDays?: number; rehearse?: string };
-    const setting = { replicas: b.replicas ?? 0, synchronous: b.synchronous ?? false, retentionDays: b.retentionDays, rehearse: b.rehearse };
+    const b = body as { replicas?: number; synchronous?: boolean; retentionDays?: number; rehearse?: string; host?: string; hostClass?: string };
+    const setting = { replicas: b.replicas ?? 0, synchronous: b.synchronous ?? false, retentionDays: b.retentionDays, rehearse: b.rehearse, host: b.host, hostClass: b.hostClass };
+    // Stricter than the control plane, which keeps the host: a form that drops it is caught here.
+    if (project.managedHost && (b.host ?? "shared") !== project.managedHost) throw new HttpError(409, "a project database cannot be moved: its database host is chosen before its first database");
     const problems: string[] = [];
     if (setting.replicas < 0 || setting.replicas > 4) problems.push(`replicas must be between 0 and 4, not ${setting.replicas}`);
     if (setting.synchronous && setting.replicas === 0) problems.push("a synchronous database needs at least one replica to wait for");
@@ -1489,7 +1500,9 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
       backedUp: true,
       target: "object-store",
       lines: [{ line: "ankka-db", cluster: "ankka-db", phase: "backing up", lastBaseBackup: day, firstRestorable: day, lastRestorable: now() }],
-      database: { cluster: "ankka-db", instances: 1, readyInstances: 1, primary: "ankka-db-1" },
+      database: project.managedHost
+        ? { cluster: "ankka-db", instances: 2, readyInstances: 2, synchronous: false, backend: "managed", host: project.managedHost, replicasAsked: project.database?.replicas ?? 0 }
+        : { cluster: "ankka-db", instances: 1, readyInstances: 1, primary: "ankka-db-1" },
       clusters: [
         { name: "ankka-db", line: "ankka-db", phase: onCluster("ankka-db").length === 0 && restores.length > 0 ? "left" : "live", services: onCluster("ankka-db") },
         ...restores.map((r) => ({ name: r.name, line: r.line, phase: "restore", services: onCluster(r.name), since: r.requestedAt })),

@@ -168,6 +168,7 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
             )
           )
         ),
+        database = Some(InstallationDatabase("managed", ownHosts = true, "large")),
         broker = Some(InstallationBroker(Some(3), defaultCopies = 3, minInSync = 2)),
         retention = Some(InstallationRetention(Some("30d")))
       ),
@@ -647,7 +648,20 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
         backedUp = true,
         "object-store",
         Vector(backupLine),
-        Some(ProjectDatabase("ankka-db", 3, 3, Some("ankka-db-1"), synchronous = true, None)),
+        Some(
+          ProjectDatabase(
+            "ankka-db",
+            3,
+            3,
+            Some("ankka-db-1"),
+            synchronous = true,
+            Some("no replica is in sync"),
+            Some("managed"),
+            Some("own"),
+            Some(2),
+            Some("as the cloud provider said")
+          )
+        ),
         None,
         Vector(
           ProjectCluster("ankka-db", "ankka-db", "left", Vector.empty, None, Some(at)),
@@ -706,8 +720,62 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
     ),
     fixture(
       "DatabaseSetting",
-      DatabaseSetting(2, synchronous = true, Some(45), Some("weekly")),
+      DatabaseSetting(
+        2,
+        synchronous = true,
+        Some(45),
+        Some("weekly"),
+        Some("own"),
+        Some("large"),
+        Some("managed"),
+        Some("own")
+      ),
       DatabaseSetting()
+    ),
+    fixture(
+      "ManagedCredentialReissued",
+      ManagedCredentialReissued("shop", "cart", 2),
+      ManagedCredentialReissued("shop", "cart", 1)
+    ),
+    fixture("SharedRestoreRequest", SharedRestoreRequest(at), SharedRestoreRequest(at)),
+    fixture(
+      "SharedSwitchRequest",
+      SharedSwitchRequest("ankka-db-r202610081012"),
+      SharedSwitchRequest("shared")
+    ),
+    fixture(
+      "SharedRestoreView",
+      SharedRestoreView(
+        "ankka-db-r202610081012",
+        at,
+        "InUse",
+        Some("Ada Admin"),
+        Some(at),
+        Some(at),
+        Vector(
+          SharedRestoreProject(
+            "shop",
+            "InUse",
+            Vector(
+              ServiceVerification("cart", present = true, 12L, 1L, 2L, 1L, 4L, Vector("stripe"))
+            ),
+            Some("read")
+          )
+        ),
+        Vector(
+          SharedSwitchRecord("ankka-db", "ankka-db-r202610081012", Some("Ada Admin"), Some(at))
+        )
+      ),
+      SharedRestoreView("ankka-db-r202610081012", at, "Restoring")
+    ),
+    fixture(
+      "SharedSwitched",
+      SharedSwitched(
+        "ankka-db-r202610081012",
+        Vector("shop"),
+        Vector(NotSwitched("games", Some("lobby"), "lobby had no database at the moment"))
+      ),
+      SharedSwitched("shared")
     ),
     fixture(
       "RestoreHoldStatus",

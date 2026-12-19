@@ -1,6 +1,6 @@
 ---
 name: ankka-platform
-description: Install, configure and operate the ankka platform itself — a local kind installation with deploy-local.sh, a production kustomize overlay on a real cluster (load balancer, DNS-01 wildcard certificate, base domain, registry images), the control plane and operator, Keycloak identity (users, platform administrators, machine accounts, the issuer), organizations, projects, members and roles, per-service CloudNativePG databases and object storage buckets, and the gateway, routes, ports and TLS. Use when the task is about running or administering the platform rather than a service on it — kustomize overlays, Keycloak, CNPG, Envoy Gateway, cert-manager, organizations, invitations, or the control plane's HTTP API.
+description: Install, configure and operate the ankka platform itself — a local kind installation with deploy-local.sh, a production kustomize overlay on a real cluster (load balancer, DNS-01 wildcard certificate, base domain, registry images), the control plane and operator, Keycloak identity (users, platform administrators, machine accounts, the issuer), organizations, projects, members and roles, per-service databases in the cluster (CloudNativePG) or managed in a cloud account, object storage buckets, and the gateway, routes, ports and TLS. Use when the task is about running or administering the platform rather than a service on it — kustomize overlays, Keycloak, CNPG, Envoy Gateway, cert-manager, organizations, invitations, or the control plane's HTTP API.
 pages:
   - platform/install-local.md
   - platform/install-cloud.md
@@ -9,6 +9,7 @@ pages:
   - platform/identity.md
   - platform/console.md
   - operate/console.md
+  - operate/recovery.md
   - platform/databases.md
   - platform/broker.md
   - platform/object-storage.md
@@ -70,7 +71,12 @@ shared by every installation and one overlay per cluster carrying only what diff
    secret is absent, so a reconcile never rotates a password under a running service. A `Database` can
    briefly fail with `role does not exist` and a secret can briefly be `forbidden` while CNPG catches up:
    both are in-progress, not failures. Cross-namespace references get no status at all, which is why
-   capacity is per project. The platform never destroys data on deletion.
+   capacity is per project. The platform never destroys data on deletion. With `databaseBackend: managed`
+   the cloud provider makes it instead, on the installation's shared database host or one an owner asked
+   for before the project's first database (`ankka projects database set <p> --host own --class <c>`): no
+   certificate but a login in `<service>-db-login`, issued again with `ankka services database reissue`, and
+   never moved afterwards. The shared host is restored for every project at once by a platform administrator
+   (`ankka installation database restore|restores|switch`).
 7. **One gateway, one wildcard, one label.** `*.<base>` covers `cart-checkout.<base>` and not
    `cart.checkout.<base>`, so an exposed hostname is `<service>-<project>` and the control plane answers at
    `api.<base>`. A cert-manager `ClusterIssuer` resolves its secret in cert-manager's namespace, so the

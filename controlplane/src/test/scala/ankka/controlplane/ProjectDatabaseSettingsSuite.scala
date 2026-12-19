@@ -91,13 +91,26 @@ class ProjectDatabaseSettingsSuite extends ManagedDatabaseRoutes:
     makeProject("moved")
     assertEquals(put(alice, own, "moved")._1, 200)
     reported("moved") = onHost("own", "ledger")
-    for body <- Vector("""{"host":"shared"}""", "{}", """{"host":"own","hostClass":"small"}""") do
+    for body <- Vector("""{"host":"shared"}""", """{"host":"own","hostClass":"small"}""") do
       refused(put(alice, body, "moved"), 409, "a project database cannot be moved")
     reported("shop") = onHost("shared", "cart")
     refused(put(alice, own), 409, "a project database cannot be moved")
     // One made in the cluster, on an installation that has since turned to managed.
     reported("shop") = AnkkaProjectStatus(database = database("cluster", None))
     refused(put(alice, own), 409, "a project database cannot be moved")
+  }
+
+  test("a setting that names no host leaves a project with a database on the one it has") {
+    // As a client older than hosts sends it: the setting is whole, and this is not asking to move.
+    makeProject("kept")
+    assertEquals(put(alice, own, "kept")._1, 200)
+    reported("kept") = onHost("own", "ledger")
+    val (code, body) = put(alice, """{"replicas":1}""", "kept")
+    assertEquals(code, 200, body)
+    val setting = asked("kept")
+    assertEquals(setting.host -> setting.hostClass, Some("own") -> Some("large"))
+    assertEquals(setting.replicas, 1)
+    assertEquals(put(bob, """{"replicas":1,"rehearse":"daily"}""", "kept")._1, 200)
   }
 
   test("a project on a host of its own asks for replicas and a longer window, with its database") {

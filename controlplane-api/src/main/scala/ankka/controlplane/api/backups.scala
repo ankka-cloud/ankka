@@ -158,6 +158,14 @@ final case class DatabaseSetting(
   /** What a member asked, without what the control plane answers beside it. */
   def asked: DatabaseSetting = copy(backend = None, hostInUse = None)
 
+  /** This setting, on the host and of the class another one names where this one names none. */
+  def onHostOf(other: DatabaseSetting): DatabaseSetting =
+    val named = host.orElse(other.host)
+    copy(
+      host = named,
+      hostClass = hostClass.orElse(other.hostClass.filter(_ => named == other.host))
+    )
+
   def wantsOwnHost: Boolean = host.contains(DatabaseSetting.OwnHost)
 
   /** Every rule broken; `floorDays` is the least the installation keeps backups for. */
