@@ -108,12 +108,13 @@ module credential {
   }
 
   /// The login is offered to the Secret: created when nothing was ever reported, and the answer
-  /// "already there" ends the login just made; patched when a generation was raised.
+  /// "already there" ends the login just made and takes every mark away; patched when a generation was raised.
   action write = all {
     place.step == "Made",
     if (reported == 0 and secret != 0) all {
       secret' = secret, replaced' = replaced,
-      logins' = logins.map(l => if (l.id == place.login) { ...l, live: false } else l),
+      logins' = logins.map(l =>
+        { ...l, marked: false, live: if (l.id == place.login) false else l.live }),
       place' = { ...place, step: "Found" },
     } else all {
       secret' = place.login, replaced' = secret,

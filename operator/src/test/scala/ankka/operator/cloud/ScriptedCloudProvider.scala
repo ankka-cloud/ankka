@@ -103,7 +103,10 @@ final class ScriptedCloudProvider(client: KubernetesClient, val fulfilment: Scri
     val previous   = Option(seen.getStatus)
     val mine       = Option(seen.getSpec).exists(_.provider == fulfilment.provider)
     val answered   = previous.flatMap(_.observedGeneration).contains(generation)
-    if mine && !answered then
+    // A database host is answered again as it is made and as time passes (feature 071); what a
+    // login replaced is ended when its grace has, from the status and not from memory.
+    if mine && answered then previous.foreach(fulfilment.tend(seen.getSpec, _))
+    if mine && (!answered || previous.exists(fulfilment.again(meta.getName, seen.getSpec, _))) then
       try
         val status = fulfilment.fulfil(
           meta.getNamespace,
