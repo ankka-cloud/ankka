@@ -186,6 +186,16 @@ impl Endpoint for Api {
                     socket.send("tick").await;
                 }
             })
+            .socket("/late", async |_: &Request, socket: Socket| {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                let mut read = 0;
+                while socket.next().await.is_some() {
+                    read += 1;
+                }
+                let why = socket.close_reason().unwrap_or_default();
+                socket.send(format!("read {read} {why}")).await;
+                Ok(())
+            })
             .socket("/slow", async |_: &Request, socket: Socket| {
                 let mut read = 0;
                 while socket.next().await.is_some() {
@@ -366,6 +376,14 @@ fn a_closed_sockets_handler_has_ten_seconds() {
         assert!(
             flood[0].starts_with("failed: the client sent more"),
             "{flood:?}"
+        );
+        // One that reads what waited and returns is still not told that all of it was read.
+        let read = converse(&channel, "/late", &["x"; 3000], true).await;
+        assert_eq!(read.len(), 2, "{read:?}");
+        assert_eq!(read[0], "read 1024 unread");
+        assert!(
+            read[1].starts_with("failed: the client sent more"),
+            "{read:?}"
         );
         // What a handler reads in time is all of it.
         let read = converse(&channel, "/slow", &["x"; 100], true).await;

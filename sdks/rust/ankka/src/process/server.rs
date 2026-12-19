@@ -1031,16 +1031,16 @@ async fn socket(
         let none = format!("this process declares no socket route '{route}'");
         return Err(Status::not_found(none));
     };
-    let (socket, relay) = conversed.socket();
+    let (socket, relay, refusal) = conversed.socket();
     let closed = async {
-        let refused = relay.await;
+        relay.await;
         tokio::time::sleep(AFTER_CLOSE).await;
-        refused
     };
     let failed = tokio::select! {
         ended = guard(handler(Rc::new(request), socket)) => handler_failed(ended),
-        refused = closed => refused,
+        () = closed => None,
     };
+    let failed = failed.or_else(|| refusal.take());
     if let Some(error) = &failed {
         log(Level::Warn, &format!("{route}: {}", error.message));
     }

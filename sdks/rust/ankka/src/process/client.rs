@@ -352,13 +352,22 @@ impl super::Process {
         match import {
             // Sent and not waited for: nothing it answers comes back.
             Import::Send => {
+                let to = proto::InvokeRequest::decode(request.as_slice())
+                    .expect("the client encoded it");
                 self.io.spawn(async move {
-                    if let Err(status) = client.unary(method, request.into()).await {
-                        let said = status.message();
-                        super::log(
-                            Level::Warn,
-                            &format!("a command sent on was not taken: {said}"),
-                        );
+                    use proto::invoke_reply::Result as Answer;
+                    let refused = match client.unary(method, request.into()).await {
+                        Err(status) => Some(status.message().to_string()),
+                        Ok(reply) => match proto::InvokeReply::decode(reply).map(|r| r.result) {
+                            Ok(Some(Answer::Error(error))) => Some(error.message),
+                            _ => None,
+                        },
+                    };
+                    if let Some(why) = refused {
+                        let (component, handler) = (&to.component_id, &to.name);
+                        let said =
+                            format!("'{handler}' sent to '{component}' was not taken: {why}");
+                        super::log(Level::Warn, &said);
                     }
                 });
                 Ok(Vec::new())

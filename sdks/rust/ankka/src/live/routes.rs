@@ -126,8 +126,9 @@ impl Socket {
     /// frame before the close has been read. The ten seconds a closed socket gives its handler are
     /// for those frames too.
     ///
-    /// A client that sends on while its handler reads none has its socket closed as `unread` when
-    /// 1,024 frames, or 4 MiB of them, are waiting.
+    /// When 1,024 frames, or 4 MiB of them, are waiting, the socket is closed: the handler reads those
+    /// and then `None`, [`close_reason`](Socket::close_reason) says `unread`, and the client is told the
+    /// socket failed (`1011`), since what it sent after them was not read.
     pub async fn next(&self) -> Option<String> {
         self.waiting.next().await
     }
@@ -219,6 +220,9 @@ impl Waiting {
     }
 }
 
+/// Why a socket was closed here, once it has been.
+pub(crate) type Refusal = Rc<RefCell<Option<CommandError>>>;
+
 /// A socket and what the platform says on it, for the process's server.
 pub(crate) struct Conversed {
     pub(crate) open: proto::HttpRequest,
@@ -245,9 +249,9 @@ impl Conversed {
         })
     }
 
-    /// The socket its handler is given, and the work that fills it until it closes, answering why
-    /// when it was closed here.
-    pub(crate) fn socket(self) -> (Socket, impl Future<Output = Option<CommandError>>) {
+    /// The socket its handler is given, the work that fills it until it closes, and why when that
+    /// work closed it: told to the client however the handler ends, since it was not given the rest.
+    pub(crate) fn socket(self) -> (Socket, impl Future<Output = ()>, Refusal) {
         let waiting = Rc::new(Waiting::default());
         let socket = Socket {
             waiting: waiting.clone(),
@@ -255,8 +259,9 @@ impl Conversed {
             reason: self.reason.clone(),
         };
         let (mut input, reason) = (self.input, self.reason);
+        let refusal = Refusal::default();
+        let refused = refusal.clone();
         let relay = async move {
-            let mut refused = None;
             let why = loop {
                 let message = match input.message().await {
                     Ok(Some(message)) => message.message,
@@ -268,7 +273,8 @@ impl Conversed {
                     })) => {
                         if !waiting.keep(text) {
                             let said = "the client sent more than the socket's handler reads";
-                            refused = Some(CommandError::new(ErrorCode::Unavailable, said));
+                            let error = CommandError::new(ErrorCode::Unavailable, said);
+                            *refused.borrow_mut() = Some(error);
                             break "unread".to_string();
                         }
                     }
@@ -278,9 +284,8 @@ impl Conversed {
             };
             *reason.borrow_mut() = Some(why);
             waiting.close();
-            refused
         };
-        (socket, relay)
+        (socket, relay, refusal)
     }
 }
 
