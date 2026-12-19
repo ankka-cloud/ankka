@@ -1360,7 +1360,10 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
   private val edgeValues = Map(
     "trustedRanges" -> "203.0.113.0/24,2001:db8::/32",
     "ownAddresses"  -> "192.0.2.10",
-    "deniedRanges"  -> "198.51.100.0/24"
+    "deniedRanges"  -> "198.51.100.0/24",
+    // Numbers: the gateway's policy takes one, so the quotes ankka-platform needs must not arrive.
+    "requestLimitDefault" -> "777",
+    "requestLimitCeiling" -> "8888"
   )
   private lazy val edgeRenders =
     Vector("local", "cloud").map(o => o -> renderWith(o, edgeValues))
@@ -1371,6 +1374,188 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       assertEquals(operator("ANKKA_TRUSTED_RANGES"), edgeValues("trustedRanges"), overlay)
       assertEquals(operator("ANKKA_OWN_ADDRESSES"), edgeValues("ownAddresses"), overlay)
       assertEquals(operator("ANKKA_DENIED_RANGES"), edgeValues("deniedRanges"), overlay)
+  }
+
+  private def edgeDocument(render: String, kind: String, name: String): java.util.Map[String, Any] =
+    documentsOfKind(render, kind)
+      .map(yamlOf)
+      .find(at(_, "metadata", "name") == name)
+      .getOrElse(fail(s"no $kind $name"))
+
+  private def items(node: Any): Vector[Any] =
+    node match
+      case l: java.util.List[?] => l.asScala.toVector
+      case _                    => Vector.empty
+
+  /** Each rule of a limit policy: the range each address is taken from, how many, in what. */
+  private def limits(policy: java.util.Map[String, Any]): Vector[(Any, Any, Any)] =
+    items(at(policy, "spec", "rateLimit", "local", "rules")).map { rule =>
+      val source = at(items(at(rule, "clientSelectors")).head, "sourceCIDR")
+      assertEquals(at(source, "type"), "Distinct": Any, "each address is counted apart")
+      (at(source, "value"), at(rule, "limit", "requests"), at(rule, "limit", "unit"))
+    }
+
+  private def eachFamily(requests: Int): Vector[(Any, Any, Any)] =
+    Vector("0.0.0.0/0", "::/0").map(range => (range, Integer.valueOf(requests), "Minute"))
+
+  test("the default request limit is a number in the gateway's policy, and the control plane's") {
+    for (overlay, render) <- edgeRenders do
+      assertEquals(
+        limits(edgeDocument(render, "BackendTrafficPolicy", "ankka-default-limit")),
+        eachFamily(777),
+        overlay
+      )
+      val controlPlane = containerEnv(render, "ankka-controlplane")
+      assertEquals(controlPlane("ANKKA_REQUEST_LIMIT_DEFAULT"), "777", overlay)
+      assertEquals(controlPlane("ANKKA_REQUEST_LIMIT_CEILING"), "8888", overlay)
+    assertEquals(
+      limits(edgeDocument(remote, "BackendTrafficPolicy", "ankka-default-limit")),
+      eachFamily(1200)
+    )
+    assertEquals(containerEnv(remote, "ankka-controlplane")("ANKKA_REQUEST_LIMIT_CEILING"), "12000")
+  }
+
+  test("a local platform has a default request limit no developer's own use reaches") {
+    assertEquals(
+      limits(edgeDocument(local, "BackendTrafficPolicy", "ankka-default-limit")),
+      eachFamily(60000)
+    )
+    val controlPlane = containerEnv(local, "ankka-controlplane")
+    assertEquals(controlPlane("ANKKA_REQUEST_LIMIT_DEFAULT"), "60000")
+    assertEquals(controlPlane("ANKKA_REQUEST_LIMIT_CEILING"), "60000")
+  }
+
+  /** A route's matches: the kind of match, the path and the method, `*` for every method. */
+  private def matches(route: java.util.Map[String, Any]): Set[(Any, Any, Any)] =
+    items(at(route, "spec", "rules"))
+      .flatMap(r => items(at(r, "matches")))
+      .map(m =>
+        (at(m, "path", "type"), at(m, "path", "value"), Option(at(m, "method")).getOrElse("*"))
+      )
+      .toSet
+
+  test("the sign-in host is three routes: what the public needs, sign-in posts, and the rest") {
+    for (render, host, port) <- Vector(
+        (remote, "auth.example.com", "443"),
+        (local, "auth.127.0.0.1.sslip.io", "8443")
+      )
+    do
+      val routes = documentsOfKind(render, "HTTPRoute")
+        .map(yamlOf)
+        .filter(r => at(r, "metadata", "namespace") == "ankka-auth")
+      assertEquals(
+        routes.map(r => at(r, "metadata", "name") -> matches(r)).toMap,
+        Map[Any, Set[(Any, Any, Any)]](
+          "ankka-keycloak" -> Set(
+            ("PathPrefix", "/realms/ankka/", "*"),
+            ("PathPrefix", "/resources/", "*")
+          ),
+          "ankka-keycloak-sign-in" -> Set(
+            ("PathPrefix", "/realms/ankka/protocol/openid-connect/token", "POST"),
+            ("PathPrefix", "/realms/ankka/login-actions/", "POST")
+          ),
+          "ankka-keycloak-closed" -> Set(("PathPrefix", "/", "*"))
+        )
+      )
+      for route <- routes do
+        val name = at(route, "metadata", "name")
+        assertEquals(items(at(route, "spec", "hostnames")), Vector[Any](host), s"$name")
+        val header = at(
+          items(at(items(at(route, "spec", "rules")).head, "filters")).head,
+          "requestHeaderModifier",
+          "set"
+        )
+        assertEquals(at(items(header).head, "value"), port: Any, s"$name's forwarded port")
+  }
+
+  test("sign-in posts and the token route are limited to 120 a minute, in both overlays") {
+    for render <- Vector(remote, local) do
+      for (policy, route) <- Vector(
+          "ankka-sign-in-limit" -> "ankka-keycloak-sign-in",
+          "ankka-token-limit"   -> "ankka-controlplane-token"
+        )
+      do
+        val rendered = edgeDocument(render, "BackendTrafficPolicy", policy)
+        assertEquals(limits(rendered), eachFamily(120), policy)
+        assertEquals(at(items(at(rendered, "spec", "targetRefs")).head, "name"), route: Any)
+      val token = edgeDocument(render, "HTTPRoute", "ankka-controlplane-token")
+      assertEquals(matches(token), Set[(Any, Any, Any)](("Exact", "/oauth/token", "POST")))
+      assertEquals(
+        items(at(token, "spec", "hostnames")),
+        items(at(edgeDocument(render, "HTTPRoute", "ankka-controlplane"), "spec", "hostnames"))
+      )
+  }
+
+  test("no shipped policy states its rules, and every one that closes a route says who fills it") {
+    // The rules are the operator's. One that stated them would be taken back by whatever applies
+    // the manifest, and one that closes without the label would close to the installation as well.
+    for (overlay, render) <- Vector("cloud" -> remote, "local" -> local) do
+      val policies = documentsOfKind(render, "SecurityPolicy").map(yamlOf)
+      val label    = ankka.operator.EdgeAdmissions.Key
+      assertEquals(
+        policies.map(p => at(p, "metadata", "name") -> at(p, "metadata", "labels", label)).toMap,
+        Map[Any, Any]("ankka-denied" -> "all", "ankka-keycloak-closed" -> "trusted") ++
+          Option.when(overlay == "local")("grafana" -> "trusted"),
+        overlay
+      )
+      for policy <- policies do
+        val name = at(policy, "metadata", "name")
+        assertEquals(at(policy, "spec", "authorization", "rules"), null: Any, s"$overlay $name")
+        assertEquals(
+          at(policy, "spec", "authorization", "defaultAction"),
+          (if name == "ankka-denied" then "Allow" else "Deny"): Any,
+          s"$overlay $name"
+        )
+  }
+
+  test("a cluster without an issuer has no sign-in host and nothing left over for one") {
+    // What such a cluster leaves out is a component, so everything that names the sign-in host, its
+    // routes or their policies has to be that component's, and what the gateway component ships has
+    // to stand without it.
+    val components = repoRoot.resolve("kustomization/components")
+    val files      = Files
+      .walk(components)
+      .iterator
+      .asScala
+      .filter(f => f.toString.endsWith(".yaml"))
+      .toVector
+    val naming = files.filter(f =>
+      Files
+        .readString(f)
+        .linesIterator
+        .exists(l =>
+          !l.trim.startsWith("#") &&
+            (l.contains("auth.BASE_DOMAIN") || l.contains("ankka-keycloak-sign-in") ||
+              l.contains("ankka-keycloak-closed") || l.contains("ankka-sign-in-limit"))
+        )
+    )
+    assert(naming.nonEmpty)
+    for file <- naming do
+      assertEquals(components.relativize(file).getName(0).toString, "keycloak", file.toString)
+    for file <- Vector("default-limit.yaml", "denied.yaml", "clients.yaml") do
+      val policy = yamlOf(Files.readString(components.resolve("gateway").resolve(file)))
+      assertEquals(
+        items(at(policy, "spec", "targetRefs")).map(t => at(t, "kind") -> at(t, "name")),
+        Vector[(Any, Any)]("Gateway" -> "ankka"),
+        file
+      )
+  }
+
+  test("the gateway's proxies see the address a caller connects from, in both overlays") {
+    for render <- Vector(remote, local) do
+      val proxy   = edgeDocument(render, "EnvoyProxy", "ankka")
+      val service = at(proxy, "spec", "provider", "kubernetes", "envoyService")
+      assertEquals(at(service, "externalTrafficPolicy"), "Local": Any)
+      val clients = edgeDocument(render, "ClientTrafficPolicy", "ankka-clients")
+      assertEquals(at(clients, "spec", "clientIPDetection"), null: Any, "no header is believed")
+      assertEquals(
+        at(clients, "spec", "timeout", "http", "requestHeadersReceivedTimeout"),
+        "10s": Any
+      )
+      assertEquals(
+        at(clients, "spec", "connection", "connectionLimit", "value"),
+        Integer.valueOf(10000): Any
+      )
   }
 
   test("a local platform trusts the developer's machine") {
