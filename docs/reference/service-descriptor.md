@@ -532,7 +532,7 @@ Without it the installation's default request limit holds. It is available to ev
 | a limit that is not one | `edge.rateLimit.requests: 0 is not a number of requests; it is 1 or more` |
 | an unknown period | `edge.rateLimit.per: 'day' is not a period; it is second, minute or hour` |
 | more than 16 rules | `edge.rules: 17 path rules; a service has at most 16` |
-| a path that is not one | `edge.rules[0].path: 'login' does not start with '/'`, or that it holds a character, an empty element or a `..` a path rule cannot |
+| a path that is not one | `edge.rules[0].path: 'login' does not start with '/'`, or that it holds an empty element, a `..`, or a character other than letters, digits, `-`, `.`, `_`, `~` and `/` |
 | a rule that states neither | `edge.rules[0]: states neither a rateLimit nor allowFrom` |
 | `methods` with no `rateLimit`, empty, or naming an unknown method | `edge.rules[0].methods: …` |
 | an `allowFrom` that is empty, over 32, or holds something that is not a range | `edge.rules[0].allowFrom: 'office' is not a range` |

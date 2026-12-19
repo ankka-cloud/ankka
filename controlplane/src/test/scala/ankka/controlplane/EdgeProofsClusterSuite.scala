@@ -174,7 +174,9 @@ class EdgeProofsClusterSuite extends munit.FunSuite with LogCapturing:
     val host  = s"closed.$Base"
     val rules = Vector(
       rule("Allow", Vector(s"${clients.address(Two)}/32"), Some("/admin")),
-      rule("Deny", Vector("0.0.0.0/0", "::/0"), Some("/admin"))
+      rule("Deny", Vector("0.0.0.0/0", "::/0"), Some("/admin")),
+      rule("Deny", Vector("0.0.0.0/0", "::/0"), Some("/a-b_c.d~e")),
+      rule("Deny", Vector("0.0.0.0/0", "::/0"), Some("/@me"))
     )
     clients.apply(authorization("closed", rules, defaultAction = "Allow"))
     clients.apply(roomy("closed"))
@@ -203,7 +205,10 @@ class EdgeProofsClusterSuite extends munit.FunSuite with LogCapturing:
         "/items/../admin/x",
         "/items/%2e%2e/admin/x",
         "/items/..;/admin/x",
-        "/admin;x=1/y"
+        "/admin;x=1/y",
+        "/a-b_c.d~e",
+        "/a%2Db%5Fc%2Ed%7Ee",
+        "/@me"
       )
     do assertEquals(clients.send(One, host, written), Vector(403), written)
     // An escaped slash is unescaped by a redirect, whose target is closed.
@@ -211,6 +216,9 @@ class EdgeProofsClusterSuite extends munit.FunSuite with LogCapturing:
       val answer = clients.show(One, host, written)
       assert(answer.linesIterator.next().contains("307"), s"$written: $answer")
       assert(answer.linesIterator.contains("location: /admin/x"), s"$written: $answer")
+    // Why a path rule may not hold `@` or its like (`EdgeRules`): the gateway leaves `%40` as it is,
+    // and the platform's server reads `@`. A red line here means the rule could be relaxed.
+    assertEquals(clients.send(One, host, "/%40me"), Vector(200))
     // Other elements, to the gateway and to the platform's server alike.
     for written <- Vector("/administrator", "/ADMIN/x", "/admin%3bx/y") do
       assertEquals(clients.send(One, host, written), Vector(200), written)
