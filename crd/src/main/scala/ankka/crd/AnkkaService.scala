@@ -241,7 +241,39 @@ final case class AnkkaServiceSpec(
      * Whether the service holds personal fields (feature 042), as its descriptor says: the operator
      * renders the keyring's address for it, and the keyring's network policy admits it.
      */
-    personal: Boolean = false
+    personal: Boolean = false,
+    /**
+     * The service's protection at the installation's gateway (feature 070), as its descriptor
+     * states it: a request limit and path rules. Rendered only while `exposed`. Absent for a
+     * service that states none, which has the installation's default request limit.
+     */
+    edge: Option[EdgeResource] = None
+)
+
+/** A service's request limit, and what holds for the requests under a path (feature 070). */
+@JsonInclude(JsonInclude.Include.NON_ABSENT)
+final case class EdgeResource(
+    rateLimit: Option[LimitResource] = None,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) rules: List[EdgeRuleResource] = Nil
+)
+
+/** How many requests one client address may send at once, given back evenly over the period. */
+final case class LimitResource(
+    requests: Int = 0,
+    /** `second`, `minute` or `hour`. */
+    per: String = "minute"
+)
+
+/**
+ * One path rule (feature 070). `methods` are those its limit counts, every one when empty;
+ * `allowFrom` closes the path to every other address when it is not empty.
+ */
+@JsonInclude(JsonInclude.Include.NON_ABSENT)
+final case class EdgeRuleResource(
+    path: String = "",
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) methods: List[String] = Nil,
+    rateLimit: Option[LimitResource] = None,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) allowFrom: List[String] = Nil
 )
 
 /** Where one custom hostname stands, as the operator read it from what serves it. */
@@ -537,7 +569,13 @@ final case class AnkkaServiceStatus(
      * Whether the installation models the service names are served (feature 053). Absent when it
      * names none.
      */
-    installationModels: Option[InstallationModelsStatus] = None
+    installationModels: Option[InstallationModelsStatus] = None,
+    /**
+     * The gateway's verdict on the service's protection (feature 070), in the words `route` uses:
+     * `accepted`, `pending`, or `rejected: <reason>`. Absent for a service that states none, and
+     * while it is not exposed.
+     */
+    edge: Option[String] = None
 ):
   /** Equality for the purpose of "has anything actually changed", ignoring the clock. */
   def sameReport(other: AnkkaServiceStatus): Boolean =

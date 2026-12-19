@@ -339,6 +339,63 @@ spec:
                     Whether the service holds personal fields, as its descriptor says. The operator
                     renders the address of the installation's keyring for it, and the keyring's
                     network policy admits it.
+                edge:
+                  type: object
+                  description: >-
+                    The service's protection at the installation's gateway, as its descriptor states
+                    it. Rendered only while the service is exposed. Absent, the installation's default
+                    request limit holds.
+                  properties:
+                    rateLimit:
+                      type: object
+                      description: >-
+                        How many requests one client address may send the whole service at once,
+                        given back evenly over the period.
+                      properties:
+                        requests:
+                          type: integer
+                          minimum: 1
+                        per:
+                          type: string
+                          enum:
+                            - second
+                            - minute
+                            - hour
+                    rules:
+                      type: array
+                      maxItems: 16
+                      description: What holds for the requests under a path, by whole path elements.
+                      items:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                          methods:
+                            type: array
+                            description: The methods the rule's limit counts; every one when absent.
+                            items:
+                              type: string
+                          rateLimit:
+                            type: object
+                            description: >-
+                              In place of the service's limit, for the requests under the path.
+                            properties:
+                              requests:
+                                type: integer
+                                minimum: 1
+                              per:
+                                type: string
+                                enum:
+                                  - second
+                                  - minute
+                                  - hour
+                          allowFrom:
+                            type: array
+                            maxItems: 32
+                            description: >-
+                              The only address ranges a request under the path may come from.
+                            items:
+                              type: string
             status:
               type: object
               properties:
@@ -371,6 +428,11 @@ spec:
                   description: >-
                     The gateway's verdict on an exposed service's route: accepted, pending, or
                     "rejected: <reason>". Absent when the service is not exposed.
+                edge:
+                  type: string
+                  description: >-
+                    The gateway's verdict on the service's protection: accepted, pending, or
+                    "rejected: <reason>". Absent when the service states none or is not exposed.
                 database:
                   type: object
                   description: What the platform did about this service's database. Absent on
