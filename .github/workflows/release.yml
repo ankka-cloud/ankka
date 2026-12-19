@@ -876,15 +876,12 @@ jobs:
           diff -r ../../protocol/fixtures ankka/protocol/fixtures
           diff ../../protocol/ENCODING.md ankka/protocol/ENCODING.md
           diff ../../protocol/WASM-ABI.md ankka/protocol/WASM-ABI.md
-      - name: Test, package, and build the package alone for the WebAssembly target
+      - name: Test, package, and build the package alone as a process and as a module
         working-directory: sdks/rust
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
           cargo test -p ankka
-          cargo package -p ankka --allow-dirty
-          mkdir "$RUNNER_TEMP/crate" && tar -xzf "target/package/ankka-$version.crate" -C "$RUNNER_TEMP/crate"
-          (cd "$RUNNER_TEMP/crate/ankka-$version" && cargo build --target wasm32-unknown-unknown)
+          scripts/pack-smoke.sh
       - name: Is this version already on crates.io?
         id: published
         # crates.io's API, not `cargo info`: inside the workspace `cargo info` answers from the local

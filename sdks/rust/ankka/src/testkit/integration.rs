@@ -96,12 +96,15 @@ fn split_image(image: &str) -> (String, String) {
     }
 }
 
+/// A name no other kit has: of another test of this process either, started in the same instant.
 fn unique(prefix: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
-    format!("{prefix}-{}-{nanos}", std::process::id())
+    format!("{prefix}-{}-{nanos}-{next}", std::process::id())
 }
 
 // ── The module ───────────────────────────────────────────────────────────────

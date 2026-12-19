@@ -42,6 +42,10 @@ class RustTemplateSuite extends PolyglotTemplateSuite(Language.Rust, "cargo"):
         Files.createDirectories(crate.getParent)
         val source = repoRoot.resolve("sdks/rust/ankka").toString
         assertEquals(run("cp", "-RL", source, crate.toString)._1, 0, "the crate is copied")
+        // Out of its workspace, whose lints are not a published crate's either.
+        val manifest = crate.resolve("Cargo.toml")
+        val stated   = Files.readString(manifest)
+        Files.writeString(manifest, stated.replace("[lints]\nworkspace = true\n", "")): Unit
         val cargoToml = project.resolve("Cargo.toml")
         val pointed   = Files.readString(cargoToml)
         Files.writeString(cargoToml, pointed.replace(source, "vendor/ankka")): Unit

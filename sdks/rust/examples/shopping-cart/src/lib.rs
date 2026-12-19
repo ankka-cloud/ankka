@@ -24,6 +24,8 @@ pub mod pages;
 pub mod planner;
 #[cfg(feature = "process")]
 pub mod process_only;
+#[cfg(feature = "process")]
+pub mod process_samples;
 pub mod service_calls;
 pub mod stock;
 pub mod transfer;
@@ -32,8 +34,7 @@ pub mod weather;
 use ankka::Service;
 
 // docs:start service
-/// Everything the service hosts, registered by value. A process runs it from its `main`; `service!`
-/// emits a module's exports, once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -52,10 +53,13 @@ pub fn build() -> Service {
         None => service,
     }
 }
+// docs:end service
 
+// docs:start module
+// The functions the runtime calls in a module, emitted once. A process runs `build` from `main`.
 #[cfg(not(feature = "conformance"))]
 ankka::service!(build);
-// docs:end service
+// docs:end module
 
 #[cfg(feature = "conformance")]
 ankka::service!(conformance::build);

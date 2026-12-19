@@ -197,7 +197,9 @@ jobs:
               - *templates
               - 'sdks/rust/**'
               - 'cli/src/main/templates/rust/**'
+              - 'cli/src/main/templates/rust-wasm/**'
               - 'cli/src/test/scala/**/cli/RustTemplateSuite.scala'
+              - 'cli/src/test/scala/**/cli/RustWasmTemplateSuite.scala'
             # The Kotlin SDK's Gradle build over this commit's Java SDK, the conformance suite against
             # its reference (hosted in the suite's process), and `ankka init --language kotlin`.
             sdk-kotlin:
@@ -933,8 +935,12 @@ jobs:
           diff ../../protocol/ENCODING.md ankka/protocol/ENCODING.md
           diff ../../protocol/WASM-ABI.md ankka/protocol/WASM-ABI.md
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --features ankka/testkit -- -D warnings
+      # Each hosting on its own: a process, and the tests of both; then what a module is built from.
+      - run: cargo clippy --workspace --all-targets --features ankka/testkit,shopping-cart/slow,shopping-cart/conformance -- -D warnings
+      - run: cargo clippy -p shopping-cart --no-default-features --features module --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test -p ankka
+      - run: cargo test -p ankka --no-default-features --features module
+      - run: cargo test -p shopping-cart --no-default-features --features module
       # What docs.rs will build for the published crate, held to no warnings.
       - run: cargo doc -p ankka --no-deps --all-features
         env:
@@ -943,20 +949,22 @@ jobs:
       # portability test shares a database with, both from this commit.
       - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off sidecar/docker:publishLocal shoppingCart/docker:publishLocal
         working-directory: .
-      - run: cargo build -p shopping-cart --release --target wasm32-unknown-unknown
-      - run: cargo test -p shopping-cart --features slow
+      - run: cargo module -p shopping-cart
+      - run: cargo test -p shopping-cart --features slow,conformance
+      # One reference, three runs: the module in both guest shapes, and the process. Then with one
+      # behaviour broken, which the suite must name, and nothing else.
       - run: ./conformance.sh
-      # The crate as crates.io would receive it, built for the WebAssembly target from an empty
-      # directory with nothing but the package, so an undeclared dependency or a file its `include`
-      # misses fails on the commit that introduced it, not on the tag that ships it.
-      - run: |
-          set -euo pipefail
-          cargo package -p ankka --allow-dirty
-          mkdir "$RUNNER_TEMP/crate" && tar -xzf target/package/ankka-0.0.0.crate -C "$RUNNER_TEMP/crate"
-          cd "$RUNNER_TEMP/crate/ankka-0.0.0" && cargo build --target wasm32-unknown-unknown
-      # `ankka init --language rust`, rendered and made to pass its own clippy, build and slow tests
-      # against this crate and the runtime image above.
-      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=rust 'cli/testOnly *RustTemplateSuite'
+      - run: ./conformance-broken.sh
+      # The crate as crates.io would receive it, built alone both ways a project may ask for it, and
+      # refused when a project builds for WebAssembly without asking for a module.
+      - run: scripts/pack-smoke.sh
+      # `ankka init --language rust`, as a process and with `--hosting wasm`: rendered and made to pass
+      # its own checks against this crate and the runtime image above, and the process's image built
+      # for both architectures, arm64 through emulation.
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=rust,rust-wasm 'cli/testOnly *RustTemplateSuite *RustWasmTemplateSuite'
         working-directory: .
       # The host's own suite, whose end-to-end case builds the example with cargo — skipped, and
       # saying so, in the Scala job, which has no Rust toolchain.
