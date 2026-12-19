@@ -76,7 +76,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T023 [US1] In `OP/ServiceReconciler.scala` route `decideDatabasePlan` through `ManagedDatabases.decide` for a managed project; report `managed`, the phases and "waiting for its database host: <detail>" on `AnkkaService.status.database`; set `AnkkaProject.status.database.backend` and `host` at the first provisioning and never after
 - [X] T024 [US1] `API`: `ServiceStatus`'s database line gains `managed`; `CLI` `services get` prints `provisioned (managed)`, `recovered existing data (managed)` and the host wait; cases in `CLIT` and the control plane's status view suite
 - [X] T025 [US1] Implement the steps of `FEAT/provisioning.feature` in `ManagedDatabaseSteps` and run the file on k3s until all eight scenarios are green (the cart with an unchanged descriptor; restart; a second service; apply again; delete and apply again; the wait said within 1 minute; a CNPG project stays; a supplied database asks nothing)
-- [ ] T026 [US1] `absent.feature`'s new row and the nine-kind text of `kinds.feature` and `providers.feature`: `APIT/CloudProviderNeededSuite.scala` case for "a database host of its own"; `CloudProviderClusterFeatures`' `ranElsewhere` and step text updated so that suite still names every scenario
+- [X] T026 [US1] `absent.feature`'s new row and the nine-kind text of `kinds.feature` and `providers.feature`: `APIT/CloudProviderNeededSuite.scala` case for "a database host of its own"; `CloudProviderClusterFeatures`' `ranElsewhere` and step text updated so that suite still names every scenario
 
 **Checkpoint**: MVP. A managed installation deploys an unchanged service on the shared host.
 
