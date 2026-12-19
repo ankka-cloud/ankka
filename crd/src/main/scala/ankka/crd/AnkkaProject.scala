@@ -58,8 +58,25 @@ final case class ProjectDatabaseSpec(
     @JsonDeserialize(contentAs = classOf[java.lang.Integer])
     retentionDays: Option[Int] = None,
     /** `daily` or `weekly`; absent means none. */
-    rehearsalSchedule: Option[String] = None
+    rehearsalSchedule: Option[String] = None,
+    /**
+     * Feature 071: `own` asks for a managed database host of the project's own, before its first
+     * database; `shared`, or absent, is the installation's shared one.
+     */
+    host: Option[String] = None,
+    /** How large a host of the project's own is, in the installation's or the project's word. */
+    hostClass: Option[String] = None
 )
+
+/** What `ProjectDatabaseSpec.host` and a project's database status may say (feature 071). */
+object DatabaseHosts:
+  val Shared: String = "shared"
+  val Own: String    = "own"
+
+/** Where an installation's project databases are made (feature 071). */
+object DatabaseBackends:
+  val Cluster: String = "cluster"
+  val Managed: String = "managed"
 
 /** Raising `credentialGeneration` asks for a new backup credential in the same Secret. */
 @JsonInclude(JsonInclude.Include.NON_ABSENT)
@@ -74,7 +91,13 @@ final case class RestoreEntry(
     name: String = "",
     line: String = "",
     targetTime: String = "",
-    requestedAt: String = ""
+    requestedAt: String = "",
+    /**
+     * Feature 071: a restore of the shared database host, asked by a platform administrator and
+     * written onto every project on it; the operator asks for one host, whichever project's pass
+     * sees it first.
+     */
+    shared: Boolean = false
 )
 
 /** A rehearsal asked for: as a restore, into the project's rehearsal namespace. */
@@ -244,7 +267,19 @@ final case class ProjectDatabaseStatus(
     readyInstances: Int = 0,
     primary: Option[String] = None,
     synchronous: Boolean = false,
-    writesWaitingOn: Option[String] = None
+    writesWaitingOn: Option[String] = None,
+    /**
+     * Feature 071: `cluster` or `managed`, set when the project's first database is provisioned and
+     * never changed, whichever way the installation's setting moves.
+     */
+    backend: Option[String] = None,
+    /** `shared` or `own`: which managed database host the project is on. */
+    host: Option[String] = None,
+    /** The replicas asked for, beside `instances`, which says what the cloud provider made. */
+    @JsonDeserialize(contentAs = classOf[java.lang.Integer])
+    replicasAsked: Option[Int] = None,
+    /** Why the project's database host is not made, in the cloud provider's words. */
+    detail: Option[String] = None
 )
 
 /** A cluster of the project: `live`, a `restore`, or `left` once every service moved off it. */

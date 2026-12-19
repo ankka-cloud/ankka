@@ -191,6 +191,17 @@ spec:
                       enum:
                         - daily
                         - weekly
+                    host:
+                      type: string
+                      description: >-
+                        Which managed database host the project is on (feature 071): the
+                        installation's shared one, or one of its own. Absent is the shared one.
+                      enum:
+                        - shared
+                        - own
+                    hostClass:
+                      type: string
+                      description: How large a host of the project's own is, in the installation's words.
                 backups:
                   type: object
                   description: Raising credentialGeneration re-issues the backup credential.
@@ -219,6 +230,9 @@ spec:
                         description: RFC 3339, in UTC.
                       requestedAt:
                         type: string
+                      shared:
+                        type: boolean
+                        description: A restore of the shared database host (feature 071).
                 rehearsals:
                   type: array
                   description: >-
@@ -374,6 +388,20 @@ spec:
                     synchronous:
                       type: boolean
                     writesWaitingOn:
+                      type: string
+                    backend:
+                      type: string
+                      enum:
+                        - cluster
+                        - managed
+                    host:
+                      type: string
+                      enum:
+                        - shared
+                        - own
+                    replicasAsked:
+                      type: integer
+                    detail:
                       type: string
                 clusters:
                   type: array
