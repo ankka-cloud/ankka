@@ -75,8 +75,8 @@ final class ProjectEntity(context: EventSourcedEntityContext)
     case ProjectBrokerRemoved(name, _, _)     => currentState.onBrokerRemoved(name)
     case ProjectLocationSet(location, _, _)   => currentState.onLocationSet(location)
     case ProjectTopicRemoved(name, actor, at) => currentState.onTopicRemoved(name, actor, at)
-    case ProjectRestoreRequested(name, line, targetTime, actor, at) =>
-      currentState.onRestoreRequested(name, line, targetTime, actor, at)
+    case ProjectRestoreRequested(name, line, targetTime, actor, at, shared) =>
+      currentState.onRestoreRequested(name, line, targetTime, actor, at, shared)
     case ProjectRestoreEnded(name, succeeded, reachedAt, detail, at) =>
       currentState.onRestoreEnded(name, succeeded, reachedAt, detail, at)
     case ProjectDatabaseSet(setting, actor, at) => currentState.onDatabaseSet(setting, actor, at)
@@ -198,7 +198,14 @@ final class ProjectEntity(context: EventSourcedEntityContext)
         case None =>
           effects
             .persist(
-              ProjectRestoreRequested(request.name, request.line, request.targetTime, actor, at)
+              ProjectRestoreRequested(
+                request.name,
+                request.line,
+                request.targetTime,
+                actor,
+                at,
+                request.shared
+              )
             )
             .thenReply(_ => Done)
 

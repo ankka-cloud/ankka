@@ -1,6 +1,6 @@
 package ankka.controlplane.api
 
-import ankka.controlplane.{BackupConfig, BackupViews}
+import ankka.controlplane.{BackupConfig, BackupViews, DatabaseConfig}
 import ankka.controlplane.api.Wire.given
 import ankka.controlplane.deploy.{CloudConfig, PlatformBackupsReader}
 import ankka.http.*
@@ -44,7 +44,9 @@ final class InstallationEndpoint(
     brokerFacts: => ankka.controlplane.tenancy.BrokerFacts =
       ankka.controlplane.tenancy.BrokerFacts.unstated,
     erasure: => ankka.controlplane.tenancy.ErasureSettings =
-      ankka.controlplane.tenancy.ErasureSettings.off
+      ankka.controlplane.tenancy.ErasureSettings.off,
+    /** Where project databases are made (feature 071). */
+    databases: => DatabaseConfig = DatabaseConfig.default
 ) extends HttpEndpoint("/installation"):
 
   private val authz = ankka.controlplane.auth.Authorization(clients, clock)
@@ -88,7 +90,8 @@ final class InstallationEndpoint(
       broker = Some(brokerNow()),
       retention = Some(retentionNow()),
       // Feature 042: on or off as the keyring's component set it, never left unstated.
-      erasure = Some(InstallationErasure(erasure.enabled, erasure.keyringInstances))
+      erasure = Some(InstallationErasure(erasure.enabled, erasure.keyringInstances)),
+      database = Some(databases.view)
     )
   }
 
@@ -117,7 +120,7 @@ final class InstallationEndpoint(
         try BackupViews.secondary(reader.copyStatus())
         catch case NonFatal(_) => None
       )
-    BackupViews.installation(config, controlPlane, copy)
+    BackupViews.installation(config, controlPlane, copy, databases.managed)
 
   private def ownsSomething: Boolean =
     authz.isAdmin(principal) ||

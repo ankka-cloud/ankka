@@ -16,7 +16,8 @@ class CloudProviderNeededSuite extends munit.FunSuite:
     "keep the project secrets of \"shop\" in the cloud account",
     "make the object store of \"shop\" the cloud account's",
     "keep the backups of \"shop\" in the cloud account",
-    "wrap the keys of the keyring with a wrapping key"
+    "wrap the keys of the keyring with a wrapping key",
+    "a database host of its own"
   )
 
   rows.foreach { choice =>
@@ -28,6 +29,18 @@ class CloudProviderNeededSuite extends munit.FunSuite:
         Some(s"$choice needs the cloud provider gcp, and the installation has none")
       )
     }
+  }
+
+  test("a database host of a project's own is refused in the same words by its own rule") {
+    // Feature 071, the outline's row at the setting itself; ProjectDatabaseSettingsSuite asks it
+    // over HTTP.
+    val none = DatabaseHostFacts(cloud = false, managed = false, ownHosts = true, None, None)
+    assertEquals(
+      DatabaseHostRules
+        .refusal(DatabaseSetting(host = Some("own")), DatabaseSetting(), none, owner = true)
+        .map(_.message),
+      CloudProviderNeeded.problem("a database host of its own", "gcp", None)
+    )
   }
 
   test("an installation with the provider a choice needs refuses nothing") {

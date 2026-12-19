@@ -149,6 +149,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 storage,
                 _,
                 hostnames,
+                _,
                 _
               ) =>
             // Same staleness guard as the entity's fold. The view is fed the entity's
@@ -230,8 +231,10 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
 
           // Nothing a listing shows changes until the operator reports the rollout.
           case _: StorageCredentialReissued => effects.ignore()
-          case _: StorageMoveRequested      => effects.ignore()
-          case _: StorageSettingsReapplied  => effects.ignore()
+          // The count is the projector's to read; the listing shows only that it is managed.
+          case _: DatabaseCredentialReissued => effects.ignore()
+          case _: StorageMoveRequested       => effects.ignore()
+          case _: StorageSettingsReapplied   => effects.ignore()
 
 object ServiceRows
     extends View.Companion[ServiceRowsView, ServiceEvent, ServiceStatus](

@@ -95,7 +95,9 @@ final class ProjectEndpoint(
     erasure: => ankka.controlplane.tenancy.ErasureSettings =
       ankka.controlplane.tenancy.ErasureSettings.off,
     /** Where an erasure request is applied, once the service has started (feature 042). */
-    erasures: () => Option[ankka.controlplane.erasure.ErasureApplication] = () => None
+    erasures: () => Option[ankka.controlplane.erasure.ErasureApplication] = () => None,
+    /** Where the installation's project databases are made (feature 071), asked on each request. */
+    databases: => ankka.controlplane.DatabaseConfig = ankka.controlplane.DatabaseConfig.default
 ) extends HttpEndpoint("/projects")
     with Attributing
     with ankka.controlplane.erasure.ErasureRoutes:
@@ -496,9 +498,42 @@ final class ProjectEndpoint(
       copy = platform.flatMap(reader =>
         try ankka.controlplane.BackupViews.secondary(reader.copyStatus())
         catch case NonFatal(_) => None
-      )
+      ),
+      managedInstallation = databases.managed
     )
   }
+
+  /** What a project's database host may be asked is decided from (feature 071). */
+  private def hostFacts(projectId: String): DatabaseHostFacts =
+    val reported = reportedOf(projectId).flatMap(_.database)
+    val config   = databases
+    DatabaseHostFacts(
+      config.cloud,
+      config.managed,
+      config.ownHosts,
+      reported.flatMap(_.backend),
+      reported.flatMap(_.host)
+    )
+
+  /**
+   * Whether there is something to restore from: a managed project's backups are the cloud's; any
+   * other's need the installation to have a target. A project on the shared host is refused
+   * whatever there is, since what would be restored is every project's.
+   */
+  private def restorable(projectId: String, what: String): Unit =
+    val facts = hostFacts(projectId)
+    if facts.projectManaged then
+      val asked = entity(projectId).call(ProjectEntity.database).invoke()
+      if facts.onShared(asked.host) then
+        throw CommandError(
+          ankka.controlplane.api.BackupPhrases.SharedHostRestore,
+          ErrorCode.Conflict
+        )
+    else if !backups.enabled then
+      throw CommandError(
+        s"the installation has no backup target, so there is nothing to $what from",
+        ErrorCode.BadRequest
+      )
 
   /**
    * Rehearses a restore (feature 041): any member's to ask, since it changes nothing of the
@@ -510,11 +545,7 @@ final class ProjectEndpoint(
   postBody("/{projectId}/rehearsals") {
     (projectId: String, request: ankka.controlplane.api.RehearsalRequest) =>
       val access = authz.project(principal, projectId, write = true)
-      if !backups.enabled then
-        throw CommandError(
-          "the installation has no backup target, so there is nothing to rehearse a restore from",
-          ErrorCode.BadRequest
-        )
+      restorable(projectId, "rehearse a restore")
       val lines = reportedOf(projectId).flatMap(_.backups).toVector.flatMap(_.lines)
       val named = request.line.getOrElse(ankka.crd.Recovery.ProjectDatabase)
       val line  = lines
@@ -603,11 +634,7 @@ final class ProjectEndpoint(
    */
   postBody("/{projectId}/restores") { (projectId: String, request: RestoreRequest) =>
     val access = authz.projectOwner(principal, projectId)
-    if !backups.enabled then
-      throw CommandError(
-        "the installation has no backup target, so there is nothing to restore from",
-        ErrorCode.BadRequest
-      )
+    restorable(projectId, "restore")
     val lines = reportedOf(projectId).flatMap(_.backups).toVector.flatMap(_.lines)
     val line  = request.line match
       case Some(named) =>
@@ -705,19 +732,38 @@ final class ProjectEndpoint(
   /** What the project asks of its database (feature 041); the defaults when it asked nothing. */
   get("/{projectId}/database") { (projectId: String) =>
     authz.project(principal, projectId, write = false): Unit
-    entity(projectId).call(ProjectEntity.database).invoke()
+    val facts = hostFacts(projectId)
+    entity(projectId)
+      .call(ProjectEntity.database)
+      .invoke()
+      .copy(backend = facts.backend, hostInUse = facts.hostInUse)
   }
 
   /**
    * Sets what the project asks of its database, whole: replicas, whether a write waits for one, how
    * long backups are kept (never below the installation's floor) and how often a restore is
-   * rehearsed. A member's, as a service's descriptor is; the operator renders it.
+   * rehearsed. A member's, as a service's descriptor is; the operator renders it. Of a managed
+   * database (feature 071), what is billed in the cloud account is an owner's, and where it is is
+   * settled with the project's first one (`DatabaseHostRules`).
    */
   putBody("/{projectId}/database") {
-    (projectId: String, setting: ankka.controlplane.api.DatabaseSetting) =>
+    (projectId: String, request: ankka.controlplane.api.DatabaseSetting) =>
       val access   = authz.project(principal, projectId, write = true)
+      val setting  = request.asked
       val problems = setting.problems(backups.retentionDays)
       if problems.nonEmpty then throw CommandError(problems.mkString("; "), ErrorCode.BadRequest)
+      val facts = hostFacts(projectId)
+      DatabaseHostRules
+        .refusal(
+          setting,
+          entity(projectId).call(ProjectEntity.database).invoke(),
+          facts,
+          owner = access.role == Role.Owner || authz.isAdmin(principal)
+        )
+        .foreach {
+          case DatabaseRefusal.NotAllowed(why) => throw CommandError(why, ErrorCode.Forbidden)
+          case DatabaseRefusal.CannotBe(why)   => throw CommandError(why, ErrorCode.Conflict)
+        }
       // A schedule needs somewhere to rehearse, and only the control plane makes namespaces: the
       // cluster first, then the record, as for a rehearsal asked for by hand.
       if setting.rehearse.isDefined then
@@ -738,7 +784,22 @@ final class ProjectEndpoint(
         .call(ProjectEntity.setDatabase)
         .withMetadata(authz.metadata(access))
         .invoke(ankka.controlplane.domain.SetDatabase(setting)): Unit
-      setting
+      setting.copy(backend = facts.backend, hostInUse = facts.hostInUse)
+  }
+
+  /**
+   * Issues a service's managed database credential again (feature 071): the cloud provider writes a
+   * new login, the service is rolled onto it once it is in place, and the old one is refused after
+   * the rotation grace. Any member's, as a storage credential is.
+   */
+  post("/{projectId}/services/{name}/database/credential") { (projectId: String, name: String) =>
+    val access     = authz.project(principal, projectId, write = true)
+    val generation = clients.componentClient
+      .forEventSourcedEntity(EntityId(ServiceKey(projectId, name).id))
+      .call(ServiceEntity.reissueDatabaseCredential)
+      .withMetadata(authz.metadata(access))
+      .invoke()
+    ankka.controlplane.api.ManagedCredentialReissued(projectId, name, generation)
   }
 
   /** Who did what to the project's database and its topics, newest first. */

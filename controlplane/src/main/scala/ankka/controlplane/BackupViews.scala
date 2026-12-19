@@ -32,7 +32,9 @@ object BackupViews:
       /** And of its rehearsals. */
       rehearsals: Map[String, ankka.controlplane.domain.Rehearsal] = Map.empty,
       /** The installation's copy outside its failure domain, which a project may need. */
-      copy: Option[ankka.controlplane.api.SecondaryStore] = None
+      copy: Option[ankka.controlplane.api.SecondaryStore] = None,
+      /** The installation makes new project databases in the cloud account (feature 071). */
+      managedInstallation: Boolean = false
   ): ProjectStatus =
     val lines    = reported.flatMap(_.backups).toVector.flatMap(_.lines).map(line)
     val database = reported.flatMap(_.database).map { d =>
@@ -42,12 +44,20 @@ object BackupViews:
         d.readyInstances,
         d.primary,
         d.synchronous,
-        d.writesWaitingOn
+        d.writesWaitingOn,
+        d.backend,
+        d.host,
+        d.replicasAsked,
+        d.detail
       )
     }
+    // Feature 071: a managed project's backups are the cloud's, which no backup target of the
+    // installation's has any part in, and neither has its copy outside the cluster.
+    val managed  = database.flatMap(_.backend).fold(managedInstallation)(_ == "managed")
+    val backedBy = managed || config.enabled
     // FR-006a: under a required copy, a base backup newer than the last copy is not yet safe.
     val uncopied =
-      config.enabled && config.copyRequired && {
+      !managed && config.enabled && config.copyRequired && {
         val copied = copy.flatMap(_.lastCompleted)
         lines.flatMap(_.lastBaseBackup).maxOption.exists(last => !copied.exists(_.isAfter(last)))
       }
@@ -55,7 +65,9 @@ object BackupViews:
     val latest = rehearsalViews(rehearsals, reported).filter(_.outcome != "Running").lastOption
     val rehearsalFailed = latest.filter(_.outcome != "Completed")
     val detail          =
-      if !config.enabled then Some(BackupPhrases.NoTarget)
+      if !backedBy then Some(BackupPhrases.NoTarget)
+      else if managed && database.flatMap(_.detail).isDefined then database.flatMap(_.detail)
+      else if managed && lines.isEmpty then Some("the project has no database yet")
       else if reported.flatMap(_.backups).isEmpty then
         Some("the operator has not reported on the project's backups")
       else
@@ -75,7 +87,7 @@ object BackupViews:
           )
     ProjectStatus(
       id = id,
-      backedUp = config.enabled && lines.nonEmpty && lines.forall(_.phase == "backing up") &&
+      backedUp = backedBy && lines.nonEmpty && lines.forall(_.phase == "backing up") &&
         rehearsalFailed.isEmpty && !uncopied,
       rehearsal = latest,
       clusters = reported.toVector
@@ -213,7 +225,8 @@ object BackupViews:
   def installation(
       config: BackupConfig,
       controlPlane: Option[BackupLine],
-      copy: Option[ankka.controlplane.api.SecondaryStore] = None
+      copy: Option[ankka.controlplane.api.SecondaryStore] = None,
+      managed: Boolean = false
   ): InstallationStatus =
     InstallationStatus(
       backupTarget = config.target,
@@ -224,7 +237,9 @@ object BackupViews:
       sharesFailureDomain = config.enabled && copy.flatMap(_.lastCompleted).isEmpty,
       encryption = if config.enabled then BackupPhrases.GarageEncryption else "none",
       controlPlane = controlPlane,
-      notBackedUp = Option.unless(config.enabled)(BackupPhrases.NoTarget),
+      notBackedUp = Option.unless(config.enabled)(
+        if managed then BackupPhrases.ManagedNoTarget else BackupPhrases.NoTarget
+      ),
       secondaryStore = copy
     )
 

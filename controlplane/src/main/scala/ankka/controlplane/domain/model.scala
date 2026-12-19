@@ -347,7 +347,9 @@ final case class Restore(
     targetTime: Instant,
     requestedBy: Option[Actor] = None,
     requestedAt: Option[Instant] = None,
-    outcome: Option[RestoreOutcome] = None
+    outcome: Option[RestoreOutcome] = None,
+    /** Of the shared database host, asked by a platform administrator (feature 071). */
+    shared: Boolean = false
 )
 
 final case class RestoreOutcome(
@@ -635,7 +637,11 @@ final case class Project(
       s"${setting.replicas} replica${if setting.replicas == 1 then "" else "s"}" +
         (if setting.synchronous then ", synchronous" else "") +
         setting.retentionDays.fold("")(d => s", kept $d days") +
-        setting.rehearse.fold("")(r => s", rehearsed $r")
+        setting.rehearse.fold("")(r => s", rehearsed $r") +
+        setting.host.fold("")(h =>
+          s", on ${if h == "own" then "a host of its own" else "the shared host"}"
+        ) +
+        setting.hostClass.fold("")(c => s" of class $c")
     copy(database = Some(setting)).remember("database-set", actor, at, Some(detail))
 
   def onRestoreRequested(
@@ -643,10 +649,12 @@ final case class Project(
       line: String,
       targetTime: Instant,
       actor: Option[Actor],
-      at: Option[Instant]
+      at: Option[Instant],
+      shared: Boolean = false
   ): Project =
-    copy(restores = restores.updated(name, Restore(line, targetTime, actor, at)))
-      .remember("restore-requested", actor, at, Some(s"$name, of $line at $targetTime"))
+    val of = if shared then s"the shared database host's $line" else line
+    copy(restores = restores.updated(name, Restore(line, targetTime, actor, at, shared = shared)))
+      .remember("restore-requested", actor, at, Some(s"$name, of $of at $targetTime"))
 
   def onRestoreEnded(
       name: String,
@@ -887,6 +895,13 @@ final case class Service(
      * again (feature 039). Projected to the resource; the operator issues each one.
      */
     storageCredentialGeneration: Int = 0,
+    /**
+     * How many times the managed database's credential was asked for again (feature 071), from 0.
+     * Desired state, as the storage credential's is.
+     */
+    databaseCredentialGeneration: Int = 0,
+    /** The operator's last report says the database is in the cloud account (feature 071). */
+    databaseManaged: Boolean = false,
     /** What the operator last reported of the bucket beyond its phase (feature 039). */
     storage: Option[StorageReport] = None,
     /** Desired state: the last move of the bucket a member asked for (feature 039). */
@@ -1149,6 +1164,7 @@ final case class Service(
         detail = event.detail,
         confirmed = event.confirmed,
         database = event.database,
+        databaseManaged = event.databaseManaged,
         broker = event.broker,
         objectStorage = event.objectStorage,
         storage = event.storage,
@@ -1236,7 +1252,7 @@ final case class Service(
       // A web-hosted service has no database, whatever an operator reported or did not.
       database =
         if descriptor.exists(_.service.isWebHosted) then Some(Service.NoDatabase)
-        else database.map(Service.databasePhrase),
+        else database.map(phase => Service.databasePhrase(phase, databaseManaged, detail)),
       exposed = exposed,
       suspended = suspended,
       paused = paused,
@@ -1384,6 +1400,10 @@ object Service:
         current
           .copy(storageCredentialGeneration = generation)
           .remember("storage-credential-reissued", actor, at)
+      case DatabaseCredentialReissued(generation, actor, at) =>
+        current
+          .copy(databaseCredentialGeneration = generation)
+          .remember("database-credential-reissued", actor, at)
       case StorageMoveRequested(generation, bound, actor, at) =>
         current
           .copy(storageMove = Some(MoveRequest(generation, bound)))
@@ -1408,6 +1428,19 @@ object Service:
    */
   /** What `ServiceStatus.database` says of a web-hosted service, which has none (feature 021). */
   val NoDatabase: String = "none"
+
+  /**
+   * A managed database's phrase (feature 071): that it is managed, and, while it waits, what for,
+   * which is the operator's detail word for word.
+   */
+  def databasePhrase(phase: String, managed: Boolean, detail: Option[String]): String =
+    if !managed then databasePhrase(phase)
+    else
+      phase match
+        case "Provisioned" | "Recovered" => s"${databasePhrase(phase)} (managed)"
+        case "Waiting"                   =>
+          detail.filter(_.startsWith("waiting for")).getOrElse(databasePhrase(phase))
+        case _ => databasePhrase(phase)
 
   def databasePhrase(phase: String): String = phase match
     case "Waiting"     => "waiting for database"

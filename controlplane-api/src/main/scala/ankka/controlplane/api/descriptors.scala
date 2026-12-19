@@ -1298,7 +1298,12 @@ final case class Installation(
      * Whether erasure is on, and how many keyring instances hold its keys (feature 042). Absent
      * from a control plane older than erasure.
      */
-    erasure: Option[InstallationErasure] = None
+    erasure: Option[InstallationErasure] = None,
+    /**
+     * Where project databases are made, and whether a project may have a host of its own (feature
+     * 071). Absent from a control plane older than managed databases.
+     */
+    database: Option[InstallationDatabase] = None
 )
 
 /**
@@ -2305,10 +2310,20 @@ object Wire:
   given projectStatusCodec: JsonValueCodec[ProjectStatus]           = Codecs.make[ProjectStatus]
   given installationStatusCodec: JsonValueCodec[InstallationStatus] =
     Codecs.make[InstallationStatus]
-  given restoreRequestCodec: JsonValueCodec[RestoreRequest]         = Codecs.make[RestoreRequest]
-  given restoreViewCodec: JsonValueCodec[RestoreView]               = Codecs.make[RestoreView]
-  given databaseSettingCodec: JsonValueCodec[DatabaseSetting]       = Codecs.make[DatabaseSetting]
-  given restoreHoldCodec: JsonValueCodec[RestoreHoldStatus]         = Codecs.make[RestoreHoldStatus]
+  given restoreRequestCodec: JsonValueCodec[RestoreRequest]   = Codecs.make[RestoreRequest]
+  given restoreViewCodec: JsonValueCodec[RestoreView]         = Codecs.make[RestoreView]
+  given databaseSettingCodec: JsonValueCodec[DatabaseSetting] = Codecs.make[DatabaseSetting]
+  given restoreHoldCodec: JsonValueCodec[RestoreHoldStatus]   = Codecs.make[RestoreHoldStatus]
+  given databaseCredentialReissuedCodec: JsonValueCodec[ManagedCredentialReissued] =
+    Codecs.make[ManagedCredentialReissued]
+  given sharedRestoreRequestCodec: JsonValueCodec[SharedRestoreRequest] =
+    Codecs.make[SharedRestoreRequest]
+  given sharedRestoreViewCodec: JsonValueCodec[SharedRestoreView] = Codecs.make[SharedRestoreView]
+  given sharedRestoreViewsCodec: JsonValueCodec[Vector[SharedRestoreView]] =
+    Codecs.make[Vector[SharedRestoreView]]
+  given sharedSwitchRequestCodec: JsonValueCodec[SharedSwitchRequest] =
+    Codecs.make[SharedSwitchRequest]
+  given sharedSwitchedCodec: JsonValueCodec[SharedSwitched]         = Codecs.make[SharedSwitched]
   given credentialReissuedCodec: JsonValueCodec[CredentialReissued] =
     Codecs.make[CredentialReissued]
   given rehearsalRequestCodec: JsonValueCodec[RehearsalRequest]    = Codecs.make[RehearsalRequest]

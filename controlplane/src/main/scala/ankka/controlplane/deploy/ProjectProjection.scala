@@ -81,7 +81,13 @@ object ProjectProjection:
       restores = restores.toList
         .sortBy((name, r) => (r.requestedAt.getOrElse(java.time.Instant.EPOCH), name))
         .map((name, r) =>
-          RestoreEntry(name, r.line, r.targetTime.toString, r.requestedAt.fold("")(_.toString))
+          RestoreEntry(
+            name,
+            r.line,
+            r.targetTime.toString,
+            r.requestedAt.fold("")(_.toString),
+            r.shared
+          )
         ),
       rehearsals = rehearsals.toList
         .filter(_._2.outcome.isEmpty)
@@ -102,7 +108,9 @@ object ProjectProjection:
           d.replicas,
           d.synchronous,
           d.retentionDays,
-          d.rehearse
+          d.rehearse,
+          d.host,
+          d.hostClass
         )
       ),
       // Accepted grants only (feature 040): a pending or ended grant is not in the cluster at all,

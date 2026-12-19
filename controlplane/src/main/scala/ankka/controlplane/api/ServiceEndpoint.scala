@@ -225,15 +225,23 @@ final class ServiceEndpoint(
     (projectId: String, name: String, request: SwitchRequest) =>
       val authorized = authz.projectOwner(principal, projectId)
       val target     = request.cluster.trim
+      val lastReport = projects
+        .flatMap(reader =>
+          try reader.topicStatus(projectId)
+          catch case NonFatal(_) => None
+        )
+      // Feature 071: the shared host's projects move together, by a platform administrator.
+      if lastReport
+          .flatMap(_.database)
+          .exists(d => d.backend.contains("managed") && !d.host.contains("own"))
+      then
+        throw CommandError(
+          ankka.controlplane.api.BackupPhrases.SharedHostRestore,
+          ErrorCode.Conflict
+        )
       if target != ankka.crd.Recovery.ProjectDatabase then
-        val reported = projects
-          .flatMap(reader =>
-            try reader.topicStatus(projectId)
-            catch case NonFatal(_) => None
-          )
-          .toVector
-          .flatMap(_.restores)
-        val restore = reported
+        val reported = lastReport.toVector.flatMap(_.restores)
+        val restore  = reported
           .find(_.name == target)
           .getOrElse(
             throw CommandError(

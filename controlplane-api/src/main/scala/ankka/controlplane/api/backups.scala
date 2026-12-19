@@ -139,8 +139,27 @@ final case class DatabaseSetting(
     replicas: Int = 0,
     synchronous: Boolean = false,
     retentionDays: Option[Int] = None,
-    rehearse: Option[String] = None
+    rehearse: Option[String] = None,
+    /**
+     * `own` asks for a managed database host of the project's own (feature 071), before its first
+     * database; `shared`, or absent, is the installation's shared one.
+     */
+    host: Option[String] = None,
+    /** How large a host of the project's own is, in a word the cloud provider knows. */
+    hostClass: Option[String] = None,
+    /**
+     * Answered, never asked: `cluster` or `managed`, where the project's database was made. Absent
+     * before its first one, until when a project may still say where it goes.
+     */
+    backend: Option[String] = None,
+    /** Answered, never asked: `shared` or `own`, the managed host the project is on. */
+    hostInUse: Option[String] = None
 ):
+  /** What a member asked, without what the control plane answers beside it. */
+  def asked: DatabaseSetting = copy(backend = None, hostInUse = None)
+
+  def wantsOwnHost: Boolean = host.contains(DatabaseSetting.OwnHost)
+
   /** Every rule broken; `floorDays` is the least the installation keeps backups for. */
   def problems(floorDays: Int): Vector[String] =
     Vector(
@@ -155,12 +174,22 @@ final case class DatabaseSetting(
         .map(d => s"backups are kept at least $floorDays days on this installation, not $d"),
       rehearse
         .filterNot(DatabaseSetting.Schedules.contains)
-        .map(s => s"a rehearsal is daily or weekly, not '$s'")
+        .map(s => s"a rehearsal is daily or weekly, not '$s'"),
+      host
+        .filterNot(DatabaseSetting.Hosts.contains)
+        .map(h => s"a database host is shared or own, not '$h'"),
+      Option.when(hostClass.isDefined && !wantsOwnHost)(
+        "a class is asked of a database host of the project's own; the shared one's is the " +
+          "installation's"
+      )
     ).flatten
 
 object DatabaseSetting:
   val MaxReplicas: Int       = 4
   val Schedules: Set[String] = Set("daily", "weekly")
+  val SharedHost: String     = "shared"
+  val OwnHost: String        = "own"
+  val Hosts: Set[String]     = Set(SharedHost, OwnHost)
 
 /**
  * One topic past a restore's moment: the messages newer than it (`after`), and for a group, how
@@ -237,8 +266,76 @@ final case class ProjectDatabase(
     readyInstances: Int,
     primary: Option[String] = None,
     synchronous: Boolean = false,
-    writesWaitingOn: Option[String] = None
+    writesWaitingOn: Option[String] = None,
+    /** `cluster` or `managed` (feature 071); absent before the project's first database. */
+    backend: Option[String] = None,
+    /** `shared` or `own`: which managed database host the project is on. */
+    host: Option[String] = None,
+    /** The replicas asked for; `instances` says what was made, the primary included. */
+    replicasAsked: Option[Int] = None,
+    /** Why the project's database host is not there, in the cloud provider's words. */
+    detail: Option[String] = None
+):
+  def isManaged: Boolean = backend.contains("managed")
+
+/** `GET /installation`'s `database` (feature 071): where project databases are made. */
+final case class InstallationDatabase(
+    /** `cluster` or `managed`: for a project with no database yet. */
+    backend: String,
+    /** Whether an owner may ask for a database host of a project's own. */
+    ownHosts: Boolean,
+    /** The shared database host's class, empty for the cloud provider's smallest. */
+    sharedClass: String = ""
 )
+
+/** `POST …/services/{name}/database/credential` (feature 071): the generation asked for. */
+final case class ManagedCredentialReissued(project: String, service: String, generation: Int)
+
+/** `POST /installation/database/restores` (feature 071): the moment to restore to. */
+final case class SharedRestoreRequest(targetTime: Instant)
+
+/** `POST /installation/database/switch`: a restore's name, or `shared` for the host it left. */
+final case class SharedSwitchRequest(to: String)
+
+/**
+ * A restore of the shared database host, for every project on it: who asked, how far it has got
+ * (`Restoring` until every project's databases are checked, `Failed` when one's could not be), and
+ * what each project's services hold. `switches` is who moved the projects, when, and where.
+ */
+final case class SharedRestoreView(
+    name: String,
+    moment: Instant,
+    phase: String,
+    requestedBy: Option[String] = None,
+    requestedAt: Option[Instant] = None,
+    reachedAt: Option[Instant] = None,
+    projects: Vector[SharedRestoreProject] = Vector.empty,
+    switches: Vector[SharedSwitchRecord] = Vector.empty
+)
+
+final case class SharedRestoreProject(
+    project: String,
+    phase: String,
+    services: Vector[ServiceVerification] = Vector.empty,
+    detail: Option[String] = None
+)
+
+final case class SharedSwitchRecord(
+    from: String,
+    to: String,
+    by: Option[String] = None,
+    at: Option[Instant] = None
+)
+
+/** What a switch of the shared host did: the projects moved, and what was not, with why. */
+final case class SharedSwitched(
+    to: String,
+    switched: Vector[String] = Vector.empty,
+    notSwitched: Vector[NotSwitched] = Vector.empty
+)
+
+/** A project, or one service of it, a switch left where it was. */
+final case class NotSwitched(project: String, service: Option[String] = None, why: String)
 
 /**
  * The installation's backups (feature 041), `backups` on `GET /installation`: where they go and how
@@ -293,6 +390,16 @@ object BackupPhrases:
 
   /** What a status says when the installation backs nothing up. */
   val NoTarget: String = "nothing is backed up: the installation has no backup target"
+
+  /** Where a managed project's backups are, on an installation that names no target of its own. */
+  val ManagedNoTarget: String =
+    "the installation has no backup target: managed project databases are backed up by the cloud, " +
+      "and nothing else is backed up"
+
+  /** Why a project on the shared database host restores, switches and rehearses nothing (071). */
+  val SharedHostRestore: String =
+    "a platform administrator restores the shared database host; a project restores itself only " +
+      "on a database host of its own"
 
   /** What an installation on Garage says of how its backups are encrypted (research R2). */
   val GarageEncryption: String =
