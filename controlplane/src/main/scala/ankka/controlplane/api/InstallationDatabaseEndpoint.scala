@@ -227,8 +227,10 @@ final class InstallationDatabaseEndpoint(
     }
     val phases = each.map(_._2.phase).toSet
     val phase  =
-      if phases.isEmpty || phases("Restoring") then "Restoring"
-      else if phases("Failed") then "Failed"
+      if phases("Restoring") then "Restoring"
+      // None of the projects it was of is there any more: it will never be more than this, and it
+      // must not hold back the next one.
+      else if phases.isEmpty || phases("Failed") then "Failed"
       else if phases("InUse") then "InUse"
       else "Verified"
     SharedRestoreView(

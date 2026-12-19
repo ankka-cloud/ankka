@@ -57,6 +57,17 @@ SHARDS = {
         ["isolation.feature", "console.feature", "durability.feature", "hostings.feature"],
         ["reachable.feature", "provisioning.feature", "kept.feature", "own-object-store.feature"],
     ],
+    # A scenario makes a Postgres or two and starts one to three carts on it: one job a feature file.
+    "ManagedDatabaseClusterFeatures": [
+        ["provisioning.feature"],
+        ["credential.feature"],
+        ["hosts.feature"],
+        ["backups.feature"],
+        ["replicas.feature"],
+        ["restoring.feature"],
+        ["rehearsals.feature"],
+        ["shared-host.feature"],
+    ],
     "InstallationModelsClusterFeatures": [
         ["lifecycle.feature"],
         [

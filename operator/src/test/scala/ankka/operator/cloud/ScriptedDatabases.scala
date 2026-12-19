@@ -143,6 +143,11 @@ final class ScriptedDatabaseAccount(val servers: ScriptedServers = ScriptedServe
 
   def ids: Set[String] = hosts.keySet.toSet
 
+  /** Takes every host away and forgets it, counting none: a suite's own cleaning up. */
+  def forget(): Unit =
+    hosts.keySet.toVector.foreach(servers.remove)
+    hosts.clear()
+
 /**
  * The three database kinds of the contract as the scripted cloud provider fulfils them (feature
  * 071, `contracts/provider.md`): the arrangement of logins the provider's page recommends, backup
