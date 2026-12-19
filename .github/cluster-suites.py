@@ -57,15 +57,14 @@ SHARDS = {
         ["isolation.feature", "console.feature", "durability.feature", "hostings.feature"],
         ["reachable.feature", "provisioning.feature", "kept.feature", "own-object-store.feature"],
     ],
-    # A scenario makes a Postgres or two and starts one to three carts on it: one job a feature file.
+    # A scenario makes a Postgres or two and starts one to three carts on it. `restoring` takes 50
+    # minutes and `shared-host` 37 (2026-12-19), and a suite of a directory is divided by file.
     "ManagedDatabaseClusterFeatures": [
         ["provisioning.feature"],
-        ["credential.feature"],
-        ["hosts.feature"],
-        ["backups.feature"],
-        ["replicas.feature"],
-        ["restoring.feature"],
+        ["credential.feature", "hosts.feature"],
+        ["backups.feature", "replicas.feature"],
         ["rehearsals.feature"],
+        ["restoring.feature"],
         ["shared-host.feature"],
     ],
     "InstallationModelsClusterFeatures": [

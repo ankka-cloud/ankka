@@ -130,15 +130,15 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T047 [US5] Create `OP/ManagedRecovery.scala`: the restore host, the verify login and Job (image and queries from `SchemaInit` and `DatabaseQueries`; counts read from the pod's termination message — verify-first 2; `ttlSecondsAfterFinished`), the restore's database requests, until T045 is green
 - [X] T048 [US5] `CP/api/ProjectEndpoint.scala` and `ServiceEndpoint.scala`: the refusals of T046
 - [X] T049 [US5] The switch on a managed line (R11): `<service>-database-credential-r<minute>`, the pod's literal host, port and line, the line's login Secret and authority; `decideDatabasePlan` waiting on that line's two requests; switching back; cases in `ManagedDatabaseRenderingSuite`
-- [ ] T050 [US5] The scripted provider ends every login a restore's copy carried when it fulfils a `database` request there (contracts/provider.md); a case in `ScriptedCloudProviderSuite`
-- [ ] T051 [US5] Hosts kept and listed: `status.clusters` names each host line and when each service left; no removal is asked of a restore or of a host every service left (asserted on the scripted provider's removal counts)
-- [ ] T052 [US5] Implement the steps of `FEAT/restoring.feature` over marks and run it on k3s until green; reuse `after-a-restore.feature`'s steps for the message id scenario; confirm 042's replay runs on the first start on the restore (verify-first 6)
+- [X] T050 [US5] The scripted provider ends every login a restore's copy carried when it fulfils a `database` request there (contracts/provider.md); a case in `ScriptedCloudProviderSuite`
+- [X] T051 [US5] Hosts kept and listed: `status.clusters` names each host line and when each service left; no removal is asked of a restore or of a host every service left (asserted on the scripted provider's removal counts)
+- [X] T052 [US5] Implement the steps of `FEAT/restoring.feature` over marks and run it on k3s until green; reuse `after-a-restore.feature`'s steps for the message id scenario; confirm 042's replay runs on the first start on the restore (verify-first 6)
 
 - [X] T053 [P] [US5] `CPT/SharedHostRestoreSuite.scala` (offline, `AnkkaTestKit`): red cases for the three routes of contracts/control-plane.md (The shared host's restore) — a platform administrator restores, the entry is projected onto every project on the shared host and no other; an owner and a member refused; one in progress refuses a second; switch sets `databaseCluster` on every service of those projects and reports a project made after the restore point as not switched; switch back; the installation's and each project's audit (verify-first 8)
 - [X] T054 [US5] `API`, `CP/api` (an `InstallationDatabaseEndpoint` beside the installation's), the installation record and the projections, until T053 is green; `RestoreEntry.shared` in `CRD/AnkkaProject.scala` and its schema
 - [X] T055 [US5] `OP/ManagedRecovery.scala`: a `shared` entry renders `platform.database-host-r<minute>` once for the installation, and per project the verify login, Job and database requests; cases in `ManagedRecoverySuite` that two projects' passes produce one host request
 - [X] T056 [P] [US5] `CLI`: `ankka installation database restore|restores|switch`; `CLIT/DatabaseCommandSuite.scala`
-- [ ] T057 [US5] Implement the steps of `FEAT/shared-host.feature` over marks and run it on k3s until green
+- [X] T057 [US5] Implement the steps of `FEAT/shared-host.feature` over marks and run it on k3s until green
 
 ---
 
@@ -166,10 +166,10 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T067 [P] `DOCS/operate/recovery.md` (the managed procedure and the shared host's restore by a platform administrator, FR-027) and `DOCS/platform/install-gke.md` (the private network prerequisite)
 - [X] T068 [P] `DOCS/reference/limitations.md`: every line of R19's list; `DOCS/reference/configuration.md`: the five variables; `just docs-reference` for the CLI and route pages
 - [X] T069 [P] The `ankka-platform` and `ankka-deploy` skills' `pages:` and text in `tools/docs/skill/`; `just docs-sync`; the console's Database section shows `managed` and the host (`console/`), with its Playwright case
-- [ ] T070 `.claude/rules/kubernetes.md`: the traps this build found, dated; `research.md` *Verified during implementation* with each verify-first item's outcome and the measured times of SC-002, SC-004 and SC-006
-- [ ] T071 `just features`, `just models`, `sbt scalafmtAll scalafmtSbt`, then `sbt -Dankka.cluster.tests=off buildAll`
+- [X] T070 `.claude/rules/kubernetes.md`: the traps this build found, dated; `research.md` *Verified during implementation* with each verify-first item's outcome and the measured times of SC-002, SC-004 and SC-006
+- [X] T071 `just features`, `just models`, `sbt scalafmtAll scalafmtSbt`, then `sbt -Dankka.cluster.tests=off buildAll`
 - [ ] T072 `gh workflow run cluster --ref 071-managed-databases` (every suite) green: `ManagedDatabaseClusterFeatures`' shards, and unchanged `CloudProviderClusterFeatures`, `ObjectStorageGcsClusterFeatures`, `OperatorClusterSuite`, the 041 suites and `EndToEndClusterSuite`
-- [ ] T073 Run `ManagedDatabaseClusterFeatures` once by hand in external mode against kind with `cloudProvider: gcp`, `databaseBackend: managed` and no provider deployed, to prove the mode starts and reports the absence; record the command and outcome in research. Note in the pull request that SC-009's second half waits on `ankka-gcp`
+- [X] T073 Run `ManagedDatabaseClusterFeatures` once by hand in external mode against kind with `cloudProvider: gcp`, `databaseBackend: managed` and no provider deployed, to prove the mode starts and reports the absence; record the command and outcome in research. Note in the pull request that SC-009's second half waits on `ankka-gcp`
 
 ---
 

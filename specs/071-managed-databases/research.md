@@ -404,6 +404,18 @@ Found while building, 2026-12-19 on, each beside what it bears on.
 - **Verify first 8: nowhere that fitted.** 041's hold is a row written by a restore, not a record of who
   asked. The shared host's restores and switches are an entity, `SharedHostEntity`; a platform
   administrator is told from an owner by the check every installation route already makes.
+- **External mode with no provider (T073, 2026-12-19).** Against an empty kind cluster with cert-manager
+  and the resource types, and nothing answering:
+  `ANKKA_CLOUD_PROVIDER=gcp ANKKA_CLOUD_ACCOUNT=… ANKKA_CLOUD_LOCATION=europe-west2 sbt
+  -Dankka.cloud.external=<kubeconfig> 'controlPlane/testOnly *ManagedDatabaseClusterFeatures'`, held to
+  the first scenario of `provisioning.feature`. The suite starts no k3s and no scripted provider; the
+  operator writes `platform.database-host` and nothing more; the service is `UpdateInProgress` with "no
+  cloud provider for gcp has answered", starts no instance, and the scenario fails there after three
+  minutes, as it must. SC-009's other half, the suite green against a real account, waits on `ankka-gcp`.
+- **Measured (2026-12-19).** SC-002: a service on a host that exists is ready 38 s (a laptop) and 47 s (a
+  runner) after its host was let be made, within three minutes. SC-006: a backup failure is on the
+  project's status in the second the fulfilment says so, within five minutes. SC-004's last clause: the
+  old login is refused less than five minutes after the grace, which `credential.feature` asserts.
 
 ## Found during implementation
 
