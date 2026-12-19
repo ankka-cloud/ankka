@@ -1,0 +1,7 @@
+error[E0046]: not all trait items implemented, missing: `acl`
+ --> tests/compile_fail/endpoint_without_acl.rs:6:1
+  |
+6 | impl Endpoint for Open {
+  | ^^^^^^^^^^^^^^^^^^^^^^ missing `acl` in implementation
+  |
+  = help: implement the missing item: `fn acl() -> ankka::components::Acl { todo!() }`

@@ -106,7 +106,7 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | documentation/modules.feature | the documentation of the Rust SDK says where a module's time comes from | `docs check` (`docs/reference/rust-sdk.md`, "The time and random bytes", its sample from tested code) |
 | endpoint-acls/route-acls.feature | a route that states no ACL answers to its endpoint's, in every language | conformance http.caller-service |
 | endpoint-acls/route-acls.feature | a route's own ACL applies to that route alone, in every language | conformance http.route-acl-overrides-the-endpoint |
-| endpoint-acls/stating-an-acl.feature | an endpoint that states no ACL is refused at registration | `compile_fail.rs` (an endpoint with no `acl()` does not compile) |
+| endpoint-acls/stating-an-acl.feature | an endpoint that states no ACL is refused at registration | `compile_fail.rs` (`endpoint_without_acl.rs` does not compile) |
 | endpoint-acls/stating-an-acl.feature | an endpoint that states it allows all serves everyone | conformance, every open route; `cart.rs` `the_api_answers_from_the_cart_behind_it` |
 | erasure/languages.feature | an SDK writes the same personal envelope and reads it back into its own personal type | conformance personal.envelope-written, personal.envelope-read, personal.erased-decodes, personal.erased-write-refused; the envelope fixtures in `process/keyring.rs` |
 | mcp-endpoints/languages.feature | a Python, TypeScript or Rust service declares an MCP endpoint and the platform answers the protocol for it | conformance mcp-endpoint.lists-tools, mcp-endpoint.unknown-tool-is-protocol-error, mcp-endpoint.bad-argument-is-protocol-error |
@@ -150,7 +150,7 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | polyglot/entities.feature | a restarted entity is recovered through the developer's code before its next command | conformance es.recover-after-restart |
 | polyglot/entities.feature | a snapshot is the developer's code's own, and recovery reads only the events after it | conformance es.snapshot-on-request; `process_conversations.rs` `an_entity_recovers_folds_answers_refuses_and_holds_its_state` |
 | polyglot/entities.feature | a service written in one language recovers what a service written in another recorded | `cart.rs` `journal_portable_to_a_process` (slow); conformance es.journal-portable |
-| polyglot/entities.feature | a query that would record an event is refused before the service is built | `compile_fail.rs` (a query answering an `Effect` does not compile) |
+| polyglot/entities.feature | a query that would record an event is refused before the service is built | `compile_fail.rs` (`persisting_query.rs` does not compile) |
 | polyglot/hosting.feature | one service's code built as a process and as a module answers a caller the same | `sdks/rust/conformance.sh`, one reference built three ways; `cart.rs` and `reads.rs`, one body run for each hosting (slow) |
 | polyglot/hosting.feature | a Rust process whose handler fails says what the failure said | `process_conversations.rs` `a_handler_that_panics_fails_its_command_with_its_words_and_nothing_else`; `process_client.rs` `a_route_that_panics_fails_its_request_with_its_words_and_the_next_is_answered` |
 | polyglot/hosting.feature | code that declares what only a process can do does not build as a module | `compile_fail.rs` `what_only_a_process_can_do_builds_as_a_process_alone` (`tests/process_only`, both hostings) |
