@@ -221,7 +221,8 @@ new pages.
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/wasm/installing.feature`: the Rust SDK added from the package registry builds a module
+*Superseded:* the Rust SDK added from the package registry building a module, by feature 072: it builds a process, and a module when a module is asked for (`features/wasm/installing.feature`)
+
 - added `features/polyglot/template.feature`: a service started from the template passes its tests with none left out
 - added `features/polyglot/template.feature`: a service started from the template runs beside the platform's own program of the template's version
 - added `features/polyglot/releasing.feature`: a release publishes an SDK at its version after the platform's own

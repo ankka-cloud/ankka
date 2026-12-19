@@ -35,7 +35,10 @@ This feature states the rule and builds its first new case:
   bounded by what each hosting cannot do.
 - **Rust becomes the first language with both.** The same SDK, the same component traits, the same
   codec and the same component test kit build a service either way. A Rust service is a process
-  unless the developer asks for a module.
+  unless the developer asks for a module, in the template and in the SDK itself. Handlers that may
+  call or wait become asynchronous, for both hostings at once, so one source still builds either.
+  This is a breaking release of the SDK for those who build modules with it today: they state that
+  they build a module, and mark those handlers asynchronous.
 - **Go and TypeScript modules are researched, not built.** What is known is recorded honestly
   (Assumptions), the plan re-examines it with current toolchains, and each becomes a feature of its
   own if the evidence supports it. The design must leave them room: a second module language is to
@@ -47,12 +50,32 @@ says what it said, and one small static executable in a near-empty image. The au
 module stays who it was: a developer who wants the service's whole outward face to be the
 platform's, one container, and code that can reach nothing but the platform.
 
+## Clarifications
+
+### Session 2026-12-19
+
+- Q: How far does this feature go on modules for Go and TypeScript? → A: Research and leave room;
+  neither is built here.
+- Q: What does `ankka init --language rust` start when no hosting is named? → A: A process.
+- Q: How is a Rust process named beside a Rust module in the living features? → A: The module's row
+  becomes "Rust WASM"; the process's row is "Rust".
+- Q: What are a Rust process's handlers? → A: Asynchronous.
+- Q: How do asynchronous handlers relate to a module's? → A: One API for both hostings. A handler
+  that may call or wait (a workflow step, a consumer, a timed action, a tool, a guardrail, a task
+  rule, a route) is asynchronous in a process and in a module alike, and a module runs it to its
+  end where it is called. A handler that only returns an effect stays as it is.
+- Q: Are the things only a process can do all built for Rust in this feature? → A: All of them.
+- Q: What does the Rust SDK build when a project asks for nothing? → A: A process. A project that
+  builds a module says so; an existing module project changes when it takes the new SDK.
+- Q: What happens when an image built for one hosting is described as the other? → A: The service's
+  report says so. The operator recognises both cases.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A Rust service runs as a process and behaves as every other service does (Priority: P1)
 
 A Rust developer writes entities, views, consumers, workflows, timed actions, agents and endpoints
-with the SDK as it is today, builds one executable, and runs it beside the platform's own program.
+with the SDK, builds one executable, and runs it beside the platform's own program.
 Commands are handled in their code and recorded by the platform; state is recovered through their
 code after a restart of either program; a handler that fails loses nothing and the service goes on
 serving; secrets, objects, personal data, timers, calls to components and calls to other services
@@ -158,6 +181,7 @@ backed by one; the row that was "Rust" is renamed "Rust WASM" and is backed as b
 - changed `features/zero-trust/callers.feature`: a service in any language is told the same calling workload
 - added `features/polyglot/hosting.feature`: one service's code built as a process and as a module answers a caller the same
 - added `features/polyglot/hosting.feature`: a Rust process whose handler fails says what the failure said
+- added `features/polyglot/hosting.feature`: a handler that waits is written once and runs in a process and in a module
 
 ---
 
@@ -207,15 +231,17 @@ executable, an image that holds it and nothing else, a descriptor that says the 
 as a process, and tests that run it beside the platform's own program. Asking for a module instead
 gives today's project. A language with one hosting refuses the other and says which it has. The
 deployed process is scaled, restarted, paused, exposed and traced as any other. A developer who
-already ships a Rust module changes nothing: their project builds the same module, which asks the
-platform for exactly what it asked before.
+already ships a Rust module says that the project builds a module and marks the handlers that call
+or wait asynchronous; the module then asks the platform for exactly what it asked before. An image
+built for one hosting and described as the other is named in the report of its service.
 
-**Why this priority**: the choice has to be reachable without reading the SDK's source, and it must
-cost existing module authors nothing.
+**Why this priority**: the choice has to be reachable without reading the SDK's source, what it
+costs existing module authors must be small and stated, and a wrong choice must say what it is.
 
 **Independent Test**: `ankka init` a Rust service with no hosting named and with a module asked
 for, and run each project's own tests; build the image of the first and run it in a cluster; build
-an existing module against the new SDK and compare what it asks of the platform.
+an existing module against the new SDK, once it says it builds a module, and compare what it asks
+of the platform; deploy each kind of image described as the other and read the service's report.
 
 **Acceptance Scenarios**:
 
@@ -239,10 +265,12 @@ an existing module against the new SDK and compare what it asks of the platform.
 - added `features/polyglot/template.feature`: a service started in Rust with no hosting named is hosted as a process
 - added `features/polyglot/template.feature`: a service started in Rust as a module is hosted as a module
 - added `features/polyglot/template.feature`: starting a service with a hosting its language does not have is refused, naming the hostings it has
-- changed `features/wasm/installing.feature`: the Rust SDK added from the package registry builds a module
+- removed `features/wasm/installing.feature`: the Rust SDK added from the package registry builds a module
+- added `features/wasm/installing.feature`: the Rust SDK added from the package registry builds a process
+- added `features/wasm/installing.feature`: the Rust SDK builds a module when a module is asked for
 - added `features/wasm/installing.feature`: a module built with the SDK asks the platform for nothing a process needs
-- added `features/wasm/installing.feature`: the Rust SDK builds a process when a process is asked for
 - added `features/wasm/installing.feature`: a Rust process's image holds its one executable and no language runtime
+- added `features/polyglot/hosting.feature`: an image built for one hosting and described as the other is named in the report of its service
 
 ---
 
@@ -311,12 +339,19 @@ and a recommendation; the documentation's hosting page lists the languages with 
   state before the step, on the same conversation, without disturbing the step.
 - **An image built for one hosting, described as the other.** A process's image described as a
   module never hands a module over, and a module's image described as a process has nothing to
-  serve. The platform does not detect either today; the documentation's limitations say what the
-  developer sees.
+  serve. The operator recognises each and the report of the service says which hosting the image
+  looks built for; the service is not ready until a descriptor and an image that agree are applied.
+- **A handler in a module that waits.** It is asynchronous as written and runs to its end where it
+  is called, since everything a module waits for is answered by the platform at once; it holds its
+  instance for as long, as today. A handler in a process that waits holds no thread.
+- **A handler that blocks a thread in a process** (a long computation, a blocking library). It
+  delays only itself: the SDK says how such work is run so that it does not hold up other handlers.
 - **A service built as a module that names a capability only a process has.** It does not build.
   One that reaches the platform anyway (built by other means) is refused at start, as today.
-- **A module author who upgrades the SDK.** The module builds with no change to the project, asks
-  the platform for what it asked before, and pulls in no package only a process needs.
+- **A module author who upgrades the SDK.** The project says it builds a module and its handlers
+  that call or wait are marked asynchronous; a project that does neither is told what to change by
+  the build, not by a deployment. The module then asks the platform for what it asked before and
+  pulls in no package only a process needs.
 - **A personal value under a key the home installation holds.** A Rust process keeps its own cache
   of keys, by home as well as project, and drops it when the platform says to, as the other process
   SDKs do.
@@ -337,7 +372,8 @@ and a recommendation; the documentation's hosting page lists the languages with 
   "process" and "module". No other language gains a hosting in this feature.
 - **FR-003**: This feature MUST NOT change the protocol or the way a module is loaded and called.
   Where the plan finds a change necessary it MUST name it, say why, and gate it as earlier
-  protocol changes were gated.
+  protocol changes were gated. The one change to the platform this feature makes is the operator's
+  report of an image built for the other hosting (FR-033).
 
 **Rust as a process**
 
@@ -345,6 +381,12 @@ and a recommendation; the documentation's hosting page lists the languages with 
   platform's own program beside it, from the same component declarations, effects, codec and
   registration a module is built from. A component written for one hosting MUST need no change to
   be built for the other unless it uses what only a process can do.
+- **FR-004a**: A handler that may call or wait (a workflow step, a consumer, a timed action, a
+  tool, a guardrail, a task rule, a route, a socket's handler) MUST be asynchronous, in the one
+  form, for both hostings; a handler that only returns an effect (a command, a query, a view's
+  update, an event's application) MUST stay synchronous. In a process a waiting handler MUST hold
+  no thread; in a module it MUST run to its end where it is called. The SDK MUST say how work that
+  blocks a thread is run in a process.
 - **FR-005**: A Rust process MUST support every kind of component and every client capability the
   other process SDKs support: event sourced and key value entities, views and keyed views,
   consumers and graph consumers, workflows, timed actions and timers (recurring included), agents
@@ -383,11 +425,16 @@ and a recommendation; the documentation's hosting page lists the languages with 
 
 **Existing modules**
 
-- **FR-016**: A project that builds a Rust module today MUST build the same module against the new
-  SDK with no change: it MUST ask the platform for no import it did not ask for before, and its
-  dependencies MUST include nothing only a process needs.
-- **FR-017**: A Rust module MUST go on behaving exactly as it does: this feature removes no
-  capability from a module and no scenario row that a module backs.
+- **FR-016**: The Rust SDK MUST build a process when a project asks for nothing, and a module when
+  the project says so. A project that says it builds a module MUST ask the platform for no import
+  the same code asked for before this feature, and its dependencies MUST include nothing only a
+  process needs.
+- **FR-016a**: A project that built a module before this feature and takes the new SDK unchanged
+  MUST fail to build, with a message that says to state the hosting and which handlers to mark
+  asynchronous; it MUST NOT build something that fails only when deployed. The release MUST be
+  marked as breaking and its notes MUST give the change a module project makes.
+- **FR-017**: A Rust module MUST go on behaving exactly as it does once built: this feature removes
+  no capability from a module and no scenario row that a module backs.
 
 **The choice**
 
@@ -439,6 +486,10 @@ and a recommendation; the documentation's hosting page lists the languages with 
   module changes the answer, and a recommendation to build, to wait or to decline, with reasons.
 - **FR-031**: The research MUST say what, if anything, in how modules are loaded would have to
   change for a second module language, so that the change can be weighed on its own.
+- **FR-033**: When a service's image was built for a hosting other than the one its descriptor
+  names, the report of the service MUST say so, naming the hosting the image looks built for: a
+  process's image described as a module, and a module's image described as a process. The service
+  MUST become ready once a descriptor and an image that agree are applied.
 - **FR-032**: Nothing built in this feature may assume that Rust is the only language with a
   module or that a language has exactly one hosting: where a language and a hosting are named
   together (templates, the conformance suite's targets, the documentation's facets, the features'
@@ -468,8 +519,10 @@ and a recommendation; the documentation's hosting page lists the languages with 
   process, with no case excused that is not excused for the Go reference.
 - **SC-002**: The Rust reference service's source is one: no component is written twice for the two
   hostings, and what differs between the builds is only what a module cannot do.
-- **SC-003**: A module built from an existing project against the new SDK asks the platform for
-  exactly the imports it asked for before, and the project's set of dependencies is unchanged.
+- **SC-003**: A module built from an existing project against the new SDK, once the project says
+  it builds a module and marks its waiting handlers, asks the platform for exactly the imports it
+  asked for before, and the project's set of dependencies is unchanged. The change to an existing
+  module project is those two things and nothing else.
 - **SC-004**: A developer with the Rust toolchain and Docker goes from nothing to a command answered
   by an entity of their own Rust process on their machine by following one page, in under fifteen
   minutes, without installing a JVM.
@@ -481,20 +534,21 @@ and a recommendation; the documentation's hosting page lists the languages with 
   same instance is answered.
 - **SC-008**: A deployed Rust process is restarted one instance at a time while requests that only
   read are refused none.
+- **SC-010**: A Rust process holding a thousand handlers that are each waiting for another service
+  uses no more threads than one holding none.
+- **SC-011**: A developer who deploys an image built for the other hosting learns which hosting it
+  was built for from the service's report, without reading a container's log.
 - **SC-009**: For each of Go, TypeScript and Python the research gives a measured cost of handling
   a command in a module and a recommendation a reader can act on without repeating the work.
 
 ## Assumptions
 
-- **Decided with the person, 2026-12-19**: modules for Go and TypeScript are researched and left
-  room for, not built; `ankka init --language rust` with no hosting named starts a process; in the
-  living features a Rust module's row is "Rust WASM" and a Rust process's row is "Rust".
 - **The SDK's package stays one**, published once per release under one name. What a process needs
-  is asked for by the project that wants it, so that a module's project is untouched (FR-016). The
-  template for a process asks for it.
-- **The SDK's handlers stay as they are written today**: a handler returns an effect and blocks on
-  a call. A process may run many at once; whether the SDK also offers handlers that wait without
-  blocking is left to a later feature.
+  comes with it unless the project says it builds a module (FR-016).
+- **The component test kit runs asynchronous handlers itself**, so a test of one component still
+  needs nothing but the SDK.
+- **Calls made at the same time are a process's**: a module's calls are answered one after another
+  whatever the handler's form.
 - **Row names where the SDK itself is the subject stay "Rust"**: the encoding's fixtures, the
   component test kit, a query that cannot record an event, releasing the package, and the skill.
   They hold for the language whatever the hosting and are backed once.
@@ -511,9 +565,9 @@ and a recommendation; the documentation's hosting page lists the languages with 
   this has been re-measured since.
 - **No performance claim is made for a Rust process against a Rust module.** The plan measures
   both on the same reference and the documentation states what was measured.
-- **Mismatched image and descriptor are not detected by the platform** in this feature; the
-  limitation is documented.
-- **The platform's own program, the operator, the control plane and the descriptor need no change**
-  to host a Rust process; the plan confirms it and names any exception.
+- **The platform's own program, the control plane and the descriptor need no change** to host a
+  Rust process; the plan confirms it and names any exception. The operator changes only to report
+  an image built for the other hosting, and recognises it from what the image does when run, not
+  from anything new a developer must declare.
 - Depends on: the process protocol and conformance suite (009, 013, 059), the module route (016,
   030), the object storage client (055), erasure and the keyring (042), replication (051, 065).
