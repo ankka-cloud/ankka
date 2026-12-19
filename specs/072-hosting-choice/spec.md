@@ -480,7 +480,8 @@ and a recommendation; the documentation's hosting page lists the languages with 
 
 **Room for other module languages**
 
-- **FR-030**: The plan's research MUST record, for each of Go, TypeScript and Python: the routes
+- **FR-030**: This feature MUST record, in a research document it keeps beside its plan, for each
+  of Go, TypeScript and Python: the routes
   to a module with toolchains current at the time, what a module built by each asks of its host,
   a measurement of handling a command comparable with feature 016's, whether holding state in the
   module changes the answer, and a recommendation to build, to wait or to decline, with reasons.
