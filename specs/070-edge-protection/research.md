@@ -366,6 +366,13 @@ day: no fallback was taken.
 - Two rules that close one path for different methods would be two answers to one question, since a
   path is closed whatever the method. Refused when applied (data-model.md).
 - A rollback applies an earlier descriptor, so it is held to the ceiling too.
+- A service exposed again after it was unexposed answers 503 for some seconds, until the gateway has
+  the route's backend TLS policy; that is as it was before this feature. Its limit holds from the
+  first request, and before the member is shown that it does (six exposures, watched).
+- A service's policy deleted by hand is written again within a second: the operator watches them.
+- The checks can fail: with the sign-in host's closed policy allowing by default and a path rule's
+  route left without its limit, the closed-path outline, the published spellings and the path rule's
+  scenario went red and the scenarios beside them stayed green (2026-12-19).
 - The range parser is `AddressRanges` in `core`, compiled by the operator as `PlatformVariables` is,
   rather than one in each.
 
