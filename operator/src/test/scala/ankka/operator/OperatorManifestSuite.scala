@@ -115,3 +115,22 @@ class OperatorManifestSuite extends munit.FunSuite:
     val verbs = rules.flatMap(_.getVerbs.asScala).toSet
     assertEquals(verbs, Set("create", "get"))
   }
+
+  test("at the gateway the operator may write what refuses and limits, and nothing else") {
+    val rules =
+      role.getRules.asScala.filter(_.getApiGroups.asScala.contains("gateway.envoyproxy.io"))
+    assertEquals(rules.size, 1)
+    assertEquals(
+      rules.head.getResources.asScala.toSet,
+      Set("securitypolicies", "backendtrafficpolicies")
+    )
+    assertEquals(
+      rules.head.getVerbs.asScala.toSet,
+      Set("get", "list", "watch", "create", "patch", "delete")
+    )
+  }
+
+  test("the operator trusts and denies nobody until an overlay says who") {
+    for name <- Vector("ANKKA_TRUSTED_RANGES", "ANKKA_OWN_ADDRESSES", "ANKKA_DENIED_RANGES") do
+      assertEquals(env(name), "", name)
+  }
