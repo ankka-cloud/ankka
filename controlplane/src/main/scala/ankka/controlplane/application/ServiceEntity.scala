@@ -342,7 +342,8 @@ final class ServiceEntity(context: EventSourcedEntityContext)
       observation.grants,
       observation.hostnames,
       observation.buckets,
-      observation.databaseManaged
+      observation.databaseManaged,
+      observation.edge
     )
     if !currentState.exists then effects.reply(Done)
     else if observation.generation < currentState.generation then effects.reply(Done)

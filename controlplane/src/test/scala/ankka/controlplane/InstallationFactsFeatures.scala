@@ -4,7 +4,7 @@ import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import ankka.controlplane.api.Installation
 import ankka.controlplane.api.Wire.given
 import ankka.controlplane.deploy.DeployConfig
-import ankka.controlplane.tenancy.{BrokerFacts, ErasureSettings, TopicPolicy}
+import ankka.controlplane.tenancy.{BrokerFacts, EdgeSettings, ErasureSettings, TopicPolicy}
 import ankka.http.HttpServer
 import ankka.runtime.ProjectionRuntime
 import ankka.testkit.{AnkkaTestKit, GherkinSuite, LogCapturing}
@@ -22,9 +22,29 @@ import scala.concurrent.duration.DurationInt
  * control plane starts with. The endpoint reads them per request, so a scenario's settings are what
  * the next read reports.
  */
-class InstallationFactsFeatures
-    extends GherkinSuite("../features/installation/facts.feature")
-    with LogCapturing:
+class InstallationFactsFeatures extends InstallationReads("../features/installation/facts.feature")
+
+/**
+ * What the installation says of its own request limits (feature 070): the two scenarios of
+ * `features/edge-protection/default-limit.feature` that read it. What the gateway does with the
+ * limits is `EdgeProtectionClusterFeatures`'s.
+ */
+class InstallationLimitsFeatures
+    extends InstallationReads("../features/edge-protection/default-limit.feature"):
+
+  private lazy val read = Set(
+    "the installation reports its default request limit and its limit ceiling",
+    "an installation that states no limits has the platform's"
+  )
+
+  override protected def ranElsewhere: Map[String, String] =
+    EdgeScenarios.allBut("default-limit", read, "EdgeProtectionClusterFeatures, RemoteOverlaySuite")
+
+  // The background's service is the gateway's to limit; nothing here reads it.
+  Given("a deployed service {string} that is exposed and states no protection")((_: String) => ())
+
+/** Reads `GET /installation` with the settings a scenario gives. */
+abstract class InstallationReads(feature: String) extends GherkinSuite(feature) with LogCapturing:
 
   override val munitTimeout = 4.minutes
 
@@ -56,7 +76,8 @@ class InstallationFactsFeatures
         auth = Some(identity.config()),
         topicPolicy = TopicPolicy.from(config),
         brokerFacts = BrokerFacts.from(config),
-        erasure = ErasureSettings.from(config)
+        erasure = ErasureSettings.from(config),
+        edge = EdgeSettings.from(config)
       )*
     )
     testKit = AnkkaTestKit.start(ControlPlane.components, Seq(ProjectionRuntime(), server))
@@ -115,6 +136,35 @@ class InstallationFactsFeatures
     assertEquals(response.statusCode, 200, response.body)
     raw = response.body
     seen = readFromString[Installation](raw)
+  }
+
+  Given("an installation whose default request limit is {string} requests a minute") {
+    (requests: String) => settings += s"${EdgeSettings.Section}.default-limit" -> requests
+  }
+
+  Given("the installation's limit ceiling is {string} requests a minute") { (requests: String) =>
+    settings += s"${EdgeSettings.Section}.limit-ceiling" -> requests
+  }
+
+  Given("an installation that states neither a default request limit nor a limit ceiling") { () =>
+    settings --= Vector("default-limit", "limit-ceiling").map(k => s"${EdgeSettings.Section}.$k")
+  }
+
+  Then("the installation reports its default request limit as {string} requests a minute") {
+    (requests: String) =>
+      assertEquals(
+        seen.requestLimits.map(_.default),
+        Some(ankka.controlplane.api.RequestLimit(requests.toInt, "minute")),
+        raw
+      )
+  }
+
+  Then("its limit ceiling as {string} requests a minute") { (requests: String) =>
+    assertEquals(
+      seen.requestLimits.map(_.ceiling),
+      Some(ankka.controlplane.api.RequestLimit(requests.toInt, "minute")),
+      raw
+    )
   }
 
   // ── what it reports ───────────────────────────────────────────────────────

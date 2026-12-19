@@ -46,6 +46,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 processPort = descriptor.service.resolvedProcessPort,
                 bucket = Service.bucketOf(row.projectId, row.name, Some(descriptor)),
                 bucketAddress = Service.bucketPathOf(row.projectId, row.name, Some(descriptor)),
+                edge = Some(Service.protection(descriptor.service.edge, row.exposed, None)),
                 generation = generation,
                 lifecycle =
                   if row.paused then ServiceLifecycle.Paused
@@ -110,7 +111,10 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
             effects.updateRow(
               row.copy(
                 exposed = true,
-                customHostnames = row.customHostnames.map(h => CustomHostname(h.hostname))
+                customHostnames = row.customHostnames.map(h => CustomHostname(h.hostname)),
+                edge = Some(
+                  Service.protection(Service.statedProtection(row.edge), exposed = true, None)
+                )
               )
             )
           case _: ServiceUnexposed =>
@@ -119,6 +123,9 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 exposed = false,
                 customHostnames = row.customHostnames.map(h =>
                   CustomHostname(h.hostname, "pending", Some(Service.NotExposedReason))
+                ),
+                edge = Some(
+                  Service.protection(Service.statedProtection(row.edge), exposed = false, None)
                 )
               )
             )
@@ -150,7 +157,8 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 _,
                 hostnames,
                 _,
-                _
+                _,
+                edge
               ) =>
             // Same staleness guard as the entity's fold. The view is fed the entity's
             // journal in order, so this only fires for an observation the entity itself
@@ -198,6 +206,10 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                             CustomHostname(held.hostname, report.state, report.reason)
                           case None => CustomHostname(held.hostname)
                       }
+                  ,
+                  edge = Some(
+                    Service.protection(Service.statedProtection(row.edge), row.exposed, edge)
+                  )
                 )
               )
 

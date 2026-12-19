@@ -157,6 +157,47 @@ class EventCompatibilitySuite extends munit.FunSuite with LogCapturing:
     assertEquals(observed.storage, None)
   }
 
+  test("an observation says what the gateway made of a service's protection, or nothing (070)") {
+    val before = samples("service-event")
+      .map(ServiceEntity.eventSerializer.fromBytes)
+      .collectFirst { case o: ServiceEvent.ServiceObserved => o }
+      .getOrElse(fail("the fixture has no ServiceObserved"))
+    assertEquals(before.edge, None)
+    val text = new String(ServiceEntity.eventSerializer.toBytes(before))
+    assert(!text.contains("edge"), text)
+    val event: ServiceEvent = before.copy(edge = Some("rejected: Invalid"))
+    assertEquals(
+      ServiceEntity.eventSerializer.fromBytes(ServiceEntity.eventSerializer.toBytes(event)),
+      event
+    )
+  }
+
+  test("a descriptor's protection round-trips through the event, and is absent from older ones") {
+    import ankka.controlplane.api.{EdgeRule, EdgeSpec, RequestLimit}
+    val descriptor = ServiceDescriptor(
+      "cart",
+      ServiceSpec(
+        "cart:1",
+        edge = Some(
+          EdgeSpec(
+            Some(RequestLimit(5, "minute")),
+            Vector(EdgeRule("/admin", allowFrom = Some(Vector("203.0.113.0/24"))))
+          )
+        )
+      )
+    )
+    val event: ServiceEvent = ServiceEvent.ServiceApplied("checkout", descriptor, 1L)
+    assertEquals(
+      ServiceEntity.eventSerializer.fromBytes(ServiceEntity.eventSerializer.toBytes(event)),
+      event
+    )
+    val older = samples("service-event")
+      .map(ServiceEntity.eventSerializer.fromBytes)
+      .collectFirst { case a: ServiceEvent.ServiceApplied => a }
+      .getOrElse(fail("the fixture has no ServiceApplied"))
+    assertEquals(older.descriptor.service.edge, None)
+  }
+
   test("a descriptor of feature 039 round-trips through the event, its new fields whole") {
     val descriptor = ServiceDescriptor(
       "kyc",

@@ -570,7 +570,13 @@ enum ServiceEvent:
        */
       buckets: Vector[BucketReport] = Vector.empty,
       /** The database is in the cloud account (feature 071); false for events from before it. */
-      databaseManaged: Boolean = false
+      databaseManaged: Boolean = false,
+      /**
+       * The gateway's word on the service's protection, as the operator reported it (feature 070):
+       * `accepted`, `pending` or `rejected: <reason>`. `None` for a service that states none or is
+       * not exposed, and for events from before it existed.
+       */
+      edge: Option[String] = None
   )
 
   case ServiceDeleted(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -656,7 +662,8 @@ final case class ServiceObservation(
     grants: Option[String] = None,
     hostnames: Vector[HostnameReport] = Vector.empty,
     buckets: Vector[BucketReport] = Vector.empty,
-    databaseManaged: Boolean = false
+    databaseManaged: Boolean = false,
+    edge: Option[String] = None
 )
 
 /**
