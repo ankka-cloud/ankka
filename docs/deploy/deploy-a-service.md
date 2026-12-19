@@ -24,7 +24,7 @@ Deploying needs a project to deploy into and a login. See
   "name": "orders",
   "service": {
     "image": "orders:latest",
-    "runtime": "0.20.1"
+    "runtime": "0.21.0"
   }
 }
 ```
@@ -114,7 +114,7 @@ naming a key in a Kubernetes Secret in the project's namespace:
   "name": "orders",
   "service": {
     "image": "registry.example.com/acme/orders:1.4.2",
-    "runtime": "0.20.1",
+    "runtime": "0.21.0",
     "env": [
       { "name": "LOG_LEVEL", "value": "info" },
       { "name": "ANTHROPIC_API_KEY", "secretKeyRef": { "name": "orders-secrets", "key": "anthropic-api-key" } }
@@ -195,7 +195,8 @@ The descriptor never names the sidecar's image or version. Those belong to the p
 sidecar that matches the operator's own release. See
 [Services in other languages](../concepts/polyglot.md).
 
-A Rust service is a WebAssembly module rather than a process, and says `"hosting": "wasm"`:
+A service [built to a WebAssembly module](../concepts/hosting.md), which Rust can be, is no process and says
+`"hosting": "wasm"`:
 
 ```json title="service.json"
 { "name": "cart", "service": { "image": "my-cart-module:1.0.0", "hosting": "wasm", "protocol": "1.1" } }

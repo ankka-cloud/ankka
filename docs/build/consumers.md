@@ -299,15 +299,17 @@ impl Consumer for CheckoutNotifier {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
         let ShoppingCartEvent::CheckedOut = event else {
             return consumer::ignore();
         };
         let cart_id = ctx.metadata().subject().unwrap_or_default();
         let at = ctx.now().epoch_millis();
         // A panic sends the message again, which is what a consumer that could not act wants.
-        let recorded: Result<Done, CommandError> =
-            ctx.client().invoke(CheckoutLog, cart_id, "record", at);
+        let recorded: Result<Done, CommandError> = ctx
+            .client()
+            .invoke(CheckoutLog, cart_id, "record", at)
+            .await;
         recorded.expect("the checkout log answers");
         consumer::done()
     }
@@ -589,7 +591,7 @@ impl Consumer for CheckoutFanout {
         Some("conformance-fanout")
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
         match event {
             ShoppingCartEvent::ItemAdded { .. } => consumer::produce_all([]),
             ShoppingCartEvent::ItemRemoved { .. } => {
@@ -814,15 +816,17 @@ impl Consumer for CheckoutNotifier {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> ConsumerEffect {
         let ShoppingCartEvent::CheckedOut = event else {
             return consumer::ignore();
         };
         let cart_id = ctx.metadata().subject().unwrap_or_default();
         let at = ctx.now().epoch_millis();
         // A panic sends the message again, which is what a consumer that could not act wants.
-        let recorded: Result<Done, CommandError> =
-            ctx.client().invoke(CheckoutLog, cart_id, "record", at);
+        let recorded: Result<Done, CommandError> = ctx
+            .client()
+            .invoke(CheckoutLog, cart_id, "record", at)
+            .await;
         recorded.expect("the checkout log answers");
         consumer::done()
     }
@@ -1046,7 +1050,7 @@ impl Consumer for CheckoutEnds {
         Source::of(CheckoutWorkflow)
     }
 
-    fn on_message(_: Checkout, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(_: Checkout, ctx: &Context) -> ConsumerEffect {
         // Running or paused: not an end, and nothing to do.
         let Some(standing) = ctx.standing().filter(|s| s.is_terminal()) else {
             return consumer::ignore();
@@ -1056,7 +1060,8 @@ impl Consumer for CheckoutEnds {
             None => standing.status.clone(),
         };
         let id = format!("end-{}", ctx.metadata().subject().unwrap_or_default());
-        let recorded: Result<String, CommandError> = ctx.client().invoke(Profile, &id, "set", end);
+        let recorded: Result<String, CommandError> =
+            ctx.client().invoke(Profile, &id, "set", end).await;
         recorded.expect("the profile records the end");
         consumer::done()
     }
@@ -1220,7 +1225,7 @@ impl Consumer for BuildsConsumer {
         true
     }
 
-    fn on_message(message: StepAdded, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(message: StepAdded, ctx: &Context) -> ConsumerEffect {
         consumer::produce(Build {
             vehicle: ctx.metadata().subject().unwrap_or_default().to_string(),
             step: message.step,
@@ -1405,7 +1410,7 @@ export function service() {
 
 <!-- include: sdks/rust/examples/shopping-cart/src/lib.rs#service -->
 ```rust
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -1424,9 +1429,6 @@ pub fn build() -> Service {
         None => service,
     }
 }
-
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
 ```
 
 ///
@@ -1653,7 +1655,7 @@ What a consumer does in a running service — delivery, redelivery, what reaches
 the integration test kit. In Scala, `InMemoryPublisher` captures what a consumer published, with no
 broker, and `InMemoryBroker` also delivers it to the service's own topic sources:
 
-<!-- languages: scala, java, kotlin; `InMemoryPublisher` and `InMemoryBroker` are the JVM runtime's; a Python, TypeScript or Go consumer that publishes is tested with its `ConsumerTestKit`, and what reaches a broker through the integration kit against a real one; a module has no integration kit -->
+<!-- languages: scala, java, kotlin; `InMemoryPublisher` and `InMemoryBroker` are the JVM runtime's; a consumer in a process or a module is tested with its `ConsumerTestKit`, and what reaches a broker through the integration kit against a real one -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CartViewSuite.scala#in-memory-publisher -->

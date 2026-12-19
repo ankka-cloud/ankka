@@ -478,14 +478,15 @@ async compensateStep() {
 **Rust**
 
 ```rust
-fn withdraw(
+async fn withdraw(
     state: &TransferState,
     transfer: Transfer,
     ctx: &Context,
 ) -> StepEffect<TransferState> {
-    let withdrawn: Result<Done, CommandError> =
-        ctx.client()
-            .invoke(WalletEntity, &transfer.from, "withdraw", transfer.amount);
+    let withdrawn: Result<Done, CommandError> = ctx
+        .client()
+        .invoke(WalletEntity, &transfer.from, "withdraw", transfer.amount)
+        .await;
     if let Err(e) = withdrawn {
         return step_effects::fail(e);
     }
@@ -496,14 +497,15 @@ fn withdraw(
     .then_transition_to_with("deposit", transfer)
 }
 
-fn deposit(
+async fn deposit(
     state: &TransferState,
     transfer: Transfer,
     ctx: &Context,
 ) -> StepEffect<TransferState> {
-    let deposited: Result<Done, CommandError> =
-        ctx.client()
-            .invoke(WalletEntity, &transfer.to, "deposit", transfer.amount);
+    let deposited: Result<Done, CommandError> = ctx
+        .client()
+        .invoke(WalletEntity, &transfer.to, "deposit", transfer.amount)
+        .await;
     if let Err(e) = deposited {
         return step_effects::fail(e);
     }
@@ -519,11 +521,12 @@ fn deposit(
 /// Takes no input and reads the transfer from the state, which is why failover steps are
 /// input-free: what needs compensating is whatever the workflow has recorded, not whatever
 /// was known when the settings were written.
-fn compensate(state: &TransferState, _: (), ctx: &Context) -> StepEffect<TransferState> {
+async fn compensate(state: &TransferState, _: (), ctx: &Context) -> StepEffect<TransferState> {
     let transfer = &state.transfer;
-    let returned: Result<Done, CommandError> =
-        ctx.client()
-            .invoke(WalletEntity, &transfer.from, "deposit", transfer.amount);
+    let returned: Result<Done, CommandError> = ctx
+        .client()
+        .invoke(WalletEntity, &transfer.from, "deposit", transfer.amount)
+        .await;
     if let Err(e) = returned {
         return step_effects::fail(e);
     }
@@ -1014,17 +1017,18 @@ impl CheckoutWorkflow {
         effects::reply(checkout.clone())
     }
 
-    fn reserve(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
+    async fn reserve(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
         // `hold`: a step held where the platform records it running; the scripted service answers
         // when the case lets it.
         if checkout.mode == "hold" {
             let services = ctx.services().expect("a step calls other services");
-            let _ = services.service("scripted").get_text("/hold");
+            let _ = services.service("scripted").get_text("/hold").await;
         }
         // A client call from a step: what the cart holds.
         let total: i32 = ctx
             .client()
             .invoke(ShoppingCart, &checkout.cart_id, "total-quantity", ())
+            .await
             .expect("the cart answers");
         let next = if checkout.mode == "pause" {
             "wait"
@@ -1039,7 +1043,7 @@ impl CheckoutWorkflow {
         step_effects::update_state(reserved).then_transition_to(next)
     }
 
-    fn wait(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
+    async fn wait(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
         let waiting = Checkout {
             status: "waiting".into(),
             ..checkout.clone()
@@ -1047,7 +1051,7 @@ impl CheckoutWorkflow {
         step_effects::update_state(waiting).then_pause_for(Duration::of_millis(1500), "charge")
     }
 
-    fn charge(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
+    async fn charge(checkout: &Checkout, _: (), ctx: &Context) -> StepEffect<Checkout> {
         if matches!(checkout.mode.as_str(), "fail" | "abort" | "drop" | "doomed") {
             panic!("payment declined");
         }
@@ -1057,6 +1061,7 @@ impl CheckoutWorkflow {
             let _: Cart = ctx
                 .client()
                 .invoke(ShoppingCart, &checkout.cart_id, "checkout", ())
+                .await
                 .expect("the cart checks out");
         }
         let charged = Checkout {
@@ -1066,7 +1071,7 @@ impl CheckoutWorkflow {
         step_effects::update_state(charged).then_end()
     }
 
-    fn compensate(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
+    async fn compensate(checkout: &Checkout, _: (), _: &Context) -> StepEffect<Checkout> {
         let declined = || CommandError::new(ErrorCode::Internal, "payment declined");
         match checkout.mode.as_str() {
             "abort" => {
@@ -1463,10 +1468,11 @@ checkoutLifecycle: get("/{cartId}/checkouts/lifecycle", s.string, async (ep: Sho
 ```rust
 /// The engine's view of a transfer: running, paused, completed or failed, and why it failed.
 /// The transfer's own state answers what it decided; this read runs no handler of it.
-fn lifecycle(request: &Request) -> Result<String, HttpProblem> {
+async fn lifecycle(request: &Request) -> Result<String, HttpProblem> {
     let lifecycle = request
         .client()
-        .lifecycle(TransferWorkflow, request.path("id"))?;
+        .lifecycle(TransferWorkflow, request.path("id"))
+        .await?;
     Ok(match lifecycle.failure {
         Some(reason) => format!("{}: {reason}", lifecycle.status),
         None => lifecycle.status.to_string(),
@@ -1588,14 +1594,17 @@ checkOutAndWait: post("/{cartId}/checkouts/wait", s.string, Checkout, (ep: Shopp
 
 ```rust
 /// Starts the quote and answers the request with the quote, once the workflow has ended.
-fn quote(request: &Request, asked: QuoteRequest) -> Result<Quote, HttpProblem> {
-    Ok(request.client().invoke_then_await_end(
-        QuoteWorkflow,
-        request.path("id"),
-        "start",
-        asked,
-        Duration::of_seconds(30),
-    )?)
+async fn quote(request: &Request, asked: QuoteRequest) -> Result<Quote, HttpProblem> {
+    Ok(request
+        .client()
+        .invoke_then_await_end(
+            QuoteWorkflow,
+            request.path("id"),
+            "start",
+            asked,
+            Duration::of_seconds(30),
+        )
+        .await?)
 }
 ```
 
@@ -1674,12 +1683,11 @@ checkoutEnd: get("/{cartId}/checkouts/end", Checkout, (ep: ShoppingCartEndpoint,
 ```rust
 /// Answers with a quote started earlier, by anyone: at once if it has ended, when it ends if
 /// not.
-fn wait(request: &Request) -> Result<Quote, HttpProblem> {
-    Ok(request.client().await_end(
-        QuoteWorkflow,
-        request.path("id"),
-        Duration::of_seconds(10),
-    )?)
+async fn wait(request: &Request) -> Result<Quote, HttpProblem> {
+    Ok(request
+        .client()
+        .await_end(QuoteWorkflow, request.path("id"), Duration::of_seconds(10))
+        .await?)
 }
 ```
 
@@ -1809,14 +1817,18 @@ async verifyStep() {
 **Rust**
 
 ```rust
-fn verify(onboarding: &Onboarding, _: (), ctx: &Context) -> StepEffect<Onboarding> {
-    let kyc: Kyc = match ctx.client().invoke_then_await_end(
-        KycWorkflow,
-        &format!("kyc-{}", ctx.entity_id()),
-        "start",
-        onboarding.applicant.clone(),
-        OnboardingWorkflow::verify_timeout(),
-    ) {
+async fn verify(onboarding: &Onboarding, _: (), ctx: &Context) -> StepEffect<Onboarding> {
+    let kyc: Kyc = match ctx
+        .client()
+        .invoke_then_await_end(
+            KycWorkflow,
+            &format!("kyc-{}", ctx.entity_id()),
+            "start",
+            onboarding.applicant.clone(),
+            OnboardingWorkflow::verify_timeout(),
+        )
+        .await
+    {
         Ok(kyc) => kyc,
         Err(e) => return step_effects::fail(e),
     };
@@ -1908,6 +1920,29 @@ checkoutEvents: sse("/{cartId}/checkouts/events", async function* (ep: ShoppingC
 }),
 ```
 
+**Rust**
+
+```rust
+// A quote's end as server-sent events: the wait as one event, on one connection.
+.sse(
+    "/quotes/{id}/events",
+    async |request: &Request, out: &mut EventSink| {
+        let client = request.client();
+        let within = Duration::of_seconds(600);
+        let ended = client.await_end(QuoteWorkflow, request.path("id"), within);
+        let ended: Result<crate::transfer::Quote, CommandError> = ended.await;
+        match ended {
+            Ok(quote) => out.event("ended", &quote).await,
+            Err(e) if e.code == ErrorCode::WorkflowFailed => {
+                out.event("failed", &e.details.get("reason")).await
+            }
+            Err(e) if e.code == ErrorCode::Timeout => out.event("timed-out", &()).await,
+            Err(e) => Err(e.into()),
+        }
+    },
+)
+```
+
 **Go**
 
 ```go
@@ -1932,9 +1967,9 @@ ankka.SSEEvents("/{id}/events", func(ctx context.Context, req *ankka.Request) it
 ```
 
 A gateway in front of the service still bounds the response, as it bounds any stream through it; see
-[limitations](../reference/limitations.md). In Rust, a module waits with `Client::await_end` and
-`invoke_then_await_end`; a module cannot stream, and its instance is held for as long as the wait, so
-wait from a step, a route or a tool rather than a command.
+[limitations](../reference/limitations.md). In Rust the waits are `Client::await_end` and
+`invoke_then_await_end`. A module cannot stream, and its instance is held for as long as the wait, so a
+module waits from a step, a route or a tool rather than a command.
 
 Every instance of the service, and the runtime beside a process, must be at a release that can wait. An
 instance from before waiting answers a wait as an unknown handler, and the caller is told so; a process

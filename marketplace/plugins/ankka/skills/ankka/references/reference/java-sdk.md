@@ -8,6 +8,7 @@ a Scala service is: there is no sidecar and no protocol between your classes and
 owns the journal, sharding, projections, timers and HTTP, and your handlers decide what each command does.
 This page lists what each component kind is made of. [Your first service in Java](../get-started/first-service-java.md)
 builds one from the template.
+[How a service is hosted](../concepts/hosting.md) says what the other hostings are.
 
 ## Installing
 

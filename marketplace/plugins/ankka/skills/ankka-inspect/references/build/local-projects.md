@@ -148,7 +148,7 @@ the service's entry under `run` in `local.json`, or the language's own:
 | Rust | `cargo module`, then its runtime loads the module | `services/<service>` |
 | Web | `npm run dev`, behind the platform's proxy on this machine | `services/<service>` |
 
-A Python, TypeScript or Go service's sidecar runs as a container the command starts, and dials the
+The sidecar of a service hosted as a process runs as a container the command starts, and dials the
 process on the machine. A module is built, and the runtime that loads it is a container; a module
 that was not built is refused, naming the file.
 

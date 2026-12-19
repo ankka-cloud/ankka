@@ -180,17 +180,20 @@ async selectSpecialistsStep() {
 <!-- include: sdks/rust/examples/shopping-cart/src/planner.rs#select -->
 ```rust
 /// Asks the selector which specialists this request needs.
-fn select_specialists(
+async fn select_specialists(
     plan: &PlanState,
     destination: String,
     ctx: &Context,
 ) -> StepEffect<PlanState> {
-    let asked: Result<String, CommandError> = ctx.client().invoke(
-        SelectorAgent,
-        PlannerWorkflow::session(ctx),
-        "select",
-        format!("Plan a trip to {destination}"),
-    );
+    let asked: Result<String, CommandError> = ctx
+        .client()
+        .invoke(
+            SelectorAgent,
+            PlannerWorkflow::session(ctx),
+            "select",
+            format!("Plan a trip to {destination}"),
+        )
+        .await;
     // The agent's reply is the model's text; the selector asked for JSON, so decode it.
     let selection: AgentSelection = match asked.and_then(|text| {
         ankka::serde_json::from_str(&text).map_err(|e| {
@@ -592,7 +595,7 @@ async consultSpecialistsStep() {
 ```rust
 /// Consults every chosen specialist, one after another. A module's calls wait for their
 /// answer, so the step takes the sum of the model calls; each is journalled with the step.
-fn consult_specialists(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
+async fn consult_specialists(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
     let session = PlannerWorkflow::session(ctx);
     let client = ctx.client();
     let chosen = plan
@@ -605,17 +608,23 @@ fn consult_specialists(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<Pla
     for specialist in chosen {
         let answer: Result<String, CommandError> = match specialist.as_str() {
             specialist::WEATHER => {
-                client.invoke(WeatherAgent, session, "consult", plan.destination.clone())
+                client
+                    .invoke(WeatherAgent, session, "consult", plan.destination.clone())
+                    .await
             }
             specialist::ACTIVITY => {
                 let request = ActivityRequest {
                     user_id: plan.user_id.clone(),
                     destination: plan.destination.clone(),
                 };
-                client.invoke(ActivityAgent, session, "consult", request)
+                client
+                    .invoke(ActivityAgent, session, "consult", request)
+                    .await
             }
             specialist::BUDGET => {
-                client.invoke(BudgetAgent, session, "consult", plan.destination.clone())
+                client
+                    .invoke(BudgetAgent, session, "consult", plan.destination.clone())
+                    .await
             }
             other => Ok(format!("no specialist named '{other}'")),
         };
@@ -850,7 +859,7 @@ Choose only the specialists the request genuinely needs.`,
 pub struct SelectorAgent;
 
 impl SelectorAgent {
-    fn select(request: String, _: &Context) -> AgentEffect {
+    async fn select(request: String, _: &Context) -> AgentEffect {
         if request.trim().is_empty() {
             return agent::error(ErrorCode::BadRequest, "nothing to plan");
         }
@@ -1090,7 +1099,7 @@ export class SummaryAgent extends Agent {
 pub struct SummaryAgent;
 
 impl SummaryAgent {
-    fn summarise(destination: String, _: &Context) -> AgentEffect {
+    async fn summarise(destination: String, _: &Context) -> AgentEffect {
         agent::system_message(
             "You write short trip briefs. Combine what the specialists said into two sentences.",
         )
@@ -1227,13 +1236,17 @@ async summariseStep() {
 <!-- include: sdks/rust/examples/shopping-cart/src/planner.rs#summarise -->
 ```rust
 /// Combines the contributions, reading them back from the shared session.
-fn summarise(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
-    let brief: String = match ctx.client().invoke(
-        SummaryAgent,
-        PlannerWorkflow::session(ctx),
-        "summarise",
-        plan.destination.clone(),
-    ) {
+async fn summarise(plan: &PlanState, _: (), ctx: &Context) -> StepEffect<PlanState> {
+    let brief: String = match ctx
+        .client()
+        .invoke(
+            SummaryAgent,
+            PlannerWorkflow::session(ctx),
+            "summarise",
+            plan.destination.clone(),
+        )
+        .await
+    {
         Ok(brief) => brief,
         Err(e) => return step_effects::fail(e),
     };
@@ -1426,16 +1439,16 @@ export class ActivityAgent extends Agent {
 pub struct ActivityAgent;
 
 impl ActivityAgent {
-    fn consult(request: ActivityRequest, ctx: &Context) -> AgentEffect {
+    async fn consult(request: ActivityRequest, ctx: &Context) -> AgentEffect {
         // The client is the context's; no constructor plumbing needed.
-        let preferences: Preferences =
-            match ctx
-                .client()
-                .invoke(PreferencesEntity, &request.user_id, "get", ())
-            {
-                Ok(preferences) => preferences,
-                Err(e) => return agent::error(e.code, e.message),
-            };
+        let preferences: Preferences = match ctx
+            .client()
+            .invoke(PreferencesEntity, &request.user_id, "get", ())
+            .await
+        {
+            Ok(preferences) => preferences,
+            Err(e) => return agent::error(e.code, e.message),
+        };
 
         agent::system_message(
             "You are a concise activity specialist. Suggest two activities, in one sentence.",
@@ -1636,17 +1649,20 @@ async selectSpecialistsStep() {
 <!-- include: sdks/rust/examples/shopping-cart/src/planner.rs#select -->
 ```rust
 /// Asks the selector which specialists this request needs.
-fn select_specialists(
+async fn select_specialists(
     plan: &PlanState,
     destination: String,
     ctx: &Context,
 ) -> StepEffect<PlanState> {
-    let asked: Result<String, CommandError> = ctx.client().invoke(
-        SelectorAgent,
-        PlannerWorkflow::session(ctx),
-        "select",
-        format!("Plan a trip to {destination}"),
-    );
+    let asked: Result<String, CommandError> = ctx
+        .client()
+        .invoke(
+            SelectorAgent,
+            PlannerWorkflow::session(ctx),
+            "select",
+            format!("Plan a trip to {destination}"),
+        )
+        .await;
     // The agent's reply is the model's text; the selector asked for JSON, so decode it.
     let selection: AgentSelection = match asked.and_then(|text| {
         ankka::serde_json::from_str(&text).map_err(|e| {
@@ -1808,12 +1824,12 @@ assert.equal(lifecycle.status, "completed")
 /// A run read two ways: the plan the workflow keeps, from its own `plan` query, and the engine's
 /// standing of the run, which runs no handler. They are separate on purpose: the plan says what the
 /// workflow decided, the standing whether it is running, paused, completed or failed.
-pub fn observe(
+pub async fn observe(
     client: &ankka::Client,
     plan_id: &str,
 ) -> Result<(PlanState, Lifecycle), CommandError> {
-    let state: PlanState = client.invoke(PlannerWorkflow, plan_id, "plan", ())?; // the domain state
-    let lifecycle = client.lifecycle(PlannerWorkflow, plan_id)?; // the engine's state
+    let state: PlanState = client.invoke(PlannerWorkflow, plan_id, "plan", ()).await?; // the domain state
+    let lifecycle = client.lifecycle(PlannerWorkflow, plan_id).await?; // the engine's state
     Ok((state, lifecycle))
 }
 ```
@@ -2074,7 +2090,7 @@ func scriptPlan(specialists []string, summary string) string {
 
 ///
 
-<!-- languages: scala, java, kotlin, python, typescript, go; the Scala integration test kit and what runs in it have no Rust counterpart; a module's end-to-end behaviour is proven by the conformance suite -->
+<!-- languages: scala, java, kotlin, python, typescript, go; the Rust integration kit drives a running service over HTTP alone, and this test calls a component -->
 /// tab | Scala
 
 <!-- include: samples/multi-agent-planner/src/test/scala/planner/PlannerSuite.scala#assert -->
@@ -2239,7 +2255,7 @@ if plan.Summary == nil || *plan.Summary != "A mild, affordable trip." {
 **Let a workflow finish before the test ends.** A workflow left mid-flight keeps consuming the shared
 scripted model, which starves the next test:
 
-<!-- languages: scala, java, kotlin, python, go; in the TypeScript unit kits a workflow runs only as far as the test drives it and the scripted model is the test's own, so no plan is left mid-flight consuming a shared script; a module has no integration kit -->
+<!-- languages: scala, java, kotlin, python, go; in the TypeScript unit kits a workflow runs only as far as the test drives it and the scripted model is the test's own, so no plan is left mid-flight consuming a shared script; the Rust integration kit drives a running service over HTTP alone -->
 /// tab | Scala
 
 <!-- include: samples/multi-agent-planner/src/test/scala/planner/PlannerSuite.scala#drain -->

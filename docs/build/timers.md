@@ -166,9 +166,12 @@ export class Reminder extends TimedAction {
 
 <!-- include: sdks/rust/examples/shopping-cart/src/orders.rs#expire-order -->
 ```rust
-fn expire_order(order_id: String, ctx: &Context) -> Result<(), CommandError> {
+async fn expire_order(order_id: String, ctx: &Context) -> Result<(), CommandError> {
     // The entity answers "cancelled" or "already confirmed"; either way the timer is done.
-    let _outcome: String = ctx.client().invoke(OrderEntity, &order_id, "cancel", ())?;
+    let _outcome: String = ctx
+        .client()
+        .invoke(OrderEntity, &order_id, "cancel", ())
+        .await?;
     Ok(())
 }
 ```
@@ -451,16 +454,19 @@ remind: post("/remind/{id}", Done, async (ep: ConformanceEndpoint, req) => {
 
 <!-- include: sdks/rust/examples/shopping-cart/src/conformance.rs#schedule -->
 ```rust
-fn remind(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+async fn remind(request: &Request, (): ()) -> Result<Done, HttpProblem> {
     let id = request.path("id");
-    request.client().schedule(
-        &format!("remind-{id}"),
-        Duration::of_seconds(1),
-        Reminder,
-        None,
-        "remind",
-        id.to_string(),
-    )?;
+    request
+        .client()
+        .schedule(
+            &format!("remind-{id}"),
+            Duration::of_seconds(1),
+            Reminder,
+            None,
+            "remind",
+            id.to_string(),
+        )
+        .await?;
     Ok(Done)
 }
 ```
@@ -590,36 +596,39 @@ recurCancel: post("/recur/{id}/cancel", Done, async (ep: ConformanceEndpoint, re
 
 <!-- include: sdks/rust/examples/shopping-cart/src/conformance.rs#recurring -->
 ```rust
-fn set_recurring(
+async fn set_recurring(
     request: &Request,
     delay: Duration,
     period: Duration,
 ) -> Result<Done, HttpProblem> {
     let id = request.path("id");
-    request.client().schedule_recurring(
-        &format!("recur-{id}"),
-        delay,
-        period,
-        Reminder,
-        "tick",
-        id.to_string(),
-    )?;
+    request
+        .client()
+        .schedule_recurring(
+            &format!("recur-{id}"),
+            delay,
+            period,
+            Reminder,
+            "tick",
+            id.to_string(),
+        )
+        .await?;
     Ok(Done)
 }
 
 /// A recurring timer: due at once, then every second.
-fn recur(request: &Request, (): ()) -> Result<Done, HttpProblem> {
-    Self::set_recurring(request, Duration::ZERO, Duration::of_seconds(1))
+async fn recur(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+    Self::set_recurring(request, Duration::ZERO, Duration::of_seconds(1)).await
 }
 
 /// The same timer set again, with a delay a replacement would be first due after.
-fn recur_again(request: &Request, (): ()) -> Result<Done, HttpProblem> {
-    Self::set_recurring(request, Duration::of_seconds(60), Duration::of_seconds(1))
+async fn recur_again(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+    Self::set_recurring(request, Duration::of_seconds(60), Duration::of_seconds(1)).await
 }
 
-fn recur_cancel(request: &Request, (): ()) -> Result<Done, HttpProblem> {
+async fn recur_cancel(request: &Request, (): ()) -> Result<Done, HttpProblem> {
     let id = request.path("id");
-    request.client().cancel(&format!("recur-{id}"))?;
+    request.client().cancel(&format!("recur-{id}")).await?;
     Ok(Done)
 }
 ```
@@ -789,7 +798,7 @@ holds it with `scheduled(name)`, and it keeps its record across `restartService(
 reads due times from the probe rather than from when its handler was called, since a run starts up to a
 poll interval after its due time:
 
-<!-- languages: scala, java, kotlin; `TimerProbe` and `MovableClock` are the JVM kits'; a Python, TypeScript or Go handler is proved with `TimedActionTestKit`, told its due time as metadata, and the runtime's timers through the sidecar; a module has no integration kit -->
+<!-- languages: scala, java, kotlin; `TimerProbe` and `MovableClock` are the JVM kits'; a handler in a process or a module is proved with `TimedActionTestKit`, told its due time as metadata, and the runtime's timers through the integration kit -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/TimerSuite.scala#due-times -->

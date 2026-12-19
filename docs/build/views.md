@@ -919,7 +919,7 @@ export function service() {
 
 <!-- include: sdks/rust/examples/shopping-cart/src/lib.rs#service -->
 ```rust
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -938,9 +938,6 @@ pub fn build() -> Service {
         None => service,
     }
 }
-
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
 ```
 
 ///
@@ -1278,11 +1275,12 @@ rows: get("/rows", s.list(CartRow), (ep: ShoppingCartEndpoint) => ep.client.view
 
 <!-- include: sdks/rust/examples/shopping-cart/src/endpoint.rs#problem -->
 ```rust
-fn row(request: &Request) -> Result<CartRow, HttpProblem> {
+async fn row(request: &Request) -> Result<CartRow, HttpProblem> {
     let cart_id = request.path("cartId");
     let rows: Vec<CartRow> = request
         .client()
-        .query(CartRows, "by-id", cart_id.to_string())?;
+        .query(CartRows, "by-id", cart_id.to_string())
+        .await?;
     rows.into_iter()
         .next()
         .ok_or_else(|| HttpProblem::new(404, format!("no row for cart '{cart_id}'")))
@@ -1496,17 +1494,21 @@ below: get("/{nodeId}/below", s.list(s.string), async (ep: TreeEndpoint, req) =>
 /// Every row under the row `row`, to any depth, in key order.
 fn declared() -> Vec<DeclaredQuery> {
     let table = table_of(Self::COMPONENT_ID);
-    vec![query(
-        "under",
-        format!(
-            "WITH RECURSIVE below AS (\n  \
+    vec![
+        #[cfg(feature = "process")]
+        crate::process_only::all_rows(&table),
+        query(
+            "under",
+            format!(
+                "WITH RECURSIVE below AS (\n  \
              SELECT row_key, payload FROM {table} WHERE payload::jsonb->>'under' = :row\n  \
              UNION\n  \
              SELECT n.row_key, n.payload FROM {table} n JOIN below b ON n.payload::jsonb->>'under' = b.row_key\n\
              )\n\
              SELECT payload FROM below ORDER BY row_key"
+            ),
         ),
-    )]
+    ]
 }
 ```
 
@@ -1583,7 +1585,6 @@ A whole answer is collected before the caller sees its first row, and stops at i
 stream, the same query gives each row as the database yields it, in the statement's order, with no limit
 unless the caller gives one — the way to read every row of a large view without holding them all:
 
-<!-- languages: scala, java, kotlin, python, typescript, go; a module reads a view whole: it cannot ask a query as a stream or watch one -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CartViewSuite.scala#stream -->
@@ -1652,6 +1653,28 @@ streamed: sse("/streamed", async function* (ep: TreeEndpoint) {
 
 ///
 
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_only.rs#stream -->
+```rust
+// Every row's key, as the database gives the rows.
+.stream(
+    "/streamed",
+    async |request: &Request, out: &mut TextSink| {
+        let client = request.client();
+        let mut rows = client.query_stream::<_, _, TreeRow>(TreeRows, "all-rows", &[]);
+        while let Some(change) = rows.next().await {
+            if let RowChange::Row { row, .. } = change? {
+                out.send(row.key).await;
+            }
+        }
+        Ok(())
+    },
+)
+```
+
+///
+
 /// tab | Go
 
 <!-- include: sdks/go/examples/shopping-cart/conformance/endpoints.go#stream -->
@@ -1701,7 +1724,6 @@ aggregate function) at its outermost select; an `ORDER BY` orders the rows given
 or a subquery may do what it likes inside. A service declaring a watchable query that breaks one of these
 does not start, naming the rule. The same query may still be asked whole or as a stream.
 
-<!-- languages: scala, java, kotlin, python, typescript, go; a module reads a view whole: it cannot ask a query as a stream or watch one -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/main/scala/shoppingcart/application/CartRows.scala#watched-query -->
@@ -1754,6 +1776,19 @@ declaredQuery("all-rows", `SELECT row_key, payload FROM ${tableOf("tree-rows")} 
 
 ///
 
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_only.rs#watched-query -->
+```rust
+/// Every row of the tree, in key order: a query that may be watched selects `row_key` too.
+pub fn all_rows(table: &str) -> DeclaredQuery {
+    let statement = format!("SELECT row_key, payload FROM {table} ORDER BY row_key");
+    query("all-rows", statement).watched()
+}
+```
+
+///
+
 /// tab | Go
 
 <!-- include: sdks/go/examples/shopping-cart/conformance/views.go#watched-query -->
@@ -1776,7 +1811,6 @@ An HTTP endpoint serves a watch as server-sent events with `asSse` (from
 `ankka.http`), which names each event `row`, `caught-up` or `removed`, its data the
 key and the row as JSON:
 
-<!-- languages: scala, java, kotlin, python, typescript, go; a module reads a view whole: it cannot ask a query as a stream or watch one -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/main/scala/shoppingcart/api/OpenCartsEndpoint.scala#watch-sse -->
@@ -1840,6 +1874,23 @@ an `sse` route:
 <!-- include: sdks/typescript/examples/shopping-cart/conformance.ts#watch -->
 ```ts
 watched: sse("/watched", (ep: TreeEndpoint) => sseEvents(ep.client.views.watch(TreeRows.componentId, "all-rows", {}, TreeRow))),
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_only.rs#watch -->
+```rust
+// The rows as they are, `caught-up`, and then each row as it is written, as named events.
+.sse(
+    "/watched",
+    async |request: &Request, out: &mut EventSink| {
+        let client = request.client();
+        out.watch(client.watch::<_, _, TreeRow>(TreeRows, "all-rows", &[]))
+            .await
+    },
+)
 ```
 
 ///
@@ -2111,7 +2162,7 @@ pub struct JoinedRows;
 
 impl JoinedRows {
     /// The left names a row `key|holding`, and writes it from what it held, noting itself.
-    fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let (key, holding) = event
             .text
             .split_once('|')
@@ -2119,6 +2170,7 @@ impl JoinedRows {
         let mut notes = ctx
             .rows()
             .get::<JoinedRow>(key)
+            .await
             .map(|row| row.notes)
             .unwrap_or_default();
         notes.push("left".to_string());
@@ -2133,9 +2185,9 @@ impl JoinedRows {
     }
 
     /// The right finds every row holding it by asking the view's own query, and notes itself.
-    fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let subject = ctx.metadata().subject().unwrap_or_default();
-        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]);
+        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]).await;
         KeyedViewEffect::update_rows(theirs.into_iter().map(|mut row| {
             row.notes.push("right".to_string());
             (row.key.clone(), row)
@@ -2402,7 +2454,7 @@ pub struct JoinedRows;
 
 impl JoinedRows {
     /// The left names a row `key|holding`, and writes it from what it held, noting itself.
-    fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let (key, holding) = event
             .text
             .split_once('|')
@@ -2410,6 +2462,7 @@ impl JoinedRows {
         let mut notes = ctx
             .rows()
             .get::<JoinedRow>(key)
+            .await
             .map(|row| row.notes)
             .unwrap_or_default();
         notes.push("left".to_string());
@@ -2424,9 +2477,9 @@ impl JoinedRows {
     }
 
     /// The right finds every row holding it by asking the view's own query, and notes itself.
-    fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let subject = ctx.metadata().subject().unwrap_or_default();
-        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]);
+        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]).await;
         KeyedViewEffect::update_rows(theirs.into_iter().map(|mut row| {
             row.notes.push("right".to_string());
             (row.key.clone(), row)
@@ -3054,7 +3107,7 @@ Java, Kotlin, Python, TypeScript and Rust have a `KeyedViewTestKit` of the same 
 A plain view is tested with the integration test kit as well, which runs the real projection against a
 real database:
 
-<!-- languages: scala, java, kotlin, typescript, go; `ProjectionRuntime.withPublisher` is the Scala runtime's; a Python view is tested in `ViewTestKit` and through the sidecar with `AnkkaTestKit.start(service)`, and a module's end-to-end behaviour is proven by the conformance suite -->
+<!-- languages: scala, java, kotlin, typescript, go; `ProjectionRuntime.withPublisher` is the Scala runtime's; a Python view is tested in `ViewTestKit` and through the sidecar with `AnkkaTestKit.start(service)`, and a Rust view in its own `ViewTestKit` and through its integration kit -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CartViewSuite.scala#start -->

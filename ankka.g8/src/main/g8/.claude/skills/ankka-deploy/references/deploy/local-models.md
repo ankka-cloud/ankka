@@ -40,7 +40,7 @@ val onTheLaptop = AgentRuntime.withDefaultModel(laptop)
 pub struct Triage;
 
 impl Triage {
-    fn route(question: String, _: &Context) -> AgentEffect {
+    async fn route(question: String, _: &Context) -> AgentEffect {
         agent::system_message("Say which team should answer.")
             .user_message(question)
             // A provider the runtime's configuration knows, by its name; the runtime's default

@@ -152,8 +152,17 @@ Stop both and start both, and the data is still there, in the sidecar's journal 
 
 ## Run a Rust service
 
-A Rust service is built to a WebAssembly module, and ankka's runtime loads the module into its own process:
-there is one container and no process of yours to start. The ankka repository's `docker-compose.yml` has
+A Rust service is a process as a Python service is, and runs the same way: the sidecar from the
+`polyglot` profile, or from the compose file `ankka init` wrote, then your process:
+
+```bash
+docker compose --profile polyglot up -d      # Postgres and the sidecar; HTTP on localhost:9000
+cargo run                                    # your process, listening on 9010; the sidecar finds it
+curl localhost:9000/carts/c1
+```
+
+A Rust service can be [built to a WebAssembly module](../concepts/hosting.md) instead, which ankka's
+runtime loads into its own process: there is one container and no process of yours to start. The ankka repository's `docker-compose.yml` has
 the runtime under the `wasm` profile, with the module bind-mounted read-only:
 
 ```bash

@@ -215,25 +215,26 @@ impl ProviderCredentialsEndpoint {
             .ok_or_else(|| HttpProblem::new(500, "an endpoint has a secret store"))
     }
 
-    fn keep(request: &Request, keep: KeepSecret) -> Result<Done, HttpProblem> {
-        Self::secrets(request)?.put(&keep.name, &keep.value)?;
+    async fn keep(request: &Request, keep: KeepSecret) -> Result<Done, HttpProblem> {
+        Self::secrets(request)?.put(&keep.name, &keep.value).await?;
         Ok(Done)
     }
 
-    fn read(request: &Request) -> Result<String, HttpProblem> {
+    async fn read(request: &Request) -> Result<String, HttpProblem> {
         let name = request
             .query("name")
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))?;
         Self::secrets(request)?
-            .get(name)?
+            .get(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no secret '{name}'")))
     }
 
-    fn remove(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove(request: &Request) -> Result<Done, HttpProblem> {
         let name = request
             .query("name")
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))?;
-        Self::secrets(request)?.delete(name)?;
+        Self::secrets(request)?.delete(name).await?;
         Ok(Done)
     }
 }
@@ -477,10 +478,10 @@ impl ChargeWorkflow {
         .then_reply_value(Done)
     }
 
-    fn charge(state: &ChargeState, charge: Charge, ctx: &Context) -> StepEffect<ChargeState> {
+    async fn charge(state: &ChargeState, charge: Charge, ctx: &Context) -> StepEffect<ChargeState> {
         // A step has the store; the command handler above does not.
         let secrets = ctx.secrets().expect("a workflow step has a secret store");
-        let credential = match secrets.get(&format!("provider/{}", charge.provider)) {
+        let credential = match secrets.get(&format!("provider/{}", charge.provider)).await {
             Ok(Some(credential)) => credential,
             Ok(None) => {
                 let why = format!("no credential for {}", charge.provider);
@@ -701,7 +702,7 @@ fn the_keeper_keeps_a_warehouses_credential_the_first_time_it_sees_it() {
         },
     );
     assert_eq!(
-        store().get("warehouse/w9"),
+        ankka::testkit::block_on(store().get("warehouse/w9")),
         Ok(Some("token-w9".to_string()))
     );
 }

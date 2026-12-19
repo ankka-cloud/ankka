@@ -301,7 +301,7 @@ export class CartAssistant extends Agent {
 pub struct CartAssistant;
 
 impl CartAssistant {
-    fn ask(question: String, _: &Context) -> AgentEffect {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
         agent::system_message(
             "You help shoppers with their carts. Use the lookup tool before answering about a cart.",
         )
@@ -311,10 +311,11 @@ impl CartAssistant {
         .then_reply()
     }
 
-    fn lookup(args: CartLookup, ctx: &Context) -> Result<String, String> {
+    async fn lookup(args: CartLookup, ctx: &Context) -> Result<String, String> {
         let cart: Cart = ctx
             .client()
             .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+            .await
             .map_err(|e| e.message)?;
         if cart.items.is_empty() {
             return Ok(format!("cart {} is empty", args.cart_id));
@@ -327,7 +328,7 @@ impl CartAssistant {
         Ok(lines.join(", "))
     }
 
-    fn no_secrets(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+    async fn no_secrets(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
         if stage == Stage::Output && text.contains("sk-") {
             Err("a key leaked".to_string())
         } else {
@@ -578,16 +579,16 @@ export class ActivityAgent extends Agent {
 pub struct ActivityAgent;
 
 impl ActivityAgent {
-    fn consult(request: ActivityRequest, ctx: &Context) -> AgentEffect {
+    async fn consult(request: ActivityRequest, ctx: &Context) -> AgentEffect {
         // The client is the context's; no constructor plumbing needed.
-        let preferences: Preferences =
-            match ctx
-                .client()
-                .invoke(PreferencesEntity, &request.user_id, "get", ())
-            {
-                Ok(preferences) => preferences,
-                Err(e) => return agent::error(e.code, e.message),
-            };
+        let preferences: Preferences = match ctx
+            .client()
+            .invoke(PreferencesEntity, &request.user_id, "get", ())
+            .await
+        {
+            Ok(preferences) => preferences,
+            Err(e) => return agent::error(e.code, e.message),
+        };
 
         agent::system_message(
             "You are a concise activity specialist. Suggest two activities, in one sentence.",
@@ -708,7 +709,7 @@ askStructured(question: string) {
 ```rust
 /// Same interaction, but the model is asked for a `Forecast` as JSON; whoever called the
 /// agent decodes the reply into one.
-fn ask_structured(question: String, _: &Context) -> AgentEffect {
+async fn ask_structured(question: String, _: &Context) -> AgentEffect {
     agent::system_message(format!("{} Reply with JSON.", WeatherAgent::SYSTEM_MESSAGE))
         .user_message(question)
         .json_shape(r#"{"location":"...","summary":"...","degreesCelsius":0}"#)
@@ -1100,6 +1101,25 @@ issueRefund: tool(
 ),
 ```
 
+**Rust**
+
+```rust
+/// A supervisor approves every refund before it is made, however long that takes.
+fn refunds(tools: Tools<ApprovalAgent>) -> Tools<ApprovalAgent> {
+    tools.tool_requiring_approval(
+        "issue_refund",
+        "Refunds an order. A supervisor approves every refund before it is made.",
+        Schema::object()
+            .string("order", "the order")
+            .integer("amount", "how much, in pence"),
+        None,
+        async |refund: RefundArguments, _: &Context| {
+            Ok(format!("refunded {} on {}", refund.amount, refund.order))
+        },
+    )
+}
+```
+
 **Go**
 
 ```go
@@ -1183,6 +1203,23 @@ closeAccount: tool(
   },
   { approval: { withinMs: 2_000 } },
 ),
+```
+
+**Rust**
+
+```rust
+/// Refused by the platform when nobody has decided within two seconds.
+fn closures(tools: Tools<ApprovalAgent>) -> Tools<ApprovalAgent> {
+    tools.tool_requiring_approval(
+        "close_account",
+        "Closes a customer's account.",
+        Schema::object().string("customer", "the customer"),
+        Some(Duration::of_seconds(2)),
+        async |closing: CustomerArguments, _: &Context| {
+            Ok(format!("closed {}", closing.customer))
+        },
+    )
+}
 ```
 
 **Go**
@@ -1287,6 +1324,26 @@ refund: post("/{session}/refunds", s.string, s.string, async (ep: SupportEndpoin
 }),
 ```
 
+**Rust**
+
+```rust
+/// Asks the agent in session `s-42` and, when a tool waits for a person, decides for it.
+async fn ask_and_decide(client: &Client) -> Result<String, CommandError> {
+    let question = "refund order o-7".to_string();
+    let asked = client.invoke(ApprovalAgent, "s-42", "ask", question).await;
+    let waiting = match asked {
+        Err(error) if !error.awaited_approvals().is_empty() => error.awaited_approvals(),
+        answered => return answered,
+    };
+    // In a real service the requests are shown to a person, and the decision arrives later, from
+    // whatever route they make it through; that route's ACL is who may decide.
+    let decision = Decision::approve("dana");
+    client
+        .decide(ApprovalAgent, "s-42", "ask", &waiting[0].id, decision)
+        .await
+}
+```
+
 **Go**
 
 ```go
@@ -1365,6 +1422,30 @@ events: sse("/{session}", async function* (ep: SupportEndpoint, req) {
     yield typeof part === "string" ? part : sseEvent("approval", part.requests)
   }
 }),
+```
+
+**Rust**
+
+```rust
+// The reply's text as it comes; a turn that ends waiting for a person ends with an event
+// of its own name, carrying the requests, so a browser knows the stream waits.
+.sse(
+    "/chat/{session}",
+    async |request: &Request, out: &mut EventSink| {
+        let (client, session) = (request.client(), request.path("session"));
+        let question = "refund order o-7".to_string();
+        let mut reply = client.invoke_stream(ApprovalAgent, session, "chat", question);
+        while let Some(token) = reply.next().await {
+            match token? {
+                Token::Text(text) => out.text(text).await,
+                Token::AwaitingApproval(requests) => {
+                    out.event("approval", &requests).await?;
+                }
+            }
+        }
+        Ok(())
+    },
+)
 ```
 
 **Go**
@@ -1515,20 +1596,21 @@ export class WalletAgent extends Agent {
 pub struct WalletAgent;
 
 impl WalletAgent {
-    fn ask(question: String, _: &Context) -> AgentEffect {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
         agent::system_message("You answer questions about a customer's wallet.")
             .user_message(question)
             .tools(["read_balance"])
             .then_reply()
     }
 
-    fn read_balance(args: Customer, ctx: &Context) -> Result<String, String> {
+    async fn read_balance(args: Customer, ctx: &Context) -> Result<String, String> {
         let services = ctx
             .services()
             .ok_or_else(|| "a tool may call another service".to_string())?;
         services
             .service("wallet")
             .get_text(&format!("/wallet/balances/{}", args.customer))
+            .await
             .map_err(|e| e.to_string())
     }
 }
@@ -1662,7 +1744,7 @@ guarded(question: string) {
 
 ```rust
 /// Guarded, to exercise rejection before a model is called.
-fn guarded(question: String, _: &Context) -> AgentEffect {
+async fn guarded(question: String, _: &Context) -> AgentEffect {
     agent::system_message(WeatherAgent::SYSTEM_MESSAGE)
         .user_message(question)
         .guardrails(["max-input-length"])
@@ -1671,7 +1753,7 @@ fn guarded(question: String, _: &Context) -> AgentEffect {
 
 /// Checks the input only: a question longer than forty characters is rejected before any
 /// model is called.
-fn max_input_length(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+async fn max_input_length(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
     if stage == Stage::Input && text.chars().count() > 40 {
         Err("the input is longer than 40 characters".to_string())
     } else {
@@ -1757,7 +1839,7 @@ export const noKeys = guardrail("no-keys", (stage, text) =>
 ```rust
 /// Checks the output only: a reply that looks like it carries a key is rejected before memory
 /// is written.
-fn no_keys(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+async fn no_keys(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
     if stage == Stage::Output && text.contains("sk-") {
         Err("the reply contains what looks like a key".to_string())
     } else {
@@ -2098,7 +2180,7 @@ export class Triage extends Agent {
 pub struct Triage;
 
 impl Triage {
-    fn route(question: String, _: &Context) -> AgentEffect {
+    async fn route(question: String, _: &Context) -> AgentEffect {
         agent::system_message("Say which team should answer.")
             .user_message(question)
             // A provider the runtime's configuration knows, by its name; the runtime's default
@@ -2284,21 +2366,25 @@ pub struct WeatherApi;
 impl WeatherApi {
     /// Calls the agent for the session in the path; the reply is whole, since a module cannot
     /// stream one.
-    fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
+    async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
         Ok(request
             .client()
-            .invoke(WeatherAgent, session, "ask", question)?)
+            .invoke(WeatherAgent, session, "ask", question)
+            .await?)
     }
 
     /// The structured variant: the reply is decoded as a `Forecast` on the way out.
-    fn forecast(request: &Request, question: String) -> Result<Forecast, HttpProblem> {
-        let reply: String = request.client().invoke(
-            WeatherAgent,
-            request.path("session"),
-            "ask-structured",
-            question,
-        )?;
+    async fn forecast(request: &Request, question: String) -> Result<Forecast, HttpProblem> {
+        let reply: String = request
+            .client()
+            .invoke(
+                WeatherAgent,
+                request.path("session"),
+                "ask-structured",
+                question,
+            )
+            .await?;
         ankka::serde_json::from_str(&reply)
             .map_err(|e| HttpProblem::new(502, format!("the reply is not a forecast: {e}")))
     }
@@ -2405,8 +2491,9 @@ The effect has the same shape as the Scala one, with each SDK's spelling:
 
 A tool that waits for a person is declared with `approval`: `Tool(..., approval=True)` or
 `Tool(..., approval=Approval(within=timedelta(minutes=30)))` in Python, `tool(..., run, { approval: true })`
-or `{ approval: { withinMs: 1_800_000 } }` in TypeScript, and `ankka.ApprovedTool(name, description, within, run)` in Go, where a
-`within` of zero sets no limit. A caller asks for the outcome and decides
+or `{ approval: { withinMs: 1_800_000 } }` in TypeScript, `ankka.ApprovedTool(name, description, within, run)` in Go, where a
+`within` of zero sets no limit, and `Tools::new().tool_requiring_approval(name, description, schema, within, run)`
+in a Rust process, where a `within` of `None` sets none. A caller asks for the outcome and decides
 through the same invocation:
 
 **Scala**
@@ -2482,6 +2569,35 @@ decideApproval: post("/approver/{session}/decide/{id}", s.string, s.string, asyn
 ),
 ```
 
+**Rust**
+
+```rust
+/// What a turn came to: the model's answer, or what a person is asked.
+fn outcome(answered: Result<String, CommandError>) -> Result<String, HttpProblem> {
+    match answered {
+        Ok(answer) => Ok(json!({ "answered": answer }).to_string()),
+        Err(error) if !error.awaited_approvals().is_empty() => {
+            Ok(json!({ "awaiting": error.awaited_approvals() }).to_string())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn ask_approver(request: &Request, question: String) -> Result<String, HttpProblem> {
+    let client = request.client();
+    let session = request.path("session");
+    outcome(client.invoke(Approver, session, "ask", question).await)
+}
+
+/// A person's decision, answered as the turn's caller would have been once the turn goes on.
+async fn decide(request: &Request, body: String) -> Result<String, HttpProblem> {
+    let (session, id) = (request.path("session"), request.path("id"));
+    let client = request.client();
+    let decided = client.decide(Approver, session, "ask", id, decision(&body)?);
+    outcome(decided.await)
+}
+```
+
 **Go**
 
 ```go
@@ -2500,7 +2616,8 @@ ankka.Post("/approver/{session}/decide/{id}", func(ctx context.Context, req *ank
 ```
 
 `invoke` and `stream` raise (or reject with) `ApprovalAwaited` when the turn waits (in Go, `ankka.Invoke`
-returns an `*ankka.ApprovalAwaitedError` carrying the requests, and `ankka.DecideApproval` goes on), and `stream_parts`
+returns an `*ankka.ApprovalAwaitedError` carrying the requests, and `ankka.DecideApproval` goes on; in Rust the
+error's `awaited_approvals()` holds them, and `client.decide` goes on), and `stream_parts`
 (`streamParts`) yields the text and then the awaited requests. An `@sse` (`sse`) route can pass those on
 as a server-sent event of its own name by yielding `SseEvent("approval", requests)` in Python or
 `sseEvent("approval", requests)` in TypeScript after the text: the value is sent as JSON, as the Scala

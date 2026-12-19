@@ -1,81 +1,54 @@
 ---
 title: Your first service in Rust
-description: Write a Rust service with an event sourced entity and an HTTP endpoint, build it to a WebAssembly module, run it in the ankka runtime, test it with and without the runtime, and watch it in the local console.
+description: Write a Rust service with an event sourced entity and an HTTP endpoint, run it as a process beside the ankka sidecar, test it with and without the sidecar, and watch it in the local console.
 kind: tutorial
 languages: [rust]
 components: [event-sourced-entity, http-endpoint]
-related: [get-started/install.md, concepts/polyglot.md, reference/rust-sdk.md, reference/wasm-abi.md, get-started/deploy-locally.md]
+related: [get-started/install.md, concepts/hosting.md, concepts/polyglot.md, reference/rust-sdk.md, get-started/deploy-locally.md]
 ---
 
 # Your first service in Rust
 
-This tutorial writes a shopping cart in Rust, builds it to a WebAssembly module, runs it in the ankka
-runtime on your machine, tests it, and looks at it in the local console. You need Rust through `rustup`
-with the `wasm32-unknown-unknown` target, Docker, and the `ankka-sidecar` image from
+This tutorial writes a shopping cart in Rust, runs it beside the ankka sidecar on your machine, tests it,
+and looks at it in the local console. You need Rust through `rustup` and Docker; see
 [Install the tools](install.md). No JVM of your own.
 
-A Rust service is built to a **WebAssembly module**, and ankka's runtime loads the module into its own
-process. The runtime owns everything stateful and distributed — the journal, sharding, projections,
-timers, HTTP and the agent loop. Your module owns the decisions: given this command and this state, what
-should happen. The module reaches nothing but the runtime: no network, no file system, no clock of its
-own. [Services in other languages](../concepts/polyglot.md#services-as-webassembly-modules) explains the
-model.
+A Rust service runs as a **process**, and the ankka runtime runs beside it as a **sidecar**. The sidecar
+owns everything stateful and distributed: the journal, sharding, projections, timers, HTTP and the agent
+loop. Your process owns the decisions: given this command and this state, what should happen. The two talk
+over loopback, and the crate hides that. The same service can be built to a WebAssembly module that the
+runtime loads into its own process instead; [How a service is hosted](../concepts/hosting.md) says what each
+is and how to choose.
 
 ## Create the project
 
 This page builds the project one file at a time, so that each part is explained. To start from a complete
 project instead, run `ankka init cart --language rust`: it writes an entity, a view, an endpoint, tests at
-both levels, a `docker-compose.yml` that starts Postgres and the runtime with your module, a Dockerfile,
-the descriptor and GitHub workflows, and its README says how to run each. To follow this page, start
-empty:
+both levels, a `docker-compose.yml` that starts Postgres and the sidecar, a Dockerfile, the descriptor and
+GitHub workflows, and its README says how to run each. To follow this page, start empty:
 
 ```bash
-cargo new --lib cart && cd cart
-rustup target add wasm32-unknown-unknown
+cargo new cart && cd cart
 ```
 
-`Cargo.toml` declares the crate as both a module and a library, so the same code is built for the runtime
-and tested natively:
+`Cargo.toml` names the crate, the testkit that starts Docker, and a feature to keep the tests that need it
+apart:
 
 ```toml
 [package]
 name = "cart"
 edition = "2024"
 
-[lib]
-crate-type = ["cdylib", "rlib"]            # cdylib: the module; rlib: the tests
-
 [dependencies]
-ankka = "0.20.1"                            # the version of the platform you will deploy to
+ankka = "0.21.0"                            # the version of the platform you will deploy to
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-ankka = { version = "0.20.1", features = ["testkit"] }
+ankka = { version = "0.21.0", features = ["testkit"] }
 
 [features]
 slow = []                                  # the tests that start Docker
-
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-panic = "abort"                            # a panic is a trap the runtime reports
-strip = true
 ```
-
-And `.cargo/config.toml`, which names the module build and sizes the module's stack:
-
-```toml
-[alias]
-module = "build --release --target wasm32-unknown-unknown"
-
-[target.wasm32-unknown-unknown]
-rustflags = ["-C", "link-arg=-zstack-size=262144"]
-```
-
-`cargo module` is the build the runtime loads; a plain `cargo test` still builds for your machine. The
-stack is a quarter of Rust's default because the runtime builds an instance of the module for some calls,
-and a smaller stack makes each one cheaper.
 
 ## The domain
 
@@ -293,7 +266,8 @@ Five things in this file are true of every ankka component in Rust:
 - **A component is a unit struct and a trait.** `ShoppingCart` holds nothing; the trait's associated
   types and constants say what it is, and its handlers are ordinary functions.
 - **A handler returns an effect.** `effects::persist(...).then_reply_value(Done)` is a description of what
-  should happen. The handler performs no I/O, which is why it can be tested with nothing running.
+  should happen. The handler performs no I/O, which is why it is a plain function and can be tested with
+  nothing running.
 - **The wire name is the first argument of `command` and `query`.** `"add-item"` is what the platform
   stores and routes by. Renaming the function changes nothing; renaming `"add-item"` is a protocol change.
 - **A query cannot persist.** `query` accepts only a handler returning `ReadOnlyEffect`. Pass one that
@@ -313,55 +287,59 @@ this page uses:
 pub struct CartApi;
 
 impl CartApi {
-    fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
+    async fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "get-cart", ())?)
+            .invoke(ShoppingCart, cart_id, "get-cart", ())
+            .await?)
     }
 
-    fn total(request: &Request) -> Result<i32, HttpProblem> {
+    async fn total(request: &Request) -> Result<i32, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "total-quantity", ())?)
+            .invoke(ShoppingCart, cart_id, "total-quantity", ())
+            .await?)
     }
 
-    fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
+    async fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "add-item", item)?)
+            .invoke(ShoppingCart, cart_id, "add-item", item)
+            .await?)
     }
 
-    fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
         let (cart_id, product_id) = (request.path("cartId"), request.path("productId"));
-        let removed = request.client().invoke(
-            ShoppingCart,
-            cart_id,
-            "remove-item",
-            product_id.to_string(),
-        )?;
+        let removed = request
+            .client()
+            .invoke(ShoppingCart, cart_id, "remove-item", product_id.to_string())
+            .await?;
         Ok(removed)
     }
 
-    fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
+    async fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "checkout", ())?)
+            .invoke(ShoppingCart, cart_id, "checkout", ())
+            .await?)
     }
 
-    fn discard(request: &Request) -> Result<Done, HttpProblem> {
+    async fn discard(request: &Request) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "discard", ())?)
+            .invoke(ShoppingCart, cart_id, "discard", ())
+            .await?)
     }
 }
 ```
 
-A route's handler takes the request, and for `post`, `put` and `patch` the body decoded as the type of its
+A route's handler is an `async fn`, since it may call: every call to another component is awaited, and a
+handler that waits holds no thread. It takes the request, and for `post`, `put` and `patch` the body decoded as the type of its
 second argument. It answers a value, encoded as the reply; `Done` answers 204. A refusal from the entity
 arrives as a `CommandError`, and `?` turns it into the HTTP status its code stands for. The routes and the
 endpoint's access rule are declared by the `Endpoint` trait:
@@ -385,7 +363,7 @@ impl Endpoint for CartApi {
             .post("/{cartId}/checkout", CartApi::checkout)
             .delete("/{cartId}", CartApi::discard)
             // A literal beside a parameter: the router must prefer it over `/{cartId}`.
-            .get("/awkward", |_: &Request| Ok("literal".to_string()))
+            .get("/awkward", async |_: &Request| Ok("literal".to_string()))
             .get("/{cartId}/rows", CartApi::row)
             .get("/rows", CartApi::rows)
             .post("/{cartId}/checkouts", CartApi::start_checkout)
@@ -400,17 +378,17 @@ impl Endpoint for CartApi {
 `acl` is required: an endpoint without one does not compile, because an access rule nobody chose is not a
 default worth having. `Acl::AllowAll` is fine on your machine; decide it deliberately before the service is
 exposed, as [HTTP endpoints](../build/http-endpoints.md) shows. `.with_acl(...)` after a route gives that
-route its own. A module never binds an HTTP port: the runtime serves the routes you declared, applies the
-access rule, and hands each request to the module.
+route its own. Your process never binds an HTTP port: the sidecar serves the routes you declared, applies the
+access rule, and hands each request to it.
 
 ## Register it
 
-Registration is explicit: a component that is not registered does not exist. In `src/lib.rs`, list them and
-emit the module's exports once:
+Registration is explicit: a component that is not registered does not exist. In `src/lib.rs`, list them in
+one function:
 
 <!-- include: sdks/rust/examples/shopping-cart/src/lib.rs#service -->
 ```rust
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -429,23 +407,32 @@ pub fn build() -> Service {
         None => service,
     }
 }
-
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
 ```
 
 The example registers more than this page builds — a view, a workflow, a consumer, an agent. A service of
-your own lists what it has. `ankka::service!` writes every function the runtime calls, and installs the
-hook that sends a panic's message to the runtime's log before the module traps.
+your own lists what it has. `src/main.rs` runs it:
+
+<!-- include: sdks/rust/examples/shopping-cart/src/main.rs#process-main -->
+```rust
+#[cfg(not(feature = "conformance"))]
+fn main() {
+    ankka::process::run(shopping_cart::build)
+}
+```
+
+`run` listens on port 9010, where the sidecar looks for it, and serves until it is told to stop. A service
+with a problem, two components under one id say, is not served: every problem is printed and the process
+exits.
 
 ## Run it
 
-Build the module, then start Postgres and the runtime with it, from the root of the ankka repository:
+The template's `docker-compose.yml` starts Postgres and the sidecar, which dials your process on the host;
+copy it from a project `ankka init` wrote, or use the one at the root of the ankka repository, where the
+profile is `polyglot`. Then start your process:
 
 ```bash
-cargo module                                                        # in your project
-ANKKA_WASM_MODULE_PATH=/path/to/cart/target/wasm32-unknown-unknown/release/cart.wasm \
-  docker compose --profile wasm up -d                               # in the ankka repository
+docker compose up -d
+cargo run
 ```
 
 In another terminal:
@@ -457,15 +444,12 @@ curl localhost:9000/carts/c1
 # {"cartId":"c1","items":[{"productId":"p1","name":"Pen","quantity":2}],"checkedOut":false}
 ```
 
-Stop the runtime and start it again, then read the cart: it is still there. The journal belongs to the
-runtime and lives in Postgres, under the same records a Scala service writes. After a change, `cargo module`
-again and `docker compose --profile wasm restart runtime` loads the new module. A project made with
-`ankka init --language rust` carries its own compose file, which mounts its own module: there,
-`cargo module && docker compose up -d runtime` is the whole of it.
+Stop your process and start it again, then read the cart: it is still there. The journal belongs to the
+sidecar and lives in Postgres, under the same records a Scala service writes.
 
-## Test it without the runtime
+## Test it without the sidecar
 
-The unit testkit runs a component natively, with no runtime and no module. In `tests/cart.rs`:
+The unit testkit runs a component on its own, with nothing beside it. In `tests/cart.rs`:
 
 <!-- include: sdks/rust/examples/shopping-cart/tests/cart.rs#unit-test -->
 ```rust
@@ -518,17 +502,20 @@ fn the_api_answers_from_the_cart_behind_it() {
 }
 ```
 
-## Test it through the real runtime
+## Test it beside the real sidecar
 
-The integration testkit builds the module, starts Postgres and the runtime image in Docker with the module
-loaded, and gives you an HTTP client for your routes. The example keeps these tests behind the `slow`
+The integration testkit serves your service in the test's own process, starts Postgres and the sidecar in
+Docker, and gives you an HTTP client for your routes. The example keeps these tests behind the `slow`
 feature, so a plain `cargo test` needs no Docker:
 
 <!-- include: sdks/rust/examples/shopping-cart/tests/cart.rs#integration-test -->
 ```rust
 #[test]
-fn the_cart_through_the_runtime_survives_a_restart() {
-    let mut rt = AnkkaTestKit::start(Module::build().unwrap()).unwrap();
+fn a_process_survives_a_restart() {
+    survives_a_restart(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
+}
+
+fn survives_a_restart(mut rt: AnkkaTestKit) {
     let http = rt.http().clone();
     assert_eq!(
         http.post("/carts/c1/items")
@@ -590,8 +577,9 @@ fn the_cart_through_the_runtime_survives_a_restart() {
 cargo test --features slow
 ```
 
-`Module::build()` runs `cargo module`'s build for the package under test. `restart()` replaces the runtime
-and keeps the database, which is how a test proves the state is durable rather than cached.
+`Process::of` takes the function `main` runs, so a breakpoint in a handler is reached from the test.
+`restart()` replaces the sidecar and keeps the database, which is how a test proves the state is durable
+rather than cached.
 
 ## Watch it in the local console
 
@@ -599,18 +587,18 @@ and keeps the database, which is how a test proves the state is durable rather t
 ankka local console       # http://localhost:9889
 ```
 
-The runtime is a local ankka service like any other, so the console lists it: its components, a form per
+The sidecar announces the service like any other on this machine, so the console lists it: its components, a form per
 route, and a trace of each request. The trace of `POST /{cartId}/items` shows the endpoint and the
 `shopping-cart#add-item` call beneath it. [The local console](../operate/local-console.md) covers the rest.
 
 ## Next
 
 [Deploy to a local platform](deploy-locally.md). A Rust service is deployed as a Scala one is, with two
-extra fields in its descriptor, `"hosting": "wasm"` and the protocol version the crate speaks:
+extra fields in its descriptor, `"hosting": "process"` and the protocol version the crate speaks:
 
 ```json title="service.json"
-{ "name": "cart", "service": { "image": "cart-module:0.1.0", "hosting": "wasm", "protocol": "1.1" } }
+{ "name": "cart", "service": { "image": "cart:0.1.0", "hosting": "process", "protocol": "1.24" } }
 ```
 
-The image holds only the module and one command that copies it where the runtime loads it from;
-[Build an image](../deploy/images.md#a-rust-service) shows it.
+The image holds one static executable; [Build an image](../deploy/images.md#a-rust-service) shows its
+Dockerfile.

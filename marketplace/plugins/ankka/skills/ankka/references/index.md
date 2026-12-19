@@ -11,9 +11,10 @@ orchestration, timers, HTTP and the agent loop are the platform's problem, not y
 
 ankka is for developers who build services that hold state, react to change, run long processes and
 talk to language models, and who want to deploy and operate them without assembling that machinery
-themselves. A service is written in Scala, Java or Kotlin in the runtime's own JVM, in Python, TypeScript or Go with
-the runtime running beside it as a sidecar, or in Rust built to a WebAssembly module the runtime loads, and is deployed to a Kubernetes cluster
-with the `ankka` command-line tool.
+themselves. A service is written in Scala, Java or Kotlin in the runtime's own JVM, in Python, TypeScript,
+Rust or Go with the runtime running beside it as a sidecar, and is deployed to a Kubernetes cluster with the
+`ankka` command-line tool. A Rust service can also be built to a WebAssembly module the runtime loads; see
+[How a service is hosted](concepts/hosting.md).
 
 ## What a service is made of
 

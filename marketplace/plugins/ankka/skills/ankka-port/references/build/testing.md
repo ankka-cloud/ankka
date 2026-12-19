@@ -1179,8 +1179,11 @@ test("items survive the sidecar restarting", async () => {
 
 ```rust
 #[test]
-fn the_cart_through_the_runtime_survives_a_restart() {
-    let mut rt = AnkkaTestKit::start(Module::build().unwrap()).unwrap();
+fn a_process_survives_a_restart() {
+    survives_a_restart(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
+}
+
+fn survives_a_restart(mut rt: AnkkaTestKit) {
     let http = rt.http().clone();
     assert_eq!(
         http.post("/carts/c1/items")

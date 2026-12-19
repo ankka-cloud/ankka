@@ -450,6 +450,22 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
   needs its nonce, so the fixtures are held by unit tests of `process/keyring.rs`; what a conversation
   does with them is in `process_personal.rs`.
 
+- **2026-12-19, T063: the published crate is tried by a script.** `scripts/pack-smoke.sh` packs the crate
+  and builds each hosting from the package, with the module's dependencies listed, in place of a
+  `tests/installing.rs`: a test of the workspace would build the workspace's crate.
+- **2026-12-19, T045: a process's reads are proven through part of the reference.** The whole reference as
+  a process names an MCP server the sidecar must reach at start, which the kit does not run.
+- **2026-12-19, T055: the samples are the test.** What only a process does was to be shown from
+  `process_only.rs`, the conformance reference. The pages needed the examples the other languages show,
+  so `src/process_samples.rs` holds them, and `tests/process_only.rs` drives them through the sidecar:
+  streams, a workflow's end, calls made together, an object of 8,000,000 bytes, and an approval of each
+  kind of agent. Sockets and watches are the conformance run's.
+- **2026-12-19, T070: the documentation's suite is in `cli`.** The table of languages and hostings is held to
+  `Language.hostings`, which `testkit` cannot see.
+- **2026-12-19, T070: every reference page links the hosting page.** Only `rust-sdk.md` did.
+- **2026-12-19, T089: the release notes are the pull request's title and the upgrade page.** A release's
+  notes are generated from titles, so the steps are in `docs/deploy/upgrading.md` and the crate's page.
+
 ## Design finished
 
 2026-12-19: analyze reported nothing above LOW.

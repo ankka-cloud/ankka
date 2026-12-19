@@ -1340,8 +1340,11 @@ test("items survive the sidecar restarting", async () => {
 <!-- include: sdks/rust/examples/shopping-cart/tests/cart.rs#integration-test -->
 ```rust
 #[test]
-fn the_cart_through_the_runtime_survives_a_restart() {
-    let mut rt = AnkkaTestKit::start(Module::build().unwrap()).unwrap();
+fn a_process_survives_a_restart() {
+    survives_a_restart(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
+}
+
+fn survives_a_restart(mut rt: AnkkaTestKit) {
     let http = rt.http().clone();
     assert_eq!(
         http.post("/carts/c1/items")
@@ -1624,7 +1627,7 @@ shared Postgres and returns a group; `start(name, descriptors)` starts one insta
 which knows every other installation's journal from its first start and replicates through the
 runtime's own replication transport. `stopAll()` stops every installation and gives back the databases.
 
-<!-- languages: scala, java, kotlin; `AnkkaTestKit.installations` is the JVM kits'; a Python, TypeScript or Go integration kit starts one installation, and a module has none -->
+<!-- languages: scala, java, kotlin; `AnkkaTestKit.installations` is the JVM kits'; the integration kit of a process or a module starts one installation -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/replication/ReplicationSmokeSuite.scala#several-installations -->

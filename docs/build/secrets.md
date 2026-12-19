@@ -237,25 +237,26 @@ impl ProviderCredentialsEndpoint {
             .ok_or_else(|| HttpProblem::new(500, "an endpoint has a secret store"))
     }
 
-    fn keep(request: &Request, keep: KeepSecret) -> Result<Done, HttpProblem> {
-        Self::secrets(request)?.put(&keep.name, &keep.value)?;
+    async fn keep(request: &Request, keep: KeepSecret) -> Result<Done, HttpProblem> {
+        Self::secrets(request)?.put(&keep.name, &keep.value).await?;
         Ok(Done)
     }
 
-    fn read(request: &Request) -> Result<String, HttpProblem> {
+    async fn read(request: &Request) -> Result<String, HttpProblem> {
         let name = request
             .query("name")
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))?;
         Self::secrets(request)?
-            .get(name)?
+            .get(name)
+            .await?
             .ok_or_else(|| HttpProblem::new(404, format!("no secret '{name}'")))
     }
 
-    fn remove(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove(request: &Request) -> Result<Done, HttpProblem> {
         let name = request
             .query("name")
             .ok_or_else(|| HttpProblem::new(400, "the query needs 'name'"))?;
-        Self::secrets(request)?.delete(name)?;
+        Self::secrets(request)?.delete(name).await?;
         Ok(Done)
     }
 }
@@ -520,10 +521,10 @@ impl ChargeWorkflow {
         .then_reply_value(Done)
     }
 
-    fn charge(state: &ChargeState, charge: Charge, ctx: &Context) -> StepEffect<ChargeState> {
+    async fn charge(state: &ChargeState, charge: Charge, ctx: &Context) -> StepEffect<ChargeState> {
         // A step has the store; the command handler above does not.
         let secrets = ctx.secrets().expect("a workflow step has a secret store");
-        let credential = match secrets.get(&format!("provider/{}", charge.provider)) {
+        let credential = match secrets.get(&format!("provider/{}", charge.provider)).await {
             Ok(Some(credential)) => credential,
             Ok(None) => {
                 let why = format!("no credential for {}", charge.provider);
@@ -668,7 +669,7 @@ A test that must show its service on the Secret Manager backend starts the kit o
 `FakeSecretManager`: Secret Manager played on loopback, with Google's answers, which refuses what Google
 Cloud's access would refuse. Two kits on one fake are two services, each refused the other's secrets.
 
-<!-- languages: scala, kotlin; the Secret Manager fake and `SecretBackendChoice` are the Scala kit's; the Java kit starts on its in-memory store only, a process's integration kit puts a generated key on the runtime it starts, and a module has no integration kit -->
+<!-- languages: scala, kotlin; the Secret Manager fake and `SecretBackendChoice` are the Scala kit's; the Java kit starts on its in-memory store only, and every other integration kit puts a generated key on the runtime it starts -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/secrets/BackendFeatures.scala#secret-manager-kit -->
@@ -767,7 +768,7 @@ fn the_keeper_keeps_a_warehouses_credential_the_first_time_it_sees_it() {
         },
     );
     assert_eq!(
-        store().get("warehouse/w9"),
+        ankka::testkit::block_on(store().get("warehouse/w9")),
         Ok(Some("token-w9".to_string()))
     );
 }

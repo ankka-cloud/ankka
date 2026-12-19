@@ -129,12 +129,12 @@ consuming the scripted model and starves the next test.
 ## Rust differences
 
 A workflow implements `Workflow`: `handlers()` (`WorkflowHandlers::new().command(..).query(..)`), `steps()`
-(`Steps::new().step("reserve", Self::reserve)`, each `fn(&State, Input, &Context) -> StepEffect<State>`) and
+(`Steps::new().step("reserve", Self::reserve)`, each `async fn(&State, Input, &Context) -> StepEffect<State>`) and
 optionally `settings()` (`WorkflowSettings::new().default_step_timeout(d).step_recovery("charge",
 Recovery::retries(1).failover_to("compensate"))`). Commands use `workflow::update_state(s)
 .transition_to("step").then_reply_value(r)`; steps `step_effects::update_state(s).then_transition_to(..)`,
 `.then_pause_for(d, "step")`, `.then_end()`, or `step_effects::fail(CommandError::new(..))`. A step that
-panics is retried and failed over; a step runs on an instance of the module of its own, so blocking on
+panics is retried and failed over; commands are answered while a step waits, so awaiting
 `ctx.client()` there is fine. A timed action implements `TimedAction` with
 `Actions::new().action(name, f)`; timers are `ctx.client().schedule(id, Duration::of_seconds(n), Component,
 None, "name", input)` and `cancel(id)`. `WorkflowTestKit` and `TimedActionTestKit` run them natively.

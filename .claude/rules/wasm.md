@@ -1,12 +1,18 @@
 ---
 paths:
-  - "sdks/rust/**"
+  - "sdks/rust/ankka/src/abi/**"
+  - "sdks/rust/ankka/src/lib.rs"
+  - "sdks/rust/examples/shopping-cart/**"
+  - "cli/src/main/templates/rust-wasm/**"
   - "sidecar/**"
   - "protocol/WASM-ABI.md"
   - "protocol/**/wasm*"
 ---
 
-# WebAssembly modules and the Rust crate
+# WebAssembly modules: the host, the ABI and what a guest may ask
+
+A module is one of a service's two hostings outside the JVM; the crate that builds one, and a process from
+the same code, is in `sdk-rust.md`.
 
 ## A service can be a WebAssembly module the runtime loads
 
@@ -23,9 +29,9 @@ component pinned to one by its key) and anything that may wait on a fresh instan
 `config` import answers the descriptor's variables and withholds the platform's own — the read-time
 version of the split the operator makes for a process. On the platform a wasm service is one
 container, the runtime's image, with the module copied into an `emptyDir` by the service's own image
-run as an init container. `sdks/rust` is the first guest library, the crate `ankka`. An autonomous
+run as an init container. `sdks/rust` is the one guest library, the crate `ankka` with its feature `module`. An autonomous
 agent in a module is the runtime's loop as for a process; the module answers only its tools,
-guardrails and `ankka1_check_task_result`, on fresh instances — which is why a Rust rule takes a
+guardrails and `ankka1_check_task_result`, on fresh instances — which is why a task rule takes a
 `&Context`: a fresh instance remembers nothing between checks. Notifications are a stream, so a
 module cannot forward them.
 
