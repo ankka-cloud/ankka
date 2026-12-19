@@ -535,9 +535,12 @@ Without it the installation's default request limit holds. It is available to ev
 | two rules for one path with a method in common | `edge.rules[1]: '/login' already has a path rule (edge.rules[0])` |
 | two rules that close one path | `edge.rules[1].allowFrom: '/admin' is already closed by edge.rules[0]; one rule names every range a path admits` |
 | a limit over the installation's ceiling | `edge.rateLimit of 20000 requests a minute is over the installation's ceiling of 12000 requests a minute` |
+| a limit whose whole is over it | `edge.rateLimit of 20000 requests an hour lets an address send 20000 at once, which is over the installation's ceiling of 12000 requests a minute` |
 
 The ceiling is the installation's, so only the control plane checks it; the command line checks the rest
-before anything is sent. Limits are compared as rates, so `1` a `second` is `60` a `minute`. A rollback is
+before anything is sent. A limit is held to it twice: as a rate, so `1` a `second` is `60` a `minute`, and by its
+`requests` alone, since an address may send all of them at once. Under a ceiling of 12,000 a minute the most an
+hourly limit may state is therefore 12,000 an hour. A rollback is
 held to the ceiling as it is now. A ceiling lowered later leaves what a service already has until its
 descriptor is next applied.
 

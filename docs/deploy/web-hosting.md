@@ -69,6 +69,11 @@ with `/api/cart` mounted to `cart`, a browser's `GET /api/cart/carts/c1` reaches
 /carts/c1`. The browser talks to one address, so the interface needs no cross-origin requests, and the
 mounted service needs no address of its own: it is never exposed.
 
+**A path closed on the mounted service is open under its mount.** The gateway asks only the web-hosted
+service's own path rules about a request at its hostname, so a rule on `cart` that closes `/admin` says nothing
+of `/api/cart/admin`. Close that path in the web-hosted service's descriptor too; see
+[Limit and close a service at the gateway](protect.md).
+
 A request under a mount is the internet's. The mounted service is told the caller `Gateway`, so it
 serves the request only if its access rule admits the internet. The rule is written the same way in
 every language; [Name who may call](../build/http-endpoints.md#name-who-may-call) shows it in each:

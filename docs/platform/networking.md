@@ -63,8 +63,8 @@ and to require the name `<service>.<namespace>.svc.cluster.local`. The gateway p
 its own when it connects, so the service knows the request came through the gateway.
 
 The operator may manage `HTTPRoute`s, `BackendTLSPolicy`s and the gateway's policies that limit and refuse
-requests, and nothing else about routing: not gateways, their own listeners or certificates, nor how the
-gateway's proxies run. A deployed service's own identity cannot read routes at
+requests. It may manage nothing else about routing: not a gateway, its own listeners or the certificates it
+serves, and not how its proxies run. A deployed service's own identity cannot read routes at
 all.
 
 The route's status is reported back. A route the gateway has not accepted, or has accepted but cannot
@@ -92,6 +92,9 @@ in the installation's `ankka-platform` ConfigMap or from a service's descriptor:
 | an address over the default request limit | every route that states no limit of its own | `requestLimitDefault`, 1,200 requests a minute |
 | an address over a service's own limit, or outside the ranges a path admits | the service | the descriptor's `edge` object, at most `requestLimitCeiling` |
 | an address outside the trusted ranges | the platform's own closed paths | `trustedRanges` and `ownAddresses` |
+
+A bucket reachable from the internet is a route of its own at the store's hostname, so it is held to the default
+request limit, which no descriptor raises.
 
 The platform's own closed paths are everything on the identity provider's hostname but the `ankka` realm and
 the files its sign-in pages load, its administration console and master realm among them, and the whole of the

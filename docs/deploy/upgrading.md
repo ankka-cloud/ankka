@@ -121,9 +121,19 @@ used to answer. Before upgrading, set these on its `ankka-platform` ConfigMap:
 - `trustedRanges`, the address ranges the installation is run from. Without it, the identity provider's
   administration console at `auth.<base domain>/admin/` answers no one outside the cluster.
 - `ownAddresses`, the addresses the installation's clusters reach its hostnames from.
-- `requestLimitDefault` and `requestLimitCeiling`, if 1,200 and 12,000 requests a minute for each client
-  address do not suit it. A service whose callers share few addresses, such as one called by another
-  company's servers, may need a limit of its own in its descriptor.
+- `deniedRanges`, the address ranges refused at every hostname, `""` for none.
+- `requestLimitDefault` and `requestLimitCeiling`, `"1200"` and `"12000"` requests a minute for each client
+  address unless others suit the installation. A service whose callers share few addresses, such as one called
+  by another company's servers, may need a limit of its own in its descriptor.
+
+State all five, the empty ones included: a replacement whose key is missing fails the render.
+
+An installation whose overlay is a copy of `kustomization/overlays/cloud` takes that overlay's new
+`replacements` as well. They copy the five values to the operator, the control plane and the gateway's policy,
+and the base domain and HTTPS port to three new routes, `ankka-keycloak-sign-in`, `ankka-keycloak-closed` and
+`ankka-controlplane-token`. Without them the values reach nothing, and the new routes keep the placeholder
+`BASE_DOMAIN` in their hostnames. Check the render before applying it: `kubectl kustomize <overlay> | grep
+BASE_DOMAIN` prints nothing.
 
 The operator is granted the gateway's policies in the same release, and the gateway moves to an Envoy Gateway
 that needs Kubernetes 1.33 or later. Descriptors already applied stay valid and change nothing.

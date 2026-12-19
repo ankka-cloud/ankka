@@ -165,8 +165,11 @@ The identity provider's console is at `https://auth.127.0.0.1.sslip.io:8443/admi
 password `admin`. Those credentials are public and belong to the local platform only; a cloud
 installation removes them. Add users there. See [Identity and machine accounts](identity.md).
 
-The console answers trusted addresses alone, and a local platform trusts every address: its ports are your
-own machine's. Its request limits are set out of reach too, 60,000 requests a minute by default and at most,
+The console answers trusted addresses alone, and a local platform trusts every address, so that your own
+browser reaches it. kind publishes the platform's ports on every network interface of the machine, so anyone
+who can reach the machine reaches the console too, with credentials that are public: use a local platform on a
+network you trust, or add `listenAddress: "127.0.0.1"` to each port in `kustomization/kind.yaml` before
+creating the cluster. Its request limits are set out of reach too, 60,000 requests a minute by default and at most,
 because every request comes from one address. Both are `trustedRanges`, `requestLimitDefault` and
 `requestLimitCeiling` in `kustomization/overlays/local/platform-configmap.yaml`; lower them there and deploy
 again to see an installation's behaviour. See [What the gateway refuses](networking.md#what-the-gateway-refuses).
