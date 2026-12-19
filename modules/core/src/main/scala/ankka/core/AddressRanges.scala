@@ -1,13 +1,16 @@
-package ankka.operator
+package ankka.core
 
 /**
  * An address range as the gateway's policies take one, `<address>/<prefix length>`, read from what
  * an installer or a member wrote: a range, or an address alone, which is the range holding only it.
  *
- * Parsed here by hand, and never by `java.net.InetAddress`, which looks a word that is not an
- * address up in DNS.
+ * The control plane refuses a descriptor by it and the operator reads its own settings by it. The
+ * operator compiles this same file, as it does `PlatformVariables`, so it imports nothing.
+ *
+ * Parsed by hand, and never by `java.net.InetAddress`, which looks a word that is not an address up
+ * in DNS.
  */
-object Ranges:
+private[ankka] object AddressRanges:
 
   val EveryAddress: Vector[String] = Vector("0.0.0.0/0", "::/0")
 

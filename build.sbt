@@ -554,6 +554,10 @@ lazy val operator = project
     // file imports nothing outside the standard library; `PlatformDeclarationSuite` holds both.
     Compile / unmanagedSources += (core / Compile / scalaSource).value /
       "ankka/core/PlatformVariables.scala",
+    // What an address range is (feature 070), the same way: the control plane refuses a descriptor's
+    // by it, and the operator its own settings'.
+    Compile / unmanagedSources += (core / Compile / scalaSource).value /
+      "ankka/core/AddressRanges.scala",
     // The one derivation of a secret's id in Secret Manager (feature 038), the same way: the operator
     // asks the cloud provider for access by the prefixes the runtime names its secrets under.
     Compile / unmanagedSources += (core / Compile / scalaSource).value /
