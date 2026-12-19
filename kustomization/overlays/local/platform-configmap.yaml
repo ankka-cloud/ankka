@@ -57,3 +57,12 @@ data:
   hostnameIssuer: ankka-ca
   # A local platform has no address an apex record could point at.
   gatewayAddress: ""
+  # One client address is the whole of a local platform's traffic, the developer's own, so its limit
+  # and the most a descriptor may state are out of reach of a person and of a test run.
+  requestLimitDefault: "60000"
+  requestLimitCeiling: "60000"
+  # Every address: the platform's ports are this machine's, so whoever reaches them is trusted, and
+  # the identity provider's administration and Grafana open in the developer's browser.
+  trustedRanges: "0.0.0.0/0,::/0"
+  ownAddresses: ""
+  deniedRanges: ""
