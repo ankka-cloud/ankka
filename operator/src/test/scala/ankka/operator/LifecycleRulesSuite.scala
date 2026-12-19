@@ -192,7 +192,7 @@ class LifecycleRulesSuite extends munit.FunSuite:
       .detail
       .getOrElse("")
     val said = detail("process", silent)
-    assert(said.contains("exited at once and never declared its components"), said)
+    assert(said.contains("exited at once and left no message"), said)
     assert(said.contains("back-off 10s restarting failed container"), said)
     // The platform's own container beside it, and a service hosted another way, are as before.
     val sidecar = silent.copy(exitedAtOnce = Some("cart"))

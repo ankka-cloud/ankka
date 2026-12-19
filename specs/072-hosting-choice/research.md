@@ -465,6 +465,11 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
 - **2026-12-19, T070: every reference page links the hosting page.** Only `rust-sdk.md` did.
 - **2026-12-19, T089: the release notes are the pull request's title and the upgrade page.** A release's
   notes are generated from titles, so the steps are in `docs/deploy/upgrading.md` and the crate's page.
+- **2026-12-19, at the review: a process can be told to listen on every interface.** On Linux a sidecar in a
+  container cannot reach the machine's loopback, so the documented local run could not work there. The
+  person chose a function, `process::run_on`, over a variable only Rust would read.
+- **2026-12-19, at the review: a process that ends at once "left no message".** The operator's words said it
+  never declared its components, which it cannot know; the person chose to say what is seen.
 - **2026-12-19, T081 to T084: the measurements are a script, not a suite.** `WasmHostSpike.scala` would
   have put WASI and Endive, a fork with the same classes under another package, on the sidecar's test
   classpath. `spike-guests/measure.sh` fetches both by coordinates and runs one Java file against each,

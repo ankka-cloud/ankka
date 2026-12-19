@@ -174,9 +174,7 @@ object LifecycleRules:
     else
       problem.exitedAtOnce
         .filter(_.endsWith(Rendering.AppContainerSuffix))
-        .map(_ =>
-          s"the process exited at once and never declared its components (${problem.describe})"
-        )
+        .map(_ => s"the process exited at once and left no message (${problem.describe})")
 
   /**
    * An image with no build for the node it was scheduled on (feature 049). The kubelet's own words

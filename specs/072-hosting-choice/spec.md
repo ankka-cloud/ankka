@@ -73,9 +73,13 @@ platform's, one container, and code that can reach nothing but the platform.
   upgrade of the operator replacing every process-hosted service? (asked during the build) → A: The
   module's image says it: its copy step writes the reason where the platform reads why a container
   ended. An image that does not say it (built before this release, or by hand) is reported by the
-  symptom: the process exited at once and declared nothing.
+  symptom: the process exited at once and left no message. (The words were "never declared its
+  components" until the review: a process that declares them and then crashes ends the same way.)
 - Q: An agent's request handler may call a component while it plans. Is it asynchronous? (asked
   during the build) → A: Yes, as every handler that may call is.
+- Q: How does a Rust process run from its source on Linux, where a sidecar in a container cannot reach
+  the machine's loopback? (asked at the review) → A: `process::run_on` takes the address: loopback or
+  `0.0.0.0`, nothing else, as the Go, Python and TypeScript SDKs do. `run` listens on loopback.
 
 ## User Scenarios & Testing *(mandatory)*
 
