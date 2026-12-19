@@ -548,7 +548,7 @@ final class Fabric8Executor(
         if ownedBy(policy.getMetadata, ownerUid) && !keep.contains(PolicyRef(kind, name))
       do
         val _ = client
-          .genericKubernetesResources(EdgeReconciler.ApiVersion, kind)
+          .genericKubernetesResources(EdgeReconciler.context(kind))
           .inNamespace(namespace)
           .withName(name)
           .delete()
@@ -1186,7 +1186,7 @@ final class Fabric8Executor(
   ): Vector[io.fabric8.kubernetes.api.model.GenericKubernetesResource] =
     try
       client
-        .genericKubernetesResources(EdgeReconciler.ApiVersion, kind)
+        .genericKubernetesResources(EdgeReconciler.context(kind))
         .inNamespace(namespace)
         .withLabel(Labels.EdgeKey, serviceName)
         .list()
