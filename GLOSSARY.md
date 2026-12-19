@@ -3402,7 +3402,8 @@ Avoid: CIDR, subnet, network range
 ### request limit
 How many requests and calls one client address may send to one exposed service, or to
 the paths a path rule names, in a period of a second, a minute or an hour. Each proxy of the
-gateway counts for itself. It is not a quota, which counts projects, services and instances, and
+gateway counts for itself, and counts each hostname of a service, its gRPC calls and each path
+rule apart. It is not a quota, which counts projects, services and instances, and
 not a byte rate, which is the broker's, nor the rate limit of a model provider.
 
 Avoid: throttle
@@ -3464,7 +3465,7 @@ Avoid: staff ranges, office addresses
 ### own addresses
 Of an installation: the client addresses its clusters reach its hostnames from, when
 a workload calls one of them as the internet would. They are answered on the sign-in host's
-closed paths and are not held to its sign-in limit.
+closed paths, and are held to its sign-in limit as any client address is.
 
 Avoid: egress addresses
 
