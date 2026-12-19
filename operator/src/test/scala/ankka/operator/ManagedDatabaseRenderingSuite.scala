@@ -418,6 +418,39 @@ class ManagedDatabaseRenderingSuite extends munit.FunSuite:
     assertEquals(pass(World(), settings = back), None)
   }
 
+  test("a managed project whose installation names no provider any more is held, not made again") {
+    // Both settings turned back: an empty database in the cluster would be a service's data lost
+    // to it, and the project reported as the cluster's for good.
+    val gone  = settings.copy(cloud = None, databases = ManagedDatabaseSettings.inCluster)
+    val named = Some(project(status = Some(ProjectDatabaseStatus(backend = Some("managed")))))
+    for world <- Vector(World(Map(host, database)), World(project = named)) do
+      val seen = pass(world, settings = gone).getOrElse(fail("taken for a project in the cluster"))
+      assertEquals(
+        seen.plan,
+        ProvisioningPlan.Failed(Vector(ManagedDatabases.NoProvider)): ProvisioningPlan
+      )
+      val actions = render(Some(seen), settings = gone)
+      assertEquals(deployment(actions), None)
+      assertEquals(requested(actions), Vector.empty)
+      assert(!actions.toString.contains("EnsureCluster"), actions.toString)
+    assert(ManagedDatabases.NoProvider.contains("ANKKA_CLOUD_PROVIDER"))
+    assertEquals(pass(World(), settings = gone), None, "one with no database yet is the cluster's")
+  }
+
+  test("a service with its login goes on while its host is changed, or a change is refused") {
+    val asking  = asked(CloudKinds.DatabaseHost, answered(CloudKinds.DatabaseHost, hostOutputs))
+    val behind  = asking.copy(generation = 2L)
+    val refused =
+      answered(CloudKinds.DatabaseHost, hostOutputs, phase = "Failed", detail = Some("no more"))
+    for state <- Vector(behind, refused) do
+      val on = pass(World(Map(SharedHost -> state, database, login()))).get
+      assertEquals(on.plan, ProvisioningPlan.Ready(recovered = false): ProvisioningPlan)
+      assertEquals(on.host.map(_.host), Some("10.0.0.5"))
+      assert(deployment(render(Some(on))).isDefined)
+      // One that has none yet waits for the host, or is told why it will not come.
+      assert(!pass(World(Map(SharedHost -> state))).get.ready)
+  }
+
   test("a service that has no database of the platform's is asked nothing for") {
     for spec <- Vector(
         base.copy(provisionDatabase = false),

@@ -1,13 +1,6 @@
 package ankka.operator
 
-import ankka.crd.{
-  BackupsStatus,
-  DatabaseBackends,
-  DatabaseHosts,
-  Databases,
-  LineStatus,
-  ProjectDatabaseStatus
-}
+import ankka.crd.{BackupsStatus, DatabaseBackends, DatabaseHosts, LineStatus, ProjectDatabaseStatus}
 import ankka.operator.CloudRequests.Keys
 
 import java.time.{Duration, Instant}
@@ -74,6 +67,7 @@ object ManagedBackups:
 
   /** The host the project is on: what was asked for, and beside it what the cloud provider made. */
   def database(
+      line: String,
       own: Boolean,
       provisioned: Boolean,
       outputs: Option[Map[String, String]],
@@ -82,7 +76,7 @@ object ManagedBackups:
   ): ProjectDatabaseStatus =
     def number(key: String) = outputs.flatMap(_.get(key)).flatMap(_.toIntOption).getOrElse(0)
     ProjectDatabaseStatus(
-      cluster = Databases.Line,
+      cluster = line,
       instances = number(Keys.Instances),
       readyInstances = number(Keys.ReadyInstances),
       synchronous = outputs.flatMap(_.get(Keys.Synchronous)).contains("true"),

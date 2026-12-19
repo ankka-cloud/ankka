@@ -273,6 +273,64 @@ class ManagedRecoverySuite extends munit.FunSuite:
     assertEquals(pass.statuses.map(_.phase), List("InUse"))
   }
 
+  test("a restore in use is asked what the project's host would be, and the status is of it") {
+    val bigger = ProjectDatabaseSpec(
+      replicas = 2,
+      host = Some("own"),
+      hostClass = Some("large"),
+      retentionDays = Some(90)
+    )
+    def on(name: String) =
+      val s = service(name)
+      s.setSpec(s.getSpec.copy(databaseCluster = Some(line)))
+      s
+    val running = made._1 -> ready(
+      outputs("h-2", "instances" -> "3", "readyInstances" -> "3")
+    )
+    val begun = world(
+      Map(live, running),
+      of = project("bank", List(entry), Some(bigger)),
+      services = Vector(on("wallet"), on("rewards")),
+      specs = Map(
+        made._1._2           -> Map("fromHost" -> "h-1", "moment" -> moment),
+        "bank.database-host" -> Map("class" -> "small", "location" -> "paris")
+      )
+    )
+    val was = Some(
+      AnkkaProjectStatus(restores = List(RestoreStatus(line, "ankka-db", moment, "Verified")))
+    )
+    val pass  = ProjectReconciler.managed(begun, provisioned = true, was)
+    val asked = requested(pass.actions)(made._1._2).getSpec.parameters
+    assertEquals(asked("replicas") -> asked("retentionDays"), "2" -> "90")
+    assertEquals(asked("fromHost") -> asked("moment"), "h-1"     -> moment, "made from what it was")
+    assertEquals(asked("class")    -> asked("location"), "small" -> "paris")
+    assertEquals(pass.backups.restores.map(_.phase), List("InUse"))
+    assertEquals(
+      pass.backups.database.map(d => (d.cluster, d.instances, d.readyInstances)),
+      Some((line, 3, 3))
+    )
+    // One nobody is on is left as it was made.
+    val idle = ManagedRecovery.restores(
+      world(Map(live, running), specs = Map(made._1._2 -> Map("fromHost" -> "h-1"))),
+      was
+    )
+    assert(!requested(idle.actions).contains(made._1._2), idle.actions.toString)
+  }
+
+  test("a project whose installation names no provider keeps its report, and nothing is asked") {
+    val was = AnkkaProjectStatus(
+      restores = List(RestoreStatus(line, "ankka-db", moment, "Restoring"))
+    )
+    val pass = ProjectReconciler.withoutProvider(
+      ProjectReconciler.managed(world(Map(live)), provisioned = true, Some(was)),
+      Some(was)
+    )
+    assertEquals(pass.actions, Vector.empty[Action])
+    assertEquals(pass.backups.database.flatMap(_.backend), Some("managed"))
+    assertEquals(pass.backups.database.flatMap(_.detail), Some(ManagedDatabases.NoProvider))
+    assertEquals(pass.backups.restores, was.restores)
+  }
+
   test("a project on the shared host asks for no restore of its own") {
     val pass = ManagedRecovery.restores(world(Map(shared), own = false), None)
     assertEquals(pass.actions, Vector.empty)

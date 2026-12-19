@@ -96,10 +96,6 @@ trait Executor:
   ): StorageMove.JobOutcome = StorageMove.JobOutcome.Absent
 
   /**
-   * One cloud request as the API server holds it (feature 044): its generation, when it was made
-   * and the provider's answer. None when it, or the type, does not exist yet.
-   */
-  /**
    * Every cloud request in a namespace, by name, in one call (feature 071): which backend a
    * project's database is on is read from what its services have asked for.
    */
@@ -131,6 +127,10 @@ trait Executor:
       @scala.annotation.unused namespace: String
   ): Vector[ankka.crd.AnkkaService] = Vector.empty
 
+  /**
+   * One cloud request as the API server holds it (feature 044): its generation, when it was made
+   * and the provider's answer. None when it, or the type, does not exist yet.
+   */
   def observeCloudResource(namespace: String, name: String): Option[CloudObservation] =
     val _ = (namespace, name)
     None

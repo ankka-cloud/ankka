@@ -151,6 +151,26 @@ object ManagedDatabases:
       ownHostRequested = requests.contains(Databases.projectHostRequest(projectId, Databases.Line))
     )
 
+  /** Why a managed project's services are held on an installation that names no provider now. */
+  val NoProvider: String =
+    "its database is in the cloud account, and the installation names no cloud provider " +
+      s"(${ankka.core.PlatformVariables.CloudProvider})"
+
+  /**
+   * A service's pass on an installation that stopped naming its cloud provider: nothing is asked
+   * and nothing is made in the cluster in its place, which would be an empty database beside the
+   * service's own (FR-001). Instances that run go on running.
+   */
+  def withoutProvider(line: String): Pass =
+    Pass(
+      ProvisioningPlan.Failed(Vector(NoProvider)),
+      line,
+      Vector.empty,
+      None,
+      0L,
+      unacknowledged = false
+    )
+
   /** What a service waits for when nothing has answered for the acknowledgement bound. */
   def unanswered(provider: String): String = s"no cloud provider for $provider has answered"
 
@@ -346,8 +366,19 @@ object ManagedDatabases:
       val plan = decide(cloud.provider, refused, CloudPlan.Waiting(None), None, None, 1L)
       Pass(plan, line, Vector.empty, None, 0L, unacknowledged = false)
     else
-      val (hostSeen, hostPlan) = answered(asked, hostAt)
-      val host                 = hostPlan match
+      val (hostSeen, answeredPlan) = answered(asked, hostAt)
+      // A change asked of the host, or one the provider refuses, is the host's and not this
+      // service's: one that has its login goes on being served where the host last was.
+      val served = observe(namespace, by.name(Databases.credentialRequest(line)))
+        .flatMap(_.status)
+        .exists(_.credentialGeneration.isDefined)
+      val hostPlan = answeredPlan match
+        case _: (CloudPlan.Waiting | CloudPlan.Failed) if served =>
+          ManagedBackups
+            .facts(hostSeen)
+            .fold(answeredPlan)(CloudPlan.Ready(_, recovered = false, credentialGeneration = None))
+        case plan => plan
+      val host = hostPlan match
         case CloudPlan.Ready(outputs, _, _, _) => Some(ManagedHost.of(outputs))
         case _                                 => None
       // A host no service can be sent to is refused as the provider's own refusal is.

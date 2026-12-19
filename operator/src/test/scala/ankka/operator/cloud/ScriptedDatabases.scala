@@ -208,14 +208,17 @@ final class ScriptedDatabases(
       base: CloudResourceStatus,
       previous: Option[CloudResourceStatus]
   ): CloudResourceStatus = synchronized {
-    val p                      = spec.parameters
-    val now                    = clock()
-    val id                     = hostId(name)
-    val purpose                = p.getOrElse(Keys.Purpose, "")
-    def failed(reason: String) = base.copy(phase = CloudKinds.Failed, detail = Some(reason))
-    val asksRemoval            = p.get(Keys.Remove).contains("true") || p.contains(Keys.ExpiresAt)
-    val expired                = instant(p.get(Keys.ExpiresAt)).exists(!_.isAfter(now))
-    val fixed                  =
+    val p       = spec.parameters
+    val now     = clock()
+    val id      = hostId(name)
+    val purpose = p.getOrElse(Keys.Purpose, "")
+    // A host that is there goes on being where it was, whatever is refused of it.
+    val told                   = previous.fold(Map.empty[String, String])(_.outputs)
+    def failed(reason: String) =
+      base.copy(phase = CloudKinds.Failed, detail = Some(reason), outputs = told)
+    val asksRemoval = p.get(Keys.Remove).contains("true") || p.contains(Keys.ExpiresAt)
+    val expired     = instant(p.get(Keys.ExpiresAt)).exists(!_.isAfter(now))
+    val fixed       =
       p.view.filterKeys(FixedOnceMade).toMap.withDefaultValue("") ++ Map(Keys.Purpose -> purpose)
     cloud.hosts.get(id) match
       case _ if asksRemoval && purpose != "rehearsal" => failed(RemovesOnlyRehearsals)
@@ -287,7 +290,11 @@ final class ScriptedDatabases(
   ): CloudResourceStatus =
     servers.state(id) match
       case ServerState.Making(detail) =>
-        base.copy(phase = CloudKinds.Waiting, detail = Some(detail))
+        base.copy(
+          phase = CloudKinds.Waiting,
+          detail = Some(detail),
+          outputs = previous.fold(Map.empty[String, String])(_.outputs)
+        )
       case ServerState.Up(ready) =>
         val (instances, sync) = asked(p)
         val (address, port)   = servers.address(id)

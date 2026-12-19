@@ -108,7 +108,8 @@ final class ProjectReconciler(
   /**
    * A project on a managed database, or about to be (feature 071): what its hosts' fulfilments say,
    * and its restores and rehearsals asked of the cloud provider. `None` when its database is in the
-   * cluster, or there is no cloud provider; then nothing more is read than was.
+   * cluster. With no cloud provider named any more, what it has is still reported and nothing is
+   * asked.
    */
   private def managed(
       ref: ServiceRef,
@@ -116,25 +117,24 @@ final class ProjectReconciler(
       spec: AnkkaProjectSpec,
       current: Option[ankka.crd.AnkkaProjectStatus]
   ): Option[ProjectReconciler.Recovered] =
-    settings.cloud.flatMap { cloud =>
-      val observed =
-        ManagedDatabases.observe(ref.namespace, spec.projectId, Some(project), executor)
-      Option.when(ManagedDatabases.backendOf(observed, settings) == DatabaseBackend.Managed)(
-        ProjectReconciler.managed(
-          ManagedRecovery.World(
-            project,
-            settings,
-            cloud,
-            ManagedDatabases.ownHost(spec.database, observed),
-            executor.serviceResources(ref.namespace),
-            executor.observeCloudResource,
-            executor.observeJob,
-            clock()
-          ),
-          provisioned = observed.provisioned,
-          current
-        )
+    val observed =
+      ManagedDatabases.observe(ref.namespace, spec.projectId, Some(project), executor)
+    Option.when(ManagedDatabases.backendOf(observed, settings) == DatabaseBackend.Managed) {
+      val pass = ProjectReconciler.managed(
+        ManagedRecovery.World(
+          project,
+          settings,
+          settings.cloud.getOrElse(ProjectReconciler.NoCloud),
+          ManagedDatabases.ownHost(spec.database, observed),
+          executor.serviceResources(ref.namespace),
+          executor.observeCloudResource,
+          executor.observeJob,
+          clock()
+        ),
+        provisioned = observed.provisioned,
+        current
       )
+      if settings.cloud.isDefined then pass else ProjectReconciler.withoutProvider(pass, current)
     }
 
 object ProjectReconciler:
@@ -157,6 +157,33 @@ object ProjectReconciler:
       again: Option[scala.concurrent.duration.FiniteDuration] = None
   )
 
+  /** Stands where a pass reads the settings of a provider that is no longer named. */
+  private val NoCloud: CloudSettings = CloudSettings(
+    "",
+    "",
+    "",
+    None,
+    CloudSettings.DefaultAcknowledgementBound,
+    CloudSettings.DefaultRotationGrace
+  )
+
+  /**
+   * A managed project's pass with no provider to ask: what the hosts last said, which goes stale by
+   * its own clock, the restores and rehearsals as they were left, and why nothing moves.
+   */
+  def withoutProvider(
+      pass: Recovered,
+      current: Option[ankka.crd.AnkkaProjectStatus]
+  ): Recovered =
+    Recovered(
+      Vector.empty,
+      pass.backups.copy(
+        database = pass.backups.database.map(_.copy(detail = Some(ManagedDatabases.NoProvider))),
+        restores = current.toList.flatMap(_.restores),
+        rehearsals = current.toList.flatMap(_.rehearsals)
+      )
+    )
+
   /** How soon a managed restore or rehearsal under way is looked at again: no Job is watched. */
   val RecoveryRecheck: scala.concurrent.duration.FiniteDuration =
     scala.concurrent.duration.Duration(5, "seconds")
@@ -176,9 +203,15 @@ object ProjectReconciler:
     val refused = ManagedDatabases
       .refusal(world.own, spec.bucketLocation.filter(_.nonEmpty), world.cloud)
       .filter(_ => services.nonEmpty && !provisioned)
+    val inUse = services.flatMap(_._2).toSet
+    // The host the project is on: a restore's once every service has left the one before it.
+    val on = spec.restores
+      .find(r => services.nonEmpty && services.forall(_._2.contains(r.name)))
+      .map(r => r.name -> seen(r.name, r.shared))
+      .getOrElse(ankka.crd.Databases.Line -> live)
     // Before the first database: only why there is none, and only once something waits for it.
     val why = refused.orElse(
-      live
+      on._2
         .filter(_ => services.nonEmpty)
         .flatMap(_.status)
         .filter(_.phase == ankka.crd.CloudKinds.Failed)
@@ -186,14 +219,14 @@ object ProjectReconciler:
     )
     val facts    = ManagedBackups.facts(live)
     val database = ManagedBackups.database(
+      on._1,
       world.own,
       provisioned,
-      if refused.isDefined then None else facts,
+      if refused.isDefined then None else ManagedBackups.facts(on._2),
       if world.own then spec.database.fold(0)(_.replicas)
       else world.settings.databases.sharedReplicas,
       why
     )
-    val inUse = services.flatMap(_._2).toSet
     val lines =
       if !provisioned then Nil
       else

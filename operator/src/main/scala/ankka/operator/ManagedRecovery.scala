@@ -78,6 +78,10 @@ object ManagedRecovery:
         cloud.acknowledgementBound
       )
 
+    /** Where a restore's host is asked for. */
+    def restoreAt(entry: RestoreEntry): (String, String) =
+      ManagedDatabases.hostRequestAt(!entry.shared, namespace, projectId, entry.name)
+
     /** What the provider knows a line's host as, once it has made one. */
     def hostOf(line: String, shared: Boolean): Option[String] =
       ManagedBackups
@@ -134,7 +138,15 @@ object ManagedRecovery:
       case Some("Failed")             => Vector.empty -> before.get
       case Some("Verified" | "InUse") =>
         val kept = before.get.copy(phase = if inUse then "InUse" else "Verified")
-        databasesOn(world, entry, kept) -> kept
+        // In use it is a database host as any other: what is asked of the project's, or of the
+        // shared one, is asked of it from now on, and it is made from what it was made from.
+        val host = world
+          .observe(world.restoreAt(entry)._1, world.restoreAt(entry)._2)
+          .flatMap(_.spec)
+          .flatMap(_.parameters.get(Keys.FromHost))
+          .filter(_ => inUse)
+          .map(from => Action.EnsureCloudResource(restoreHost(world, entry, from)))
+        host.toVector ++ databasesOn(world, entry, kept) -> kept
       // A project's own restore of a host that is not its own would bring every other project's
       // data with it: the control plane refuses to write one, and nothing is asked for here.
       case _ if entry.shared == world.own => Vector.empty -> status("Failed", Some(OnTheSharedHost))

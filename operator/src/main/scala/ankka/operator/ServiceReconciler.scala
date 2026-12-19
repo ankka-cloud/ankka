@@ -239,53 +239,70 @@ final class ServiceReconciler(
 
   /**
    * The service's managed database (feature 071), or none when its project's is in the cluster:
-   * which of the two is read from what exists, so one edit of the installation's setting moves
-   * nothing. An installation with no cloud provider has no managed database and reads nothing more
-   * than it did.
+   * which of the two is read from what exists, so one edit of the installation's settings moves
+   * nothing, the edit that takes the cloud provider away included.
    */
   private[operator] def decideManagedDatabase(
       ref: ServiceRef,
       resource: AnkkaService,
       spec: AnkkaServiceSpec
   ): Option[ManagedDatabases.Pass] =
-    settings.cloud.filter(_ => ManagedDatabases.provisions(spec)).flatMap { cloud =>
-      val project  = executor.projectResource(ref.namespace, spec.projectId)
-      val observed =
-        ManagedDatabases.observe(ref.namespace, spec.projectId, project, executor)
-      ManagedDatabases.backendOf(observed, settings) match
-        case DatabaseBackend.Cluster => None
-        case DatabaseBackend.Managed =>
-          val asked = project.flatMap(p => Option(p.getSpec))
-          val own   = ManagedDatabases.ownHost(asked.flatMap(_.database), observed)
-          val line  = spec.databaseCluster.getOrElse(ankka.crd.Databases.Line)
-          Some(
-            ManagedDatabases.pass(
-              resource,
-              cloud,
-              line,
-              ManagedDatabases.hostRequestAt(own, ref.namespace, spec.projectId, line),
-              // A restore's host is the project's pass to ask for; here it is only read.
-              (if line != ankka.crd.Databases.Line then None
-               else if own then project.map(ManagedDatabases.projectHost(_, settings, cloud))
-               else Some(ManagedDatabases.sharedHost(settings, cloud))) .map(request =>
-                ManagedDatabases.keeping(
-                  request,
-                  executor.observeCloudResource(
-                    request.getMetadata.getNamespace,
-                    request.getMetadata.getName
-                  )
+    val line = spec.databaseCluster.getOrElse(ankka.crd.Databases.Line)
+    if !ManagedDatabases.provisions(spec) then None
+    else
+      settings.cloud match
+        case Some(cloud) => managedDatabase(ref, resource, spec, cloud, line)
+        // The provider was taken away: a project it made a database for is still on it.
+        case None =>
+          val project  = executor.projectResource(ref.namespace, spec.projectId)
+          val observed =
+            ManagedDatabases.observe(ref.namespace, spec.projectId, project, executor)
+          Option.when(
+            ManagedDatabases.backendOf(observed, settings) == DatabaseBackend.Managed
+          )(ManagedDatabases.withoutProvider(line))
+
+  private def managedDatabase(
+      ref: ServiceRef,
+      resource: AnkkaService,
+      spec: AnkkaServiceSpec,
+      cloud: CloudSettings,
+      line: String
+  ): Option[ManagedDatabases.Pass] =
+    val project  = executor.projectResource(ref.namespace, spec.projectId)
+    val observed =
+      ManagedDatabases.observe(ref.namespace, spec.projectId, project, executor)
+    ManagedDatabases.backendOf(observed, settings) match
+      case DatabaseBackend.Cluster => None
+      case DatabaseBackend.Managed =>
+        val asked = project.flatMap(p => Option(p.getSpec))
+        val own   = ManagedDatabases.ownHost(asked.flatMap(_.database), observed)
+        Some(
+          ManagedDatabases.pass(
+            resource,
+            cloud,
+            line,
+            ManagedDatabases.hostRequestAt(own, ref.namespace, spec.projectId, line),
+            // A restore's host is the project's pass to ask for; here it is only read.
+            (if line != ankka.crd.Databases.Line then None
+             else if own then project.map(ManagedDatabases.projectHost(_, settings, cloud))
+             else Some(ManagedDatabases.sharedHost(settings, cloud))) .map(request =>
+              ManagedDatabases.keeping(
+                request,
+                executor.observeCloudResource(
+                  request.getMetadata.getNamespace,
+                  request.getMetadata.getName
                 )
-              ),
-              // Only for a first database: one already made is where it is, and a location named
-              // since is for the project's buckets.
-              ManagedDatabases
-                .refusal(own, asked.flatMap(_.bucketLocation).filter(_.nonEmpty), cloud)
-                .filter(_ => !observed.provisioned),
-              executor.observeCloudResource,
-              Instant.now(clock)
-            )
+              )
+            ),
+            // Only for a first database: one already made is where it is, and a location named
+            // since is for the project's buckets.
+            ManagedDatabases
+              .refusal(own, asked.flatMap(_.bucketLocation).filter(_.nonEmpty), cloud)
+              .filter(_ => !observed.provisioned),
+            executor.observeCloudResource,
+            Instant.now(clock)
           )
-    }
+        )
 
   /**
    * Reads what the cluster has for this service's database and decides what to do about it — once
