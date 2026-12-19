@@ -53,8 +53,13 @@ echo "pack-smoke: the package builds a process, asked for nothing"
 
 (cd "$work/module" && cargo build --release --target wasm32-unknown-unknown)
 [ -f "$work/module/target/wasm32-unknown-unknown/release/shop.wasm" ] || fail "no module was built"
-(cd "$work/module" && cargo tree -p ankka --edges normal,build --target wasm32-unknown-unknown --prefix none) |
-  awk '{print $1}' | sort -u | diff "$here/module-dependencies.txt" - ||
+# What the module itself is made of, every crate of it, and what its build runs on this machine, less
+# the operating system's own crates, which differ between a Linux runner and a Mac.
+tree() { (cd "$work/module" && cargo tree -p ankka --edges "$1" --target wasm32-unknown-unknown --prefix none) | awk '{print $1}'; }
+tree normal >"$work/normal"
+tree normal,build >"$work/all"
+{ cat "$work/normal"; grep -vxE 'errno|libc|linux-raw-sys' "$work/all"; } |
+  LC_ALL=C sort -u | diff "$here/module-dependencies.txt" - ||
   fail "a module depends on what module-dependencies.txt does not list"
 echo "pack-smoke: it builds a module when one is asked for, with nothing a process needs"
 
