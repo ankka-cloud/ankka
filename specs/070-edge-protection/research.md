@@ -309,3 +309,7 @@ behaviour at the pinned release.
 - No address is exempt from the sign-in limit.
 - FR-036 is narrowed: closed from first exposure, closed when the gateway refuses, waiting (and
   shown as waiting) while a path newly closed on an exposed service is programmed.
+
+## Design finished
+
+2026-12-19: analyze reported nothing above LOW.
