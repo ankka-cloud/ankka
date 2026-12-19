@@ -49,7 +49,8 @@ Paths are compared after removing one trailing `/`; `/login` and `/login/` are o
 
 ### The ceiling (`EdgeRules.ceilingProblems(spec, ceilingPerMinute)`, run by the control plane only)
 
-Every `RequestLimit` in the object: `requests × 60 ≤ ceilingPerMinute × seconds(per)`, in `Long`.
+Every `RequestLimit` in the object: `requests × 60 ≤ ceilingPerMinute × seconds(per)`, in `Long`, and
+`requests ≤ ceilingPerMinute`, since the whole of a limit may be sent at once.
 Refusal: `edge.rateLimit of 20000 requests a minute is over the installation's ceiling of 12000
 requests a minute`.
 

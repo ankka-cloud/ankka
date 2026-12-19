@@ -20,7 +20,7 @@ final case class EdgeSpec(
  * `second`, `minute` or `hour`. A string, so an unknown period is a refusal that names the field.
  */
 final case class RequestLimit(requests: Int, per: String):
-  override def toString: String = s"$requests requests a $per"
+  override def toString: String = s"$requests requests ${if per == "hour" then "an" else "a"} $per"
 
 /**
  * One path rule: what holds for the requests under `path`, matched by whole path elements.
@@ -200,17 +200,21 @@ object EdgeRules:
       )
 
   /**
-   * Each limit over the installation's ceiling, compared as a rate, so an hour's or a second's is
-   * held to the same one.
+   * Each limit over the installation's ceiling, in either of two ways. Its rate, so an hour's or a
+   * second's is held to the same one; and how many requests it is, since an address may send a
+   * whole limit at once, and an hour's worth of the ceiling in one moment is what a ceiling is
+   * there to stop.
    */
   def ceilingProblems(edge: EdgeSpec, ceilingPerMinute: Int): Vector[String] =
-    def over(limit: RequestLimit): Boolean =
-      Periods
-        .collectFirst { case (period, seconds) if period == limit.per => seconds }
-        .exists(s => limit.requests.toLong * 60 > ceilingPerMinute.toLong * s)
-    val stated = edge.rateLimit.map("edge.rateLimit" -> _).toVector ++
-      edge.rules.zipWithIndex.flatMap((r, i) => r.rateLimit.map(s"edge.rules[$i].rateLimit" -> _))
-    stated.collect {
-      case (field, limit) if over(limit) =>
-        s"$field of $limit is over the installation's ceiling of $ceilingPerMinute requests a minute"
-    }
+    val ceiling = s"the installation's ceiling of $ceilingPerMinute requests a minute"
+    def problem(field: String, limit: RequestLimit): Option[String] =
+      val seconds = Periods.collectFirst { case (period, s) if period == limit.per => s }
+      if seconds.exists(s => limit.requests.toLong * 60 > ceilingPerMinute.toLong * s) then
+        Some(s"$field of $limit is over $ceiling")
+      else
+        Option.when(seconds.isDefined && limit.requests > ceilingPerMinute)(
+          s"$field of $limit lets an address send ${limit.requests} at once, which is over $ceiling"
+        )
+    (edge.rateLimit.map("edge.rateLimit" -> _).toVector ++
+      edge.rules.zipWithIndex.flatMap((r, i) => r.rateLimit.map(s"edge.rules[$i].rateLimit" -> _)))
+      .flatMap(problem(_, _))

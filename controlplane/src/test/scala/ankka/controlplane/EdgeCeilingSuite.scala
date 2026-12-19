@@ -88,7 +88,8 @@ class EdgeCeilingSuite extends munit.FunSuite with LogCapturing:
     for limit <- Vector(
         RequestLimit(51, "minute"),
         RequestLimit(1, "second"),
-        RequestLimit(3001, "hour")
+        RequestLimit(3001, "hour"),
+        RequestLimit(51, "hour")
       )
     do
       val (code, body) = apply("over", Some(EdgeSpec(Some(limit))))

@@ -185,12 +185,20 @@ final class EdgeRulesSuite extends munit.FunSuite:
   test("a limit is held to the ceiling as a rate, whatever its period") {
     def over(requests: Int, per: String) =
       EdgeRules.ceilingProblems(EdgeSpec(Some(RequestLimit(requests, per))), 50)
-    for (requests, per) <- Vector(50 -> "minute", 3000 -> "hour") do
+    for (requests, per) <- Vector(50 -> "minute", 50 -> "hour") do
       assertEquals(over(requests, per), Vector.empty, s"$requests a $per")
     for (requests, per) <- Vector(51 -> "minute", 1 -> "second", 3001 -> "hour") do
       val found = over(requests, per)
       assertEquals(found.size, 1, s"$requests a $per")
       assert(found.head.contains("ceiling of 50 requests a minute"), found.head)
+    // Within the ceiling as a rate, and over it as what one address may send in a moment.
+    val burst = over(3000, "hour")
+    assertEquals(burst.size, 1)
+    assert(
+      burst.head.contains("3000 requests an hour lets an address send 3000 at once"),
+      burst.head
+    )
+    assert(over(51, "hour").head.contains("ceiling of 50 requests a minute"))
     // Wider than an Int once multiplied.
     assertEquals(over(Int.MaxValue, "hour").size, 1)
   }

@@ -140,6 +140,9 @@ The descriptor's new object, with the names this spec settles:
   the issuer. Halve the figures, or say what it does? → A: Say what it does. The figures stay; a
   limit is the most an address may send at once, given back evenly over the period, so at most
   twice the limit in any one period (FR-002, SC-002). Found by the build's first phase.
+- Q: The ceiling was compared as a rate alone, and an address may send a whole limit at once, so an
+  hourly limit within the rate was a burst of sixty times the ceiling. What does the ceiling bound? →
+  A: Both: a limit's rate, and its number of requests (FR-026). Found by the review.
 - Q: The gateway sees policies and routes through watches of their own, so a policy written before
   its route can still be seen after it, and a path closed at first exposure would be open for a
   moment. How is a service that closes a path first exposed? → A: Its route is made with no backend,
@@ -455,7 +458,8 @@ both shown as holding; make the gateway reject the policy and read the service a
   would read it. A request whose path, normalised that way, falls under a closed path MUST be
   closed; a request the gateway cannot normalise MUST be refused.
 - **FR-026**: Every limit a descriptor states, service-wide or in a rule, MUST be at most the
-  installation's ceiling, compared as a rate. A descriptor asking for more MUST be refused when
+  installation's ceiling, both as a rate and as the number of requests an address may send at once,
+  whatever the limit's period. A descriptor asking for more MUST be refused when
   applied, with the ceiling in the message.
 - **FR-027**: A descriptor MUST be refused when applied, naming the field and the reason, when: it
   has more than 16 rules; a rule has more than 32 ranges; a path does not start with `/` or holds
