@@ -365,12 +365,97 @@ object Output:
               )
             ).linesIterator.toVector
         val database = status.database.toVector.map { d =>
-          s"database ${d.cluster}: ${d.readyInstances}/${d.instances} ready" +
+          val where = if d.isManaged then s" (managed, ${hostWords(d.host)})" else ""
+          s"database ${d.cluster}$where: ${d.readyInstances}/${d.instances} ready" +
             d.primary.fold("")(p => s", primary $p") +
             (if d.synchronous then ", synchronous" else "") +
-            d.writesWaitingOn.fold("")(w => s" (writes waiting: $w)")
+            d.writesWaitingOn.fold("")(w => s" (writes waiting: $w)") +
+            replicasMade(d)
         }
         (headline +: (lines ++ database)).mkString("\n")
+
+  private def hostWords(host: Option[String]): String =
+    if host.contains(DatabaseSetting.OwnHost) then "a database host of its own"
+    else "the shared database host"
+
+  /** Said only when the cloud made another number of replicas than was asked for (feature 071). */
+  private def replicasMade(d: ProjectDatabase): String =
+    val made = math.max(0, d.instances - 1)
+    d.replicasAsked
+      .filter(asked => d.isManaged && asked != made)
+      .fold("")(asked =>
+        s"; $asked replica${if asked == 1 then "" else "s"} asked for and $made made, " +
+          "as the cloud provider says"
+      )
+
+  /** A managed database credential asked for again (feature 071). */
+  def reissued(answer: ManagedCredentialReissued, format: Format): String =
+    format match
+      case Format.Json  => writeToString(answer)
+      case Format.Table =>
+        s"the database credential of '${answer.service}' is being issued again: the service is " +
+          "restarted onto the new one once it is in place, and the old one ends after the " +
+          "rotation grace"
+
+  def sharedRestores(views: Vector[SharedRestoreView], format: Format): String =
+    format match
+      case Format.Json  => writeToString(views)
+      case Format.Table =>
+        table(
+          Vector("NAME", "MOMENT", "PHASE", "REQUESTED BY"),
+          views.map(v => Vector(v.name, v.moment.toString, v.phase, v.requestedBy.getOrElse("-")))
+        )
+
+  /** A restore of the shared database host, a row per service of every project on it. */
+  def sharedRestore(view: SharedRestoreView, format: Format): String =
+    format match
+      case Format.Json  => writeToString(view)
+      case Format.Table =>
+        val head = Vector(
+          s"${view.name}: ${view.phase}",
+          s"moment     ${view.moment}",
+          s"requested  ${view.requestedAt.fold("-")(_.toString)}" +
+            view.requestedBy.fold("")(b => s" by $b"),
+          s"reached    ${view.reachedAt.fold("-")(_.toString)}"
+        )
+        val details =
+          view.projects.flatMap(p => p.detail.map(d => s"${p.project}: ${p.phase}: $d"))
+        val rows = view.projects.flatMap(p =>
+          p.services.map(s =>
+            Vector(
+              p.project,
+              s.name,
+              if s.present then "yes" else "no",
+              s.journalRows.toString,
+              s.highestSequence.toString
+            )
+          )
+        )
+        val holds =
+          if rows.isEmpty then Vector.empty
+          else
+            "" +: table(
+              Vector("PROJECT", "SERVICE", "PRESENT", "JOURNAL", "HIGHEST SEQ"),
+              rows
+            ).linesIterator.toVector
+        val moved = view.switches.map(s =>
+          s"switched from ${s.from} to ${s.to}" + s.at.fold("")(a => s" at $a") +
+            s.by.fold("")(b => s" by $b")
+        )
+        (head ++ details ++ holds ++ moved).mkString("\n")
+
+  def sharedSwitched(outcome: SharedSwitched, format: Format): String =
+    format match
+      case Format.Json  => writeToString(outcome)
+      case Format.Table =>
+        val to =
+          if outcome.to == DatabaseSetting.SharedHost then "the host they left" else outcome.to
+        val head =
+          if outcome.switched.isEmpty then s"no project was switched to $to"
+          else s"switched to $to: ${outcome.switched.mkString(", ")}"
+        (head +: outcome.notSwitched.map(n =>
+          s"not switched: ${n.project}${n.service.fold("")(s => s"/$s")}: ${n.why}"
+        )).mkString("\n")
 
   /** One restore (feature 041): its fields, then a row per service's database. */
   def restore(view: RestoreView, format: Format): String =
@@ -508,7 +593,12 @@ object Output:
           "synchronous" -> (if setting.synchronous then "yes" else "no"),
           "retention"   -> setting.retentionDays.fold("the installation's")(d => s"$d days"),
           "rehearsed"   -> setting.rehearse.getOrElse("never")
-        ).map((label, value) => s"${label.padTo(11, ' ')}  $value").mkString("\n")
+        ).++(setting.backend.map("backend" -> _))
+          // The host it is on once it has a database; the one it will be on until then.
+          .++(setting.hostInUse.orElse(setting.host).map("host" -> _))
+          .++(setting.hostClass.map("class" -> _))
+          .map((label, value) => s"${label.padTo(11, ' ')}  $value")
+          .mkString("\n")
 
   def restores(views: Vector[RestoreView], format: Format): String =
     format match
@@ -1002,8 +1092,17 @@ object Output:
             case None if r.unbounded => "unbounded"
             case None                => NotStated)
         }
+        val database = installation.database.toVector.map { d =>
+          "database" -> (if d.backend != "managed" then d.backend
+                         else
+                           s"managed, shared class ${
+                               if d.sharedClass.isEmpty then "the smallest" else d.sharedClass
+                             }" +
+                             (if d.ownHosts then "" else ", no hosts of a project's own"))
+        }
         val fields =
-          (("platform" -> installation.platformVersion) +: (cloud ++ secrets ++ broker ++ retention))
+          (("platform" -> installation.platformVersion) +:
+            (cloud ++ database ++ secrets ++ broker ++ retention))
             .map((label, value) => f"$label%-10s $value")
             .mkString("\n")
         fields + "\n" + models(installation.models)

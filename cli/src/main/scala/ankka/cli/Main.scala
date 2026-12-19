@@ -558,12 +558,25 @@ object Main:
             .option[Int]("retention-days", "Days the project's backups are kept.")
             .orNone,
           Opts.option[String]("rehearse", "Rehearse a restore daily or weekly.").orNone,
+          Opts
+            .option[String](
+              "host",
+              "shared, the installation's database host, or own, one of the project's own, asked " +
+                "for before its first database. Managed installations; owners only."
+            )
+            .orNone,
+          Opts
+            .option[String](
+              "class",
+              "How large a database host of the project's own is, in a word the cloud provider knows."
+            )
+            .orNone,
           contextOpt
-        ).mapN { (id, replicas, synchronous, retention, rehearse, ctx) => () =>
+        ).mapN { (id, replicas, synchronous, retention, rehearse, host, hostClass, ctx) => () =>
           Output.databaseSetting(
             ctx.client.setProjectDatabase(
               id,
-              DatabaseSetting(replicas, synchronous, retention, rehearse)
+              DatabaseSetting(replicas, synchronous, retention, rehearse, host, hostClass)
             ),
             ctx.format
           )
@@ -1193,6 +1206,17 @@ object Main:
       }
     }
 
+    val database = Opts.subcommand("database", "Act on a service's managed database credential.") {
+      Opts.subcommand(
+        "reissue",
+        "Issue the service's database credential again; the old one ends after the rotation grace."
+      ) {
+        (Opts.argument[String]("name"), contextOpt).mapN { (name, ctx) => () =>
+          Output.reissued(ctx.client.reissueDatabaseCredential(ctx.project, name), ctx.format)
+        }
+      }
+    }
+
     val storage = Opts.subcommand("storage", "Act on a service's bucket and its credential.") {
       val reissue = Opts.subcommand(
         "reissue",
@@ -1385,6 +1409,7 @@ object Main:
       .orElse(resume)
       .orElse(restart)
       .orElse(storage)
+      .orElse(database)
       .orElse(rollback)
       .orElse(switch)
       .orElse(logs)
@@ -1533,6 +1558,50 @@ object Main:
       contextOpt.map(ctx => () => Output.installation(ctx.client.backups(), ctx.format))
     }
 
+  /** The shared database host's restore (feature 071): platform administrators only. */
+  private val sharedDatabase: Opts[() => String] =
+    Opts.subcommand(
+      "database",
+      "Restore the shared database host, for every project on it (platform administrators)."
+    ) {
+      val restore = Opts.subcommand(
+        "restore",
+        "Restore the shared database host to a moment: a new host beside it, which changes nothing."
+      ) {
+        (
+          Opts
+            .option[String]("to", "The moment, such as 2026-12-19T12:00:00Z.")
+            .mapValidated(Moments.parse),
+          contextOpt
+        ).mapN { (moment, ctx) => () =>
+          Output.sharedRestore(ctx.client.restoreSharedHost(moment), ctx.format)
+        }
+      }
+      val restores = Opts.subcommand(
+        "restores",
+        "List the shared database host's restores, or show one, with what each project holds in it."
+      ) {
+        (Opts.argument[String]("name").orNone, contextOpt).mapN { (name, ctx) => () =>
+          name match
+            case Some(one) => Output.sharedRestore(ctx.client.sharedRestore(one), ctx.format)
+            case None      => Output.sharedRestores(ctx.client.sharedRestores(), ctx.format)
+        }
+      }
+      val to   = Opts.option[String]("to", "The restore to switch every project on the host to.")
+      val back = Opts
+        .flag("back", "Switch every project back to the host it left.")
+        .as(DatabaseSetting.SharedHost)
+      val switch = Opts.subcommand(
+        "switch",
+        "Switch every project on the shared database host to a restore of it, together, or back."
+      ) {
+        (to.orElse(back), contextOpt).mapN { (target, ctx) => () =>
+          Output.sharedSwitched(ctx.client.switchSharedHost(target), ctx.format)
+        }
+      }
+      restore.orElse(restores).orElse(switch)
+    }
+
   private val installationCommand =
     Opts.subcommand(
       "installation",
@@ -1555,6 +1624,7 @@ object Main:
             )
           }
         }
+        .orElse(sharedDatabase)
         .orElse(
           // With no subcommand, the installation itself (feature 044).
           contextOpt.map(ctx => () => Output.installation(ctx.client.installation(), ctx.format))
