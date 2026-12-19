@@ -2,7 +2,6 @@ package ankka.crd
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
-import java.util.HexFormat
 
 /**
  * Every name a managed database derives (feature 071): the database and the role that owns it, the
@@ -29,28 +28,31 @@ object Databases:
    */
   val MaxName: Int = 55
 
-  private val DigestLength = 7
+  /** 130 bits: a name on the shared host is what keeps two projects' data apart. */
+  private val DigestLength = 26
+  private val Base32       = "abcdefghijklmnopqrstuvwxyz234567"
 
   /**
    * The database's name, and its owning role's: `<project>_<service>`, each `-` an `_`. A shared
    * host holds every project's, so two pairs must never share one: a name in which a hyphen became
-   * an underscore (`a-b` in `c`, `b` in `c-a`), or that had to be cut, ends in a digest of the two
-   * names, which neither can hold. `pg_` begins a role's name Postgres keeps for itself.
+   * an underscore (`a-b` in `c`, `b` in `c-a`), or that had to be cut, ends in a digest of the two.
+   * A member chooses both names, so the digest is too long to search for a second pair of, and is
+   * joined by two underscores, which a name with no digest never holds: otherwise a service named
+   * as another's digest, in a project named as the start of its name, would be given its database.
+   * `pg_` begins a role's name Postgres keeps for itself.
    */
   def name(projectId: String, serviceName: String): String =
     val joined   = s"${projectId}_$serviceName".replace('-', '_')
     val reserved = joined.startsWith("pg_")
     val whole    = if reserved then s"p_$joined" else joined
     if !reserved && whole.length <= MaxName && !s"$projectId$serviceName".contains('-') then whole
-    else s"${whole.take(MaxName - DigestLength - 1)}_${digest(projectId, serviceName)}"
+    else s"${whole.take(MaxName - DigestLength - 2)}__${digest(projectId, serviceName)}"
 
   private def digest(projectId: String, serviceName: String): String =
-    HexFormat
-      .of()
-      .formatHex(
-        MessageDigest.getInstance("SHA-256").digest(s"$projectId.$serviceName".getBytes(UTF_8))
-      )
-      .take(DigestLength)
+    val bytes =
+      MessageDigest.getInstance("SHA-256").digest(s"$projectId.$serviceName".getBytes(UTF_8))
+    val bits = BigInt(1, bytes) >> (256 - DigestLength * 5)
+    (DigestLength - 1 to 0 by -1).map(i => Base32(((bits >> (i * 5)) & 31).toInt)).mkString
 
   /** What a line adds to a name: nothing for the first, `-r<minute>` or `-x<minute>` after. */
   def suffix(line: String): String = line.stripPrefix(Line)

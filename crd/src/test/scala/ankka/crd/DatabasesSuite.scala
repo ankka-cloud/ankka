@@ -38,9 +38,19 @@ class DatabasesSuite extends munit.FunSuite:
     val long = "s" * 60
     val a    = Databases.name("shop", long + "a")
     val b    = Databases.name("shop", long + "b")
-    assertEquals(a.take(40), b.take(40))
+    assertEquals(a.take(27), b.take(27))
     assertNotEquals(a, b)
     assertEquals(a, Databases.name("shop", long + "a"), "and it is the same every time")
+  }
+
+  test("the digest is too long to find a second pair for, and no pair of names can spell it") {
+    // Both names are a member's to choose, and on the shared host one name is one project's data.
+    val victim = Databases.name("p" * 50, "ledger")
+    assert(victim.matches("p{27}__[a-z2-7]{26}"), victim)
+    val digest = victim.takeRight(26)
+    assertEquals(Databases.name("p" * 27, digest), s"${"p" * 27}_$digest")
+    assertNotEquals(Databases.name("p" * 27, digest), victim)
+    assertNotEquals(Databases.name("p" * 27, s"-$digest"), victim)
   }
 
   test("no name begins as Postgres's own roles do") {
