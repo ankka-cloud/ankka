@@ -364,6 +364,30 @@ final class EdgeRenderingSuite extends munit.FunSuite:
     )
   }
 
+  test("a policy nobody reported is found and taken away once its service states none") {
+    // The pass that wrote it failed before its status was written, or the operator was restarted.
+    val ref                                              = ServiceRef("ankka-checkout", "shop")
+    val memory                                           = EdgeMemory()
+    var reads                                            = 0
+    var there                                            = leftover
+    def look(states: Boolean, reported: Boolean = false) =
+      memory.look(ref, states, reported) { reads += 1; there }
+    val found = look(states = false)
+    assert(actions(base, found).exists(_.isInstanceOf[Action.PruneEdgePolicies]))
+    there = EdgeView(serving = true)
+    look(states = false): Unit
+    assertEquals(reads, 2)
+    // Known to have none now, so it is not asked about again until it states some.
+    assertEquals(look(states = false), EdgeView.none)
+    assertEquals(reads, 2)
+    look(states = true): Unit
+    there = leftover
+    assertEquals(look(states = false), leftover, "written by the pass before, and never reported")
+    assertEquals(reads, 4)
+    look(states = false, reported = true): Unit
+    assertEquals(reads, 5)
+  }
+
   // ── the word that is reported ─────────────────────────────────────────────
 
   private val sp       = PolicyRef(Sp, "shop-edge")

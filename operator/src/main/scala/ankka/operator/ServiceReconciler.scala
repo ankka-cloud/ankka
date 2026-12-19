@@ -27,6 +27,8 @@ final class ServiceReconciler(
 
   override def requeueWith(f: (ServiceRef, FiniteDuration) => Unit): Unit = later = f
 
+  private val edgeMemory = EdgeMemory()
+
   def reconcile(ref: ServiceRef): Unit =
     val resources =
       client.resources(classOf[AnkkaService]).inNamespace(ref.namespace).withName(ref.name)
@@ -77,11 +79,12 @@ final class ServiceReconciler(
       settings.models,
       settings.models.fold(Left(InstallationModels.NoServer))(ModelServerDocumentReader.read)
     )
-    // Feature 070: read only for a service that states protection or was last reported to have some.
-    val edgeView =
-      if spec.edge.isDefined || Option(resource.getStatus).exists(_.edge.isDefined) then
-        executor.observeEdge(namespace, spec.serviceName)
-      else EdgeView.none
+    // Feature 070: what the gateway has for the service, asked only while there may be something.
+    val edgeView = edgeMemory.look(
+      ref,
+      states = spec.edge.isDefined,
+      reported = Option(resource.getStatus).exists(_.edge.isDefined)
+    )(executor.observeEdge(namespace, spec.serviceName))
     // A refusal says more than a wait, whichever of the two it comes from.
     val secretHold = (secretAccess.flatMap(_.hold).toVector ++ secretSyncs.holds).sortBy {
       case _: SecretAccess.Hold.Refused => 0
