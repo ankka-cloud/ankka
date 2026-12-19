@@ -907,7 +907,8 @@ certificate, and for one the descriptor supplied.
 Who did what to the project's database, newest first: `[{ "kind": "restore-requested", "by": "Ada",
 "at": "…", "detail": "ankka-db-r202610081012, of ankka-db at …" }]`. `kind` is `restore-requested`,
 `restore-completed`, `restore-failed`, `rehearsal-requested`, `rehearsal-completed`,
-`rehearsal-failed` or `database-set`. Members of the project's organization.
+`rehearsal-failed`, `database-set` or `database-switched`, the shared database host's switch with the
+project on it. Members of the project's organization.
 
 ### `POST /projects/{projectId}/grants`
 
@@ -1056,8 +1057,9 @@ administrator's alone.
 One restore: `{ "name": "ankka-db-r202612190931", "moment": "…", "phase": "Verified", "requestedBy": "Ada",
 "requestedAt": "…", "reachedAt": "…", "projects": [{ "project": "shop", "phase": "Verified", "services": [ … ]
 }], "switches": [{ "from": "ankka-db", "to": "ankka-db-r202612190931", "by": "Ada", "at": "…" }] }`. `phase` is
-`Restoring` until every project's databases are checked, then `Verified`, `InUse` once projects are switched
-to it, or `Failed` when one project's could not be. Each entry of `services` is shaped as a project's
+`Restoring` until every project's databases are checked, then `Verified`, or `InUse` once projects are switched
+to it. Each project's own `phase` says how its check ended, with the reason in `detail`: one whose check failed
+does not hold back the others, and the restore is `Failed` only when every project's is. Each entry of `services` is shaped as a project's
 restore's. A platform administrator's alone.
 
 ### `POST /installation/database/switch`
@@ -1065,8 +1067,9 @@ restore's. A platform administrator's alone.
 Switches every service of every project on the shared database host to a verified restore of it, or back to
 the host they left. Body: `{ "to": "ankka-db-r202612190931" }` or `{ "to": "shared" }`. A platform administrator's
 alone. Answers `{ "to": "…", "switched": ["shop"], "notSwitched": [{ "project": "games", "service": "lobby",
-"why": "…" }] }`: a project whose first database was made after the restore was asked for, and a service with no
-database at the moment, stay where they are. Each service switched is restarted by a rolling update, and
+"why": "…" }] }`: a project whose first database was made after the restore was asked for, one whose check
+failed, and a service with no database at the moment, stay where they are. When the status of a project cannot be
+read, this route and a restore are refused with `503` naming it, and nothing is moved. Each service switched is restarted by a rolling update, and
 each switch is in that service's history.
 
 ## Machine tokens

@@ -151,10 +151,12 @@ A project with a host of its own is not touched.
 `ankka installation database switch --back` returns every project to the host it left, with every write that
 host had, and without what was written on the restore. The restore's record says who switched, when, and from and to which
 host, and each service's history says it too. The host left is kept, and is removed in the cloud account by
-hand once nothing names it.
+hand once no project is on it.
 
 A project whose first database is made after a switch is on the host the installation began with, not on the
-restore.
+restore, and the platform does not restore it there: the next restore is of the host the others are on. Ask for
+a [database host of its own](../platform/databases.md#managed-databases) for such a project, or switch the
+others back before it is made, and do not remove the host the installation began with while a project is on it.
 
 ## Restore the control plane's own database
 

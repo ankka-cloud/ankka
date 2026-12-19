@@ -1004,3 +1004,8 @@ operator's changed. `models/cloud/database-credential.qnt` is the credential's p
   published again after a restore is not recognised. A managed service has it in `<service>-db`.
 - **A login for a job that runs per project is named by the project** (2026-12-19). A restore of the
   shared host is verified for every project at once; one login a host had its password set again by each.
+- **A name two tenants' input decides is a boundary, and its digest is searched** (2026-12-19). Seven hex
+  digits of a database's name were met by a second pair of names in a minute; `Databases.name` has 130 bits
+  behind `__`. A digest joined as a plain name is joined can also be spelled by a name.
+- **Observe before asking whether the setting is there** (2026-12-19). Both passes looked for a managed
+  project only while a provider was named, so taking the provider away made an empty cluster database.

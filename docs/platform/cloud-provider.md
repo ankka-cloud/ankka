@@ -232,7 +232,8 @@ What a provider does for one:
   of, with the request's generation unchanged. The operator reads a `reportedAt` older than fifteen
   minutes as a provider that has stopped, and reports the project's backups as failing.
 - **Apply a change** of `replicas`, `synchronous` or `retentionDays`; answer `Failed` to a change of
-  anything else on a host already made.
+  anything else on a host already made. Keep the host's outputs in either answer, `Waiting` or `Failed`:
+  services that have their login go on being served by them while the host is changed.
 - **Refuse** a class it does not know, a `fromHost` it did not make, and a moment that cannot be reached,
   naming the earliest and latest that can.
 - **Report `verify-full` only when the certificate names `host`**, since `host` is what a service

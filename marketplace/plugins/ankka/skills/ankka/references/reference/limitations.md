@@ -120,6 +120,13 @@ feature also says what that feature does not do.
   however many are asked for, and the project's status says both numbers.
 - **The platform removes one managed database host: a rehearsal's.** A project's own, a restore and a host
   every service has left stay, and are billed, until someone removes them in the cloud account.
+- **A project made after the shared database host was switched is not on the restore.** Its first database is
+  made on the host the installation began with, and the next restore of the shared host is of the one the
+  other projects are on, so such a project cannot be restored by the platform there. A database host of its
+  own can.
+- **A rehearsal of a managed database leaves its records.** The host is removed; two cloud requests, a
+  ConfigMap and a Secret whose login has ended stay, about 1,500 small objects a year for a project
+  rehearsed daily, until someone who may delete them does.
 - **Managed databases are proven here against a stand-in, not a cloud.** The platform's own suites run them
   on a scripted cloud provider with a real Postgres behind it, restored to a marked moment and not to any
   moment of an archive. Use the backend on a cloud once its provider's release says it passes the same

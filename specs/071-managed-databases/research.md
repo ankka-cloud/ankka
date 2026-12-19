@@ -97,7 +97,7 @@ plane is where 041 already checks owner against member for a restore.
 | a rehearsal's host's request | `<project>.database-host-x<yyyymmddhhmm>` |
 | a service's database request on a host | `<service>-database`, and `<service>-database-r<…>` on a restore |
 | a service's credential request on a host | `<service>-database-credential`, and `-r<…>` on a restore |
-| the database and its owning role | `Databases.name(project, service)`: `<project>_<service>` with `-` as `_`, cut to 55 characters and suffixed with 7 of a digest of the two when longer or when cutting could collide, as `Buckets.derived` does |
+| the database and its owning role | `Databases.name(project, service)`: `<project>_<service>` with `-` as `_`, cut to 55 characters and ending in `__` and 26 characters (130 bits) of a digest of the two when longer or when cutting could collide (seven at first, as `Buckets.derived` has; see *Found during implementation*) |
 | where the service reads the non-secret half | Secret `<service>-db`, as today, written by the operator: `ANKKA_DB_HOST`, `ANKKA_DB_PORT`, `ANKKA_DB_NAME` |
 | where the service reads the secret half | Secret `<service>-db-login` (and `<service>-db-login-r<…>`), written by the provider: `ANKKA_DB_USER`, `ANKKA_DB_PASSWORD` |
 | the host's authority | ConfigMap `ankka-db-authority-<host line>` in the project's namespace, written by the operator from the fulfilment |
@@ -447,6 +447,19 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   one published again after a restore carried another. `<service>-db` holds `ANKKA_DB_LINE` beside the
   three R5 lists (and `data-model.md`'s table), and a switched pod's literal beats it, as with the host.
   Found by `restoring.feature`'s last scenario on k3s, and by nothing offline.
+- **A database's name is a boundary, so its digest is long (the review).** Seven hexadecimal characters
+  are found again in under a minute, and both names are a member's to choose: the second project would have
+  been given the first one's database on the shared host. It is 130 bits, joined by `__`, which no name
+  without a digest holds, so a service named as a digest is no other's either.
+- **Taking the cloud provider away moves nothing (the review).** What a project is on is read whether or
+  not a provider is named; a managed one is held, saying so, and reported as it was.
+- **A host in use is a host (the review).** A restore that services are on is asked the project's, or the
+  installation's, replicas and retention from then on, and the project's status is of it.
+- **A host being changed holds no running service (the review).** One with its login is served by the host's
+  last outputs, which a provider keeps in a `Waiting` or a `Failed` answer.
+- **One project's failed check does not stop the shared host's switch (the review).** The restore is
+  `Verified` when some project's is; the failed ones are named in `notSwitched` and stay. A project whose
+  status cannot be read stops both, since it can be neither moved nor reported.
 
 ## Declined remediations
 
