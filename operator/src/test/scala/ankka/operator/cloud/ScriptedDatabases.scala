@@ -387,7 +387,7 @@ final class ScriptedDatabases(
         else if previous.exists(_.phase == CloudKinds.Ready) then
           previous.get.copy(observedGeneration = base.observedGeneration)
         else
-          val login    = readerName(id)
+          val login    = readerName(spec.subject.project, id)
           val password = secret()
           servers.createReader(id, login, password, p(Keys.Database).split(',').toVector)
           secrets.create(namespace, secretName, entries(login, password)) match
@@ -454,7 +454,7 @@ final class ScriptedDatabases(
     if cloud.hosts.contains(id) then
       if p(Keys.Access) == Keys.Read then
         if instant(p.get(Keys.ExpiresAt)).exists(!_.isAfter(now)) then
-          servers.end(id, readerName(id))
+          servers.end(id, readerName(spec.subject.project, id))
       else sweep(id, p(Keys.Database), p(Keys.SecretName), spec, status, now)
   }
 
@@ -519,7 +519,17 @@ object ScriptedDatabases:
   /** What the provider knows a host as: from its request's name, so a restart finds it. */
   def hostId(requestName: String): String = requestName.replace('.', '-')
 
-  def readerName(hostId: String): String = s"verify_${hostId.replace('-', '_')}".take(63)
+  /**
+   * One a project on each host: a restore of the shared host is checked for every project on it,
+   * each with a login of its own, and one name for them all would give the second the first one's.
+   */
+  def readerName(projectId: String, hostId: String): String =
+    val of = java.util.HexFormat
+      .of()
+      .formatHex(
+        java.security.MessageDigest.getInstance("SHA-256").digest(s"$projectId/$hostId".getBytes)
+      )
+    s"verify_${projectId.replace('-', '_').take(40)}_${of.take(12)}"
 
   /**
    * A login no attempt has used: `<owner>_g<n>`, then `<owner>_g<n>_2`. Never one that is there,

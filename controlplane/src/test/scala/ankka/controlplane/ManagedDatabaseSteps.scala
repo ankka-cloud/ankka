@@ -151,6 +151,14 @@ abstract class ManagedDatabaseSteps(directory: String)
             .build()
         case None =>
           k3s = new K3sContainer(DockerImageName.parse(K3sImage))
+          // The sample is only on this node: a kubelet that clears images from a full disk between
+          // two scenarios leaves the next one nothing to pull.
+          k3s.setCommand(
+            "server",
+            "--disable=traefik",
+            s"--tls-san=${k3s.getHost}",
+            "--kubelet-arg=image-gc-high-threshold=100"
+          )
           k3s.start()
           ClusterImages.importInto(k3s, SampleImage)
           k8s = new KubernetesClientBuilder()
@@ -596,9 +604,20 @@ abstract class ManagedDatabaseSteps(directory: String)
       )
       Thread.sleep(1000)
 
+  private def rows(project: String, database: String, table: String): Int =
+    postgres.query(hostId(project), database, s"select count(*) from $table").trim.toInt
+
   /** What the scripted cloud keeps now is what a restore to a moment after it holds. */
   private def mark(project: String): Unit =
     Thread.sleep(1500)
+    // What a service recorded is there once it answered; how far its views have read it, a moment
+    // later. A mark is of both.
+    val held = postgres.databases(hostId(project)).filter { name =>
+      Try(rows(project, name, "event_journal")).getOrElse(0) > 0
+    }
+    waitQuietly(60.seconds) {
+      held.forall(rows(project, _, "projection_timestamp_offset_store") > 0)
+    }
     postgres.mark(hostId(project), Instant.now())
     Thread.sleep(500)
     moment = Instant.now()

@@ -859,6 +859,31 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     assert(!fx.admits(login, "shop-database-host-r1"))
   }
 
+  test("two projects' read logins on one restored host are two, and neither ends the other's") {
+    // A restore of the shared host is checked for every project on it at once.
+    val fx = Databases()
+    fx.made()
+    fx.servers.mark("shop-database-host", start)
+    fx.fulfil(
+      "shop.database-host-r1",
+      fx.hostRequest("restore", "fromHost" -> "shop-database-host", "moment" -> start.toString)
+    ): Unit
+    val shop  = reader("shop-database-host-r1")
+    val games = shop.copy(
+      subject = CloudSubject("games"),
+      parameters = shop.parameters + ("secretName" -> "verify-games")
+    )
+    val asked = fx.fulfil("verify", shop)
+    val mine  = fx.secrets.held("ankka-shop" -> "verify")
+    assertEquals(fx.fulfil("verify-games", games).phase, "Ready")
+    val theirs = fx.secrets.held("ankka-shop" -> "verify-games")
+    assertNotEquals(mine("ANKKA_DB_USER"), theirs("ANKKA_DB_USER"))
+    fx.now = Instant.parse("2026-10-09T13:00:00Z")
+    fx.f.tend(shop, asked)
+    assert(!fx.admits(mine("ANKKA_DB_USER"), "shop-database-host-r1"))
+    assert(fx.admits(theirs("ANKKA_DB_USER"), "shop-database-host-r1"))
+  }
+
   test("a provider written before the database kinds fails each, naming the kind and itself") {
     val fx = Databases(without =
       Set(CloudKinds.DatabaseHost, CloudKinds.Database, CloudKinds.DatabaseCredential)

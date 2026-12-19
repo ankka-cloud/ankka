@@ -426,6 +426,10 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   named a location, or asked for its own host, could be placed on the shared host, for good. Seen on a
   fast runner by `hosts.feature`. Where databases are managed the projector writes the project first
   (`ManagedProjectFirstSuite`).
+- **A read login is one a project on a host, not one a host.** A restore of the shared host is verified
+  for every project on it at once. The scripted provider named the login by the host, so the second
+  project's request set the first one's password again and its check was refused. The provider's page
+  says to name it by the request's subject too; the contract says "one login" a request, which it is.
 
 ## Declined remediations
 

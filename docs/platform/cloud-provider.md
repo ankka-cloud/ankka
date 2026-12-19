@@ -269,7 +269,10 @@ A database's name is at most 55 characters, which leaves room for the suffix und
 
 A `database-credential` with `access: read` is the platform's, to verify a restore: one login that may read
 every database `database` lists and write nothing. It is made only on a `restore` or a `rehearsal`, skips a
-listed database the host does not hold, and is ended when `expiresAt` passes.
+listed database the host does not hold, and is ended when `expiresAt` passes. A restore of the shared host
+is verified for every project on it at once, one request a project, so name the login by the request's
+subject as well as its host: one login for them all has its password set again by each project's request,
+and every check but the last is refused.
 
 ## The answer
 
