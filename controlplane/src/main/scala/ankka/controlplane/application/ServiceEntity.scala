@@ -139,6 +139,35 @@ final class ServiceEntity(context: EventSourcedEntityContext)
         .thenReply(_.toStatus)
 
   /**
+   * Asks for the managed database's credential to be issued again (feature 071). Refused where the
+   * platform wrote none: a database in the cluster knows its service by a certificate, and one the
+   * descriptor supplied is its owner's.
+   */
+  def reissueDatabaseCredential: Effect[Int] =
+    if !currentState.exists then effects.error(notFoundMessage, ErrorCode.NotFound)
+    else
+      currentState.database match
+        case Some("Supplied") =>
+          effects.error(
+            s"the database of '${key.name}' was supplied, so its credential is its owner's to change",
+            ErrorCode.Conflict
+          )
+        case Some(_) if currentState.databaseManaged =>
+          val next = currentState.databaseCredentialGeneration + 1
+          effects.persist(DatabaseCredentialReissued(next, actor, at)).thenReply(_ => next)
+        case Some(_) =>
+          effects.error(
+            s"the database of '${key.name}' is in the cluster, where it is known by its " +
+              "certificate: it has no credential to issue again",
+            ErrorCode.Conflict
+          )
+        case None =>
+          effects.error(
+            s"service '${key.name}' has no database the platform has reported",
+            ErrorCode.Conflict
+          )
+
+  /**
    * Whether the platform made any bucket for the service (feature 055): the unnamed one, or a named
    * one it was not supplied. A credential and a move cover every such bucket, and only those.
    */
@@ -312,7 +341,8 @@ final class ServiceEntity(context: EventSourcedEntityContext)
       observation.storage,
       observation.grants,
       observation.hostnames,
-      observation.buckets
+      observation.buckets,
+      observation.databaseManaged
     )
     if !currentState.exists then effects.reply(Done)
     else if observation.generation < currentState.generation then effects.reply(Done)
@@ -396,8 +426,10 @@ object ServiceEntity
     s"service '$service' holds ${CustomHostnames.MaxPerService} custom hostnames, the most a " +
       "service can hold"
 
-  val applyDescriptor          = command("apply")(_.apply)
-  val restart                  = command("restart")(_.restart)
+  val applyDescriptor           = command("apply")(_.apply)
+  val restart                   = command("restart")(_.restart)
+  val reissueDatabaseCredential =
+    command("reissue-database-credential")(_.reissueDatabaseCredential)
   val reissueStorageCredential =
     command("reissue-storage-credential")(_.reissueStorageCredential)
   val moveStorage            = command("move-storage")(_.moveStorage)

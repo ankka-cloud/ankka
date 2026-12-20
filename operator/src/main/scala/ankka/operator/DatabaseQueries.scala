@@ -103,5 +103,53 @@ object DatabaseQueries:
         .filter(_.nonEmpty)
         .flatMap(t => Try(Instant.parse(t)).toOption)
 
+  /**
+   * What a Job counts in a restored managed host (feature 071): the same verification, run by
+   * `psql` as a login that only reads, over the databases named in `DATABASES`. The report is one
+   * row a database the host holds, `<database>|<verification>`, compressed into the container's
+   * termination message, of which Kubernetes keeps 4096 bytes.
+   */
+  object Report:
+    private val Schema = "select coalesce(to_regclass('public.event_journal')::text, '')"
+    // A database made and never started on has no schema yet: nothing to count, and not a failure.
+    private val Empty = "0|0|0|0|0||"
+
+    def script(moment: Instant): String =
+      s"""set -e
+         |export PGUSER="$$ANKKA_DB_USER" PGPASSWORD="$$ANKKA_DB_PASSWORD"
+         |ask() { psql -v ON_ERROR_STOP=1 -tA -F '|' -d "$$1" -c "$$2"; }
+         |held=$$(ask postgres "${Presence.sql}")
+         |: > /tmp/report
+         |for db in $$DATABASES; do
+         |  echo "$$held" | grep -qx "$$db" || continue
+         |  if [ -z "$$(ask "$$db" "$Schema")" ]; then row='$Empty'
+         |  else row=$$(ask "$$db" "${verification(moment)}"); fi
+         |  echo "$$db|$$row" >> /tmp/report
+         |done
+         |packed() { gzip -9 -c /tmp/report | base64 -w 0; }
+         |# Too many names of changed secrets to say: the counts are said without them.
+         |[ "$$(packed | wc -c)" -le 4096 ] || sed -i 's/|[^|]*$$/|/' /tmp/report
+         |[ "$$(packed | wc -c)" -le 4096 ] || { echo "too many databases to report" >&2; exit 1; }
+         |packed > /dev/termination-log
+         |""".stripMargin
+
+    /** Each database the host holds and its row; `None` when the message is not such a report. */
+    def parse(message: String): Option[Map[String, String]] =
+      Try {
+        val bytes = java.util.Base64.getDecoder.decode(message.trim)
+        val text  = new String(
+          new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bytes)).readAllBytes(),
+          java.nio.charset.StandardCharsets.UTF_8
+        )
+        text.linesIterator
+          .map(_.trim)
+          .filter(_.nonEmpty)
+          .map { line =>
+            val (database, row) = line.span(_ != '|')
+            database -> row.drop(1)
+          }
+          .toMap
+      }.toOption
+
   private def rows(output: String): Vector[Vector[String]] =
     output.linesIterator.map(_.trim).filter(_.nonEmpty).map(_.split("\\|", -1).toVector).toVector

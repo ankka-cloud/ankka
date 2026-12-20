@@ -146,6 +146,33 @@ class RenderingUnchangedSuite extends munit.FunSuite:
    * only a service taking part in an erasure needs (its store's soft-delete window) cannot reach a
    * service that does not, and roll every bucket-holding service when the operator is upgraded.
    */
+  test("an installation that names a managed backend renders a project in the cluster as it did") {
+    // Feature 071, FR-001 and FR-031: a project database made in the cluster is not touched by the
+    // setting, nor is a service with none of the platform's. Against the same record as above.
+    val managed = settings.copy(
+      cloud = Some(
+        CloudSettings(
+          "gcp",
+          "acct",
+          "europe-west2",
+          None,
+          scala.concurrent.duration.Duration(2, "minutes"),
+          scala.concurrent.duration.Duration(1, "hour")
+        )
+      ),
+      databases = ManagedDatabaseSettings(DatabaseBackend.Managed, "large", 1, true, true)
+    )
+    for (name, spec, plan) <- cases do
+      val rendered = Rendering.render(resource(spec), managed, plan) match
+        case Right(actions) => text(actions)
+        case Left(problems) => fail(s"$name did not render: ${problems.mkString("; ")}")
+      assertNoDiff(
+        rendered,
+        Files.readString(fixtures.resolve(s"$name.json.txt"), UTF_8),
+        s"$name renders differently"
+      )
+  }
+
   test("a platform that gains erasure changes nothing it makes for a cloud bucket on GCS") {
     val cloud = CloudSettings(
       "gcp",

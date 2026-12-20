@@ -172,9 +172,37 @@ final class ScriptedFulfilment(
     val grace: FiniteDuration,
     clock: () => Instant = () => Instant.now(),
     val memory: ScriptedMemory = new ScriptedMemory,
-    store: ScriptedStore = ScriptedStore.MadeUp
+    store: ScriptedStore = ScriptedStore.MadeUp,
+    /** Where it makes database hosts (feature 071): nowhere, or in the suite's cluster. */
+    databaseAccount: ScriptedDatabaseAccount = ScriptedDatabaseAccount(),
+    /** Kinds it answers as a provider written before them does. */
+    without: Set[String] = Set.empty,
+    reportEvery: FiniteDuration = scala.concurrent.duration.Duration(5, "minutes"),
+    mostReplicas: Int = 1
 ):
   val version: String = "scripted 0.1.0"
+
+  /** The three database kinds (feature 071). */
+  val databases: ScriptedDatabases = ScriptedDatabases(
+    account,
+    grace,
+    clock,
+    databaseAccount,
+    mostReplicas = mostReplicas,
+    reportEvery = reportEvery
+  )
+
+  /** Whether a request already answered at this generation is to be answered again. */
+  def again(name: String, spec: CloudResourceSpec, previous: CloudResourceStatus): Boolean =
+    synchronized(
+      // One told to say it waits is looked at again, so that `proceed` is heard.
+      !stalls.contains(name) && !refusals.contains(name)
+    ) && databases.again(name, spec, previous)
+
+  /** What an answered request still needs of the provider as time passes. */
+  def tend(spec: CloudResourceSpec, status: CloudResourceStatus): Unit =
+    if spec.kind == CloudKinds.DatabaseCredential && status.phase == CloudKinds.Ready then
+      databases.tend(spec, status)
 
   /** The key id of each credential minted, by Secret and generation, so a replaced one is ended. */
   private val keys = mutable.Map.empty[(String, Long), String]
@@ -240,9 +268,14 @@ final class ScriptedFulfilment(
       .orElse(
         stalls.get(name).map(reason => base.copy(phase = CloudKinds.Waiting, detail = Some(reason)))
       ) match
-      case Some(answer)                                => answer
-      case None if !CloudKinds.all.contains(spec.kind) =>
+      case Some(answer)                                                      => answer
+      case None if !CloudKinds.all.contains(spec.kind) || without(spec.kind) =>
         failed(s"kind ${spec.kind} is not implemented by $version")
+      case None if spec.kind == CloudKinds.DatabaseHost =>
+        databases.host(name, spec, base, previous)
+      case None if spec.kind == CloudKinds.Database => databases.database(spec, base, previous)
+      case None if spec.kind == CloudKinds.DatabaseCredential =>
+        databases.credential(namespace, spec, base, previous, secrets)
       case None =>
         val key      = (ScriptedFulfilment.memoryKind(spec), spec.subject)
         val existing = memory.made.get(key)

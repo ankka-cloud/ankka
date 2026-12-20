@@ -229,6 +229,11 @@ final case class AnkkaServiceSpec(
      */
     databaseCluster: Option[String] = None,
     /**
+     * Raised by one each time a member asks for the managed database's credential to be issued
+     * again (feature 071), as `storageCredentialGeneration` is for a bucket's.
+     */
+    databaseCredentialGeneration: Int = 0,
+    /**
      * The custom hostnames the service holds (feature 045): names under domains their owners bring,
      * each proved by the control plane before it was recorded and unique across the installation.
      * Rendered only while `exposed`. Unlike the derived hostname these are read from the resource,
@@ -350,7 +355,9 @@ final case class DatabaseStatus(
      * rather than surprising, which is what this field is for.
      */
     recovered: Boolean = false,
-    detail: Option[String] = None
+    detail: Option[String] = None,
+    /** The database is in the cloud account, made by the cloud provider (feature 071). */
+    managed: Boolean = false
 )
 
 /**

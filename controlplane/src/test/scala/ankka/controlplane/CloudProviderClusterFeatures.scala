@@ -72,7 +72,8 @@ class CloudProviderClusterFeatures
     "the operator cannot read a storage credential the cloud provider made" ->
       "OperatorClusterSuite, case 41, under the operator's own token",
     "a setting that needs a cloud provider is refused when the installation has none" ->
-      "CloudProviderNeededSuite, until features 038, 039, 041 and 042 add those settings",
+      ("CloudProviderNeededSuite, and ProjectDatabaseSettingsSuite for a database host, until " +
+        "features 038, 039, 041 and 042 add those settings"),
     "an installation with no cloud provider serves everything itself" ->
       "RenderingGoldenSuite and RenderingUnchangedSuite: no cloud request in any other record",
     "a service whose project secrets are kept in the cloud account asks for an identity and access to its secrets" ->

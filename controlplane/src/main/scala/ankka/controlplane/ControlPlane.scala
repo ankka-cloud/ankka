@@ -43,6 +43,8 @@ object ControlPlane:
     OrganizationEntity.descriptor,
     ProjectEntity.descriptor,
     ServiceEntity.descriptor,
+    // Feature 071. The installation's record of its shared database host: one, with one id.
+    SharedHostEntity.descriptor,
     OrganizationRows.descriptor,
     ProjectRows.descriptor,
     ServiceRows.descriptor,
@@ -167,7 +169,9 @@ object ControlPlane:
        */
       proofs: Option[ankka.controlplane.api.ProofLookup] = None,
       /** Where an erasure request is applied (feature 042); none answers and leaves it applying. */
-      erasures: Option[ankka.controlplane.erasure.ErasurePlane] = None
+      erasures: Option[ankka.controlplane.erasure.ErasurePlane] = None,
+      /** Where the installation's project databases are made (feature 071). */
+      databases: => DatabaseConfig = DatabaseConfig.default
   ): Seq[
     ankka.http.EndpointClients => ankka.http.HttpEndpoint
   ] =
@@ -194,7 +198,8 @@ object ControlPlane:
           brokerExposed = machineSettings.brokerBootstrap.isDefined,
           policy = topicPolicy,
           erasure = erasure,
-          erasures = () => erasures.flatMap(_.application)
+          erasures = () => erasures.flatMap(_.application),
+          databases = databases
         ),
       _ => SecretReadsEndpoint(secretRecords),
       clients => ankka.controlplane.erasure.ErasuresEndpoint(clients, acl, clock),
@@ -252,8 +257,11 @@ object ControlPlane:
           installationModels,
           topicPolicy,
           brokerFacts,
-          erasure
-        )
+          erasure,
+          databases
+        ),
+      // Feature 071: the shared database host's restore, a platform administrator's alone.
+      clients => InstallationDatabaseEndpoint(clients, acl, topics, clock)
     ) ++ {
       val keys   = machineKeys.getOrElse(MachineKeys.inMemory(clock))
       val bucket = TokenBucket(machineSettings.tokenRate, clock)
@@ -336,13 +344,15 @@ object ControlPlane:
     val models =
       ankka.controlplane.deploy.InstallationModelsReader.fromEnvironment()
     val cloud = backend.cloud
+    // Feature 071: refused here, as the operator refuses, when a managed backend has no provider.
+    val databases = DatabaseConfig.from(config, cloud)
     // Before the endpoints, because one of them writes through it: `PUT /projects/{id}/registry`
     // hands a credential to the cluster, and the projector is what holds the client that can.
     // First of the extensions (feature 041): the projector must know it is held before it starts.
     val hold = new ankka.controlplane.deploy.RestoreHold(
       reconcilers = if erasure.enabled then Vector(erasurePlane.reconciler) else Vector.empty
     )
-    val projector = ServiceProjector(deploy, backups, hold)
+    val projector = ServiceProjector(deploy, backups, hold, databases)
     // Feature 040: a deployed control plane signs with the keys its Secret holds, mounted, and
     // writes a new one there; a local one keeps them in memory.
     val machines = MachineSettings.from(config)
@@ -383,7 +393,8 @@ object ControlPlane:
             topicPolicy = topicPolicy,
             brokerFacts = brokerFacts,
             erasure = erasure,
-            erasures = Some(erasurePlane)
+            erasures = Some(erasurePlane),
+            databases = databases
           )*
         )
       case _ =>
@@ -411,7 +422,8 @@ object ControlPlane:
             topicPolicy = topicPolicy,
             brokerFacts = brokerFacts,
             erasure = erasure,
-            erasures = Some(erasurePlane)
+            erasures = Some(erasurePlane),
+            databases = databases
           )*
         )
     val served = Ankka.service

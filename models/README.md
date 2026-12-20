@@ -8,6 +8,7 @@ finds the orders nobody wrote a test for.
 | Model | Covers | Found |
 |---|---|---|
 | `replication/handover.qnt` | a replicated entity's home, followers, replication set and handover | issue #311 |
+| `cloud/database-credential.qnt` | a managed database's credential, issued, written, reported and ended by a cloud provider that can stop between any two steps, and the one host a provider removes | that a login named by its generation alone breaks the one in the Secret when the provider stops before it reports |
 | `examples/checkout.qnt` | nothing of ankka's: the example a reader of `docs/build/protocol-models.md` is shown, a checkout workflow and a timer sharing an order | the fault it is written to show |
 
 ## Running

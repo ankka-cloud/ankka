@@ -2,7 +2,7 @@ import ankka.agent.{AgentRuntime, AnthropicProvider}
 import ankka.agent.providers.ModelProviders
 import ankka.grpc.{GrpcClients, GrpcServer}
 import ankka.http.{Acl, Callers, EndpointClients, HttpEndpoint, HttpServer}
-import ankka.runtime.{Ankka, ProjectionRuntime}
+import ankka.runtime.{Ankka, ProjectionRuntime, TimerRuntime}
 import ankka.mcp.McpRuntime
 import shoppingcart.api.{
   CallersEndpoint,
@@ -175,7 +175,14 @@ import scala.concurrent.duration.DurationInt
   val report = Option.when(sys.env.get("ANKKA_AUTH_ISSUERS").exists(_.trim.nonEmpty))(
     ankka.auth.oidc.Oidc.authenticate()
   )
-  val withWallet = if wallet then withGrpc.register(WalletEntity.descriptor) else withGrpc
+  // `CART_REMINDERS=on` adds a timer a caller sets and reads: how the platform's suites see one of
+  // a deployed service's timers fire.
+  val reminders = sys.env.get("CART_REMINDERS").contains("on")
+  val timers    = TimerRuntime()
+  val reminding =
+    if reminders then withGrpc.register(CartReminders.descriptor).withExtension(timers)
+    else withGrpc
+  val withWallet = if wallet then reminding.register(WalletEntity.descriptor) else reminding
 
   val service = sys.env
     .get("ANTHROPIC_API_KEY")
@@ -211,6 +218,9 @@ import scala.concurrent.duration.DurationInt
           installationModel.map(_ => clients => StockHelperEndpoint(clients.componentClient)) ++
           Option.when(wallet)(clients =>
             shoppingcart.api.WalletEndpoint(clients.componentClient)
+          ) ++
+          Option.when(reminders)(clients =>
+            shoppingcart.api.RemindersEndpoint(clients.componentClient, () => timers.timerScheduler)
           ) ++
           Option.when(wallet)(_ => shoppingcart.api.AffiliatesEndpoint(report))*
       )

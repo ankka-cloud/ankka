@@ -104,7 +104,7 @@ class CloudResourceCodecSuite extends munit.FunSuite:
     assertEquals(observed + credential, 3L)
   }
 
-  test("the contract names six kinds and four phases, and nothing in a cloud's words") {
+  test("the contract names nine kinds and five phases, and nothing in a cloud's words") {
     assertEquals(
       CloudKinds.all,
       Vector(
@@ -113,8 +113,11 @@ class CloudResourceCodecSuite extends munit.FunSuite:
         "secret-sync",
         "bucket",
         "bucket-credential",
-        "wrapping-key"
+        "wrapping-key",
+        "database-host",
+        "database",
+        "database-credential"
       )
     )
-    assertEquals(CloudKinds.phases, Vector("Waiting", "Ready", "Recovered", "Failed"))
+    assertEquals(CloudKinds.phases, Vector("Waiting", "Ready", "Recovered", "Failed", "Removed"))
   }

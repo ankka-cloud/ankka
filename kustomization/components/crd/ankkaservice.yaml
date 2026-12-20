@@ -326,6 +326,11 @@ spec:
                   description: >-
                     The project database cluster the service is switched to, a restore or one it
                     left (feature 041). Absent is the project database. A change rolls the service.
+                databaseCredentialGeneration:
+                  type: integer
+                  description: >-
+                    Raised by one each time a member asks for the managed database's credential to
+                    be issued again (feature 071).
                 customHostnames:
                   type: array
                   description: >-
@@ -392,6 +397,9 @@ spec:
                       type: boolean
                     detail:
                       type: string
+                    managed:
+                      type: boolean
+                      description: The database is in the cloud account (feature 071).
                 broker:
                   type: object
                   description: What the platform did about this service's credential on the

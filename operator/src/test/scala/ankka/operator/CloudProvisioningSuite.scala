@@ -112,3 +112,13 @@ class CloudProvisioningSuite extends munit.FunSuite:
     )
     assert(!CloudObservation(1, created, None).acknowledged)
   }
+
+  test("a rehearsal's database host that is gone is removed, and not still being waited for") {
+    val gone = CloudResourceStatus(observedGeneration = Some(2L), phase = "Removed")
+    assertEquals(decide(seen(2, Some(gone))), CloudPlan.Removed)
+    assertEquals(CloudPlan.Removed.said, None)
+    assert(
+      decide(seen(3, Some(gone))) != CloudPlan.Removed,
+      "a removal reported for an older request says nothing of this one"
+    )
+  }

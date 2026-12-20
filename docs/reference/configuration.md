@@ -245,8 +245,8 @@ descriptor that sets any `ANKKA_DB_*` variable brings its own database instead.
   itself. Empty, the default, the service has a database, the platform's or its own.
 
 - `ANKKA_DB_LINE` (`ankka.history-line`) names the line of history the service's database is on: the
-  database cluster it was first started on. The platform sets it on a service switched to a restore; on
-  the project database it is the cluster `ANKKA_DB_HOST` names. At start the service records when it
+  database cluster it was first started on. The platform sets it on a service switched to a restore and on
+  one whose database is managed; on a project database in the cluster it is the one `ANKKA_DB_HOST` names. At start the service records when it
   first ran on that line, and every message published from a journal event carries `ce-id`
   `<line>/<persistence id>/<sequence>`, so an event published again after a restore keeps its id. Empty
   in a local run, nothing is recorded and messages keep random ids.
@@ -421,6 +421,11 @@ The installation's cloud is named for the platform's own processes and set on no
 `ANKKA_CLOUD_ACKNOWLEDGEMENT_BOUND` and `ANKKA_CLOUD_ROTATION_GRACE` are read by the operator, the
 control plane and the cloud provider, and a descriptor that sets one is refused. See
 [The cloud provider](../platform/cloud-provider.md).
+
+So is where its project databases are made: `ANKKA_DATABASE_BACKEND`, `ANKKA_DATABASE_CLASS`,
+`ANKKA_DATABASE_SHARED_REPLICAS`, `ANKKA_DATABASE_SHARED_SYNCHRONOUS` and `ANKKA_DATABASE_OWN_HOSTS` are read by
+the operator and the control plane, and a descriptor that sets one is refused. See
+[Databases](../platform/databases.md#managed-databases).
 
 In `kubernetes` mode the remoting port is fixed at 17355, the management port at 7626 and the readiness
 port at 7627, and every one of them but readiness is mutual TLS with certificates the platform mounts under

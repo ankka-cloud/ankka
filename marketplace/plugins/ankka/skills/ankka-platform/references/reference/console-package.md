@@ -239,10 +239,11 @@ The operations, by name: `organization.create`, `organization.rename`, `organiza
 `token.revoke`, `project.create`, `project.rename`, `project.delete`, `registry.set`, `registry.clear`,
 `project-secret.set`, `project-secret.unset`, `service.apply`, `service.pause`, `service.resume`, `service.restart`, `service.rollback`, `service.expose`, `service.unexpose`,
 `service-hostname.add`, `service-hostname.remove`, `service.delete`, `service.logs`,
-`service.storage-credential`, `service.storage-move`, `service.storage-settings`,
+`service.database-credential`, `service.storage-credential`, `service.storage-move`, `service.storage-settings`,
 `project-location.set`, `project-location.clear`, `grant.make`, `grant.end`, `grant.answer`,
 `grant.relinquish`, `machine.register`, `machine.delete`, `machine.byte-rates`, `erasure.ask`,
-`erasure.replace`, `erasure.withdraw`, `erasure.override`.
+`erasure.replace`, `erasure.withdraw`, `erasure.override`, `installation.release`,
+`installation.database-restore`, `installation.database-switch`.
 
 ## Restyle the pages
 

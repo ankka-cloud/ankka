@@ -4,8 +4,11 @@ import ankka.crd.{CloudKinds, CloudResourceSpec, CloudResourceStatus, CloudSubje
 import ankka.operator.cloud.{
   Ended,
   Issued,
+  ScriptedDatabaseAccount,
+  ScriptedDatabases,
   ScriptedFulfilment,
   ScriptedMemory,
+  ScriptedServers,
   ScriptedStore,
   SecretWrites
 }
@@ -85,6 +88,32 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     spec(CloudKinds.WrappingKey, "identity" -> "reports@acct.scripted", "key" -> "keys/ankka")
   )
 
+  /** The three database kinds (feature 071), each on what the one before it answered. */
+  private val everyDatabaseKind = Vector(
+    "platform.database-host" -> spec(
+      CloudKinds.DatabaseHost,
+      "purpose"       -> "shared",
+      "location"      -> "europe-west2",
+      "class"         -> "large",
+      "replicas"      -> "0",
+      "synchronous"   -> "false",
+      "retentionDays" -> "30",
+      "kmsKey"        -> "keys/ankka"
+    ),
+    "reports-database" -> spec(
+      CloudKinds.Database,
+      "host" -> "platform-database-host",
+      "name" -> "shop_reports"
+    ),
+    "reports-database-credential" -> spec(
+      CloudKinds.DatabaseCredential,
+      "host"       -> "platform-database-host",
+      "database"   -> "shop_reports",
+      "access"     -> "own",
+      "secretName" -> "reports-db-login"
+    ).copy(credentialGeneration = 1L)
+  )
+
   test("a wrapping key is refused to an identity the provider never made for the subject") {
     val fx      = Fixture()
     val refused = fx.fulfil("reports-wrapping-key", everyKind(5))
@@ -98,9 +127,11 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
   }
 
   test("every kind is fulfilled, acknowledged at its generation, in the account, by the script") {
-    val fx = Fixture()
-    everyKind.zipWithIndex.foreach { (s, i) =>
-      val status = fx.fulfil(s"request-$i", s, generation = 3L)
+    val fx  = Fixture()
+    val all = everyKind.zipWithIndex.map((s, i) => s"request-$i" -> s) ++ everyDatabaseKind
+    assertEquals(all.map(_._2.kind), CloudKinds.all)
+    all.foreach { (name, s) =>
+      val status = fx.fulfil(name, s, generation = 3L)
       assertEquals(status.observedGeneration, Some(3L), s.kind)
       assertEquals(status.phase, "Ready", s.kind)
       assertEquals(status.account, "acct", s.kind)
@@ -516,4 +547,468 @@ class ScriptedCloudProviderSuite extends munit.FunSuite:
     assertEquals(fx.f.issued.size, 1)
     assertEquals(fx.garage.buckets(photos).allowedKeys, Set("GK1"))
     assertEquals(fx.garage.buckets(first).allowedKeys, Set("GK1"))
+  }
+
+  // ── Managed databases (feature 071) ───────────────────────────────────────
+
+  /** A provider over an account and a Secret store that outlive it, as the cloud and cluster do. */
+  private final class Databases(
+      val account: ScriptedDatabaseAccount = ScriptedDatabaseAccount(),
+      val secrets: Secrets = new Secrets,
+      var now: Instant = start,
+      without: Set[String] = Set.empty,
+      mostReplicas: Int = 1
+  ):
+    def provider() = ScriptedFulfilment(
+      "gcp",
+      "acct",
+      "europe-west2",
+      20.seconds,
+      () => now,
+      databaseAccount = account,
+      without = without,
+      mostReplicas = mostReplicas
+    )
+    var f       = provider()
+    val servers = account.servers.asInstanceOf[ScriptedServers.MadeUp]
+
+    /** The provider's process ends and another starts: what it had in memory is gone. */
+    def restart(): Unit = f = provider()
+
+    def fulfil(
+        name: String,
+        spec: CloudResourceSpec,
+        generation: Long = 1L,
+        previous: Option[CloudResourceStatus] = None
+    ) = f.fulfil("ankka-shop", name, spec, generation, previous, secrets)
+
+    def hostRequest(purpose: String, more: (String, String)*): CloudResourceSpec = spec(
+      CloudKinds.DatabaseHost,
+      (Vector(
+        "purpose"       -> purpose,
+        "location"      -> "europe-west2",
+        "class"         -> "",
+        "replicas"      -> "0",
+        "synchronous"   -> "false",
+        "retentionDays" -> "30",
+        "kmsKey"        -> ""
+      ) ++ more)*
+    )
+
+    def loginRequest(generation: Long, host: String = "shop-database-host") = spec(
+      CloudKinds.DatabaseCredential,
+      "host"       -> host,
+      "database"   -> "shop_reports",
+      "access"     -> "own",
+      "secretName" -> "reports-db-login"
+    ).copy(credentialGeneration = generation)
+
+    def databaseRequest(host: String = "shop-database-host") =
+      spec(CloudKinds.Database, "host" -> host, "name" -> "shop_reports")
+
+    /** A host of the project's own, with the service's database on it. */
+    def made(): Unit =
+      fulfil("shop.database-host", hostRequest("project")): Unit
+      fulfil("reports-database", databaseRequest()): Unit
+
+    def held: String = secrets.held("ankka-shop" -> "reports-db-login")("ANKKA_DB_USER")
+    def admits(login: String, host: String = "shop-database-host"): Boolean =
+      servers.admits(host, login)
+
+  test("a database host is made once, and found again by a provider that starts afterwards") {
+    val fx    = Databases()
+    val first = fx.fulfil("shop.database-host", fx.hostRequest("project"))
+    assertEquals(first.phase, "Ready")
+    assertEquals(first.outputs("hostId"), "shop-database-host")
+    assertEquals(first.outputs("backups"), "on")
+    assertEquals(first.outputs("instances"), "1")
+    fx.now = start.plusSeconds(60)
+    fx.restart()
+    val again = fx.fulfil("shop.database-host", fx.hostRequest("project"))
+    assertEquals(again.phase, "Recovered")
+    assertEquals(again.outputs("hostId"), "shop-database-host")
+    assertEquals(fx.account.ids, Set("shop-database-host"))
+  }
+
+  test("a database host is refused for a class the provider does not know, in its own words") {
+    val fx     = Databases()
+    val status = fx.fulfil("bank.database-host", fx.hostRequest("project", "class" -> "colossal"))
+    assertEquals(status.phase, "Failed")
+    assertEquals(
+      status.detail,
+      Some("the class 'colossal' is not one of this provider's: large, small")
+    )
+    assertEquals(fx.account.ids, Set.empty[String])
+  }
+
+  test("what a database host was made with is not changed, and what may change is") {
+    val fx    = Databases()
+    val first = fx.fulfil("shop.database-host", fx.hostRequest("project"))
+    val other =
+      fx.fulfil(
+        "shop.database-host",
+        fx.hostRequest("project", "class" -> "large"),
+        2L,
+        Some(first)
+      )
+    assertEquals(other.phase, "Failed")
+    val more =
+      fx.fulfil("shop.database-host", fx.hostRequest("project", "replicas" -> "3"), 3L, Some(first))
+    assertEquals(more.phase, "Ready")
+    assertEquals(more.outputs("instances"), "2", "this cloud keeps one standby however many")
+    assertEquals(more.outputs("readyInstances"), "2")
+  }
+
+  test("a host's outputs are written again within five minutes, and not while it is silent") {
+    val fx     = Databases()
+    val ask    = fx.hostRequest("project")
+    val status = fx.fulfil("shop.database-host", ask)
+    assert(!fx.f.again("shop.database-host", ask, status))
+    fx.now = start.plusSeconds(300)
+    assert(fx.f.again("shop.database-host", ask, status))
+    fx.f.databases.silence("shop.database-host", quiet = true)
+    assert(!fx.f.again("shop.database-host", ask, status))
+  }
+
+  test("failing backups are in the fulfilment, with why") {
+    val fx = Databases()
+    fx.fulfil("shop.database-host", fx.hostRequest("project")): Unit
+    fx.f.databases.backupsFailing("shop.database-host", Some("the archive is full"))
+    val status = fx.fulfil("shop.database-host", fx.hostRequest("project"))
+    assertEquals(status.outputs("backups"), "failing")
+    assertEquals(status.outputs("backupDetail"), "the archive is full")
+  }
+
+  test("a database is made once on its host, and found again") {
+    val fx = Databases()
+    fx.made()
+    assertEquals(fx.servers.databases("shop-database-host"), Set("shop_reports"))
+    val again = fx.fulfil("reports-database", fx.databaseRequest())
+    assertEquals(again.phase, "Recovered")
+    assertEquals(
+      fx.fulfil("reports-database", fx.databaseRequest("elsewhere")).detail,
+      Some("no database host 'elsewhere' was made here")
+    )
+  }
+
+  test("a login is written once into its Secret, and one already there ends the login just made") {
+    val fx = Databases()
+    fx.made()
+    val first = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+    assertEquals(first.phase -> first.credentialGeneration, "Ready" -> Some(1L))
+    assertEquals(fx.held, "shop_reports_g1")
+    assertEquals(fx.secrets.patches.toVector, Vector.empty)
+    // Its service deleted and applied again: the request is new, the Secret is not.
+    val again = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+    assertEquals(again.credentialGeneration, Some(1L))
+    assertEquals(fx.held, "shop_reports_g1")
+    assert(fx.admits("shop_reports_g1"))
+    assert(!fx.admits("shop_reports_g1_2"), "the one offered and not written")
+    fx.now = start.plusSeconds(3600)
+    fx.f.tend(fx.loginRequest(1), again)
+    assert(fx.admits("shop_reports_g1"), "nothing replaced it, so no grace ends it")
+  }
+
+  test("a replaced login is ended once the grace has passed, across a restart") {
+    val fx = Databases()
+    fx.made()
+    val first = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+    fx.now = start.plusSeconds(60)
+    val second = fx.fulfil("reports-database-credential", fx.loginRequest(2), 2L, Some(first))
+    assertEquals(second.credentialGeneration, Some(2L))
+    assertEquals(second.credentialReportedAt, Some(start.plusSeconds(60).toString))
+    assertEquals(fx.held, "shop_reports_g2")
+    fx.restart()
+    fx.now = start.plusSeconds(79)
+    fx.f.tend(fx.loginRequest(2), second)
+    assert(fx.admits("shop_reports_g1"), "the grace has not passed")
+    fx.now = start.plusSeconds(80)
+    fx.f.tend(fx.loginRequest(2), second)
+    assert(!fx.admits("shop_reports_g1"), "the grace has passed since the report")
+    assert(fx.admits("shop_reports_g2"))
+  }
+
+  test("a login issued again inside the grace does not put off the end of the one before it") {
+    // Two in a row is what a member does who knows one has leaked.
+    val fx = Databases()
+    fx.made()
+    val first = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+    fx.now = start.plusSeconds(60)
+    val second = fx.fulfil("reports-database-credential", fx.loginRequest(2), 2L, Some(first))
+    fx.now = start.plusSeconds(70)
+    val third = fx.fulfil("reports-database-credential", fx.loginRequest(3), 3L, Some(second))
+    fx.restart()
+    fx.now = start.plusSeconds(79)
+    fx.f.tend(fx.loginRequest(3), third)
+    assert(fx.admits("shop_reports_g1"), "the grace of the report that replaced it has not passed")
+    fx.now = start.plusSeconds(80)
+    fx.f.tend(fx.loginRequest(3), third)
+    assert(!fx.admits("shop_reports_g1"), "it has, whatever was reported since")
+    assert(fx.admits("shop_reports_g2"), "and the second has its own")
+    fx.now = start.plusSeconds(90)
+    fx.f.tend(fx.loginRequest(3), third)
+    assert(!fx.admits("shop_reports_g2"))
+    assert(fx.admits("shop_reports_g3"))
+  }
+
+  test("a role that is already there is refused unless it is this service's, and never adopted") {
+    val fx = Databases()
+    fx.made()
+    fx.servers.foreign("shop-database-host", "cloud_admin")
+    def ask(name: String, project: String) = fx.fulfil(
+      s"$name-database",
+      spec(CloudKinds.Database, "host" -> "shop-database-host", "name" -> name)
+        .copy(subject = CloudSubject(project, "reports"))
+    )
+    val foreign = ask("cloud_admin", "shop")
+    assertEquals(foreign.phase, "Failed")
+    assert(foreign.detail.exists(_.contains("is not this service's")), foreign.toString)
+    assert(!fx.servers.databases("shop-database-host").contains("cloud_admin"))
+    fx.servers.stray("shop-database-host", "left_behind")
+    assertEquals(ask("left_behind", "shop").phase, "Failed", "a database with no owner of its name")
+    assertEquals(ask("shop_reports", "shop").phase, "Recovered", "its own is")
+    assertEquals(ask("shop_reports", "games").phase, "Failed", "another project's is not")
+  }
+
+  test("a provider that stopped before it reported leaves a login that works in the Secret") {
+    // models/cloud/database-credential.qnt, `namedByGeneration`: making the same login again
+    // changes the password of the one the Secret holds.
+    for step <- ScriptedDatabases.Step.values do
+      val fx = Databases()
+      fx.made()
+      val first = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+      fx.f.databases.stopOnceAfter(step)
+      intercept[ScriptedDatabases.ProviderStopped](
+        fx.fulfil("reports-database-credential", fx.loginRequest(2), 2L, Some(first))
+      )
+      def works() =
+        val secret = fx.secrets.held("ankka-shop" -> "reports-db-login")
+        val login  = secret("ANKKA_DB_USER")
+        assert(fx.admits(login), s"after $step: $login")
+        assertEquals(
+          fx.servers.passwords("shop-database-host" -> login),
+          secret("ANKKA_DB_PASSWORD"),
+          s"after $step"
+        )
+      works()
+      fx.restart()
+      val second = fx.fulfil("reports-database-credential", fx.loginRequest(2), 2L, Some(first))
+      works()
+      fx.now = start.plusSeconds(20)
+      fx.f.tend(fx.loginRequest(2), second)
+      works()
+      assertEquals(
+        fx.servers.logins("shop-database-host", "shop_reports").count(_.live),
+        1,
+        s"after $step every login but the one in the Secret is ended"
+      )
+  }
+
+  test("a provider that stopped in the first login's making never ends one the Secret may hold") {
+    for step <- ScriptedDatabases.Step.values do
+      val fx = Databases()
+      fx.made()
+      fx.f.databases.stopOnceAfter(step)
+      intercept[ScriptedDatabases.ProviderStopped](
+        fx.fulfil("reports-database-credential", fx.loginRequest(1))
+      )
+      fx.restart()
+      val status = fx.fulfil("reports-database-credential", fx.loginRequest(1))
+      fx.now = start.plusSeconds(3600)
+      fx.f.tend(fx.loginRequest(1), status)
+      assert(fx.admits(fx.held), s"after $step: ${fx.held}")
+  }
+
+  test("a restore holds what was marked, and every login it carried is ended") {
+    val fx = Databases()
+    fx.made()
+    fx.fulfil("reports-database-credential", fx.loginRequest(1)): Unit
+    fx.servers.mark("shop-database-host", start.plusSeconds(10))
+    fx.servers.createDatabase("shop-database-host", "shop_later", "shop/later")
+    fx.now = start.plusSeconds(60)
+    val restore =
+      fx.hostRequest(
+        "restore",
+        "fromHost" -> "shop-database-host",
+        "moment"   -> "2026-10-09T12:00:30Z"
+      )
+    val made = fx.fulfil("shop.database-host-r1", restore)
+    assertEquals(made.phase, "Ready")
+    assertEquals(made.outputs("reachedMoment"), start.plusSeconds(10).toString)
+    assertEquals(fx.servers.databases("shop-database-host-r1"), Set("shop_reports"))
+    assert(
+      !fx.admits("shop_reports_g1", "shop-database-host-r1"),
+      "ended before the host is said to be ready: a failed check and a rehearsal ask for no database"
+    )
+    val db = fx.fulfil("reports-database-r1", fx.databaseRequest("shop-database-host-r1"))
+    assertEquals(db.phase, "Recovered")
+    assert(!fx.admits("shop_reports_g1", "shop-database-host-r1"))
+    assert(fx.admits("shop_reports_g1"), "on the host it was made on, it goes on working")
+    // The login made there is not one it carried, however often the database is asked for.
+    fx.secrets.held.clear()
+    fx.fulfil("login-r1", fx.loginRequest(1, "shop-database-host-r1")): Unit
+    fx.fulfil("reports-database-r1", fx.databaseRequest("shop-database-host-r1")): Unit
+    assert(fx.admits(fx.held, "shop-database-host-r1"), fx.held)
+  }
+
+  test("a moment that cannot be reached is refused with the moments that can") {
+    val fx = Databases()
+    fx.made()
+    fx.now = start.plusSeconds(60)
+    for moment <- Vector("2026-10-09T11:59:59Z", "2026-10-09T12:02:00Z", "yesterday") do
+      val status = fx.fulfil(
+        "shop.database-host-r1",
+        fx.hostRequest("restore", "fromHost" -> "shop-database-host", "moment" -> moment)
+      )
+      assertEquals(status.phase, "Failed", moment)
+      assert(status.detail.exists(_.contains("2026-10-09T12:00:00Z to 2026-10-09T12:01:00Z")))
+    assertEquals(
+      fx.fulfil(
+        "x",
+        fx.hostRequest("restore", "fromHost" -> "nowhere", "moment" -> start.toString)
+      ).detail,
+      Some("no database host 'nowhere' was made here")
+    )
+  }
+
+  private def reader(host: String) = spec(
+    CloudKinds.DatabaseCredential,
+    "host"       -> host,
+    "database"   -> "shop_reports,shop_gone",
+    "access"     -> "read",
+    "secretName" -> "verify",
+    "expiresAt"  -> "2026-10-09T13:00:00Z"
+  )
+
+  test("a read login is made only on a restore or a rehearsal, and ends when it says") {
+    val fx = Databases()
+    fx.made()
+    assertEquals(
+      fx.fulfil("verify", reader("shop-database-host")).detail,
+      Some("a read login is made only on a restore or a rehearsal")
+    )
+    fx.servers.mark("shop-database-host", start)
+    fx.fulfil(
+      "shop.database-host-r1",
+      fx.hostRequest("restore", "fromHost" -> "shop-database-host", "moment" -> start.toString)
+    ): Unit
+    val status = fx.fulfil("verify", reader("shop-database-host-r1"))
+    assertEquals(status.phase, "Ready")
+    val login = fx.secrets.held("ankka-shop" -> "verify")("ANKKA_DB_USER")
+    fx.restart()
+    fx.now = Instant.parse("2026-10-09T12:59:59Z")
+    fx.f.tend(reader("shop-database-host-r1"), status)
+    assert(fx.admits(login, "shop-database-host-r1"))
+    fx.now = Instant.parse("2026-10-09T13:00:00Z")
+    fx.f.tend(reader("shop-database-host-r1"), status)
+    assert(!fx.admits(login, "shop-database-host-r1"))
+  }
+
+  test("two projects' read logins on one restored host are two, and neither ends the other's") {
+    // A restore of the shared host is checked for every project on it at once.
+    val fx = Databases()
+    fx.made()
+    fx.servers.mark("shop-database-host", start)
+    fx.fulfil(
+      "shop.database-host-r1",
+      fx.hostRequest("restore", "fromHost" -> "shop-database-host", "moment" -> start.toString)
+    ): Unit
+    val shop  = reader("shop-database-host-r1")
+    val games = shop.copy(
+      subject = CloudSubject("games"),
+      parameters = shop.parameters + ("secretName" -> "verify-games")
+    )
+    val asked = fx.fulfil("verify", shop)
+    val mine  = fx.secrets.held("ankka-shop" -> "verify")
+    assertEquals(fx.fulfil("verify-games", games).phase, "Ready")
+    val theirs = fx.secrets.held("ankka-shop" -> "verify-games")
+    assertNotEquals(mine("ANKKA_DB_USER"), theirs("ANKKA_DB_USER"))
+    fx.now = Instant.parse("2026-10-09T13:00:00Z")
+    fx.f.tend(shop, asked)
+    assert(!fx.admits(mine("ANKKA_DB_USER"), "shop-database-host-r1"))
+    assert(fx.admits(theirs("ANKKA_DB_USER"), "shop-database-host-r1"))
+  }
+
+  test("a provider written before the database kinds fails each, naming the kind and itself") {
+    val fx = Databases(without =
+      Set(CloudKinds.DatabaseHost, CloudKinds.Database, CloudKinds.DatabaseCredential)
+    )
+    for (name, s) <- everyDatabaseKind do
+      assertEquals(
+        fx.fulfil(name, s).detail,
+        Some(s"kind ${s.kind} is not implemented by scripted 0.1.0")
+      )
+  }
+
+  test("a rehearsal's host is removed when it is asked to go, and the count says whose it was") {
+    val fx = Databases()
+    fx.made()
+    fx.servers.mark("shop-database-host", start)
+    def rehearsal(remove: String) = fx.hostRequest(
+      "rehearsal",
+      "fromHost"  -> "shop-database-host",
+      "moment"    -> start.toString,
+      "expiresAt" -> "2026-10-10T12:00:00Z",
+      "remove"    -> remove
+    )
+    val running = fx.fulfil("shop.database-host-x1", rehearsal("false"))
+    assertEquals(running.phase, "Ready")
+    fx.restart()
+    val gone = fx.fulfil("shop.database-host-x1", rehearsal("true"), 2L, Some(running))
+    assertEquals(gone.phase, "Removed")
+    assertEquals(fx.account.ids, Set("shop-database-host"))
+    assertEquals(fx.account.removalsByPurpose, Map("rehearsal" -> 1))
+    // Told again, it is still gone, and nothing more is removed.
+    assertEquals(fx.fulfil("shop.database-host-x1", rehearsal("true"), 3L).phase, "Removed")
+    assertEquals(fx.account.removalsByPurpose, Map("rehearsal" -> 1))
+  }
+
+  for purpose <- Vector("project", "restore", "shared") do
+    test(s"the cloud provider removes a host made for a rehearsal and no other: $purpose") {
+      val fx = Databases()
+      fx.made()
+      fx.servers.mark("shop-database-host", start)
+      val origin =
+        if purpose != "restore" then Vector.empty
+        else Vector("fromHost" -> "shop-database-host", "moment" -> start.toString)
+      // On a host that is there, and on one only asked for; by either of the two words.
+      val standing = s"hand.database-host-$purpose"
+      val made     = fx.fulfil(standing, fx.hostRequest(purpose, origin*))
+      assertEquals(made.phase, "Ready")
+      val before = fx.account.ids
+      for
+        name  <- Vector(standing, s"never.database-host-$purpose")
+        words <- Vector("remove" -> "true", "expiresAt" -> "2020-01-01T00:00:00Z")
+      do
+        val refused = fx.fulfil(name, fx.hostRequest(purpose, (origin :+ words)*), 2L, Some(made))
+        assertEquals(refused.phase, "Failed", words.toString)
+        assertEquals(
+          refused.detail,
+          Some("only a database host made for a rehearsal is removed")
+        )
+      assertEquals(fx.account.ids, before)
+      assertEquals(fx.account.removalsByPurpose, Map.empty[String, Int])
+    }
+
+  test("an expired rehearsal's host is removed with no removal asked, after a restart") {
+    val fx = Databases()
+    fx.made()
+    fx.servers.mark("shop-database-host", start)
+    val ask = fx.hostRequest(
+      "rehearsal",
+      "fromHost"  -> "shop-database-host",
+      "moment"    -> start.toString,
+      "expiresAt" -> "2026-10-09T13:00:00Z",
+      "remove"    -> "false"
+    )
+    val running = fx.fulfil("shop.database-host-x1", ask)
+    fx.restart()
+    fx.now = Instant.parse("2026-10-09T12:59:59Z")
+    val fresh = running.copy(outputs = running.outputs + ("reportedAt" -> fx.now.toString))
+    assert(!fx.f.again("shop.database-host-x1", ask, fresh), "it has not expired")
+    fx.now = Instant.parse("2026-10-09T13:00:00Z")
+    assert(fx.f.again("shop.database-host-x1", ask, fresh), "it is looked at again unasked")
+    assertEquals(fx.fulfil("shop.database-host-x1", ask, 1L, Some(fresh)).phase, "Removed")
+    assertEquals(fx.account.ids, Set("shop-database-host"))
+    assertEquals(fx.account.removalsByPurpose, Map("rehearsal" -> 1))
   }

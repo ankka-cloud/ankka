@@ -71,6 +71,52 @@ object SchemaInit:
       .withCommand("sh", "-c", script)
       .build()
 
+  /**
+   * The schema step of a service on a managed database (feature 071): the same work, as the login
+   * the cloud provider wrote, over the same check of the host's certificate. One that does not
+   * verify ends the step saying so, rather than being tried for ever: nothing the pod does next
+   * would change it, and a service that waits says nothing.
+   */
+  def managedContainer(serviceName: String, line: String, host: ManagedHost): Container =
+    new ContainerBuilder()
+      .withName("ankka-schema")
+      .withImage(Image)
+      .withEnvFrom(ManagedDatabases.secrets(serviceName, line)*)
+      .withEnv(ManagedDatabases.variables(line, host)*)
+      .withVolumeMounts(
+        new VolumeMountBuilder()
+          .withName(VolumeName)
+          .withMountPath(MountPath)
+          .withReadOnly(true)
+          .build(),
+        ManagedDatabases.authorityMount
+      )
+      .withCommand("sh", "-c", managedScript)
+      .withTerminationMessagePolicy("FallbackToLogsOnError")
+      .build()
+
+  /** What the schema step says when the host's certificate is not the authority's. */
+  val NotVerified: String = "the certificate of the database did not verify"
+
+  private def managedScript: String =
+    s"""set -e
+      |export PGHOST="$$ANKKA_DB_HOST" PGPORT="$$ANKKA_DB_PORT" PGUSER="$$ANKKA_DB_USER"
+      |export PGDATABASE="$$ANKKA_DB_NAME" PGPASSWORD="$$ANKKA_DB_PASSWORD"
+      |# The host is checked against the authority its fulfilment named before anything is sent.
+      |export PGSSLMODE="$$ANKKA_DB_SSL_MODE" PGSSLROOTCERT="$$ANKKA_DB_SSL_ROOT_CERT"
+      |export PGCONNECT_TIMEOUT=10
+      |
+      |# Not pg_isready first: it answers "no response" to a certificate it cannot check, for ever.
+      |until said=$$(psql -c 'select 1' 2>&1 >/dev/null); do
+      |  case "$$said" in
+      |    *"certificate verify failed"*|*"does not match host name"*)
+      |      echo "$NotVerified: $$said" >&2; exit 1;;
+      |  esac
+      |  sleep 2
+      |done
+      |
+      |$applySchema""".stripMargin
+
   def volume(): Volume =
     new VolumeBuilder()
       .withName(VolumeName)
@@ -99,7 +145,10 @@ object SchemaInit:
       |until pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER"; do sleep 1; done
       |until psql -c 'select 1' >/dev/null 2>&1; do sleep 2; done
       |
-      |# 2. Apply ankka's schema, then close the database — in ONE psql session, holding an
+      |""".stripMargin + applySchema
+
+  private def applySchema: String =
+    """# 2. Apply ankka's schema, then close the database — in ONE psql session, holding an
       |#    advisory lock from before the first file. Every statement is IF NOT EXISTS, so running
       |#    this on every start is safe and self-heals after a restore; but IF NOT EXISTS is not
       |#    safe under concurrency, and since feature 004 several pods of one service start at

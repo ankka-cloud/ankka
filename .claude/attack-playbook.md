@@ -135,6 +135,23 @@ new sensitive action is asked where its record is.
 - **ANKKA-7. Does the change alter what the platform says it does not do?** Then
   `docs/reference/limitations.md` changes with it. A security property the docs claim and the code
   does not keep is a vulnerability by `SECURITY.md`'s own scope.
+- **ANKKA-8. Is anything kept apart by a name made from what members choose?** A database, a role, a
+  bucket, a consumer group, a topic, an object in a namespace several projects share. Then joining,
+  replacing or cutting the parts never gives two owners one name. A digest that separates them has at
+  least 128 bits, because both parts are the attacker's to vary and one name can be searched for
+  offline; seven hexadecimal characters take under a minute. Ask who else puts names there (the cloud,
+  the provider, Postgres), and show that something already there under the name is refused unless it
+  is marked as this owner's, never adopted.
+- **ANKKA-9. Does the change put several projects on one thing that each used to have of its own?** A
+  database host, a broker, a bucket, a node pool. Then say what one tenant can use up (connections,
+  disk, processor), what it sees of the others (names, activity, counts), what it can leave for the
+  next (a template, a default, a public schema), and whether holding something open stops the
+  platform's work for the rest. What has no limit is on the limitations page.
+- **ANKKA-10. Does the change end a credential, or copy something that holds credentials?** Ending one
+  ends the sessions it opened, and a later reissue does not put that off. What it granted or left
+  behind is undone, or is on the limitations page. A restore, a rehearsal or a
+  replica carries the credentials of its moment, the ended ones too: show where each stops working
+  before the copy can be reached, on the path where the copy's check fails as well.
 
 ## When the change touches a model
 

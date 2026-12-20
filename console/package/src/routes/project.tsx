@@ -109,6 +109,11 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
           synchronous: form.get("synchronous") === "on",
           retentionDays: text(form, "retentionDays") ? Number(text(form, "retentionDays")) : undefined,
           rehearse: text(form, "rehearse") || undefined,
+          // The setting is whole: the host a project asked for goes with what this form changes of it.
+          host: text(form, "host") || undefined,
+          hostClass: text(form, "hostClass") || undefined,
+          backend: undefined,
+          hostInUse: undefined,
         });
         return redirect(`${self}#database`);
       case "switch":
@@ -869,11 +874,19 @@ export default function Project() {
               {backups.detail ? ` ${backups.detail}` : ""}
             </p>
             {backups.database ? (
-              <p>
+              <p data-database-backend={backups.database.backend} data-database-host={backups.database.host}>
+                {backups.database.backend === "managed"
+                  ? `Managed, on ${backups.database.host === "own" ? "a database host of its own" : "the shared database host"}: `
+                  : ""}
                 {backups.database.readyInstances} of {backups.database.instances} instances ready
                 {backups.database.primary ? `, primary ${backups.database.primary}` : ""}
                 {backups.database.synchronous ? ", synchronous" : ""}
                 {backups.database.writesWaitingOn ? ` — ${backups.database.writesWaitingOn}` : ""}
+                {backups.database.backend === "managed" &&
+                backups.database.replicasAsked !== undefined &&
+                backups.database.replicasAsked !== Math.max(0, backups.database.instances - 1)
+                  ? ` — ${backups.database.replicasAsked} replicas asked for and ${Math.max(0, backups.database.instances - 1)} made, as the cloud provider says`
+                  : ""}
               </p>
             ) : null}
             {backups.lines.length > 0 ? (
@@ -969,6 +982,8 @@ export default function Project() {
           <details className="ac-more" open={databaseRefusal !== undefined || undefined}>
             <summary>Replicas, retention and rehearsals</summary>
             <ConsoleForm intent="database" className="ac-form">
+              {setting?.host ? <input type="hidden" name="host" value={setting.host} /> : null}
+              {setting?.hostClass ? <input type="hidden" name="hostClass" value={setting.hostClass} /> : null}
               <Field label="Replicas" name="replicas" type="number" defaultValue={databaseRefusal?.values.replicas ?? String(setting?.replicas ?? 0)} hint="Beside the primary, 0 to 4; one takes its place if it is lost." />
               <div className="ac-field">
                 <label htmlFor="synchronous">

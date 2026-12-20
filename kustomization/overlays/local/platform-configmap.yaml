@@ -48,6 +48,17 @@ data:
   cloudKmsKey: ""
   cloudAcknowledgementBound: 2m
   cloudRotationGrace: 1h
+  # Where project databases are made (feature 071). "cluster" is the Postgres the platform runs here;
+  # "managed" asks the cloud provider for one in the cloud account, and needs cloudProvider. The
+  # next three are the shared database host's: its class in words the provider knows (empty is its
+  # smallest), its replicas, and whether they are synchronous. databaseOwnHosts says whether an
+  # owner may ask for a host of a project's own: allowed or refused. A project database already
+  # made stays where it is, whichever way databaseBackend is changed.
+  databaseBackend: cluster
+  databaseClass: ""
+  databaseSharedReplicas: "0"
+  databaseSharedSynchronous: "false"
+  databaseOwnHosts: allowed
   # Erasure of personal data (feature 042) is off: the local platform does not list the keyring, and
   # a descriptor that declares personal fields is refused. "on" belongs beside components/keyring.
   erasure: "off"

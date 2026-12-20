@@ -103,7 +103,7 @@ object CloudResource:
     resource.setSpec(spec)
     resource
 
-/** The closed vocabulary of the contract: six kinds, four phases. */
+/** The closed vocabulary of the contract: nine kinds, five phases. */
 object CloudKinds:
   val Identity: String         = "identity"
   val SecretAccess: String     = "secret-access"
@@ -111,14 +111,32 @@ object CloudKinds:
   val Bucket: String           = "bucket"
   val BucketCredential: String = "bucket-credential"
   val WrappingKey: String      = "wrapping-key"
+  // A managed database (feature 071): the Postgres the cloud runs, one service's database on it,
+  // and the login that reaches that database and no other.
+  val DatabaseHost: String       = "database-host"
+  val Database: String           = "database"
+  val DatabaseCredential: String = "database-credential"
 
   /** Every kind, in the contract's order. A provider implements all of them or fails the rest. */
   val all: Vector[String] =
-    Vector(Identity, SecretAccess, SecretSync, Bucket, BucketCredential, WrappingKey)
+    Vector(
+      Identity,
+      SecretAccess,
+      SecretSync,
+      Bucket,
+      BucketCredential,
+      WrappingKey,
+      DatabaseHost,
+      Database,
+      DatabaseCredential
+    )
 
   val Waiting: String   = "Waiting"
   val Ready: String     = "Ready"
   val Recovered: String = "Recovered"
   val Failed: String    = "Failed"
 
-  val phases: Vector[String] = Vector(Waiting, Ready, Recovered, Failed)
+  /** A database host made for a rehearsal is gone, as asked or because it expired: no other is. */
+  val Removed: String = "Removed"
+
+  val phases: Vector[String] = Vector(Waiting, Ready, Recovered, Failed, Removed)

@@ -589,8 +589,18 @@ object ServiceSpec:
   // A name with a dot is a custom hostname's certificate (feature 045), named by the hostname: no
   // other Secret the platform or a member writes in a project has one.
 
+  /**
+   * Where the cloud provider writes a service's database credential (feature 071), one Secret per
+   * database host the service has been on: `<service>-db-login`, and `-r<minute>` for a restore's.
+   */
+  private val DatabaseLogin = """.+-db-login(-r\d+)?""".r
+
+  def isDatabaseLogin(name: String): Boolean = DatabaseLogin.matches(name)
+
   def isPlatformSecret(name: String): Boolean =
-    PlatformSecretSuffixes.exists(name.endsWith) || name == PlatformSecretPrefix ||
+    isDatabaseLogin(name) || PlatformSecretSuffixes.exists(
+      name.endsWith
+    ) || name == PlatformSecretPrefix ||
       name.startsWith(PlatformSecretPrefix + "-") || name.contains('.')
 
   private val Origin = """(https?)://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?""".r
@@ -1288,7 +1298,12 @@ final case class Installation(
      * Whether erasure is on, and how many keyring instances hold its keys (feature 042). Absent
      * from a control plane older than erasure.
      */
-    erasure: Option[InstallationErasure] = None
+    erasure: Option[InstallationErasure] = None,
+    /**
+     * Where project databases are made, and whether a project may have a host of its own (feature
+     * 071). Absent from a control plane older than managed databases.
+     */
+    database: Option[InstallationDatabase] = None
 )
 
 /**
@@ -2111,6 +2126,11 @@ object ProjectSecrets:
         s"project secret name '$name' has a '.', and names with a '.' are the platform's: a " +
           "custom hostname's certificate is named by the hostname"
       )
+    else if ServiceSpec.isDatabaseLogin(name) then
+      Vector(
+        s"project secret name '$name' is one the platform uses for a service's managed database " +
+          "credential (names ending '-db-login' or '-db-login-r' and a number)"
+      )
     else if name.startsWith(ReservedPrefix) || ReservedSuffixes.exists(name.endsWith) then
       Vector(
         s"project secret name '$name' is one the platform uses for its own Secrets in a project " +
@@ -2290,10 +2310,20 @@ object Wire:
   given projectStatusCodec: JsonValueCodec[ProjectStatus]           = Codecs.make[ProjectStatus]
   given installationStatusCodec: JsonValueCodec[InstallationStatus] =
     Codecs.make[InstallationStatus]
-  given restoreRequestCodec: JsonValueCodec[RestoreRequest]         = Codecs.make[RestoreRequest]
-  given restoreViewCodec: JsonValueCodec[RestoreView]               = Codecs.make[RestoreView]
-  given databaseSettingCodec: JsonValueCodec[DatabaseSetting]       = Codecs.make[DatabaseSetting]
-  given restoreHoldCodec: JsonValueCodec[RestoreHoldStatus]         = Codecs.make[RestoreHoldStatus]
+  given restoreRequestCodec: JsonValueCodec[RestoreRequest]   = Codecs.make[RestoreRequest]
+  given restoreViewCodec: JsonValueCodec[RestoreView]         = Codecs.make[RestoreView]
+  given databaseSettingCodec: JsonValueCodec[DatabaseSetting] = Codecs.make[DatabaseSetting]
+  given restoreHoldCodec: JsonValueCodec[RestoreHoldStatus]   = Codecs.make[RestoreHoldStatus]
+  given databaseCredentialReissuedCodec: JsonValueCodec[ManagedCredentialReissued] =
+    Codecs.make[ManagedCredentialReissued]
+  given sharedRestoreRequestCodec: JsonValueCodec[SharedRestoreRequest] =
+    Codecs.make[SharedRestoreRequest]
+  given sharedRestoreViewCodec: JsonValueCodec[SharedRestoreView] = Codecs.make[SharedRestoreView]
+  given sharedRestoreViewsCodec: JsonValueCodec[Vector[SharedRestoreView]] =
+    Codecs.make[Vector[SharedRestoreView]]
+  given sharedSwitchRequestCodec: JsonValueCodec[SharedSwitchRequest] =
+    Codecs.make[SharedSwitchRequest]
+  given sharedSwitchedCodec: JsonValueCodec[SharedSwitched]         = Codecs.make[SharedSwitched]
   given credentialReissuedCodec: JsonValueCodec[CredentialReissued] =
     Codecs.make[CredentialReissued]
   given rehearsalRequestCodec: JsonValueCodec[RehearsalRequest]    = Codecs.make[RehearsalRequest]

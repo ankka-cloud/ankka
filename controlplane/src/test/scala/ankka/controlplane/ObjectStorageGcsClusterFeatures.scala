@@ -1068,9 +1068,36 @@ class ObjectStorageGcsClusterFeatures
     finally client.close()
 
   private def awaitMoved(logical: String): Unit =
-    waitFor(600.seconds, s"the storage of ${real(logical)} moved") {
-      statusOf(real(logical)).flatMap(_.storageMove).contains("moved")
+    // A failed move stays failed until it is asked for again, so waiting longer tells nobody
+    // anything: the status says which step failed and the mover's own reason, and so does this.
+    var seen: Option[String] = None
+    waitFor(600.seconds, s"the storage of ${real(logical)} moved or failed to") {
+      seen = statusOf(real(logical)).flatMap(_.storageMove)
+      seen.exists(s => s == "moved" || s == "move failed")
     }
+    if seen.contains("move failed") then
+      fail(s"the storage of ${real(logical)} did not move:\n${moveReport(real(logical))}")
+
+  /** The move as the operator reported it, and what each of the mover's pods said. */
+  private def moveReport(name: String): String =
+    def kubectl(args: String*) =
+      val run = k3s.execInContainer(("kubectl" +: args)*)
+      run.getStdout + run.getStderr
+    val pods = kubectl("get", "pods", "-n", "ankka-shop", "-o", "name").linesIterator
+      .filter(_.contains(s"$name-move-"))
+      .toVector
+    val status = kubectl(
+      "get",
+      "ankkaservice",
+      name,
+      "-n",
+      "ankka-shop",
+      "-o",
+      "jsonpath={.status.objectStorage}"
+    )
+    (status +: pods.map(p =>
+      s"$p\n${kubectl("logs", "-n", "ankka-shop", p)}${kubectl("get", "-n", "ankka-shop", p, "-o", "jsonpath={.status.containerStatuses}")}"
+    )).mkString("\n")
 
   private def move(logical: String, bound: Option[String]): Unit =
     val args =

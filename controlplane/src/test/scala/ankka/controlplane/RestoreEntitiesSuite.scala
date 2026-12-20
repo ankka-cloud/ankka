@@ -152,6 +152,7 @@ class RestoreEntitiesSuite extends munit.FunSuite with LogCapturing:
         ProjectRestoreRequested("ankka-db-r1", "ankka-db", moment),
         ProjectRestoreEnded("ankka-db-r1", succeeded = false, detail = Some("why")),
         ProjectDatabaseSet(DatabaseSetting(2, synchronous = true, Some(45), Some("daily"))),
+        ProjectDatabaseSwitched("ankka-db", "ankka-db-r1"),
         ProjectRehearsalRequested("ankka-db-x1", "ankka-db", moment),
         ProjectRehearsalEnded("ankka-db-x1", "ankka-db", moment, "Completed", Some(118L))
       )

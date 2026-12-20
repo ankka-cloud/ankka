@@ -38,6 +38,76 @@ class SettingsSuite extends munit.FunSuite:
     }
   }
 
+  // The database backend (feature 071).
+
+  private val someCloud = Vector(
+    "ankka.operator.cloud-provider" -> "gcp",
+    "ankka.operator.cloud-account"  -> "acct",
+    "ankka.operator.cloud-location" -> "europe-west2"
+  )
+
+  test("project databases are made in the cluster unless the installation says managed") {
+    assertEquals(
+      Settings.fromEnvironment().databases,
+      ManagedDatabaseSettings(DatabaseBackend.Cluster, "", 0, false, true)
+    )
+    assertEquals(Settings.default.databases, ManagedDatabaseSettings.inCluster)
+  }
+
+  test("every database setting is read") {
+    withProperties(
+      (someCloud ++ Vector(
+        "ankka.operator.database.backend"            -> "managed",
+        "ankka.operator.database.class"              -> "large",
+        "ankka.operator.database.shared-replicas"    -> "2",
+        "ankka.operator.database.shared-synchronous" -> "true",
+        "ankka.operator.database.own-hosts"          -> "refused"
+      ))*
+    ) {
+      assertEquals(
+        Settings.fromEnvironment().databases,
+        ManagedDatabaseSettings(DatabaseBackend.Managed, "large", 2, true, false)
+      )
+    }
+  }
+
+  test("a database setting that cannot be one stops the operator, naming the setting") {
+    for (property, value, variable) <- Vector(
+        ("backend", "cloudsql", "ANKKA_DATABASE_BACKEND"),
+        ("shared-replicas", "-1", "ANKKA_DATABASE_SHARED_REPLICAS"),
+        ("shared-replicas", "one", "ANKKA_DATABASE_SHARED_REPLICAS"),
+        ("shared-synchronous", "yes", "ANKKA_DATABASE_SHARED_SYNCHRONOUS"),
+        ("own-hosts", "some", "ANKKA_DATABASE_OWN_HOSTS")
+      )
+    do
+      withProperties((someCloud :+ (s"ankka.operator.database.$property" -> value))*) {
+        val refused = intercept[IllegalArgumentException](Settings.fromEnvironment())
+        assert(refused.getMessage.contains(variable), refused.getMessage)
+        assert(refused.getMessage.contains(s"'$value'"), refused.getMessage)
+      }
+  }
+
+  test("a managed backend with no cloud provider stops the operator, naming both settings") {
+    for provider <- Vector(Vector.empty, Vector("ankka.operator.cloud-provider" -> "none")) do
+      withProperties((provider :+ ("ankka.operator.database.backend" -> "managed"))*) {
+        val refused = intercept[IllegalArgumentException](Settings.fromEnvironment())
+        assert(refused.getMessage.contains("ANKKA_DATABASE_BACKEND"), refused.getMessage)
+        assert(refused.getMessage.contains("ANKKA_CLOUD_PROVIDER"), refused.getMessage)
+      }
+  }
+
+  test("the retention floor and a rehearsal's time to live are read with no backup target") {
+    withProperties(
+      "ankka.operator.backup.retention-days" -> "45",
+      "ankka.operator.rehearsal.ttl-hours"   -> "6"
+    ) {
+      val backups = Settings.fromEnvironment().backups
+      assertEquals(backups.target, None)
+      assertEquals(backups.retentionDays, 45)
+      assertEquals(backups.rehearsalTtl, 6.hours)
+    }
+  }
+
   test("the proxy image is read from ankka.operator.proxy-image") {
     withProperties("ankka.operator.proxy-image" -> "ghcr.io/example/ankka-proxy:1.2.3") {
       assertEquals(Settings.fromEnvironment().proxyImage, "ghcr.io/example/ankka-proxy:1.2.3")

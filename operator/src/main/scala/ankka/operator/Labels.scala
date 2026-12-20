@@ -50,6 +50,13 @@ object Labels:
   val StorageCredentialKey: String = "ankka.cloud/storage-credential-generation"
 
   /**
+   * On a pod template whose database is managed (feature 071): the generation of the database
+   * credential the cloud provider says is in place, so one issued again replaces the instances when
+   * it is written and not when it is asked for.
+   */
+  val DatabaseCredentialKey: String = "ankka.cloud/database-credential-generation"
+
+  /**
    * What a pod that is not one of the service's instances does for it: `storage-mover` on a move's
    * Job (feature 039). It carries the service's identity labels, so the policies that let the
    * service reach its stores let it; this tells it apart from an instance.

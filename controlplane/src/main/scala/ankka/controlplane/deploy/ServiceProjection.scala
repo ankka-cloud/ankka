@@ -240,6 +240,7 @@ object ServiceProjection:
                 )
               ),
               databaseCluster = service.databaseCluster,
+              databaseCredentialGeneration = service.databaseCredentialGeneration,
               // Whole, whether or not exposed: the operator renders them only while it is, so an
               // unexposed service keeps its names and exposing it again brings them back.
               customHostnames = service.customHostnames.toList,

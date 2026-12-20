@@ -189,6 +189,18 @@ spec:
               value: ""
             - name: ANKKA_CLOUD_KMS_KEY
               value: ""
+            # Where project databases are made (feature 071), as the operator is told: what a
+            # project may ask of its database host is refused here. Replaced by the overlay.
+            - name: ANKKA_DATABASE_BACKEND
+              value: "cluster"
+            - name: ANKKA_DATABASE_CLASS
+              value: ""
+            - name: ANKKA_DATABASE_SHARED_REPLICAS
+              value: "0"
+            - name: ANKKA_DATABASE_SHARED_SYNCHRONOUS
+              value: "false"
+            - name: ANKKA_DATABASE_OWN_HOSTS
+              value: "allowed"
             # Whether the installation erases personal data, and how many keyring instances hold
             # its keys (feature 042), as GET /installation reports them; while erasure is off a
             # descriptor that declares personal fields is refused. Replaced by the overlay from

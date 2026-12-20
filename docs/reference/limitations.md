@@ -105,6 +105,42 @@ feature also says what that feature does not do.
 - **The platform removes nothing from the broker.** Deleting a service or a project leaves its topics,
   what was published to them and its user on the broker. Removing them is a manual task for whoever
   administers the installation; see [The installation's broker](../platform/broker.md#what-is-kept).
+- **A managed database is logged in to with a password.** A managed Postgres does not know a service by the
+  installation's certificates, so a service there has a login the cloud provider writes once. Logging in as
+  the service's cloud identity, with no password, is not supported.
+- **On a managed database host the login refuses another project, not the network.** A workload of another
+  project can open a connection to the shared database host and is refused there; a database in the
+  cluster is closed to it by a network policy.
+- **Services on the shared database host share its capacity and see each other's names.** Each has a limit on
+  its connections, kept by the provider, and none on processor, memory or disk, so a busy one slows the others; and Postgres shows
+  any login the names of every database and role, which are made of the project's and the service's. A
+  project that can accept neither asks for a database host of its own.
+- **A database credential issued again undoes nothing its holder did.** The old login and its sessions are
+  ended; what it granted, changed or added inside the service's database stays.
+- **`verify-ca` proves the authority and not the name.** Where a cloud's certificate does not name the host a
+  service connects to, the service checks only that the host's authority issued it, so another host of the
+  same authority would be believed.
+- **A project on the shared database host is not restored alone.** It is backed up, and a platform
+  administrator restores the host for every project on it at once. A project that must restore itself asks
+  for a database host of its own before its first service. The shared host is not rehearsed: a restore nobody
+  is switched to serves as one, and is removed by hand.
+- **A project database is never moved.** Not from the cluster to managed or back, not between the shared host
+  and one of its own, and not to another class: each is settled with the project's first database.
+- **Replicas of a managed database are as the cloud makes them.** A cloud that keeps one standby keeps one
+  however many are asked for, and the project's status says both numbers.
+- **The platform removes one managed database host: a rehearsal's.** A project's own, a restore and a host
+  every service has left stay, and are billed, until someone removes them in the cloud account.
+- **A project made after the shared database host was switched is not on the restore.** Its first database is
+  made on the host the installation began with, and the next restore of the shared host is of the one the
+  other projects are on, so such a project cannot be restored by the platform there. A database host of its
+  own can.
+- **A rehearsal of a managed database leaves its records.** The host is removed; two cloud requests, a
+  ConfigMap and a Secret whose login has ended stay, about 1,500 small objects a year for a project
+  rehearsed daily, until someone who may delete them does.
+- **Managed databases are proven here against a stand-in, not a cloud.** The platform's own suites run them
+  on a scripted cloud provider with a real Postgres behind it, restored to a marked moment and not to any
+  moment of an archive. Use the backend on a cloud once its provider's release says it passes the same
+  scenarios there.
 - **Deleting a service keeps its database.** Nothing the platform does destroys a database. Removing one is a
   manual task for whoever administers the cluster.
 - **One object store for new buckets.** A bucket is made in the store the installation names: its own
@@ -120,7 +156,7 @@ feature also says what that feature does not do.
 - **A move from Garage does not move an object larger than 5 GiB**, and moves one service's bucket at a
   time. Traffic to Garage inside the cluster stays plain HTTP while a bucket is there.
 - **One cloud provider and one cloud account per installation.** A project names no account of its own. The
-  platform deletes nothing in a cloud account, ever: removing what a provider made is the administrator's
+  platform deletes nothing in a cloud account but a rehearsal's database host: removing what a provider made is the administrator's
   task.
 - **An object is kept and read whole.** The storage client has no directories, no rename, no copy, no append
   and no partial writes, and keeps nothing beside an object but its content type. A put declares its

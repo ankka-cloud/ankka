@@ -69,6 +69,9 @@ spec:
                     - bucket
                     - bucket-credential
                     - wrapping-key
+                    - database-host
+                    - database
+                    - database-credential
                 subject:
                   type: object
                   required:
@@ -107,6 +110,7 @@ spec:
                     - Ready
                     - Recovered
                     - Failed
+                    - Removed
                 detail:
                   type: string
                   description: Why it waits or failed, in the provider's words. Never a secret.

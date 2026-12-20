@@ -961,3 +961,51 @@ granted by a RoleBinding the control plane writes there (`bind` on `ankka-operat
 - **The storage key is the service's, not a bucket's.** Every made bucket of a service is allowed to
   the one key, named as the unnamed bucket's key always was; a reissue or a write pause acts on every
   bucket at once, and a move copies each bucket with the same pair of credentials.
+
+## Managed databases (feature 071)
+
+With `ANKKA_DATABASE_BACKEND=managed` a project's databases are three kinds of `CloudResource`:
+`database-host` (the installation's shared one, `platform.database-host` in `ankka-operator`, or a
+project's own), `database` and `database-credential`. `ManagedDatabases` decides and attaches,
+`ManagedRecovery` does restores and rehearsals (a host made from another, read by a `Job` of the
+operator's under a read login), `ManagedBackups` reads what the provider reports. The line of a project's
+data is still `ankka-db`, so 041's history, switch and rehearsal records are the same ones. No grant of the
+operator's changed. `models/cloud/database-credential.qnt` is the credential's protocol.
+
+- **Which backend a project is on is read from what exists, never from the setting** (2026-12-19). The
+  setting is for a project's first database; a `Database` in the cluster or a `database` request already
+  made decides afterwards, or changing the setting would render an empty database under a running service.
+- **What a cloud fixes when it makes a thing must be asked for again as it was** (2026-12-19). The host
+  request was rendered from the current settings, so changing the installation's class, or a project
+  naming a location for its buckets, made the provider refuse the host every service was on.
+  `ManagedDatabases.keeping` repeats the class and location of a host that was made.
+- **A login's name is never used twice** (2026-12-19, found by the model). A provider that writes the
+  Secret and dies before it reports makes the generation's login again; the same name changes the
+  password the Secret already holds.
+- **`pg_isready` with `sslmode=verify-full` says "no response" to a certificate it cannot check**
+  (2026-12-19), the same as to a host that is down, so a loop on it waits for ever and says nothing. The
+  managed schema step loops on `psql` and ends on a certificate error.
+- **A pod's termination message holds 4096 bytes.** The verify Job's report of every service's counts is
+  gzip and base64 (`DatabaseQueries.Report`), and drops the secrets' names before it drops a service.
+- **The shared host is rendered in the service pass, not a pass of the installation's** (2026-12-19). A
+  project may have no `AnkkaProject`, and server-side apply of one name makes two projects' first
+  services one request.
+- **The suites' operator is the cluster's administrator.** `OperatorClusterSuite` 44 runs every managed
+  action and read under the operator's own token; an action added to the managed path is added there.
+- **A certificate's common name is at most 64 characters** (2026-12-19). The scripted provider put a
+  restore's whole in-cluster address there and answered nothing, a WARN in the log and "no cloud
+  provider has answered" on the status. Read the provider's log before the operator's.
+- **Two resources written by two consumers arrive in either order** (2026-12-19). The operator placed a
+  project's database by an `AnkkaProject` that did not yet say `host: own` or name its location, and a
+  project database cannot be moved. `ServiceProjector.projectOne` writes the project before the service
+  on a managed installation. Anything decided once from both resources needs the same.
+- **The runtime reads its line of history from `ankka-db-rw`** (2026-12-19), so a service whose host is
+  named anything else must be told it (`ANKKA_DB_LINE`), or its messages carry random ids and one
+  published again after a restore is not recognised. A managed service has it in `<service>-db`.
+- **A login for a job that runs per project is named by the project** (2026-12-19). A restore of the
+  shared host is verified for every project at once; one login a host had its password set again by each.
+- **A name two tenants' input decides is a boundary, and its digest is searched** (2026-12-19). Seven hex
+  digits of a database's name were met by a second pair of names in a minute; `Databases.name` has 130 bits
+  behind `__`. A digest joined as a plain name is joined can also be spelled by a name.
+- **Observe before asking whether the setting is there** (2026-12-19). Both passes looked for a managed
+  project only while a provider was named, so taking the provider away made an empty cluster database.

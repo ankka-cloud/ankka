@@ -12,6 +12,11 @@ and takes a base backup every day, into a bucket the platform keeps for the proj
 for this and none can turn it off. A project can be restored to any moment inside its retention window,
 which is 30 days unless the installation or the project says longer.
 
+A project on a [managed database](../platform/databases.md#managed-databases) is backed up by the cloud,
+whether or not the installation names a backup target. One with a database host of its own is restored,
+switched and rehearsed with the commands on this page, where "cluster" is read as "database host". One on the
+shared database host is restored with it, [by a platform administrator](#restore-the-shared-database-host).
+
 A restore never overwrites anything. It makes a new database cluster beside the project database, and
 an owner of the project's organization then moves services onto it one at a time.
 
@@ -101,6 +106,60 @@ kubectl -n ankka-<project> delete cluster <name>
 
 This deletes the cluster and its volumes. Its line of history stays in the project's backup bucket for
 its retention, so the moments it held can still be restored to until then.
+
+A managed database host a service left, and a restore's, are listed the same way and billed until they are
+removed. A platform administrator removes one in the cloud account, by the cloud's own means; the request
+that asked for it, `<project>.database-host-r<minute>`, is in the project's namespace and names it as
+`hostId` in its outputs.
+
+## Restore the shared database host
+
+On an installation with managed databases, every project that asked for no database host of its own is on
+the shared one, and the cloud restores a host as a whole. Restoring it is a platform administrator's alone.
+A project with a host of its own is not touched.
+
+1. Choose a moment. `ankka projects status` of any project on the shared host says the earliest and the
+   latest it can be restored to; a moment outside them is refused, naming both.
+
+   ```bash
+   ankka installation database restore --to 2026-12-19T09:20:00Z
+   ```
+
+   This makes a new host beside the shared one and changes nothing in it. One restore runs at a time.
+
+2. Read what it holds. Once it is `Verified`, the restore lists every service of every project on the
+   shared host, whether its database is there, and its journal's rows.
+
+   ```bash
+   ankka installation database restores ankka-db-r202612190931
+   ```
+
+3. Tell the projects' owners. Every project on the host goes back to the moment together, including one
+   whose owner did not ask: what each recorded after it is in the host they leave, not in the one they
+   move to. Messages already published are still on their topics.
+
+4. Switch every project to it, together.
+
+   ```bash
+   ankka installation database switch --to ankka-db-r202612190931
+   ```
+
+   Every service is restarted onto the restore by a rolling update, with a database credential of its own
+   there, and begins a line of history. The command names each project and service it did not switch, with
+   why: one whose first database was made after the moment has nothing there, and stays where it is.
+
+The console's front page shows a platform administrator the same restores, with what each project's services
+hold in one, and switches every project to it and back.
+
+`ankka installation database switch --back` returns every project to the host it left, with every write that
+host had, and without what was written on the restore. The restore's record says who switched, when, and from and to which
+host, and each service's history says it too. The host left is kept, and is removed in the cloud account by
+hand once no project is on it.
+
+A project whose first database is made after a switch is on the host the installation began with, not on the
+restore, and the platform does not restore it there: the next restore is of the host the others are on. Ask for
+a [database host of its own](../platform/databases.md#managed-databases) for such a project, or switch the
+others back before it is made, and do not remove the host the installation began with while a project is on it.
 
 ## Restore the control plane's own database
 

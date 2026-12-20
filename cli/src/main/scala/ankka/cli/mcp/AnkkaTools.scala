@@ -498,6 +498,19 @@ private[cli] final class AnkkaTools(
       idempotent = false
     )(_.reissueStorageCredential(_, _)),
     serviceAction(
+      "reissue_database_credential",
+      "Issue a service's managed database credential again",
+      "Issue a new credential for the service's managed database and roll its instances onto it " +
+        "once it is in place. The old credential goes on working until the rotation grace, an " +
+        "hour as shipped, has passed, and is refused after. For a leaked credential or a rotation " +
+        "policy. Refused for a database in the cluster, which has none.",
+      destructive = false,
+      idempotent = false
+    ) { (client, project, name) =>
+      val _ = client.reissueDatabaseCredential(project, name)
+      client.getService(project, name)
+    },
+    serviceAction(
       "move_storage",
       "Move a service's bucket to Google Cloud Storage",
       "Copy every object of the service's bucket in Garage into its bucket in Google Cloud " +

@@ -38,7 +38,9 @@ final class ServiceProjector private (
     clientFactory: DeployConfig => AnkkaServiceClient,
     backups: => ankka.controlplane.BackupConfig,
     /** Feature 041: after the control plane's own restore, nothing is written until released. */
-    hold: RestoreHold
+    hold: RestoreHold,
+    /** Where the installation's project databases are made (feature 071). */
+    databases: => ankka.controlplane.DatabaseConfig
 ) extends RuntimeExtension
     with RegistryWriter
     with ProjectSecretWriter
@@ -201,7 +203,15 @@ final class ServiceProjector private (
     client = Some(resources)
 
     val work =
-      new Projection(resources, config, service.componentClient, service.viewClient, backups, hold)
+      new Projection(
+        resources,
+        config,
+        service.componentClient,
+        service.viewClient,
+        backups,
+        hold,
+        databases = databases
+      )
     projection = Some(work)
 
     // Status arrives by watch, so a change in the cluster reaches `services list` in about
@@ -240,18 +250,26 @@ object ServiceProjector:
   def apply(
       config: DeployConfig,
       backups: ankka.controlplane.BackupConfig = ankka.controlplane.BackupConfig.default,
-      hold: RestoreHold = RestoreHold.none
+      hold: RestoreHold = RestoreHold.none,
+      databases: ankka.controlplane.DatabaseConfig = ankka.controlplane.DatabaseConfig.default
   ): ServiceProjector =
-    new ServiceProjector(config, c => Fabric8AnkkaServiceClient(c.namespacePrefix), backups, hold)
+    new ServiceProjector(
+      config,
+      c => Fabric8AnkkaServiceClient(c.namespacePrefix),
+      backups,
+      hold,
+      databases
+    )
 
   /** For tests: supply a fake so the whole projector runs with no cluster. */
   def withClient(
       config: DeployConfig,
       client: AnkkaServiceClient,
       backups: => ankka.controlplane.BackupConfig = ankka.controlplane.BackupConfig.default,
-      hold: RestoreHold = RestoreHold.none
+      hold: RestoreHold = RestoreHold.none,
+      databases: => ankka.controlplane.DatabaseConfig = ankka.controlplane.DatabaseConfig.default
   ): ServiceProjector =
-    new ServiceProjector(config, _ => client, backups, hold)
+    new ServiceProjector(config, _ => client, backups, hold, databases)
 
 /**
  * The off-actor half.
@@ -267,7 +285,8 @@ private[deploy] final class Projection(
     viewClient: ViewClient,
     backups: => ankka.controlplane.BackupConfig = ankka.controlplane.BackupConfig.default,
     hold: RestoreHold = RestoreHold.none,
-    metrics: ankka.controlplane.BackupMetrics = new ankka.controlplane.BackupMetrics()
+    metrics: ankka.controlplane.BackupMetrics = new ankka.controlplane.BackupMetrics(),
+    databases: => ankka.controlplane.DatabaseConfig = ankka.controlplane.DatabaseConfig.default
 ):
 
   private val log: Logger = LoggerFactory.getLogger("ankka.controlplane.projector")
@@ -413,6 +432,13 @@ private[deploy] final class Projection(
               // Before the resource, not after: a namespaced object cannot be created in a
               // namespace that does not exist yet.
               client.ensureNamespace(namespace)
+              // What a project asks of its database decides where its first service's is made, and
+              // a project database cannot be moved (feature 071). The project's own trigger is
+              // another consumer, which may be behind this one; writing the project first means
+              // the operator never places a service by what the project had not yet been seen to
+              // ask. An unchanged project is no write.
+              if databases.managed then
+                client.putProject(namespace, key.projectId, projectSpecOf(key.projectId))
               client.put(namespace, key.name, spec)
               // Nothing may have reported on it yet, which is a distinct thing to say.
               client

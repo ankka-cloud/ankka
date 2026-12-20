@@ -96,6 +96,38 @@ trait Executor:
   ): StorageMove.JobOutcome = StorageMove.JobOutcome.Absent
 
   /**
+   * Every cloud request in a namespace, by name, in one call (feature 071): which backend a
+   * project's database is on is read from what its services have asked for.
+   */
+  def observeCloudResources(
+      @scala.annotation.unused namespace: String
+  ): Map[String, CloudObservation] =
+    Map.empty
+
+  /** A project's resource whole: its spec, what was last reported of it, and who owns what. */
+  def projectResource(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused projectId: String
+  ): Option[ankka.crd.AnkkaProject] = None
+
+  /** Whether a CNPG cluster of this name exists, on a cluster that has CNPG at all. */
+  def clusterExists(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused name: String
+  ): Boolean = false
+
+  /** How far a Job of the operator's has got, and what it left behind (feature 071). */
+  def observeJob(
+      @scala.annotation.unused namespace: String,
+      @scala.annotation.unused name: String
+  ): JobState = JobState.Absent
+
+  /** Every service's resource in a project's namespace. */
+  def serviceResources(
+      @scala.annotation.unused namespace: String
+  ): Vector[ankka.crd.AnkkaService] = Vector.empty
+
+  /**
    * One cloud request as the API server holds it (feature 044): its generation, when it was made
    * and the provider's answer. None when it, or the type, does not exist yet.
    */
@@ -771,13 +803,9 @@ final class Fabric8Executor(
       storageCredentials.get.resumeWrites(bucket, generation, buckets)
       log.info("resumed writes to {}", Action.bucketsPhrase(bucket, buckets))
 
-    case Action.EnsureMoveJob(job) =>
-      // A Job's template is immutable once it exists, and the one a pass renders is the same one
-      // the last pass did, so an existing Job is left as it is.
-      val jobs = client.batch().v1().jobs().inNamespace(job.getMetadata.getNamespace)
-      if jobs.withName(job.getMetadata.getName).get() == null then
-        val _ = jobs.resource(job).fieldManager(FieldManager).forceConflicts().serverSideApply()
-        log.info("started {}/{}", job.getMetadata.getNamespace, job.getMetadata.getName)
+    case Action.EnsureVerifyJob(job) => ensureJob(job)
+
+    case Action.EnsureMoveJob(job) => ensureJob(job)
 
     case Action.SetBucketCors(bucket, origins) =>
       val s = requireStore()
@@ -899,6 +927,15 @@ final class Fabric8Executor(
         configMap.getMetadata.getName
       )
 
+    case Action.EnsureDatabaseAuthority(configMap) =>
+      val _ =
+        client.resource(configMap).fieldManager(FieldManager).forceConflicts().serverSideApply()
+      log.debug(
+        "ensured database authority {}/{}",
+        configMap.getMetadata.getNamespace,
+        configMap.getMetadata.getName
+      )
+
     case Action.EnsureProjectConfig(configMap) =>
       val _ =
         client.resource(configMap).fieldManager(FieldManager).forceConflicts().serverSideApply()
@@ -907,6 +944,15 @@ final class Fabric8Executor(
         configMap.getMetadata.getNamespace,
         configMap.getMetadata.getName
       )
+
+  private def ensureJob(job: io.fabric8.kubernetes.api.model.batch.v1.Job): Unit =
+
+    // A Job's template is immutable once it exists, and the one a pass renders is the same one
+    // the last pass did, so an existing Job is left as it is.
+    val jobs = client.batch().v1().jobs().inNamespace(job.getMetadata.getNamespace)
+    if jobs.withName(job.getMetadata.getName).get() == null then
+      val _ = jobs.resource(job).fieldManager(FieldManager).forceConflicts().serverSideApply()
+      log.info("started {}/{}", job.getMetadata.getNamespace, job.getMetadata.getName)
 
   /**
    * Reads what the cluster currently has for one service.
@@ -1477,6 +1523,36 @@ final class Fabric8Executor(
       StoreActions.observe(_, buckets, keyName)
     )
 
+  override def observeJob(namespace: String, name: String): JobState =
+    Option(client.batch().v1().jobs().inNamespace(namespace).withName(name).get()) match
+      case None      => JobState.Absent
+      case Some(job) =>
+        val status    = Option(job.getStatus)
+        val succeeded = status.flatMap(s => Option(s.getSucceeded)).exists(_.intValue > 0)
+        // Over only when Kubernetes says so: a pod that failed may be followed by one that does not.
+        val failed = status
+          .flatMap(s => Option(s.getConditions))
+          .flatMap(_.asScala.find(c => c.getType == "Failed" && c.getStatus == "True"))
+        def message = client
+          .pods()
+          .inNamespace(namespace)
+          .withLabel("job-name", name)
+          .list()
+          .getItems
+          .asScala
+          .sortBy(p => Option(p.getMetadata.getCreationTimestamp).getOrElse(""))
+          .flatMap(p => Option(p.getStatus).flatMap(s => Option(s.getContainerStatuses)))
+          .flatMap(_.asScala)
+          .flatMap(c => Option(c.getState).flatMap(s => Option(s.getTerminated)))
+          .flatMap(t => Option(t.getMessage))
+          .lastOption
+          .map(_.trim)
+        if succeeded then JobState.Succeeded(message.getOrElse(""))
+        else
+          failed.fold(JobState.Running)(why =>
+            JobState.Failed(message.filter(_.nonEmpty).orElse(Option(why.getMessage)).getOrElse(""))
+          )
+
   override def observeMoveJob(namespace: String, name: String): StorageMove.JobOutcome =
     Option(client.batch().v1().jobs().inNamespace(namespace).withName(name).get()) match
       case None      => StorageMove.JobOutcome.Absent
@@ -1523,16 +1599,42 @@ final class Fabric8Executor(
   override def observeCloudResource(namespace: String, name: String): Option[CloudObservation] =
     ifTypeExists(
       client.resources(classOf[CloudResource]).inNamespace(namespace).withName(name).get()
-    ).map { found =>
-      CloudObservation(
-        generation = Option(found.getMetadata.getGeneration).map(_.longValue).getOrElse(0L),
-        createdAt = parseTimestamp(found.getMetadata.getCreationTimestamp).getOrElse(Instant.EPOCH),
-        status = Option(found.getStatus),
-        spec = Option(found.getSpec),
-        annotations =
-          Option(found.getMetadata.getAnnotations).map(_.asScala.toMap).getOrElse(Map.empty)
-      )
-    }
+    ).map(observation)
+
+  private def observation(found: CloudResource): CloudObservation =
+    CloudObservation(
+      generation = Option(found.getMetadata.getGeneration).map(_.longValue).getOrElse(0L),
+      createdAt = parseTimestamp(found.getMetadata.getCreationTimestamp).getOrElse(Instant.EPOCH),
+      status = Option(found.getStatus),
+      spec = Option(found.getSpec),
+      annotations =
+        Option(found.getMetadata.getAnnotations).map(_.asScala.toMap).getOrElse(Map.empty)
+    )
+
+  override def observeCloudResources(namespace: String): Map[String, CloudObservation] =
+    ifTypeExists(client.resources(classOf[CloudResource]).inNamespace(namespace).list().getItems)
+      .map(_.asScala.map(r => r.getMetadata.getName -> observation(r)).toMap)
+      .getOrElse(Map.empty)
+
+  override def projectResource(
+      namespace: String,
+      projectId: String
+  ): Option[ankka.crd.AnkkaProject] =
+    ifTypeExists(
+      client
+        .resources(classOf[ankka.crd.AnkkaProject])
+        .inNamespace(namespace)
+        .withName(projectId)
+        .get()
+    )
+
+  override def clusterExists(namespace: String, name: String): Boolean =
+    ifTypeExists(
+      client.resources(classOf[PostgresCluster]).inNamespace(namespace).withName(name).get()
+    ).isDefined
+
+  override def serviceResources(namespace: String): Vector[AnkkaService] =
+    client.resources(classOf[AnkkaService]).inNamespace(namespace).list().getItems.asScala.toVector
 
   override def resourceCreatedAt(namespace: String, name: String): Option[Instant] =
     Option(client.resources(classOf[AnkkaService]).inNamespace(namespace).withName(name).get())

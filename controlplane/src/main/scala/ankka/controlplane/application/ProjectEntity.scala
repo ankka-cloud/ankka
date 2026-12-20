@@ -75,11 +75,13 @@ final class ProjectEntity(context: EventSourcedEntityContext)
     case ProjectBrokerRemoved(name, _, _)     => currentState.onBrokerRemoved(name)
     case ProjectLocationSet(location, _, _)   => currentState.onLocationSet(location)
     case ProjectTopicRemoved(name, actor, at) => currentState.onTopicRemoved(name, actor, at)
-    case ProjectRestoreRequested(name, line, targetTime, actor, at) =>
-      currentState.onRestoreRequested(name, line, targetTime, actor, at)
+    case ProjectRestoreRequested(name, line, targetTime, actor, at, shared) =>
+      currentState.onRestoreRequested(name, line, targetTime, actor, at, shared)
     case ProjectRestoreEnded(name, succeeded, reachedAt, detail, at) =>
       currentState.onRestoreEnded(name, succeeded, reachedAt, detail, at)
     case ProjectDatabaseSet(setting, actor, at) => currentState.onDatabaseSet(setting, actor, at)
+    case ProjectDatabaseSwitched(from, to, actor, at) =>
+      currentState.onDatabaseSwitched(from, to, actor, at)
     case ProjectBackupCredentialReissued(generation, actor, at) =>
       currentState.onBackupCredentialReissued(generation, actor, at)
     case ErasureAskRefused(service, subject, actor, at) =>
@@ -170,6 +172,16 @@ final class ProjectEntity(context: EventSourcedEntityContext)
     else if currentState.database.contains(request.setting) then effects.reply(Done)
     else effects.persist(ProjectDatabaseSet(request.setting, actor, at)).thenReply(_ => Done)
 
+  /**
+   * The shared host was switched with this project on it (feature 071): history, and nothing more.
+   */
+  def recordDatabaseSwitch(request: RecordDatabaseSwitch): Effect[Done] =
+    if !currentState.exists then notFound
+    else
+      effects
+        .persist(ProjectDatabaseSwitched(request.from, request.to, actor, at))
+        .thenReply(_ => Done)
+
   def database: ReadOnlyEffect[ankka.controlplane.api.DatabaseSetting] =
     if !currentState.exists then effects.error(notFoundMessage, ErrorCode.NotFound)
     else
@@ -198,7 +210,14 @@ final class ProjectEntity(context: EventSourcedEntityContext)
         case None =>
           effects
             .persist(
-              ProjectRestoreRequested(request.name, request.line, request.targetTime, actor, at)
+              ProjectRestoreRequested(
+                request.name,
+                request.line,
+                request.targetTime,
+                actor,
+                at,
+                request.shared
+              )
             )
             .thenReply(_ => Done)
 
@@ -742,6 +761,8 @@ object ProjectEntity
     Codecs.serializer[ReissueBackupCredential]("reissue-backup-credential")
   given setDatabaseSerializer: Serializer[SetDatabase] =
     Codecs.serializer[SetDatabase]("set-database")
+  given recordDatabaseSwitchSerializer: Serializer[RecordDatabaseSwitch] =
+    Codecs.serializer[RecordDatabaseSwitch]("record-database-switch")
   given databaseSettingSerializer: Serializer[ankka.controlplane.api.DatabaseSetting] =
     Codecs.serializer[ankka.controlplane.api.DatabaseSetting](
       "project-database"
@@ -800,7 +821,8 @@ object ProjectEntity
   val restores       = query("restores")(_.restores)
   val history        = query("history")(_.history)
 
-  val setDatabase = command("set-database")(_.setDatabase)
+  val setDatabase          = command("set-database")(_.setDatabase)
+  val recordDatabaseSwitch = command("record-database-switch")(_.recordDatabaseSwitch)
 
   val reissueBackupCredential    = command("reissue-backup-credential")(_.reissueBackupCredential)
   val backupCredentialGeneration =

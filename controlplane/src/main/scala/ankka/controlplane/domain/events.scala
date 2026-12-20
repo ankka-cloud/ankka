@@ -303,7 +303,9 @@ enum ProjectEvent:
       line: String,
       targetTime: Instant,
       actor: Option[Actor] = None,
-      at: Option[Instant] = None
+      at: Option[Instant] = None,
+      /** Of the shared database host (feature 071): every project on it records the same one. */
+      shared: Boolean = false
   )
 
   /**
@@ -356,6 +358,18 @@ enum ProjectEvent:
   /** What the project asks of its database was set (feature 041): the whole setting, as asked. */
   case ProjectDatabaseSet(
       setting: ankka.controlplane.api.DatabaseSetting,
+      actor: Option[Actor] = None,
+      at: Option[Instant] = None
+  )
+
+  /**
+   * The shared database host this project is on was switched, by a platform administrator (feature
+   * 071): from one line to another, with every project on it. Each service's own switch is its own
+   * event; this is the project's record of who moved it.
+   */
+  case ProjectDatabaseSwitched(
+      from: String,
+      to: String,
       actor: Option[Actor] = None,
       at: Option[Instant] = None
   )
@@ -554,7 +568,9 @@ enum ServiceEvent:
        * Each named bucket, as the operator reported it (feature 055). Empty for a service with none
        * and for events from before they existed.
        */
-      buckets: Vector[BucketReport] = Vector.empty
+      buckets: Vector[BucketReport] = Vector.empty,
+      /** The database is in the cloud account (feature 071); false for events from before it. */
+      databaseManaged: Boolean = false
   )
 
   case ServiceDeleted(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -574,6 +590,17 @@ enum ServiceEvent:
    * `generation` is the credential's, not the service's.
    */
   case StorageCredentialReissued(
+      generation: Int,
+      actor: Option[Actor] = None,
+      at: Option[Instant] = None
+  )
+
+  /**
+   * A member asked for the service's managed database credential to be issued again (feature 071):
+   * desired state as a storage credential's is, with the credential's generation, not the
+   * service's.
+   */
+  case DatabaseCredentialReissued(
       generation: Int,
       actor: Option[Actor] = None,
       at: Option[Instant] = None
@@ -628,7 +655,8 @@ final case class ServiceObservation(
     storage: Option[StorageReport] = None,
     grants: Option[String] = None,
     hostnames: Vector[HostnameReport] = Vector.empty,
-    buckets: Vector[BucketReport] = Vector.empty
+    buckets: Vector[BucketReport] = Vector.empty,
+    databaseManaged: Boolean = false
 )
 
 /**
@@ -759,6 +787,9 @@ final case class ObserveRehearsal(
 /** `reissue-backup-credential` (feature 041): a new key for the project's backups. */
 final case class ReissueBackupCredential(note: Option[String] = None)
 
+/** `record-database-switch` (feature 071): the shared host was switched with this project on it. */
+final case class RecordDatabaseSwitch(from: String, to: String)
+
 /** `set-database` (feature 041): what the project asks of its database, whole. */
 final case class SetDatabase(
     setting: ankka.controlplane.api.DatabaseSetting
@@ -767,7 +798,12 @@ final case class SetDatabase(
 /**
  * `request-restore` (feature 041): a restore into the cluster `name`, of `line` at `targetTime`.
  */
-final case class RequestRestore(name: String, line: String, targetTime: java.time.Instant)
+final case class RequestRestore(
+    name: String,
+    line: String,
+    targetTime: java.time.Instant,
+    shared: Boolean = false
+)
 
 /**
  * `observe-restore`: what the operator reported of a restore. `Verified` and `Failed` end it, once;

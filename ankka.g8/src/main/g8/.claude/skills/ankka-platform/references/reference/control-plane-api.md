@@ -149,6 +149,7 @@ The table is generated from the control plane's own route declarations.
 | `GET` | `/projects/{projectId}/restores/{name}` | |
 | `GET` | `/projects/{projectId}/database` | |
 | `PUT` | `/projects/{projectId}/database` | |
+| `POST` | `/projects/{projectId}/services/{name}/database/credential` | |
 | `GET` | `/projects/{projectId}/history` | |
 | `PUT` | `/projects/{projectId}/brokers/{name}` | |
 | `DELETE` | `/projects/{projectId}/brokers/{name}` | |
@@ -188,6 +189,10 @@ The table is generated from the control plane's own route declarations.
 | `GET` | `/installation/restore` | |
 | `POST` | `/installation/restore/release` | |
 | `GET` | `/installation` | |
+| `POST` | `/installation/database/restores` | |
+| `GET` | `/installation/database/restores` | |
+| `GET` | `/installation/database/restores/{name}` | |
+| `POST` | `/installation/database/switch` | |
 | `POST` | `/oauth/token` | |
 | `GET` | `/.well-known/jwks.json` | |
 | `GET` | `/.well-known/openid-configuration` | |
@@ -256,6 +261,7 @@ with a token may read it. Response:
 | `retention.longest` | string, optional | The bound as a duration, such as `30d`; absent when there is none. |
 | `retention.unbounded` | boolean, optional | `true` when a topic may keep its messages for ever; absent when there is a bound. |
 | `erasure` | object, optional | Whether erasure is on (`enabled`, from `ANKKA_ERASURE`) and how many keyring instances hold its keys (`keyringInstances`); absent from an older control plane. See [Erasure on the platform](../platform/erasure.md). |
+| `database` | object, optional | Where project databases are made: `backend` (`cluster` or `managed`), `ownHosts`, whether an owner may ask for a database host of a project's own, and `sharedClass`, the shared host's. Absent from an older control plane. See [Managed databases](../platform/databases.md#managed-databases). |
 
 | `backups` | object | Where the installation's backups go, and how safely. |
 
@@ -740,13 +746,14 @@ service whose component names the broker is refused at its next start.
 Names where the project's new buckets in Google Cloud Storage are made, `{ "location": "europe-west6" }`,
 in the installation's own words; its cloud provider says what they mean. A bucket's location is fixed
 when it is made, so this moves no bucket, and each service's status shows where its bucket is. Members
-with write access. Answers `204`; `400` for an empty location; `409` where the installation keeps new
-buckets in Garage, which has no location to choose.
+with write access. Where project databases are managed, a database host of the project's own is made there
+too, and one already made stays where it is. Answers `204`; `400` for an empty location; `409` where the
+installation keeps new buckets in Garage, which has no location to choose, and databases in the cluster.
 
 ### `DELETE /projects/{projectId}/location`
 
 Lets the installation's default location apply to the project's new buckets again. Answers `204`, or
-`409` where the installation keeps new buckets in Garage.
+`409` where a project has no location to choose.
 
 ### `GET /projects/{projectId}/brokers`
 
@@ -793,7 +800,10 @@ restore, `{ "name": "ankka-db-r202610081012", "line": "ankka-db", "moment": "…
 `line` may be left out when every service of the project is on one cluster; with services on more
 than one, it is refused with `400` naming them. A moment before the earliest the line can be restored
 to, or after the latest, is refused with `400` naming both. A second restore while one has not ended is
-refused with `409` naming it. With no backup target, every restore is refused with `400`.
+refused with `409` naming it. With no backup target, every restore is refused with `400`, unless the
+project's database is managed, whose backups are the cloud's. A project on the shared database host is
+refused with `409`: a platform administrator restores that host, and a project restores itself only on
+one of its own. `POST /projects/{projectId}/rehearsals` and a switch are refused there in the same words.
 
 ### `GET /projects/{projectId}/restores`
 
@@ -828,6 +838,7 @@ database cluster in the project's rehearsal namespace, `ankka-<project>-rehearsa
 restore is checked, records how long it took and removes it. Answers the rehearsal, `{ "name":
 "ankka-db-x202610090000", "line": "ankka-db", "moment": "…", "outcome": "Running" }`. A moment outside
 the line's window is refused with `400` naming both ends, a second rehearsal while one runs with `409`,
+a member's second in 24 hours of a project whose database is managed with `409` (an owner is not limited),
 and every rehearsal with `400` when the installation has no backup target.
 
 ### `GET /projects/{projectId}/rehearsals`
@@ -849,8 +860,10 @@ Answers `{ "project": "shop", "generation": 2 }`, the count of times it was issu
 ### `GET /projects/{projectId}/database`
 
 What the project asks of its database: `{ "replicas": 2, "synchronous": true, "retentionDays": 45,
-"rehearse": "weekly" }`, each at its default when the project has asked nothing. Members of the
-project's organization.
+"rehearse": "weekly", "host": "own", "hostClass": "large", "backend": "managed", "hostInUse": "own" }`, each
+at its default when the project has asked nothing. `backend` and `hostInUse` are answered and never set:
+where the project's database was made, `cluster` or `managed`, and which managed database host it is on,
+`shared` or `own`. Both are absent before the project's first database. Members of the project's organization.
 
 ### `PUT /projects/{projectId}/database`
 
@@ -861,12 +874,34 @@ it is lost. `synchronous` makes every write wait for a replica to hold it, and n
 retention. `rehearse` is `daily` or `weekly`. Members of the project's organization; every problem is
 refused at once with `400`. Answers the setting.
 
+`host` is `shared` or `own`, and `hostClass` how large a host of the project's own is: what a project on an
+installation with [managed databases](../platform/databases.md#managed-databases) asks before its first
+database. Once it has one, a setting that leaves them out keeps the host it is on. Refused, the first that
+applies:
+
+| Asked | Answer |
+|---|---|
+| `host: own` with no cloud provider, or where project databases are made in the cluster | `409`, naming what it needs |
+| `host: own` where the installation allows only the shared host | `403` |
+| a host, a class, replicas or a retention window of a managed database, by a member who is not an owner | `403` |
+| another host or class once the project has a database | `409`: a project database cannot be moved |
+| replicas, a retention window or a rehearsal of a project on the shared host | `409`, saying whose they are |
+
+### `POST /projects/{projectId}/services/{name}/database/credential`
+
+Issues a service's managed database credential again. Any member of the project's organization. The cloud
+provider writes a new one, the service is restarted onto it once it is in place, and the old one is refused
+after the installation's rotation grace. Answers `{ "project": "shop", "service": "cart", "generation": 1 }`,
+the count of times it was asked for. Refused with `409` for a database in the cluster, which is known by a
+certificate, and for one the descriptor supplied.
+
 ### `GET /projects/{projectId}/history`
 
 Who did what to the project's database, newest first: `[{ "kind": "restore-requested", "by": "Ada",
 "at": "…", "detail": "ankka-db-r202610081012, of ankka-db at …" }]`. `kind` is `restore-requested`,
 `restore-completed`, `restore-failed`, `rehearsal-requested`, `rehearsal-completed`,
-`rehearsal-failed` or `database-set`. Members of the project's organization.
+`rehearsal-failed`, `database-set` or `database-switched`, the shared database host's switch with the
+project on it. Members of the project's organization.
 
 ### `POST /projects/{projectId}/grants`
 
@@ -996,6 +1031,39 @@ and `unknownProjects` each project the cluster holds that the restored database 
 Releases the hold: from its next sweep the control plane makes the cluster what its database records.
 A platform administrator's alone; anyone else is answered `403`. Recorded on the restore marker with who
 released it. Answers as `GET /installation/restore` does.
+
+### `POST /installation/database/restores`
+
+Restores the shared database host to a moment, for every project on it: a new host beside it, which
+changes nothing in it. A platform administrator's alone; anyone else is answered `403`. Body:
+`{ "targetTime": "2026-12-19T09:20:00Z" }`. A moment the host cannot be restored to is refused with `400` naming
+the earliest and latest that it can, and a second restore while one is in progress with `409`. Answers the
+restore as `GET` does, recorded on the installation and on each project.
+
+### `GET /installation/database/restores`
+
+Every restore of the shared database host, oldest first, each as the route for one answers it. A platform
+administrator's alone.
+
+### `GET /installation/database/restores/{name}`
+
+One restore: `{ "name": "ankka-db-r202612190931", "moment": "…", "phase": "Verified", "requestedBy": "Ada",
+"requestedAt": "…", "reachedAt": "…", "projects": [{ "project": "shop", "phase": "Verified", "services": [ … ]
+}], "switches": [{ "from": "ankka-db", "to": "ankka-db-r202612190931", "by": "Ada", "at": "…" }] }`. `phase` is
+`Restoring` until every project's databases are checked, then `Verified`, or `InUse` once projects are switched
+to it. Each project's own `phase` says how its check ended, with the reason in `detail`: one whose check failed
+does not hold back the others, and the restore is `Failed` only when every project's is. Each entry of `services` is shaped as a project's
+restore's. A platform administrator's alone.
+
+### `POST /installation/database/switch`
+
+Switches every service of every project on the shared database host to a verified restore of it, or back to
+the host they left. Body: `{ "to": "ankka-db-r202612190931" }` or `{ "to": "shared" }`. A platform administrator's
+alone. Answers `{ "to": "…", "switched": ["shop"], "notSwitched": [{ "project": "games", "service": "lobby",
+"why": "…" }] }`: a project whose first database was made after the restore was asked for, one whose check
+failed, and a service with no database at the moment, stay where they are. When the status of a project cannot be
+read, this route and a restore are refused with `503` naming it, and nothing is moved. Each service switched is restarted by a rolling update, and
+each switch is in that service's history.
 
 ## Machine tokens
 

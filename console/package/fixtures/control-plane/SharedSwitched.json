@@ -1,0 +1,1 @@
+{"type":"SharedSwitched","json":{"to":"ankka-db-r202610081012","switched":["shop"],"notSwitched":[{"project":"games","service":"lobby","why":"lobby had no database at the moment"}]}}

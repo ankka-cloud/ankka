@@ -136,6 +136,60 @@ class AnkkaProjectCodecSuite extends munit.FunSuite:
     assertEquals(days, 45)
   }
 
+  test("a project's managed database round-trips, asked for and reported (feature 071)") {
+    val spec = AnkkaProjectSpec(
+      projectId = "bank",
+      database =
+        Some(ProjectDatabaseSpec(replicas = 1, host = Some("own"), hostClass = Some("large"))),
+      restores = List(
+        RestoreEntry("ankka-db-r1", "ankka-db", "2026-12-19T12:00:00Z", "", shared = true)
+      )
+    )
+    assertEquals(
+      serialization.unmarshal(serialization.asJson(spec), classOf[AnkkaProjectSpec]),
+      spec
+    )
+    val status = AnkkaProjectStatus(database =
+      Some(
+        ProjectDatabaseStatus(
+          cluster = "ankka-db",
+          instances = 2,
+          readyInstances = 2,
+          backend = Some("managed"),
+          host = Some("own"),
+          replicasAsked = Some(3),
+          detail = Some("asked for 3 and made 1")
+        )
+      )
+    )
+    val decoded = serialization.unmarshal(serialization.asJson(status), classOf[AnkkaProjectStatus])
+    assertEquals(decoded, status)
+    val asked: Int = decoded.database.get.replicasAsked.get
+    assertEquals(asked, 3)
+  }
+
+  test("a service's credential generation and its managed database round-trip (feature 071)") {
+    val spec = AnkkaServiceSpec(
+      projectId = "shop",
+      serviceName = "cart",
+      image = "img:1",
+      databaseCredentialGeneration = 2
+    )
+    assertEquals(
+      serialization.unmarshal(serialization.asJson(spec), classOf[AnkkaServiceSpec]),
+      spec
+    )
+    val status = DatabaseStatus(phase = "Provisioned", name = "shop_cart", managed = true)
+    assertEquals(
+      serialization.unmarshal(serialization.asJson(status), classOf[DatabaseStatus]),
+      status
+    )
+    assertEquals(
+      serialization.unmarshal("""{"phase":"Provisioned"}""", classOf[DatabaseStatus]).managed,
+      false
+    )
+  }
+
   test("a resource written before feature 041 decodes with the defaults") {
     val sparse  = """{"projectId":"shop","topics":[{"name":"orders","partitions":3}]}"""
     val decoded = serialization.unmarshal(sparse, classOf[AnkkaProjectSpec])

@@ -33,7 +33,8 @@ class CartTopologySuite extends munit.FunSuite:
     "CartContentsGraph"  -> CartContentsGraph.descriptor,
     "ServiceCaller"      -> ServiceCaller.descriptor,
     "StockHelper"        -> StockHelper.descriptor,
-    "WalletEntity"       -> WalletEntity.descriptor
+    "WalletEntity"       -> WalletEntity.descriptor,
+    "CartReminders"      -> CartReminders.descriptor
   )
 
   private def registeredByMain: Set[String] =

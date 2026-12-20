@@ -219,6 +219,12 @@ enum Action:
   /** Gives that key its writes back: a move that failed while paused. */
   case ResumeWrites(bucket: String, generation: Int, buckets: List[String] = Nil)
 
+  /**
+   * The Job that counts what a managed restore holds (feature 071); it names its Secret and holds
+   * no value. One that exists is left as it is.
+   */
+  case EnsureVerifyJob(job: io.fabric8.kubernetes.api.model.batch.v1.Job)
+
   /** Applies one phase's Job of a move (feature 039); it names its Secrets and holds no value. */
   case EnsureMoveJob(job: io.fabric8.kubernetes.api.model.batch.v1.Job)
 
@@ -258,6 +264,13 @@ enum Action:
    * container. Re-applied on every reconcile so a schema change reaches existing namespaces.
    */
   case EnsureSchemaConfig(configMap: ConfigMap)
+
+  /**
+   * What a managed database host's certificate is checked against (feature 071), as the cloud
+   * provider reported it: one `ConfigMap` per line of history, mounted by every service on it.
+   * Re-applied on every pass, so an authority the cloud replaces reaches the pods in place.
+   */
+  case EnsureDatabaseAuthority(configMap: ConfigMap)
 
   /**
    * The project's declarations `ConfigMap` (feature 037), one per project namespace, mounted by
@@ -405,6 +418,8 @@ enum Action:
       s"pause writes to ${Action.bucketsPhrase(bucket, buckets)} (key of generation $generation)"
     case ResumeWrites(bucket, generation, buckets) =>
       s"resume writes to ${Action.bucketsPhrase(bucket, buckets)} (key of generation $generation)"
+    case EnsureVerifyJob(job) =>
+      s"ensure verify job ${job.getMetadata.getNamespace}/${job.getMetadata.getName}"
     case EnsureMoveJob(job) =>
       s"ensure move job ${job.getMetadata.getNamespace}/${job.getMetadata.getName}"
     case EnsureReferenceGrant(g) =>
@@ -421,6 +436,8 @@ enum Action:
       s"cloud request ${r.getSpec.kind} ${r.getMetadata.getNamespace}/${r.getMetadata.getName}"
     case EnsureSchemaConfig(cm) =>
       s"ensure schema config ${cm.getMetadata.getNamespace}/${cm.getMetadata.getName}"
+    case EnsureDatabaseAuthority(cm) =>
+      s"ensure database authority ${cm.getMetadata.getNamespace}/${cm.getMetadata.getName}"
     case EnsureProjectConfig(cm) =>
       s"ensure project config ${cm.getMetadata.getNamespace}/${cm.getMetadata.getName}"
     case NoAction             => "nothing to do"

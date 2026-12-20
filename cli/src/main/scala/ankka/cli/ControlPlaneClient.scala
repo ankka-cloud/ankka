@@ -420,6 +420,37 @@ final class ControlPlaneClient(settings: Settings):
   def reissueStorageCredential(projectId: String, name: String): ServiceStatus =
     decode[ServiceStatus](action(projectId, name, "storage-credential"))
 
+  /** Issues the service's managed database credential again (feature 071). */
+  def reissueDatabaseCredential(projectId: String, name: String): ManagedCredentialReissued =
+    decode[ManagedCredentialReissued](
+      send(
+        "POST",
+        s"/projects/${segment(projectId)}/services/${segment(name)}/database/credential",
+        None
+      )
+    )
+
+  /** The shared database host's restores (feature 071), for a platform administrator. */
+  def restoreSharedHost(moment: java.time.Instant): SharedRestoreView =
+    decode[SharedRestoreView](
+      send(
+        "POST",
+        "/installation/database/restores",
+        Some(writeToString(SharedRestoreRequest(moment)))
+      )
+    )
+
+  def sharedRestores(): Vector[SharedRestoreView] =
+    get[Vector[SharedRestoreView]]("/installation/database/restores")
+
+  def sharedRestore(name: String): SharedRestoreView =
+    get[SharedRestoreView](s"/installation/database/restores/${segment(name)}")
+
+  def switchSharedHost(to: String): SharedSwitched =
+    decode[SharedSwitched](
+      send("POST", "/installation/database/switch", Some(writeToString(SharedSwitchRequest(to))))
+    )
+
   def exposeService(projectId: String, name: String): ServiceStatus =
     decode[ServiceStatus](action(projectId, name, "expose"))
 
