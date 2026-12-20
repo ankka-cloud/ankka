@@ -284,6 +284,13 @@ list. **Fallback**: if a roll on upgrade is not acceptable, leave the field off 
 second case as "the process exited at once and never declared its components", which names the
 symptom without the cause. (The words are now "left no message": see `## Found during implementation`.)
 
+- **2026-12-20: the template's image is compiled across, not emulated.** R10 had the build stage run on
+  the image's own architecture. On CI's amd64 runner that took 24 minutes for arm64, and a project's own
+  deploy workflow would have spent the same. The stage now runs on the machine that builds, with `clang`
+  for `ring`'s C and `rust-lld` for the other architecture: about 80 seconds each on an arm64 laptop.
+  The contract (a static executable, built for both) is unchanged. The example's Dockerfile stays
+  native, as the cluster suites build it on a runner of each architecture.
+
 ## R13 — Rows, backing, and the tests that read a language
 
 **Decision**: "Rust" is a Rust process and "Rust WASM" a Rust module wherever a row names a

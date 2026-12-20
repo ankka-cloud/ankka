@@ -63,5 +63,12 @@ class RustTemplateSuite extends PolyglotTemplateSuite(Language.Rust, "cargo"):
         assertEquals(shells.filterNot(_.endsWith("/")), Vector.empty, "a shell or a C library")
         val tools = listed.filter(f => f.contains("cargo") || f.contains("rustc"))
         assertEquals(tools, Vector.empty, "a language's toolchain")
+        // Compiled on this machine for the other architecture, so it is asked which it is: the
+        // machine field of its ELF header.
+        val binary = Files.createTempDirectory("ankka-rust-image").resolve("service")
+        assertEquals(run("docker", "cp", s"$id:/service", binary.toString)._1, 0, "docker cp")
+        val header  = Files.readAllBytes(binary).take(20).map(_ & 0xff)
+        val machine = header(18) | (header(19) << 8)
+        assertEquals(machine, if platform == "linux/amd64" then 0x3e else 0xb7, "its architecture")
       finally run("docker", "rm", id): Unit
     }

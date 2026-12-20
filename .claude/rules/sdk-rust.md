@@ -62,6 +62,10 @@ language has and `Scaffold.template` picks the directory. Both are held to `carg
 - **Two architectures built at once share a cache mount** (2026-12-19). `target/` in one
   `--mount=type=cache` for both lets each copy out the other's executable, and one cargo registry for both
   fails at random (`File exists`), its lock being outside the mount: each mount's id names `TARGETARCH`.
+- **An emulated Rust build takes 24 minutes on an amd64 runner** (2026-12-20), against two compiled
+  across. The template's Dockerfile runs on `$BUILDPLATFORM` with `clang` (for `ring`'s C) and `rust-lld`
+  for the other architecture only: set for both, the linker breaks proc macros, which link for the
+  machine that builds. CI's `sdk-rust` sets up no QEMU, so a step that needs it fails there.
 - **A socket's `send` does not fail after the client has closed** (2026-12-19). Frames already received
   are still the handler's to answer, so `send` is infallible and a handler that outlives its socket
   by ten seconds is dropped.

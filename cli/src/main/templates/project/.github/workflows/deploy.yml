@@ -119,7 +119,8 @@ jobs:
                 (cd "services/$SERVICE" && cargo module)
                 docker build -t "$image" "services/$SERVICE" && docker push "$image"
               else
-                # A process is an executable for each architecture; the runner emulates the other.
+                # A process is an executable for each architecture; unless its Dockerfile compiles
+                # for both, as Rust's does, the runner emulates the other.
                 docker buildx build --platform linux/amd64,linux/arm64 --push -t "$image" "services/$SERVICE"
               fi ;;
             java)

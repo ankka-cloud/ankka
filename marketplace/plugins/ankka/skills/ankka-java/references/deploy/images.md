@@ -180,13 +180,16 @@ A Rust service is a process unless it is built as a module, and each has an imag
 
 The image holds one static executable and nothing else: no Rust toolchain, no C library and no shell.
 The template `ankka init --language rust` writes a two-stage `Dockerfile`. The first stage is Alpine's Rust
-image, whose own target links no C library; the second copies the executable in and runs it as an
-unprivileged user:
+image, compiling for a target that links no C library; the second copies the executable in and runs it as
+an unprivileged user:
 
 ```text
 # Your process, nothing else: the platform runs the sidecar beside it in the same pod.
-# Alpine's Rust builds one static executable, so the image that runs it holds no C library and no shell.
-FROM rust:1.99.1-alpine AS build
+# One static executable, built for the musl target, so the image that runs it holds no C library and no
+# shell. The compiler runs on the machine that builds and compiles for the architecture asked for, so
+# neither is emulated; clang compiles what a dependency has in C.
+FROM --platform=$BUILDPLATFORM rust:1.99.1-alpine AS build
+RUN apk add --no-cache clang llvm
 WORKDIR /src
 COPY . .
 # The caches hold the dependencies between builds; what is built is copied out of them. Each
@@ -194,7 +197,12 @@ COPY . .
 ARG TARGETARCH
 RUN --mount=type=cache,id=registry-$TARGETARCH,target=/usr/local/cargo/registry \
     --mount=type=cache,id=target-$TARGETARCH,target=/src/target \
-    cargo build --release && cp target/release/{{module}} /service
+    case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; \
+      *) echo "no Rust target is named here for $TARGETARCH" >&2; exit 1 ;; esac && \
+    target="$arch-unknown-linux-musl" && rustup target add "$target" && \
+    if [ "$arch" != "$(uname -m)" ]; then export TARGET_CC=clang TARGET_AR=llvm-ar \
+      "CARGO_TARGET_$(echo "$target" | tr a-z- A-Z_)_LINKER=rust-lld"; fi && \
+    cargo build --release --target "$target" && cp "target/$target/release/{{module}}" /service
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /service /service
@@ -272,10 +280,14 @@ service's image is yours to build, and an image built on an amd64 laptop runs on
 
 Building for the architecture your machine is not needs buildx with a `docker-container` builder
 (`docker buildx create --use`) and QEMU, which Docker Desktop and OrbStack provide; a JVM or Node image
-copies files and compiles nothing under emulation. A Go or Rust image's build stage does compile under
-emulation for the other architecture, which is slower than a native build, much slower for Rust, and needs
-nothing more. The deploy
-workflow a generated project carries builds for both.
+copies files and compiles nothing under emulation. A Go image's build stage does compile under emulation
+for the other architecture, which is slower than a native build and needs nothing more. A Rust process's
+does not: the template's `Dockerfile` runs the compiler on the machine that builds and compiles for the
+architecture asked for. A dependency that links a C library of its own needs that library for the other
+architecture too; without one, take `--platform=$BUILDPLATFORM` off the first stage, and the build is
+emulated, which is many times slower. The project's deploy workflow then needs
+`docker/setup-qemu-action` before its build. The deploy workflow a generated project carries builds for
+both.
 
 An image with no build for the node it lands on cannot start, and the service's report says so rather
 than reporting a crash loop:

@@ -960,10 +960,7 @@ jobs:
       - run: scripts/pack-smoke.sh
       # `ankka init --language rust`, as a process and with `--hosting wasm`: rendered and made to pass
       # its own checks against this crate and the runtime image above, and the process's image built
-      # for both architectures, arm64 through emulation.
-      - uses: docker/setup-qemu-action@v4
-        with:
-          platforms: arm64
+      # for both architectures. No emulator is set up, so a Dockerfile that needed one would fail here.
       - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=rust,rust-wasm 'cli/testOnly *RustTemplateSuite *RustWasmTemplateSuite'
         working-directory: .
       # The host's own suite, whose end-to-end case builds the example with cargo — skipped, and
