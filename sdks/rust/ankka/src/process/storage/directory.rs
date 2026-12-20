@@ -138,7 +138,7 @@ impl Directory {
             name: name.to_string(),
             content_type: content_type.to_string(),
             length,
-            last_kept: Instant::from_epoch_millis(crate::abi::imports::now()).to_string(),
+            last_kept: Instant::from_epoch_millis(crate::host::now()).to_string(),
         };
         let written = Scratch(scratch.join(format!("{}.meta", random_name())));
         let meta = serde_json::to_vec(&meta).map_err(|e| self.failed(e))?;
@@ -293,7 +293,7 @@ impl Directory {
         seconds: i64,
     ) -> Result<String, Refused> {
         let access = if keep { "keep" } else { "read" };
-        let expires = crate::abi::imports::now() / 1000 + seconds;
+        let expires = crate::host::now() / 1000 + seconds;
         let token = self.token(bucket.unwrap_or(UNNAMED), name, access, expires)?;
         Ok(format!(
             "{}?access={access}&expires={expires}&token={token}",
@@ -339,7 +339,7 @@ impl Directory {
                 .zip(token.bytes())
                 .fold(0, |differs, (a, b)| differs | (a ^ b))
                 == 0;
-        same && expires >= crate::abi::imports::now() / 1000
+        same && expires >= crate::host::now() / 1000
     }
 
     /// The key URLs are signed with, made once and kept in the root, so a restart honours them.

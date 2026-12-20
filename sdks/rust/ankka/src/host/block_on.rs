@@ -6,9 +6,9 @@ use std::task::{Context, Poll, Waker};
 
 /// Runs `future` to its end on this thread, polling it once.
 ///
-/// Everything the crate awaits in a module is ready when it is first asked, since the runtime
-/// answers an import before it returns; a unit test's stand-ins are the same. So one poll is the
-/// whole of it, and no executor is needed.
+/// For a unit test, and for the test kits: everything the crate awaits there is a stand-in's
+/// answer, ready when it is first asked. So one poll is the whole of it, and no executor is needed.
+/// A process runs its handlers on its workers, which wait.
 ///
 /// # Panics
 ///
@@ -19,9 +19,9 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
         Poll::Ready(answer) => answer,
         Poll::Pending => {
             panic!(
-                "a handler in a module, or in a unit test kit, waited on something the platform did \
-                 not answer: a timer or a library's own input and output, say, which a process may \
-                 wait on and its integration kit runs"
+                "a handler in a unit test kit waited on something the platform did not answer: a \
+                 timer or a library's own input and output, say, which a process may wait on and \
+                 its integration kit runs"
             )
         }
     }

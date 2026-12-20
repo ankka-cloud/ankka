@@ -1,9 +1,8 @@
 //! The shopping cart every ankka SDK carries: an event sourced cart, a view of every cart, a checkout
 //! workflow, a consumer and the log it writes, the carts as a graph, an agent, and the HTTP API in
-//! front of them. One source hosted two ways: `cargo run` serves it as a process (`main.rs`), and
-//! `cargo module` builds it as a WebAssembly module. With the `conformance` feature the module is
-//! the conformance reference instead ([`conformance`]), which `bin/conformance.rs` serves as a
-//! process.
+//! front of them. `cargo run` serves it (`main.rs`). With the `conformance` feature the executable
+//! is the conformance reference instead ([`conformance`]), which `bin/conformance.rs` serves and
+//! runs the platform's suite against.
 
 pub mod assistant;
 pub mod cart_contents_graph;
@@ -22,9 +21,7 @@ pub mod listing;
 pub mod orders;
 pub mod pages;
 pub mod planner;
-#[cfg(feature = "process")]
 pub mod process_only;
-#[cfg(feature = "process")]
 pub mod process_samples;
 pub mod service_calls;
 pub mod stock;
@@ -55,15 +52,6 @@ pub fn build() -> Service {
 }
 // docs:end service
 
-// docs:start module
-// The functions the runtime calls in a module, emitted once. A process runs `build` from `main`.
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
-// docs:end module
-
-#[cfg(feature = "conformance")]
-ankka::service!(conformance::build);
-
 #[cfg(test)]
 mod tests {
     use ankka::proto::SidecarInfo;
@@ -71,7 +59,7 @@ mod tests {
     #[test]
     fn the_service_builds_and_declares_the_cart_and_its_routes() {
         let service = super::build().build().expect("no problems");
-        let spec = service.discover(&SidecarInfo::default()).spec.unwrap();
+        let spec = service.discover(&SidecarInfo::default());
         let ids: Vec<&str> = spec.components.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -102,14 +90,7 @@ mod tests {
     fn conformance_ids() -> Vec<String> {
         let service = super::conformance::build().build().expect("no problems");
         let spec = service.discover(&SidecarInfo::default());
-        // No shape is named: the module is stateless.
-        assert!(spec.stateful.is_empty());
-        spec.spec
-            .unwrap()
-            .components
-            .into_iter()
-            .map(|c| c.id)
-            .collect()
+        spec.components.into_iter().map(|c| c.id).collect()
     }
 
     #[test]
@@ -123,8 +104,7 @@ mod tests {
             ids,
             vec![
                 "answerer",
-                // An agent whose tools wait for a person, which a module cannot have.
-                #[cfg(feature = "process")]
+                // An agent whose tools wait for a person.
                 "approver",
                 "assistant",
                 "cart-graph",
@@ -157,8 +137,8 @@ mod tests {
 
     #[test]
     fn with_no_broker_named_the_reference_registers_nothing_that_publishes() {
-        // A runtime with no broker refuses a module with a publishing consumer, and the cluster
-        // suite deploys this module where there is none.
+        // A runtime with no broker refuses a service with a publishing consumer, and the cluster
+        // suite deploys the reference where there is none.
         let ids = conformance_ids();
         assert!(
             !ids.iter().any(|id| {
@@ -172,8 +152,7 @@ mod tests {
             }),
             "{ids:?}"
         );
-        let expected = if cfg!(feature = "process") { 19 } else { 18 };
-        assert_eq!(ids.len(), expected, "{ids:?}");
+        assert_eq!(ids.len(), 19, "{ids:?}");
     }
 
     use crate::conformance::{

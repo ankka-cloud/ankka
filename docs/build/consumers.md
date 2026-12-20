@@ -1655,7 +1655,7 @@ What a consumer does in a running service — delivery, redelivery, what reaches
 the integration test kit. In Scala, `InMemoryPublisher` captures what a consumer published, with no
 broker, and `InMemoryBroker` also delivers it to the service's own topic sources:
 
-<!-- languages: scala, java, kotlin; `InMemoryPublisher` and `InMemoryBroker` are the JVM runtime's; a consumer in a process or a module is tested with its `ConsumerTestKit`, and what reaches a broker through the integration kit against a real one -->
+<!-- languages: scala, java, kotlin; `InMemoryPublisher` and `InMemoryBroker` are the JVM runtime's; a consumer in a process is tested with its `ConsumerTestKit`, and what reaches a broker through the integration kit against a real one -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CartViewSuite.scala#in-memory-publisher -->

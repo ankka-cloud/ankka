@@ -1,4 +1,5 @@
-//! Samples of what only a service hosted as a process does, each driven by `tests/process_only.rs`.
+//! Samples of what streams, holds a socket or waits for a person, each driven by
+//! `tests/process_only.rs`.
 
 use std::collections::BTreeMap;
 

@@ -33,9 +33,7 @@ fn each_step_is_published_with_where_it_was_written() {
 fn the_consumer_declares_that_it_takes_mirrored_changes() {
     let spec = ankka::Service::new("test")
         .register(BuildsConsumer)
-        .discover(&Default::default())
-        .spec
-        .unwrap();
+        .discover(&Default::default());
     let ankka::proto::component::Detail::Consumer(detail) =
         spec.components[0].detail.as_ref().unwrap()
     else {

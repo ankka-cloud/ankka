@@ -16,9 +16,6 @@ tool `create` gives the model `mcp__tickets__create`. When the model calls one, 
 call to the server and tells the model what it answered. Your code never runs a server's tool, and a
 service hosted as a process never sees a server's credential.
 
-A service hosted as a [WebAssembly module](../concepts/hosting.md) lists no MCP servers; the Rust samples here
-are a process's.
-
 ## Listing a server
 
 A server is listed under a name of lower-case letters, digits and hyphens, with where it is and,

@@ -20,7 +20,6 @@ class LocalPlanSuite extends munit.FunSuite:
         "ANKKA_OBSERVABILITY_ADDRESS",
         "ANKKA_SIDECAR_ADDRESS",
         "ANKKA_PROCESS_PORT",
-        "ANKKA_WASM_MODULE",
         "ANKKA_CLUSTER_MODE",
         "ANKKA_DATABASE",
         "PORT",
@@ -767,7 +766,7 @@ class LocalPlanSuite extends munit.FunSuite:
 
   // ── the other hostings (research R10) ─────────────────────────────────────
 
-  private def hosted(extra: String, env: String = ""): LocalProject =
+  private def hosted(extra: String, env: String): LocalProject =
     readProject(
       LocalFixtures.project(
         Vector(
@@ -810,25 +809,6 @@ class LocalPlanSuite extends munit.FunSuite:
     assert(!sidecar.environment.contains("ANKKA_KAFKA_CLIENT_ID"), sidecar.environment)
     assert(!app.environment.contains("ANKKA_DB_NAME"), app.environment)
     assertEquals(plan.containersOf(Vector("billing")), Vector("billing", "billing-app"))
-  }
-
-  test(
-    "a module-hosted service is its module, run once into a volume, and the runtime that loads it"
-  ) {
-    val project = hosted(""","hosting":"wasm","protocol":"1.0"""")
-    val plan    = planOf(project)
-    val module  = plan.compose.services("billing-module")
-    val runtime = plan.compose.services("billing")
-    assertEquals(module.image, "billing:1")
-    assertEquals(module.volumes, Vector("billing-module:/ankka/module"))
-    assertEquals(runtime.image, "ghcr.io/ankka-cloud/ankka-sidecar:0.17.0")
-    assertEquals(runtime.volumes, Vector("billing-module:/ankka/module:ro"))
-    assertEquals(runtime.environment.get("ANKKA_WASM_MODULE"), Some("/ankka/module/service.wasm"))
-    assertEquals(
-      runtime.dependsOn.get("billing-module").map(_.condition),
-      Some("service_completed_successfully")
-    )
-    assert(plan.compose.volumes.contains("billing-module"), plan.compose.volumes)
   }
 
   test(

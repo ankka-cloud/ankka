@@ -38,10 +38,7 @@ fn the_relay_publishes_one_line_per_message_under_its_contract() {
         }
     );
     // The contract is declared with the publication, for the runtime to check what is published.
-    let spec = shopping_cart::stock::build()
-        .discover(&Default::default())
-        .spec
-        .unwrap();
+    let spec = shopping_cart::stock::build().discover(&Default::default());
     let relay = spec
         .components
         .iter()

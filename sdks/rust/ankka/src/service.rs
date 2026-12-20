@@ -1,33 +1,23 @@
-//! The service: the explicit registry of everything a module hosts, what discovery says about it,
-//! and where each export's request goes.
+//! The service: the explicit registry of everything it declares, what discovery says about it,
+//! and where each call into it goes.
 //!
 //! Registration is explicit, as in every ankka SDK: a component reaches the runtime only by being
 //! registered here, so an unregistered one fails at startup rather than at its first request.
 //! Problems are collected and reported together.
 
 use crate::start_from;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt;
 
-use prost::Message;
-
-use crate::abi::block_on;
-use crate::abi::exports::Export;
-use crate::abi::imports::{Level, log};
 use crate::components::McpEndpoint;
 use crate::components::endpoint::{EndpointRegistration, RegisteredEndpoint};
 use crate::components::mcp_endpoint::{
     McpEndpointRegistration, Reference, RegisteredMcpEndpoint, RouteCall,
 };
-use crate::components::{ComponentOf, Endpoint, HeldState, Registered, Running, Shape};
-use crate::proto::{self, Kind};
+use crate::components::{ComponentOf, Endpoint, HeldState, Registered, Running};
+use crate::proto;
 
 /// The version of the protocol this library speaks: the one its copy of `protocol/` describes.
 pub const PROTOCOL_VERSION: &str = "1.24";
-
-/// The version of the WebAssembly ABI this library speaks: the `1` in every `ankka1_` export.
-pub const ABI_VERSION: &str = "1";
 
 /// Something wrong with a service's declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,13 +34,17 @@ impl fmt::Display for Problem {
 
 impl std::error::Error for Problem {}
 
-/// Everything a module hosts. Built once, by the service's own `build` function:
+/// Everything a service declares. Built by the service's own `build` function, once on each of the
+/// process's worker threads:
 ///
 /// ```ignore
 /// fn build() -> Service {
 ///     Service::new("ankka-rust").register(ShoppingCart).register(CartRows)
 /// }
-/// ankka::service!(build);
+///
+/// fn main() {
+///     ankka::process::run(build)
+/// }
 /// ```
 pub struct Service {
     sdk_name: String,
@@ -58,7 +52,6 @@ pub struct Service {
     endpoints: Vec<Box<dyn RegisteredEndpoint>>,
     mcp_endpoints: Vec<Box<dyn RegisteredMcpEndpoint>>,
     problems: Vec<String>,
-    held: RefCell<HashMap<String, HeldState>>,
     erasure: Option<crate::erasure::Handler>,
 }
 
@@ -71,14 +64,13 @@ impl Service {
             endpoints: Vec::new(),
             mcp_endpoints: Vec::new(),
             problems: Vec::new(),
-            held: RefCell::default(),
             erasure: None,
         }
     }
 
     /// Registers the service's erasure handler (protocol 1.23): what the platform cannot erase for
     /// it, run for a data subject on every application of an erasure request and on each re-run,
-    /// so it must be idempotent. One per service; `service!` exports it as `ankka1_erase`.
+    /// so it must be idempotent. One per service.
     ///
     /// ```ignore
     /// Service::new("players").erasure_handler(async |ctx: &Context, subject: &DataSubject| Ok(ErasureReport::immediate(0)))
@@ -109,7 +101,7 @@ impl Service {
         self.erasure.is_some()
     }
 
-    /// `ankka1_erase`: the service's erasure handler, for one data subject. With none declared,
+    /// The service's erasure handler, run for one data subject. With none declared,
     /// the reply's error says so.
     pub async fn erase(&self, call: proto::ErasureCall) -> proto::ErasureReply {
         crate::erasure::answer(self.erasure.as_ref(), call).await
@@ -128,22 +120,6 @@ impl Service {
             self.components.push(registration);
         }
         self
-    }
-
-    /// Registers a component with `shape` rather than the shape it declares — for a service that
-    /// chooses at start, from its configuration, whether an entity keeps its state between calls.
-    pub fn register_as<C: ComponentOf<M>, M>(self, component: C, shape: Shape) -> Service {
-        let id = C::component_id();
-        let mut service = self.register(component);
-        if let Some(registered) = service.components.iter_mut().rev().find(|c| c.id() == id) {
-            registered.set_shape(shape);
-            if registered.shape() != shape {
-                service.problems.push(format!(
-                    "component '{id}' is registered stateful, but only an entity or a workflow keeps state"
-                ));
-            }
-        }
-        service
     }
 
     /// Registers an endpoint by its value: `.endpoint(CartApi)`.
@@ -257,16 +233,6 @@ impl Service {
         let mut problems = self.problems.clone();
         for component in &self.components {
             problems.extend(component.problems());
-            let stateful_kind = matches!(
-                component.kind(),
-                Kind::EventSourcedEntity | Kind::KeyValueEntity | Kind::Workflow
-            );
-            if component.shape() == Shape::Stateful && !stateful_kind {
-                problems.push(format!(
-                    "component '{}' is declared stateful, but only an entity or a workflow keeps state",
-                    component.id()
-                ));
-            }
         }
         for endpoint in &self.endpoints {
             problems.extend(endpoint.problems());
@@ -291,30 +257,17 @@ impl Service {
         }
     }
 
-    /// What `ankka1_discover` answers: every component, sorted by id, and which keep their state.
+    /// What discovery says about the service to a host that is `info`: every component, sorted by
+    /// id, and every endpoint.
     ///
     /// # Panics
     ///
-    /// When a view or consumer declares where its topic starts, or its version, and the host
-    /// speaks a protocol older than 1.7, which would ignore both: a consumer declared `Latest`
-    /// would read everything, and a raised version would rebuild nothing. The module is refused
-    /// to start, naming what declares them, rather than served wrong.
-    pub fn discover(&self, info: &proto::SidecarInfo) -> proto::WasmSpec {
-        let mut stateful: Vec<String> = self
-            .components
-            .iter()
-            .filter(|c| c.shape() == Shape::Stateful)
-            .map(|c| c.id().to_string())
-            .collect();
-        stateful.sort();
-        proto::WasmSpec {
-            spec: Some(
-                self.spec(info)
-                    .unwrap_or_else(|refusal| panic!("{refusal}")),
-            ),
-            stateful,
-            abi_version: ABI_VERSION.to_string(),
-        }
+    /// When the host speaks a protocol older than something the service declares needs, which it
+    /// would ignore: a consumer declared `Latest` would read everything, and a raised version
+    /// would rebuild nothing. The panic names what declares it.
+    pub fn discover(&self, info: &proto::SidecarInfo) -> proto::Spec {
+        self.spec(info)
+            .unwrap_or_else(|refusal| panic!("{refusal}"))
     }
 
     /// What discovery says about the service to a host that is `info`, or why that host cannot run
@@ -330,7 +283,6 @@ impl Service {
             self.endpoints.iter().map(|e| e.to_endpoint()).collect();
         let mcp_endpoints: Vec<proto::McpEndpoint> =
             self.mcp_endpoints.iter().map(|e| e.to_proto()).collect();
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         if let Some(refusal) = live_refusal(&components, &endpoints, &info.protocol_version) {
             return Err(refusal);
         }
@@ -354,16 +306,6 @@ impl Service {
         })
     }
 
-    /// The service as a process runs it: a conversation holds its instance's state, so no component
-    /// keeps one between calls by itself.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
-    pub(crate) fn for_process(mut self) -> Service {
-        for component in &mut self.components {
-            component.set_shape(Shape::Stateless);
-        }
-        self
-    }
-
     /// Why a host speaking `host_protocol` cannot run the erasure handler, if it cannot: one
     /// before 1.23 would never call it, and the subject's data would stay.
     fn erasure_refusal(&self, host_protocol: &str) -> Option<String> {
@@ -378,7 +320,6 @@ impl Service {
 
     /// Whether the event sourced entity `id` is replicated; `None` when this service has no event
     /// sourced entity of that id.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn replicated(&self, id: &str) -> Option<bool> {
         match self.component(id)?.to_component().detail {
             Some(proto::component::Detail::EventSourced(d)) => Some(d.replicated),
@@ -393,7 +334,7 @@ impl Service {
             .map(|c| c.as_ref())
     }
 
-    /// `ankka1_handle`: an entity or workflow command.
+    /// An entity or workflow command, handed the state and answering the state after it.
     pub fn handle(&self, request: proto::HandleRequest) -> proto::HandleReply {
         let Some(component) = self.component(&request.component_id) else {
             let failure = not_found(&request.component_id);
@@ -403,11 +344,10 @@ impl Service {
                 failure: Some(failure),
             };
         };
-        let mut held = self.held.borrow_mut();
-        component.handle(request, held.entry(component.id().to_string()).or_default())
+        component.handle(request, &mut HeldState::default())
     }
 
-    /// `ankka1_fold`: one event folded into an event sourced entity's state.
+    /// One event folded into an event sourced entity's state.
     pub fn fold(&self, request: proto::FoldRequest) -> proto::FoldReply {
         let Some(component) = self.component(&request.component_id) else {
             return proto::FoldReply {
@@ -415,11 +355,10 @@ impl Service {
                 failure: Some(not_found(&request.component_id)),
             };
         };
-        let mut held = self.held.borrow_mut();
-        component.fold(request, held.entry(component.id().to_string()).or_default())
+        component.fold(request, &mut HeldState::default())
     }
 
-    /// `ankka1_http`: a request the runtime's router matched to one of an endpoint's routes.
+    /// A request the runtime's router matched to one of an endpoint's routes.
     pub async fn http(&self, request: proto::HttpRequest) -> proto::HttpReply {
         match self
             .endpoints
@@ -441,7 +380,6 @@ impl Service {
     }
 
     /// The route a request was matched to, when it answers as a stream or a socket.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub(crate) fn live_route(
         &self,
         request: proto::HttpRequest,
@@ -451,7 +389,7 @@ impl Service {
         endpoint.live(request)
     }
 
-    /// `ankka1_mcp_tool`: a tool of one of the service's MCP endpoints.
+    /// A tool of one of the service's MCP endpoints.
     pub async fn mcp_tool(&self, request: proto::McpToolRequest) -> proto::McpToolReply {
         match self
             .mcp_endpoints
@@ -475,7 +413,7 @@ impl Service {
         }
     }
 
-    /// `ankka1_run_step`: one workflow step, on an instance of its own, handed the state.
+    /// One workflow step, handed the state.
     pub async fn run_step(&self, request: proto::StepRequest) -> proto::StepReply {
         match self.component(&request.component_id) {
             Some(component) => component.run_step(request).await,
@@ -487,8 +425,33 @@ impl Service {
         }
     }
 
+    /// One of an agent's tools, run with the model's arguments.
+    ///
+    /// # Panics
+    ///
+    /// When the service has no such component, or it has no tools.
+    pub async fn invoke_tool(&self, request: proto::ToolRequest) -> proto::ToolResult {
+        let id = request.component_id.clone();
+        self.answer(&id, "tools", |c| c.invoke_tool(request)).await
+    }
+
+    /// A task's result, checked against every rule of its type.
+    ///
+    /// # Panics
+    ///
+    /// When the service has no such component, or it is not an autonomous agent; and when a rule
+    /// panics, which has decided nothing.
+    pub async fn check_task_result(
+        &self,
+        request: proto::TaskResultRequest,
+    ) -> proto::TaskResultVerdict {
+        let id = request.component_id.clone();
+        self.answer(&id, "task results", |c| c.check_task_result(request))
+            .await
+    }
+
     /// A call whose reply has no field for a fault: a component that is not there, or not of the
-    /// kind the call is for, is a trap naming it, which the runtime answers as a fault.
+    /// kind the call is for, is a panic naming it, which the runtime is answered as a fault.
     pub(crate) async fn answer<'a, T>(
         &'a self,
         component_id: &str,
@@ -502,86 +465,6 @@ impl Service {
             .unwrap_or_else(|| panic!("component '{component_id}' does not take {what}"))
             .await
     }
-
-    /// `ankka1_close`: a stateful instance the runtime passivated; what it kept is dropped.
-    pub fn close(&self, request: proto::Passivate) {
-        if let Some(held) = self.held.borrow_mut().get_mut(&request.component_id) {
-            held.remove(&request.entity_id);
-        }
-    }
-
-    /// Runs one export over its encoded request, answering the encoded reply.
-    ///
-    /// Each export's decoding, work and encoding are a function of its own (`through`) rather than
-    /// arms of this one: the runtime compiles a module's functions to the JVM's, and one too large
-    /// for a JVM method is left to an interpreter, a hundred times slower, with every export in it.
-    pub fn call(&self, export: Export, request: &[u8]) -> Vec<u8> {
-        match export {
-            Export::Discover => through(export, request, |info: proto::SidecarInfo| {
-                let problems = self.problems();
-                if !problems.is_empty() {
-                    for problem in &problems {
-                        log(Level::Error, &problem.message);
-                    }
-                    let listed: Vec<String> = problems.iter().map(|p| p.message.clone()).collect();
-                    panic!(
-                        "the service cannot be hosted:\n  - {}",
-                        listed.join("\n  - ")
-                    );
-                }
-                self.discover(&info)
-            }),
-            Export::Handle => through(export, request, |r| self.handle(r)),
-            Export::Fold => through(export, request, |r| self.fold(r)),
-            Export::Http => through(export, request, |r| block_on(self.http(r))),
-            Export::McpTool => through(export, request, |r| block_on(self.mcp_tool(r))),
-            Export::Erase => through(export, request, |r| block_on(self.erase(r))),
-            Export::Close => {
-                self.close(decode(export, request));
-                Vec::new()
-            }
-            Export::RunStep => through(export, request, |r| block_on(self.run_step(r))),
-            Export::View => through(export, request, |r: proto::ViewRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "views", |c| c.view(r)))
-            }),
-            Export::Consumer => through(export, request, |r: proto::ConsumerRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "messages", |c| c.consumer(r)))
-            }),
-            Export::TimedAction => through(export, request, |r: proto::TimedActionRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "timers", |c| c.timed_action(r)))
-            }),
-            Export::Plan => through(export, request, |r: proto::PlanRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "agent requests", |c| c.plan(r)))
-            }),
-            Export::InvokeTool => through(export, request, |r: proto::ToolRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "tools", |c| c.invoke_tool(r)))
-            }),
-            Export::CheckGuardrail => through(export, request, |r: proto::GuardrailRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "guardrails", |c| c.check_guardrail(r)))
-            }),
-            Export::CheckTaskResult => through(export, request, |r: proto::TaskResultRequest| {
-                let id = r.component_id.clone();
-                block_on(self.answer(&id, "task results", |c| c.check_task_result(r)))
-            }),
-        }
-    }
-}
-
-/// One export: its request decoded, `run`, and its reply encoded. Never inlined, for the reason
-/// [`Service::call`] says.
-#[inline(never)]
-fn through<Q: Message + Default, A: Message>(
-    export: Export,
-    request: &[u8],
-    run: impl FnOnce(Q) -> A,
-) -> Vec<u8> {
-    run(decode(export, request)).encode_to_vec()
 }
 
 impl RouteCall for Service {
@@ -607,10 +490,6 @@ pub(crate) fn mcp_refusal(
     ))
 }
 
-fn decode<T: Message + Default>(export: Export, request: &[u8]) -> T {
-    T::decode(request).unwrap_or_else(|e| panic!("the request to {export:?} does not decode: {e}"))
-}
-
 fn not_found(component_id: &str) -> proto::Failure {
     proto::Failure {
         command_id: 0,
@@ -622,10 +501,9 @@ fn not_found(component_id: &str) -> proto::Failure {
     }
 }
 
-/// Why a host speaking `host_protocol` cannot serve what only a process declares, if it cannot: one
+/// Why a host speaking `host_protocol` cannot serve what the service declares, if it cannot: one
 /// before 1.9 reads a socket route as one that answers whole, and one before 1.11 runs a tool that
 /// waits for a person at once.
-#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
 pub(crate) fn live_refusal(
     components: &[proto::Component],
     endpoints: &[proto::Endpoint],
@@ -868,7 +746,6 @@ mod tests {
         type State = Count;
         type Event = Counted;
         const COMPONENT_ID: &'static str = "counter";
-        const SHAPE: Shape = Shape::Stateful;
 
         fn empty_state(_: &str) -> Count {
             Count::default()
@@ -914,12 +791,9 @@ mod tests {
     }
 
     #[test]
-    fn discovery_describes_every_component_and_its_shape() {
+    fn discovery_describes_every_component() {
         let service = Service::new("ankka-rust").register(Counter);
-        let spec = service.discover(&proto::SidecarInfo::default());
-        assert_eq!(spec.abi_version, "1");
-        assert_eq!(spec.stateful, vec!["counter".to_string()]);
-        let inner = spec.spec.unwrap();
+        let inner = service.discover(&proto::SidecarInfo::default());
         assert_eq!(inner.protocol_version, PROTOCOL_VERSION);
         assert_eq!(inner.sdk.unwrap().name, "ankka-rust");
         let component = &inner.components[0];
@@ -994,7 +868,7 @@ mod tests {
 
     fn add(id: i64, by: i32, state: Option<proto::Payload>) -> proto::HandleRequest {
         proto::HandleRequest {
-            kind: Kind::EventSourcedEntity as i32,
+            kind: proto::Kind::EventSourcedEntity as i32,
             component_id: "counter".into(),
             entity_id: "c1".into(),
             state,
@@ -1049,31 +923,12 @@ mod tests {
         assert_eq!(reply.events[0].manifest, "counted");
         assert_eq!(reply.events[0].data, br#"{"type":"Added","by":2}"#);
         assert_eq!(state_of(&first), r#"{"n":2}"#);
-        // Stateless: nothing kept, so the state must be sent again.
+        // Nothing is kept outside a conversation, so the state must be sent again.
         let second = service.handle(add(2, 3, first.state.clone()));
         assert_eq!(state_of(&second), r#"{"n":5}"#);
         assert_eq!(es(&second).snapshot.as_ref().unwrap().data, br#"{"n":5}"#);
         let fresh = service.handle(add(3, 3, None));
         assert_eq!(state_of(&fresh), r#"{"n":3}"#);
-    }
-
-    #[test]
-    fn a_stateful_entity_keeps_its_state_until_it_is_closed() {
-        let service = Service::new("ankka-rust").register(Counter);
-        let first = service.handle(add(1, 2, None));
-        assert_eq!(state_of(&first), r#"{"n":2}"#);
-        let kept = service.handle(add(3, 3, None));
-        assert_eq!(
-            state_of(&kept),
-            r#"{"n":5}"#,
-            "the second call is not sent the state"
-        );
-        service.close(proto::Passivate {
-            component_id: "counter".into(),
-            entity_id: "c1".into(),
-        });
-        let reopened = service.handle(add(4, 1, None));
-        assert_eq!(state_of(&reopened), r#"{"n":1}"#);
     }
 
     #[test]
@@ -1095,19 +950,6 @@ mod tests {
             c.payload = Some(proto::Payload::default());
         }
         assert!(service.handle(bad).failure.is_some());
-    }
-
-    #[test]
-    fn a_fault_leaves_a_stateful_entity_with_the_state_it_had() {
-        let service = Service::new("ankka-rust").register(Counter);
-        assert_eq!(state_of(&service.handle(add(1, 2, None))), r#"{"n":2}"#);
-        let mut bad = add(3, 0, None);
-        if let Some(proto::handle_request::Command::EventSourced(c)) = bad.command.as_mut() {
-            c.payload = Some(proto::Payload::default());
-        }
-        assert!(service.handle(bad).failure.is_some());
-        // The runtime does not send the state after a fault: the entity must still have it.
-        assert_eq!(state_of(&service.handle(add(4, 3, None))), r#"{"n":5}"#);
     }
 
     #[test]

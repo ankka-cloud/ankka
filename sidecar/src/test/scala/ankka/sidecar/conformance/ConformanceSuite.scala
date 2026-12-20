@@ -148,24 +148,16 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
 
   private def onlyForProcesses(): Unit = assume(target.isProcess, "process targets only")
 
-  /** A module answers every call whole: its handlers and routes cannot stream (WASM-ABI.md). */
-  private def onlyWhereStreaming(): Unit =
-    assume(!target.isModule, "a module cannot stream; refused at its discovery")
-
   private def cartJson(id: String, name: String, quantity: Int) =
     s"""{"productId":"$id","name":"$name","quantity":$quantity}"""
 
   // ── Discovery ──────────────────────────────────────────────────────────────
 
   test("discovery.lists-every-component") {
-    // A module declares no agent that waits for a person: its reference has one as a process only. A
-    // reference that declares no personal field (the Java and Kotlin ones, whose erasure is proven
-    // by their own suites) declares no `personal-contact` either.
-    val withoutModule =
-      if target.isModule then ConformanceReference.ComponentIds - "approver"
-      else ConformanceReference.ComponentIds
-    val expected =
-      if target.declaresPersonal then withoutModule else withoutModule - "personal-contact"
+    // A reference that declares no personal field (the Java and Kotlin ones, whose erasure is
+    // proven by their own suites) declares no `personal-contact`.
+    val all      = ConformanceReference.ComponentIds
+    val expected = if target.declaresPersonal then all else all - "personal-contact"
     assertEquals(target.componentIds, expected)
     val routes = target.endpointRoutes
     Seq(
@@ -396,7 +388,7 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   test("wf.await-failed") {
     val answer = post("/conformance/checkout-await/w6", "doomed")
     assertEquals(answer.status, 424, answer.body)
-    // The step, and a reason: a process says its own words, a module's trap says it trapped. The
+    // The step, and a reason: a process says its own words. The
     // message is the body as a process answers it, and the problem's `error` as the JVM does.
     val reason = "compensate: ([^\"]+)".r.findFirstMatchIn(answer.body).map(_.group(1).trim)
     assert(reason.exists(_.nonEmpty), answer.body)
@@ -637,7 +629,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
       }
 
   test("view.stream-named") {
-    onlyWhereStreaming()
     Seq("vs-a", "vs-b", "vs-c").foreach(k => assertEquals(post(s"/tree/$k").status, 200))
     eventually()(Some(get("/tree/vs-c/below")).filter(_.status == 200))
     val keys = eventually() {
@@ -650,7 +641,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("view.watch-named") {
-    onlyWhereStreaming()
     assertEquals(post("/tree/vw-a").status, 200)
     // The view holds the row once a stream of every row gives it.
     eventually()(
@@ -1303,13 +1293,11 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("http.caller-in-stream") {
-    onlyWhereStreaming()
     assertEquals(get("/callers/events", as(Caller.Gateway)).status, 403)
     assertEquals(get("/callers/events", as(Caller.Service("local", "local"))).status, 200)
   }
 
   test("http.sse-frames-json-encoded") {
-    onlyWhereStreaming()
     val r = get("/conformance/stream/s1")
     assertEquals(r.status, 200)
     val frames =
@@ -1336,7 +1324,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     get("/conformance/socket-log").json.asArray.toVector.flatten.flatMap(_.asString)
 
   test("socket.frames-in-order") {
-    onlyWhereStreaming()
     val s = opened("/conformance/socket/r1")
     (1 to 10).foreach(i => s.send(s"frame $i"))
     assertEquals(
@@ -1347,7 +1334,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("socket.request-context") {
-    onlyWhereStreaming()
     val s = opened("/conformance/socket/lobby?tag=a")
     s.send("x")
     s.send("y")
@@ -1363,7 +1349,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     Json.parse(s.receive().getOrElse(fail("nothing sent"))).fold(p => fail(p), identity)
 
   test("socket.principal-and-caller") {
-    onlyWhereStreaming()
     val token         = ConformanceTarget.issuer.token("ada", roles = Set("buyer"))
     val (name, value) = as(Caller.Gateway)
     val s    = opened("/private/socket", Map("Authorization" -> s"Bearer $token", name -> value))
@@ -1375,7 +1360,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("socket.token-as-subprotocol") {
-    onlyWhereStreaming()
     val token = ConformanceTarget.issuer.token("grace")
     val s     = socket("/private/socket", protocols = Seq("ankka.socket", s"ankka.bearer.$token"))
       .fold(r => fail(s"not opened: $r"), identity)
@@ -1385,7 +1369,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("socket.challenged-without-token") {
-    onlyWhereStreaming()
     val before  = socketLog.count(_.startsWith("private:"))
     val refused = socket("/private/socket").left.getOrElse(fail("opened without a token"))
     assertEquals(refused.status, 401)
@@ -1397,21 +1380,18 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("socket.closed-when-handler-returns") {
-    onlyWhereStreaming()
     val s = opened("/conformance/socket-once")
     s.send("go")
     assertEquals(s.closed().code, 1000)
   }
 
   test("socket.failed-when-handler-throws") {
-    onlyWhereStreaming()
     val s = opened("/conformance/socket-fail")
     s.send("go")
     assertEquals(s.closed().code, 1011)
   }
 
   test("socket.handler-told-of-client-close") {
-    onlyWhereStreaming()
     val room = s"closing-${System.nanoTime()}"
     val s    = opened(s"/conformance/socket/$room")
     s.send("hello")
@@ -1480,7 +1460,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("agent.stream") {
-    onlyWhereStreaming()
     model.expectText("one two three")
     val r = get("/conformance/stream-ask/a4?q=go")
     assertEquals(r.status, 200, r.body)
@@ -1746,7 +1725,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     out.result()
 
   test("auto.notifications-in-order") {
-    onlyWhereStreaming()
     val instance        = s"watch-${java.util.UUID.randomUUID()}"
     val (queue, cancel) = subscribe(instance)
     try
@@ -1773,7 +1751,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("auto.notifications-no-replay") {
-    onlyWhereStreaming()
     val instance = s"late-${java.util.UUID.randomUUID()}"
     model.expectCompleteTaskJson("""{"answer":"x","sources":["memory"]}""")
     val id = createTask("Before anyone watched")
@@ -1867,7 +1844,7 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     assertEquals(r.status, 200)
     assertEquals(r.body, "sk-acme-1")
     // Every language's read is recorded, with the hosting it came through; a component is named
-    // only where the runtime ran the handler itself, never through a process or a module.
+    // only where the runtime ran the handler itself, never through a process.
     val read = target.recordedReads.filter(r => r.name == "acme" && r.operation == "get").last
     assertEquals((read.outcome, read.hosting), ("read", target.hosting))
     if target.hosting != "embedded" then assertEquals(read.component, None, read.toString)
@@ -2049,22 +2026,15 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   // `features/storage-client/languages.feature`, "no object passes through the platform's own
-  // program": an object above the storage import's bound is kept by a process, which speaks to the
-  // store itself, and refused to a module, whose objects do pass through the runtime. The Scala
-  // reference keeps it too. No rpc on `Client` carries storage (`client.proto`), so a process has
+  // program": an object larger than one message of the protocol is kept by a process, which speaks
+  // to the store itself. The Scala reference keeps it too. No rpc on `Client` carries storage (`client.proto`), so a process has
   // no other way to hand an object to the sidecar.
-  test(
-    "storage.large: an object above the import's bound is kept by a process, refused to a module"
-  ) {
+  test("storage.large: an object larger than one message of the protocol is kept by a process") {
     val size = 5_000_000
     val kept = keep("large/five-megabytes", "x" * size, "application/octet-stream")
-    if target.isModule then
-      assertEquals((word(kept, "outcome"), word(kept, "code")), ("refused", "BAD_REQUEST"))
-      assert(word(kept, "message").contains("4000000"), kept.render)
-    else
-      assertEquals(word(kept, "outcome"), "ok", kept.render)
-      val stat = ask("stat", "name" -> "large/five-megabytes")
-      assertEquals(stat("length").flatMap(_.asDouble), Some(size.toDouble), stat.render)
+    assertEquals(word(kept, "outcome"), "ok", kept.render)
+    val stat = ask("stat", "name" -> "large/five-megabytes")
+    assertEquals(stat("length").flatMap(_.asDouble), Some(size.toDouble), stat.render)
   }
 
   // ── SC-003: one request through the endpoint, entity and journal, both hosting modes ──
@@ -2228,9 +2198,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   // are `approval.awaits`, `approval.approved-runs-once`, `auto.approval.waits-without-budget`,
   // `svc.tool-calls-service`, `mcp.tools-offered` and `mcp.result-guardrail-withholds`.
 
-  private def onlyWhereApprovals(): Unit =
-    assume(!target.isModule, "a module declares no agent that waits for a person")
-
   private def askApprover(session: String, question: String): Reply =
     post(s"/conformance/approver/$session", question)
 
@@ -2271,7 +2238,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     model.requests(request).messages.collect { case ChatMessage.ToolResults(rs) => rs }.flatten
 
   test("approval.awaits") {
-    onlyWhereApprovals()
     model.expectToolCall("refund", Json.obj("id" -> Json.str("ap1"))).expectText("never sent")
     val waiting = awaitingIn(askApprover("ap-s1", "refund ap1"))
     assertEquals(waiting.map(_._2), Vector("refund"))
@@ -2280,7 +2246,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("approval.approved-runs-once") {
-    onlyWhereApprovals()
     model.expectToolCall("refund", Json.obj("id" -> Json.str("ap2"))).expectText("refund made")
     val Vector((id, _)) = awaitingIn(askApprover("ap-s2", "refund ap2")): @unchecked
     target.restart()
@@ -2295,7 +2260,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("approval.refused-tells-model") {
-    onlyWhereApprovals()
     model.expectToolCall("refund", Json.obj("id" -> Json.str("ap3"))).expectText("understood")
     val Vector((id, _)) = awaitingIn(askApprover("ap-s3", "refund ap3")): @unchecked
     val answer = decideApproval("ap-s3", id, approved = false, by = "sam", note = "not this one")
@@ -2307,7 +2271,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("approval.decided-once") {
-    onlyWhereApprovals()
     model.expectToolCall("refund", Json.obj("id" -> Json.str("ap4"))).expectText("refund made")
     val Vector((id, _)) = awaitingIn(askApprover("ap-s4", "refund ap4")): @unchecked
     answeredIn(decideApproval("ap-s4", id, approved = true, by = "dana")): Unit
@@ -2316,7 +2279,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("approval.session-waits") {
-    onlyWhereApprovals()
     model.expectToolCall("refund", Json.obj("id" -> Json.str("ap5")))
     awaitingIn(askApprover("ap-s5", "refund ap5")): Unit
     val again = askApprover("ap-s5", "hello?")
@@ -2325,7 +2287,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("approval.needs-a-name") {
-    onlyWhereApprovals()
     model.expectToolCall("refund", Json.obj("id" -> Json.str("ap6"))).expectText("refund made")
     val Vector((id, _)) = awaitingIn(askApprover("ap-s6", "refund ap6")): @unchecked
     assertEquals(decideApproval("ap-s6", id, approved = true, by = " ").status, 400)
@@ -2344,7 +2305,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
       .flatMap(_("id").flatMap(_.asString))
 
   test("auto.approval.waits-without-budget") {
-    onlyWhereApprovals()
     model.expectToolCall("sensitive_lookup", Json.obj("id" -> Json.str("auto-ap1")))
     val (id, instance) = runTask("Look auto-ap1 up carefully")
     eventually()(Some(awaitingOf(instance)).filter(_.nonEmpty)): Unit
@@ -2359,7 +2319,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("auto.approval.approved-continues") {
-    onlyWhereApprovals()
     model
       .expectToolCall("sensitive_lookup", Json.obj("id" -> Json.str("auto-ap2")))
       .expectCompleteTaskJson("""{"answer":"one","sources":["sensitive_lookup"]}""")
@@ -2376,7 +2335,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("mcp.tools-offered") {
-    onlyWhereApprovals()
     model.expectText("hello")
     assertEquals(answeredIn(askApprover("mcp-s1", "what can you do?")), "hello")
     val offered = model.lastRequest.tools.map(_.name).toSet
@@ -2386,7 +2344,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("mcp.call-reaches-server") {
-    onlyWhereApprovals()
     val before = target.tickets.calls.size
     model
       .expectToolCall("mcp__tickets__create", Json.obj("title" -> Json.str("broken")))
@@ -2402,7 +2359,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("mcp.server-approval") {
-    onlyWhereApprovals()
     val before = target.guarded.calls.size
     model.expectToolCall("mcp__guarded__delete", Json.obj("id" -> Json.str("t1")))
     val waiting = awaitingIn(askApprover("mcp-s3", "delete t1"))
@@ -2411,7 +2367,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("mcp.result-guardrail-withholds") {
-    onlyWhereApprovals()
     val before = target.tickets.calls.size
     model.expectToolCall("mcp__tickets__search", Json.obj()).expectText("nothing useful")
     assertEquals(answeredIn(askApprover("mcp-s4", "search tickets")), "nothing useful")
@@ -2423,7 +2378,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("svc.tool-calls-service") {
-    onlyWhereApprovals()
     target.scripted.clear()
     model
       .expectToolCall("ask_scripted", Json.obj("path" -> Json.str("/greeting")))
@@ -2441,8 +2395,7 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   // `features/service-calls/sdks.feature` and the outlines of `calling.feature`: this target is one
   // row of their Examples, and a case named for a scenario holds it for this language. Each drives the reference's `service-call` route,
   // which makes the call through the SDK's own client, against `target.scripted`, another service
-  // played on loopback that records what it is sent. A module makes the call through its `request`
-  // import (protocol 1.10), a process through `Client.Request`: the cases are the same for both.
+  // played on loopback that records what it is sent. A process makes the call through `Client.Request`.
 
   private final case class Called(
       outcome: String,
@@ -2714,19 +2667,16 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
       case None          => assume(false, "a target in this process has no discovery to refuse"); ""
       case Some(None)    => fail("a runtime stating 1.15 was answered")
       case Some(Some(m)) => m
-    // A module refuses by panicking in its discovery export, which reaches the host as a trap
-    // with no message; a process answers with its words, which name the components and versions.
-    if !target.isModule then
-      assert(refused.contains("1.16") && refused.contains("1.15"), refused)
-      assert(refused.contains("checkout-rows") || refused.contains("CheckoutRows"), refused)
+    // A process answers with its words, which name the components and versions.
+    assert(refused.contains("1.16") && refused.contains("1.15"), refused)
+    assert(refused.contains("checkout-rows") || refused.contains("CheckoutRows"), refused)
     // At 1.16 a workflow source is known. A process reference also declares a watched query, which
     // needs 1.17, so it may still be refused, but only for that and never for its workflow source.
     // Every reference also declares a replicated entity, which needs 1.19 (feature 051).
     target.refusalAt("1.16") match
       case Some(Some(m)) =>
         assert(!m.contains("checkout-rows") && !m.contains("CheckoutRows"), m)
-        if !target.isModule then
-          assert((m.contains("watched") && m.contains("1.17")) || m.contains("1.19"), m)
+        assert((m.contains("watched") && m.contains("1.17")) || m.contains("1.19"), m)
       case answered => assertEquals(answered, Some(None))
   }
 
@@ -2752,15 +2702,13 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     target.refusalAt("1.18") match
       case None          => () // in this process: the descriptor is the Scala SDK's own
       case Some(None)    => fail("a runtime stating 1.18 was answered")
-      case Some(Some(m)) =>
-        // A module refuses by trapping, which carries no message.
-        if !target.isModule then assert(m.contains("1.19"), m)
+      case Some(Some(m)) => assert(m.contains("1.19"), m)
     // Every reference also declares an MCP endpoint, which needs 1.20 (feature 054): a 1.19
     // runtime may be refused for that, and never for replication.
     target.refusalAt("1.19") match
-      case Some(Some(m)) if target.isModule || m.contains("1.20") => ()
-      case Some(Some(m)) => fail(s"a runtime stating 1.19 was refused: $m")
-      case _             => ()
+      case Some(Some(m)) if m.contains("1.20") => ()
+      case Some(Some(m))                       => fail(s"a runtime stating 1.19 was refused: $m")
+      case _                                   => ()
   }
 
   test("consumer.mirrored-declares: a consumer given mirrored changes says so") {

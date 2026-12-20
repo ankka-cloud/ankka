@@ -96,11 +96,6 @@ class RenderingUnchangedSuite extends munit.FunSuite:
       "process",
       base.copy(hosting = "process"),
       ProvisioningPlan.Ready(recovered = false)
-    ),
-    (
-      "wasm",
-      base.copy(hosting = "wasm"),
-      ProvisioningPlan.Ready(recovered = false)
     )
   )
 

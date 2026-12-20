@@ -96,13 +96,10 @@ impl Consumer for Disagreeing {
 }
 
 fn discover(service: Service, protocol: &str) -> proto::Spec {
-    service
-        .discover(&proto::SidecarInfo {
-            protocol_version: protocol.to_string(),
-            runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec")
+    service.discover(&proto::SidecarInfo {
+        protocol_version: protocol.to_string(),
+        runtime_version: String::new(),
+    })
 }
 
 fn consumer_detail(spec: &proto::Spec, id: &str) -> proto::ConsumerDetail {
@@ -173,6 +170,6 @@ fn produces_to_and_produces_naming_different_topics_is_refused() {
 #[test]
 #[should_panic(expected = "Run a runtime speaking 1.14 or later")]
 fn a_runtime_before_1_14_is_refused_when_a_contract_is_stated() {
-    // A module is refused to start rather than served wrong: the host would ignore the contract.
+    // A service is refused to start rather than served wrong: the host would ignore the contract.
     let _ = discover(Service::new("test").register(Relay), "1.13");
 }

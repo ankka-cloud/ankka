@@ -273,7 +273,7 @@ service, so two services sharing a database delete each other's timers and overw
 - `ANKKA_SECRET_KEY` (`ankka.secrets.key`) is the key the service's secret store encrypts the values it
   keeps with: the standard base64 of exactly 32 bytes, as `openssl rand -base64 32` writes it. On the
   platform the operator makes one per service unless the descriptor sets it, and gives it only to the
-  platform's own program, never to a process or a module. Empty, the default, the service starts and
+  platform's own program, never to a process. Empty, the default, the service starts and
   keeping or reading a secret fails naming the variable. Set to anything that is not 32 bytes of base64,
   the service does not start. See [Secrets a service keeps](../build/secrets.md).
 
@@ -480,9 +480,8 @@ The keeper beside Ollama in the `models` component reads its own variables, set 
 - `ANKKA_MCP_<SERVER>_URL` is where the MCP server of that name is, required when its declaration gives no
   address and replacing one when it does; `<SERVER>` is the name in upper case with `-` as `_`. Any other
   variable beginning `ANKKA_MCP_` holds the value of a header a declaration names, such as a server's token.
-  Like the model's variables, every `ANKKA_MCP_` variable goes only to the platform's program — beside a
-  Python or TypeScript process, the sidecar, which connects to the servers — and a WebAssembly module's
-  `config` answers it absent. See [MCP servers](../build/mcp-servers.md).
+  Like the model's variables, every `ANKKA_MCP_` variable goes only to the platform's program: beside a
+  process, the sidecar, which connects to the servers. See [MCP servers](../build/mcp-servers.md).
 
 - `TYPESAFE_API_KEY` is the key for TypeSafe AI's API, which answers [judgments](../build/judgments.md). A
   Scala service reads it when it constructs `JevProvider.fromEnv()`, which fails at startup when it is not
@@ -573,8 +572,7 @@ as the descriptor says. See [The installation's broker](../platform/broker.md).
 A service that verifies its users' tokens lists the issuers it accepts as a named set, read by
 `Oidc.authenticate()` in a Scala service and by the sidecar for every other language. The set is not a
 setting of `reference.conf`, so it has no row in the table above. For a process-hosted service the
-variables go to the sidecar container only; the process never sees them, and a WebAssembly module's
-`config` call answers each as absent.
+variables go to the sidecar container only; the process never sees them.
 
 | Variable | Required | Meaning |
 |---|---|---|

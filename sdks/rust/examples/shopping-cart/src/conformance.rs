@@ -1,12 +1,10 @@
 //! The reference service: the cart, and what the platform's conformance suite drives beside it.
 //! Every component, wire name and route is the Scala reference's (`ConformanceReference` in the
-//! sidecar's tests) and every other language's. What a module cannot have, a route that streams or a
-//! socket or an agent that waits for a person, is in [`process_only`](crate::process_only), which
-//! the reference has when it is built as a process.
+//! sidecar's tests) and every other language's. Its routes that stream, its sockets and its agent
+//! that waits for a person are in [`process_only`](crate::process_only).
 //!
-//! Built with the `conformance` feature, the module is this service rather than the example's;
-//! `conformance.sh` runs the suite against it three ways: in both guest shapes, which it reads from
-//! `ANKKA_CONFORMANCE_SHAPE`, and as the process `bin/conformance.rs` serves.
+//! Built with the `conformance` feature, the executable is this service rather than the example's;
+//! `conformance.sh` runs the suite against it, as `bin/conformance.rs` serves it.
 
 use std::collections::BTreeMap;
 
@@ -726,7 +724,6 @@ impl View for TreeRows {
     fn declared() -> Vec<DeclaredQuery> {
         let table = table_of(Self::COMPONENT_ID);
         vec![
-            #[cfg(feature = "process")]
             crate::process_only::all_rows(&table),
             query(
                 "under",
@@ -788,9 +785,7 @@ impl Endpoint for TreeEndpoint {
             .post("/{nodeId}", TreeEndpoint::root)
             .post("/{nodeId}/under/{parentId}", TreeEndpoint::under)
             .get("/{nodeId}/below", TreeEndpoint::below);
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::tree(routes);
-        routes
+        crate::process_only::tree(routes)
     }
 }
 
@@ -1246,9 +1241,7 @@ impl Agent for ConformanceAssistant {
             .command("ask", ConformanceAssistant::ask)
             .command("ask-second", ConformanceAssistant::ask_second);
         // The same request, its reply read as it is written.
-        #[cfg(feature = "process")]
-        let handlers = handlers.streaming("stream", ConformanceAssistant::ask);
-        handlers
+        handlers.streaming("stream", ConformanceAssistant::ask)
     }
 
     fn tools() -> Tools<ConformanceAssistant> {
@@ -1294,8 +1287,8 @@ pub fn answer() -> TaskType<Answer> {
 }
 // docs:end autonomous-task-type
 
-/// Panics the first time it sees "flaky-once": a rule that fails once, then decides. A module
-/// instance keeps nothing between calls, so the first time is remembered by the conformance entity.
+/// Panics the first time it sees "flaky-once": a rule that fails once, then decides. A worker
+/// keeps nothing another worker reads, so the first time is remembered by the conformance entity.
 async fn steady(a: &Answer, ctx: &Context) -> Verdict {
     if a.answer == "flaky-once" {
         let client = ctx.client();
@@ -1337,9 +1330,7 @@ impl AutonomousAgent for ConformanceAnswerer {
             Schema::object().string("id", "the id things were recorded under"),
             ConformanceAssistant::lookup,
         );
-        #[cfg(feature = "process")]
-        let tools = crate::process_only::sensitive_lookup(tools);
-        tools
+        crate::process_only::sensitive_lookup(tools)
     }
 
     fn guardrails() -> Guardrails<ConformanceAnswerer> {
@@ -1519,7 +1510,7 @@ fn code_word(code: ErrorCode) -> String {
 pub struct ConformanceEndpoint;
 
 impl ConformanceEndpoint {
-    /// A call to another service (protocol 1.10 for a module), as the case asks for it: `service`,
+    /// A call to another service (protocol 1.10), as the case asks for it: `service`,
     /// `method` and `path` from the query, the body and every `X-Conformance-*` header sent on,
     /// and two headers no handler may send — the caller's and the host — added to show they never
     /// arrive. The answer is a record of what the client returned or failed with.
@@ -1602,11 +1593,7 @@ impl ConformanceEndpoint {
     }
 
     async fn problems(_: &Request) -> Result<Vec<String>, HttpProblem> {
-        // A module reports its problems in the runtime's log at start; one that started has none.
-        #[cfg(not(feature = "process"))]
-        return Ok(Vec::new());
-        #[cfg(feature = "process")]
-        return Ok(ankka::process::refusals());
+        Ok(ankka::process::refusals())
     }
 
     async fn echo(request: &Request) -> Result<Echo, HttpProblem> {
@@ -2034,8 +2021,8 @@ impl ConformanceEndpoint {
             .await?)
     }
 
-    /// What the `config` import answers for `name`: a descriptor's variable, or 404 for one that is
-    /// unset or that the platform keeps from the module.
+    /// What `ankka::config` answers for `name`: a descriptor's variable, or 404 for one that is
+    /// unset or that the platform keeps from the service.
     async fn config(request: &Request) -> Result<String, HttpProblem> {
         let name = request.path("name");
         ankka::config(name).ok_or_else(|| HttpProblem::new(404, format!("{name} is not set")))
@@ -2103,9 +2090,7 @@ impl Endpoint for ConformanceEndpoint {
             .get("/{id}/count", ConformanceEndpoint::count)
             .post("/{id}/no-reply", ConformanceEndpoint::no_reply)
             .post("/{id}/{handler}", ConformanceEndpoint::forward);
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::conformance(routes);
-        routes
+        crate::process_only::conformance(routes)
     }
 }
 
@@ -2147,9 +2132,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 // docs:end callers-endpoint
@@ -2191,7 +2174,6 @@ pub struct InstanceState {
     pub queued: Vec<String>,
     pub current_task: Option<String>,
     /// The approval requests its task waits on.
-    #[cfg(feature = "process")]
     pub awaiting: Vec<ApprovalRequest>,
 }
 
@@ -2287,7 +2269,6 @@ impl AutonomousEndpoint {
             phase: state.phase,
             queued: state.queued,
             current_task: state.current_task,
-            #[cfg(feature = "process")]
             awaiting: state.awaiting,
         })
     }
@@ -2310,9 +2291,7 @@ impl Endpoint for AutonomousEndpoint {
             .post("/instances/{instance}/assign", AutonomousEndpoint::assign)
             .post("/instances/{instance}/{op}", AutonomousEndpoint::operate)
             .get("/instances/{instance}/state", AutonomousEndpoint::state);
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::autonomous(routes);
-        routes
+        crate::process_only::autonomous(routes)
     }
 }
 
@@ -2344,20 +2323,10 @@ impl Endpoint for PrivateEndpoint {
                 })
                 .to_string())
             });
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::private(routes);
-        routes
+        crate::process_only::private(routes)
     }
 }
 // docs:end private-endpoint
-
-/// The guest shape the suite asks for, through the `config` import.
-pub fn shape() -> Shape {
-    match ankka::config("ANKKA_CONFORMANCE_SHAPE").as_deref() {
-        Some("stateful") => Shape::Stateful,
-        _ => Shape::Stateless,
-    }
-}
 
 // ── An MCP endpoint (feature 054): three tools, one a reference, behind keys or a token ──
 
@@ -2497,28 +2466,27 @@ impl Endpoint for McpKeysEndpoint {
 // docs:end mcp-keys
 
 /// The cart sample plus the conformance extras: what `conformance.sh` builds and runs the suite
-/// against, in the shape `ANKKA_CONFORMANCE_SHAPE` names.
+/// against.
 pub fn build() -> Service {
-    let shape = shape();
     let service = Service::new("ankka-rust")
-        .register_as(ShoppingCart, shape)
+        .register(ShoppingCart)
         .register(CartRows)
-        .register_as(CheckoutWorkflow, shape)
-        .register_as(Conformance, shape)
-        .register_as(PersonalContact, shape)
-        .register_as(Profile, shape)
-        .register_as(TreeNode, shape)
+        .register(CheckoutWorkflow)
+        .register(Conformance)
+        .register(PersonalContact)
+        .register(Profile)
+        .register(TreeNode)
         .register(TreeRows)
-        .register_as(ReplicatedVehicle, shape)
-        .register_as(JoinedLeft, shape)
-        .register_as(JoinedRight, shape)
+        .register(ReplicatedVehicle)
+        .register(JoinedLeft)
+        .register(JoinedRight)
         .register(JoinedRows)
         .register(CheckoutRecorder)
         .register(CheckoutRows)
         .register(CheckoutEnds);
-    // Those that publish need a broker, and a runtime with none refuses a module that has
+    // Those that publish need a broker, and a runtime with none refuses a service that has
     // them. So they are registered where one is named, as the example's own are: the conformance
-    // suite names one, and a cluster this module is deployed to without one does not.
+    // suite names one, and a cluster the reference is deployed to without one does not.
     let service = match ankka::config("ANKKA_KAFKA_BOOTSTRAP_SERVERS") {
         Some(_) => service
             .register(CheckoutFanout)
@@ -2531,7 +2499,6 @@ pub fn build() -> Service {
             .register(ProfileGraph),
         None => service,
     };
-    #[cfg(feature = "process")]
     let service = service.register(crate::process_only::Approver);
     let service = service
         .register(Reminder)
@@ -2548,19 +2515,19 @@ pub fn build() -> Service {
         .endpoint(McpKeysEndpoint)
         .mcp_endpoint(CartMcp);
     // Every reference declares an erasure handler to the conformance suite. A runtime refuses one
-    // that no keyring reaches, so a module deployed where erasure is off is told to leave it out.
+    // that no keyring reaches, so a reference deployed where erasure is off is told to leave it out.
     let service = match ankka::config("ANKKA_CONFORMANCE_ERASURE").as_deref() {
         Some("off") => service,
         _ => service.erasure_handler(erase_nothing),
     };
-    // What a suite drives to see a module call another service from a consumer and a step, and
-    // read the time and random bytes. Rust's alone, so they are registered only where the module
-    // is told to: every reference declares the same components to the conformance suite.
+    // What a suite drives to see a service call another from a consumer and a step, and read the
+    // time and random bytes. Rust's alone, so they are registered only where the reference is
+    // told to: every reference declares the same components to the conformance suite.
     match ankka::config("ANKKA_CONFORMANCE_CALLS") {
         Some(_) => service
-            .register_as(ServiceAsks, shape)
+            .register(ServiceAsks)
             .register(ServiceRelay)
-            .register_as(ServiceSteps, shape)
+            .register(ServiceSteps)
             .endpoint(ServiceCallsEndpoint),
         None => service,
     }

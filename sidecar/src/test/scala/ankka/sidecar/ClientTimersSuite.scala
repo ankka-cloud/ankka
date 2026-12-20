@@ -4,7 +4,6 @@ import ankka.protocol.v1.client.*
 import ankka.protocol.v1.payload as pb
 import com.google.protobuf.ByteString
 import ankka.runtime.TimerRuntime
-import ankka.sidecar.wasm.HostImports
 import ankka.testkit.{AnkkaTestKit, LogCapturing, TimerProbe}
 import org.apache.pekko.actor.typed.ActorSystem
 
@@ -12,8 +11,8 @@ import scala.concurrent.Await
 import scala.concurrent.duration.*
 
 /**
- * A recurring timer as a process and a module set one: `ClientLogic.scheduleRecurring`, which the
- * gRPC service and the module import both delegate to, against a real database.
+ * A recurring timer as a process sets one: `ClientLogic.scheduleRecurring`, which the gRPC service
+ * delegates to, against a real database.
  *
  * No timed action is registered, so no sweeper runs and a timer stays as it was set.
  */
@@ -101,26 +100,6 @@ class ClientTimersSuite extends munit.FunSuite with LogCapturing:
   test("with timers not running, the answer is unavailable") {
     val reply = await(logic(running = false).scheduleRecurring(request("r6")))
     assertEquals(reply.error.map(_.code), Some(pb.ErrorCode.UNAVAILABLE))
-  }
-
-  test("a module may import schedule_recurring, which answers through the client once bound") {
-    val imports = HostImports(5.seconds, 5.seconds, Map.empty[String, String].get)
-    assert(imports.values.functions().map(_.name()).contains("schedule_recurring"))
-    // Before the service is bound: unavailable, in the reply.
-    val early =
-      ScheduleRecurringReply.parseFrom(imports.scheduleRecurring(request("m1").toByteArray))
-    assertEquals(early.error.map(_.code), Some(pb.ErrorCode.UNAVAILABLE))
-    imports.bind(logic())
-    val bound =
-      ScheduleRecurringReply.parseFrom(imports.scheduleRecurring(request("m1").toByteArray))
-    assertEquals(bound.error, None)
-    assertEquals(probe.scheduled("m1").flatMap(_.period), Some(60.seconds))
-    // A refused period is a reply the guest reads, not a trap.
-    val refused =
-      ScheduleRecurringReply.parseFrom(
-        imports.scheduleRecurring(request("m2", period = -1L).toByteArray)
-      )
-    assertEquals(refused.error.map(_.code), Some(pb.ErrorCode.BAD_REQUEST))
   }
 
   test("a recurring timer is cancelled by the cancel every timer has") {

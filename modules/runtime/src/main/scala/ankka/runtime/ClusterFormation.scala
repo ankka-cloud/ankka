@@ -42,8 +42,8 @@ object ClusterFormation:
   /**
    * The wait for membership at start: the overlay's, or 20 seconds where none says. A node in a
    * cluster joins through bootstrap, which needs its peers' management endpoints, and a pod whose
-   * start is slow (a WebAssembly module compiled on half a CPU) reaches the wait late: there a
-   * short wait ends starts that would have joined, and every restart begins the race again.
+   * start is slow (half a CPU, a cold image) reaches the wait late: there a short wait ends starts
+   * that would have joined, and every restart begins the race again.
    */
   def joinWithin(config: com.typesafe.config.Config): scala.concurrent.duration.FiniteDuration =
     if config.hasPath(JoinWithinKey) then

@@ -1,6 +1,6 @@
-//! The cart's tests at both levels: the entity and its API natively, with nothing running, and —
-//! with `--features slow` — the module in the real runtime against Postgres, restarted, and sharing
-//! its journal with the Scala cart.
+//! The cart's tests at both levels: the entity and its API in memory, with nothing running, and —
+//! with `--features slow` — the service beside the real runtime against Postgres, restarted, and
+//! sharing its journal with the Scala cart.
 
 use ankka::graph::{ElementKind, Value};
 use ankka::prelude::*;
@@ -307,7 +307,7 @@ fn a_literal_route_outranks_a_cart_id() {
 #[cfg(feature = "slow")]
 mod slow {
     use super::*;
-    use ankka::testkit::{AnkkaTestKit, Module, Process};
+    use ankka::testkit::{AnkkaTestKit, Process};
 
     // docs:start integration-test
     #[test]
@@ -316,14 +316,6 @@ mod slow {
     }
 
     // docs:end integration-test
-
-    // docs:start module-integration-test
-    #[test]
-    fn a_module_survives_a_restart() {
-        survives_a_restart(AnkkaTestKit::start(Module::build().unwrap()).unwrap());
-    }
-
-    // docs:end module-integration-test
 
     // docs:start integration-test
     fn survives_a_restart(mut rt: AnkkaTestKit) {
@@ -401,11 +393,6 @@ mod slow {
     #[test]
     fn journal_portable_to_a_process() {
         journal_portable(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
-    }
-
-    #[test]
-    fn journal_portable_to_a_module() {
-        journal_portable(AnkkaTestKit::start(Module::build().unwrap()).unwrap());
     }
 
     fn journal_portable(mut rt: AnkkaTestKit) {

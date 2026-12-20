@@ -42,7 +42,6 @@ other ankka-gcp
 
 # The reader's own project.
 other orders:
-other cart-module:
 
 # The release a rule starts from.
 other from version

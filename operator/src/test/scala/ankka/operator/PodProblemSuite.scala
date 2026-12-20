@@ -2,7 +2,6 @@ package ankka.operator
 
 import io.fabric8.kubernetes.api.model.{
   ContainerStateBuilder,
-  ContainerStateRunningBuilder,
   ContainerStateTerminatedBuilder,
   ContainerStateWaitingBuilder,
   ContainerStatusBuilder,
@@ -10,8 +9,6 @@ import io.fabric8.kubernetes.api.model.{
   PodBuilder,
   PodStatusBuilder
 }
-
-import java.time.Instant
 
 /**
  * `PodProblem.of` on an image with no build for the node's architecture (feature 049): the kubelet
@@ -160,35 +157,6 @@ class PodProblemSuite extends munit.FunSuite:
   }
 
   // ── An image built for the other hosting (feature 072) ────────────────────
-
-  private def copying(name: String, startedAt: String) =
-    val running = new ContainerStateRunningBuilder().withStartedAt(startedAt).build()
-    val status  = new ContainerStatusBuilder()
-      .withName(name)
-      .withImage("cart:2")
-      .withState(new ContainerStateBuilder().withRunning(running).build())
-      .build()
-    new PodBuilder()
-      .withMetadata(new ObjectMetaBuilder().withName("cart-0").build())
-      .withStatus(new PodStatusBuilder().withInitContainerStatuses(status).build())
-      .build()
-
-  test("an image still running a minute after it should have copied its module hands over none") {
-    val pod = copying("cart-module", "2026-12-19T10:00:00Z")
-    assertEquals(PodProblem.moduleNotHandedOver(pod, Instant.parse("2026-12-19T10:00:59Z")), None)
-    val problem = PodProblem.moduleNotHandedOver(pod, Instant.parse("2026-12-19T10:01:01Z")).get
-    assertEquals(
-      problem.describe,
-      "ModuleNotHandedOver: the image is still running and has handed over no module: it looks " +
-        "built as a process"
-    )
-    assertEquals(problem.image, Some("cart:2"))
-  }
-
-  test("another init container's long run is not a module's") {
-    val pod = copying("cart-schema", "2026-12-19T10:00:00Z")
-    assertEquals(PodProblem.moduleNotHandedOver(pod, Instant.parse("2026-12-19T11:00:00Z")), None)
-  }
 
   test("a container that ends within seconds and says nothing ended at once") {
     def ended(finishedAt: String, words: Option[String]) =

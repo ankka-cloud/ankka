@@ -196,11 +196,8 @@ fn a_service_reading_no_workflow_is_answered_by_a_1_14_runtime() {
 }
 
 fn discover(service: Service, protocol: &str) -> proto::Spec {
-    service
-        .discover(&proto::SidecarInfo {
-            protocol_version: protocol.to_string(),
-            runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec")
+    service.discover(&proto::SidecarInfo {
+        protocol_version: protocol.to_string(),
+        runtime_version: String::new(),
+    })
 }

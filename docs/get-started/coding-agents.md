@@ -32,7 +32,7 @@ deployment guide:
 | `ankka-endpoints` | HTTP endpoints, ACLs, errors, server-sent events |
 | `ankka-python` | a service in Python beside the sidecar |
 | `ankka-typescript` | a service in TypeScript on Node.js beside the sidecar |
-| `ankka-rust` | a service in Rust, built to a WebAssembly module the runtime loads |
+| `ankka-rust` | a service in Rust beside the sidecar |
 | `ankka-deploy` | the descriptor, the CLI, images, deploying, exposing, observing and troubleshooting |
 | `ankka-platform` | installing and administering the platform itself |
 

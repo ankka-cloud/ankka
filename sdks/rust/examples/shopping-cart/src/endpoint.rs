@@ -1,5 +1,5 @@
-//! The cart's HTTP API: the Scala and Python carts' routes — all but the streaming chat, since a
-//! module answers every request whole.
+//! The cart's HTTP API: the Scala and Python carts' routes — all but the streaming chat, which is
+//! in [`process_only`](crate::process_only).
 
 use ankka::prelude::*;
 
@@ -103,7 +103,7 @@ impl CartApi {
             .await?)
     }
 
-    /// The assistant answers whole, which a process and a module both do.
+    /// The assistant answers whole.
     async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
         Ok(request

@@ -13,7 +13,6 @@ import ankka.core.Serializers.given
 import ankka.runtime.{Database, SqlFragment}
 import ankka.sdk.*
 import ankka.sidecar.conformance.ConformanceTarget
-import ankka.sidecar.wasm.HostImports
 import ankka.testkit.{AnkkaTestKit, LogCapturing}
 import org.apache.pekko.actor.typed.ActorSystem
 
@@ -106,11 +105,11 @@ object Tally       extends TallyCompanion("tally", false)
 object CopiedTally extends TallyCompanion("copied-tally", true)
 
 /**
- * The two reads a process and a module make through the sidecar (protocol 1.24): a workflow's
- * standing and how a replicated entity's copy stands, through `ClientLogic`, which the gRPC service
- * and the module's imports delegate to. Each answer is held to the Scala client's read of the same
- * id; each refusal to the code the Scala client is refused with. The service runs at installation
- * `a`, beside a `b` nothing reaches, as the conformance targets do.
+ * The two reads a process makes through the sidecar (protocol 1.24): a workflow's standing and how
+ * a replicated entity's copy stands, through `ClientLogic`, which the gRPC service delegates to.
+ * Each answer is held to the Scala client's read of the same id; each refusal to the code the Scala
+ * client is refused with. The service runs at installation `a`, beside a `b` nothing reaches, as
+ * the conformance targets do.
  */
 class ClientReadsSuite extends munit.FunSuite with LogCapturing:
 
@@ -298,22 +297,6 @@ class ClientReadsSuite extends munit.FunSuite with LogCapturing:
     }
     assertEquals(Handled.count.get(), before, "a handler ran")
     assertEquals(journal("errand|done-2") + journal("copied-tally|c2"), records)
-  }
-
-  test("a module reads through its imports and is answered as a process is") {
-    start("done-3")
-    settled("done-3")(_.isCompleted): Unit
-    client.forEventSourcedEntity(EntityId("c3")).call(CopiedTally.tick).invoke(1): Unit
-    val host = HostImports(5.seconds, 5.seconds, _ => None)
-    host.bind(logic)
-    val standing =
-      LifecycleReply.parseFrom(host.lifecycle(LifecycleRequest("errand", "done-3").toByteArray))
-    assertEquals(standing.getLifecycle.status, WorkflowStatus.COMPLETED)
-    val status =
-      ReplicationReply.parseFrom(
-        host.replication(ReplicationRequest("copied-tally", "c3").toByteArray)
-      )
-    assertEquals(status.getStatus.home, Some("a"))
   }
 
   private def journal(persistenceId: String): Int =

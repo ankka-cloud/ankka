@@ -163,21 +163,8 @@ curl localhost:9000/carts/c1
 
 On Linux the sidecar's container cannot reach a
 process on loopback: there, start it with `ankka::process::run_on("0.0.0.0", …)` while it runs locally
-([Rust SDK](../reference/rust-sdk.md#choosing-the-hosting)).
+([Rust SDK](../reference/rust-sdk.md#a-process)).
 
-A Rust service can be [built to a WebAssembly module](../concepts/hosting.md) instead, which ankka's
-runtime loads into its own process: there is one container and no process of yours to start. The ankka repository's `docker-compose.yml` has
-the runtime under the `wasm` profile, with the module bind-mounted read-only:
-
-```bash
-cargo build --release --target wasm32-unknown-unknown   # the module, under target/wasm32-unknown-unknown/release
-docker compose --profile wasm up -d                    # Postgres and the runtime; HTTP on localhost:9000
-curl localhost:9000/carts/c1
-```
-
-The compose file mounts the repository's example cart by default; `ANKKA_WASM_MODULE_PATH` points it at
-another build. Rebuild the module and `docker compose --profile wasm restart runtime` to load the new one.
-The runtime owns the journal and serves the routes the module declared, exactly as it does for a process.
 See [Services in other languages](../concepts/polyglot.md).
 
 ## Run a web-hosted service

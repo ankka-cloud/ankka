@@ -1,5 +1,4 @@
-//! A process's buckets. A module asks the runtime for an object and is handed it whole; a process
-//! speaks to its store itself, so no object passes through the platform's own program and none is
+//! A process's buckets. A process speaks to its store itself, so no object passes through the platform's own program and none is
 //! too large.
 //!
 //! The store is chosen from the environment as the runtime chooses its own:

@@ -28,9 +28,7 @@ import scala.concurrent.Await
 import scala.util.control.NonFatal
 
 /**
- * The first conversation: the process describes what it hosts, the sidecar validates it. A module
- * describes itself through its `ankka1_discover` export instead (`wasm.WasmDiscovery`), and is held
- * to the same `validate`.
+ * The first conversation: the process describes what it hosts, the sidecar validates it.
  *
  * Every problem is collected and reported at once — through `ReportError` so it lands in the
  * developer's own log, and in the sidecar's — because a service with four problems should take one
@@ -49,14 +47,13 @@ object Discovery:
    * 1.4: metadata on a workflow step, a tool call, a guardrail check, a result check and a view
    * query, so a call made from any of them is attributed to its handler. 1.5: a route's principal
    * carries the token's other claims and its issuer's name (feature 022). 1.6: the secret store,
-   * three calls on `Client` and three module imports (feature 023). 1.7: a topic source declares
-   * where it starts, and a view or consumer over a topic its version (feature 024). 1.8: a call to
-   * another service, `Request` on `Client`, made by the runtime as the service (feature 025). 1.9:
-   * socket routes, `Route.socket` and `Http.HandleSocket` (feature 028). 1.10: three imports for a
-   * module, `request`, `now` and `random`, and no message changed (feature 030). 1.11: a tool's
-   * approval, an agent's MCP servers and result guardrails, the RESULT guardrail stage, the
-   * approval-request reply and token, and `Decide` (feature 029). 1.12: recurring timers, one call
-   * on `Client` and one module import, and the due time in a timed action's metadata (feature 032).
+   * three calls on `Client` (feature 023). 1.7: a topic source declares where it starts, and a view
+   * or consumer over a topic its version (feature 024). 1.8: a call to another service, `Request`
+   * on `Client`, made by the runtime as the service (feature 025). 1.9: socket routes,
+   * `Route.socket` and `Http.HandleSocket` (feature 028). 1.10: no message changed (feature 030).
+   * 1.11: a tool's approval, an agent's MCP servers and result guardrails, the RESULT guardrail
+   * stage, the approval-request reply and token, and `Decide` (feature 029). 1.12: recurring
+   * timers, one call on `Client`, and the due time in a timed action's metadata (feature 032).
    * 1.13: a view's declared queries, the keyed view, and a version on a view that reads entities
    * (feature 031). 1.14: a topic source's contract, broker and parallel flag, and a consumer's
    * publication (feature 037). 1.15: the granted-caller matcher, the machine caller, and another
@@ -66,10 +63,10 @@ object Discovery:
    * a declared query's `watched` (feature 047). 1.18: waiting for a workflow's end (feature 048).
    * 1.19: replicated entities (feature 051). 1.20: MCP endpoints, `Spec.mcp_endpoints`, the `Mcp`
    * service the process serves and the client key rpcs on `Client` (feature 054); refused from a
-   * process that declares an earlier minor. 1.21: the storage client on `Client` (spec 055). 1.22:
-   * who acted and the installation a command was forwarded from, on an event sourced entity's
-   * command and event (spec 057); empty when there is nothing to say, so a process that ignores
-   * them reads 1.22 as 1.21. 1.23: personal data, the keyring rpcs on `Client`, `AskErasure` and
+   * process that declares an earlier minor. 1.21: no message a process sends (spec 055). 1.22: who
+   * acted and the installation a command was forwarded from, on an event sourced entity's command
+   * and event (spec 057); empty when there is nothing to say, so a process that ignores them reads
+   * 1.22 as 1.21. 1.23: personal data, the keyring rpcs on `Client`, `AskErasure` and
    * `Spec.erasure_handler` (feature 042); a handler is refused from a process that declares an
    * earlier minor. 1.24: a workflow's standing and how a copy stands, `Lifecycle` and `Replication`
    * on `Client` (spec 065).
@@ -77,9 +74,7 @@ object Discovery:
   val ProtocolVersion: String = WireProtocol.Version
 
   /**
-   * What discovery hands the rest of the sidecar: validated descriptors plus the raw spec. `shapes`
-   * is a module's per-component guest shape; a process has none, and a component absent from it is
-   * stateless.
+   * What discovery hands the rest of the sidecar: validated descriptors plus the raw spec.
    */
   final case class Discovered(
       spec: Spec,
@@ -87,17 +82,8 @@ object Discovery:
       agents: Vector[Component],
       endpoints: Vector[Endpoint],
       autonomousAgents: Vector[Component] = Vector.empty,
-      shapes: Map[ComponentId, Shape] = Map.empty,
       mcpEndpoints: Vector[McpEndpoint] = Vector.empty
-  ):
-    def shapeOf(id: ComponentId): Shape = shapes.getOrElse(id, Shape.Stateless)
-
-  /**
-   * How a module's guest keeps a stateful component's state: handed it on every call, or once per
-   * loaded instance and kept until closed. The runtime holds the state in both.
-   */
-  enum Shape:
-    case Stateless, Stateful
+  )
 
   /**
    * Dials the process until it answers; refuses with every problem or returns the discovered spec.
@@ -193,8 +179,7 @@ object Discovery:
       case _                 => None
 
   /**
-   * Pure: what is wrong with a spec, all of it. The rules every spec is held to, whether a process
-   * or a module declared it; a module's own rules are added by `wasm.WasmDiscovery`.
+   * Pure: what is wrong with a spec, all of it. The rules every spec is held to.
    *
    * `authConfigured` says whether the sidecar has issuers to verify tokens against. Without them,
    * an `AUTHENTICATED` endpoint or route is a problem: it could only ever answer 503 (feature 022).

@@ -14,7 +14,6 @@ class ObjectStorageDescriptorSuite extends munit.FunSuite:
   private val Hostings = Vector(
     base,
     base.copy(hosting = ServiceSpec.Process, protocol = Some("1.6")),
-    base.copy(hosting = ServiceSpec.Wasm, protocol = Some("1.6")),
     base.copy(hosting = ServiceSpec.Web)
   )
 

@@ -640,13 +640,13 @@ omitted). Response: `{ "records": [ … ] }`, each record:
 |---|---|---|
 | `at` | instant | When the service asked. |
 | `project`, `service` | string | Whose read it was, as the service's certificate names it. |
-| `hosting` | string | `embedded`, `process` or `module`. |
+| `hosting` | string | `embedded` or `process`. |
 | `name` | string | The secret's name. A record never holds a value. |
 | `operation` | string | `get`, `put` or `delete`. |
 | `outcome` | string | `read`, `none`, `refused`, `unavailable`, `written` or `removed`. |
 | `backend` | string | `postgres` or `secret-manager`. |
 | `traceId`, `spanId` | string, optional | The trace, and the handler's span within it. |
-| `component`, `componentKind` | string, optional | The component that asked, when the runtime ran it; never for a process or a module. |
+| `component`, `componentKind` | string, optional | The component that asked, when the runtime ran it; never for a process. |
 | `latestSkipped` | boolean | On Secret Manager: a newer version had been disabled, and was not the one read. |
 
 Records older than the installation's retention are removed; `GET /installation` says how long that is.

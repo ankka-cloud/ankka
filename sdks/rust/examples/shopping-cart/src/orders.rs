@@ -1,4 +1,4 @@
-//! An order and the timed action that expires it: the timers page's example. Not in the module's
+//! An order and the timed action that expires it: the timers page's example. Not in the cart's
 //! service; `build` assembles the pair for the tests.
 
 use ankka::prelude::*;

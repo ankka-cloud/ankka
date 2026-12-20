@@ -53,14 +53,11 @@ jobs:
       - if: inputs.language == 'rust'
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - if: inputs.language == 'rust'
         run: |
           cargo fmt --check
           cargo clippy --all-targets --features slow -- -D warnings
-          # A service hosted as a module is tested as one, so its module is built first.
-          if [ "$(jq -r .service.hosting service.json)" = wasm ]; then cargo module; fi
           cargo test --features slow
 
       - if: inputs.language == 'go'

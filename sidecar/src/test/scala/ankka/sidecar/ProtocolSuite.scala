@@ -131,7 +131,7 @@ class ProtocolSuite extends munit.FunSuite with LogCapturing:
     // The double declares 1.0; the sidecar speaks 1.12 (1.1 added the caller, 1.2 the autonomous
     // agent, 1.3 a consumer's several messages, 1.4 metadata on the requests a handler's work is
     // sent in, 1.5 a principal's claims, 1.6 the secret store, 1.7 where a topic source starts,
-    // 1.8 a call to another service, 1.9 socket routes, 1.10 three imports for a module, 1.11
+    // 1.8 a call to another service, 1.9 socket routes, 1.10 no message, 1.11
     // approvals and MCP servers, 1.12 recurring timers).
     // Earlier minors are admitted.
     assertEquals(spec.protocolVersion, "1.0")

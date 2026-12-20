@@ -1,6 +1,6 @@
 //! Effects: what a handler decides, as values. Building one performs no I/O, reads no state and
 //! calls nothing; the runtime interprets it, and [`materialise`] is the one reduction both the
-//! exports and the unit testkit use.
+//! service and the unit testkit use.
 //!
 //! The event sourced effects are this module's own functions, so a handler reads
 //! `effects::persist(event).then_reply(…)`; a key value entity's too (`effects::update_state`,

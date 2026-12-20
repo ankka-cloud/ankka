@@ -14,4 +14,3 @@ Feature: Services that are not web-hosted, once the platform has web hosting
       | a service "cart" with the hosting "embedded"                    |
       | a service "cart" with the hosting "embedded" and a database of its own |
       | a service "cart" with the hosting "process"                     |
-      | a service "cart" with the hosting "wasm"                        |

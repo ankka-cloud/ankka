@@ -51,7 +51,6 @@ Feature: Where a topic source starts
       | python     |
       | typescript |
       | rust       |
-      | rust wasm  |
       | go         |
 
   Scenario: a consumer whose service cannot declare a start position starts at the earliest message
@@ -72,7 +71,6 @@ Feature: Where a topic source starts
       | python     |
       | typescript |
       | rust       |
-      | rust wasm  |
       | go         |
 
   Scenario: a start position earlier than every retained message starts at the earliest

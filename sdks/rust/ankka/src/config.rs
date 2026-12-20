@@ -1,39 +1,32 @@
-//! The service's configuration: the variables its descriptor sets. A process reads them from its
+//! The service's configuration: the variables its descriptor sets, which a process reads from its
 //! environment. The platform's own settings are not in it, but what it gives the process to use is,
 //! the credentials of the service's bucket among it, so never read a variable whose name a caller
-//! chose. A module has no environment of its
-//! own; the runtime answers for it, and withholds every variable the platform reserves (the
-//! database's credentials, the cluster's settings), so a module can read only what its descriptor
-//! declared.
+//! chose.
 
 use prost::Message;
 
-use crate::abi::imports::{Import, call};
+use crate::host::Import;
 use crate::proto;
 
-/// The value of the descriptor variable `name`: `None` when it is unset or, in a module, reserved by
-/// the platform.
+/// The value of the descriptor variable `name`: `None` when it is unset.
 pub fn config(name: &str) -> Option<String> {
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
-    if !crate::abi::imports::stands_in(Import::Config) {
+    if !crate::host::stands_in(Import::Config) {
         return std::env::var(name).ok();
     }
-    let request = proto::ConfigRequest {
+    let reply = crate::host::config(&proto::ConfigRequest {
         name: name.to_string(),
-    }
-    .encode_to_vec();
-    let reply = call(Import::Config, &request);
+    });
     proto::ConfigReply::decode(reply.as_slice())
         .unwrap_or_else(|e| {
-            panic!("the runtime's answer to config({name:?}) is not a ConfigReply: {e}")
+            panic!("the stand-in's answer to config({name:?}) is not a ConfigReply: {e}")
         })
         .value
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abi::imports::{NativeHost, with_native_host};
+    use crate::host::{NativeHost, with_native_host};
 
     struct Env;
 

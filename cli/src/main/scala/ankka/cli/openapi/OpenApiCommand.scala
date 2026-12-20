@@ -2,7 +2,6 @@ package ankka.cli.openapi
 
 import ankka.cli.local.{LocalFile, SourceCommands}
 import ankka.cli.local.SourceCommands.{Language, RunCommand}
-import ankka.controlplane.api.ServiceSpec
 import ankka.core.graph.GraphJson
 
 import java.io.{InputStream, PrintStream}
@@ -160,7 +159,7 @@ object OpenApiCommand:
       .filter(_.nonEmpty)
       .map(RunCommand(_, directory))
       .orElse(
-        if !own then SourceCommands.default(root, service, language, ServiceSpec.Embedded)
+        if !own then SourceCommands.default(root, service, language)
         else
           language match
             case Language.Scala  => Some(RunCommand(Vector("sbt", "run"), root))

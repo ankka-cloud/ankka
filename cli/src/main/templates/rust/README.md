@@ -10,10 +10,6 @@ Your process makes the decisions: given this command and this state, what should
 **sidecar** beside it owns everything stateful and distributed: the journal, the views, HTTP, timers
 and the agent loop. The two talk over gRPC on loopback, and the crate hides that entirely.
 
-A Rust service can also be built to a WebAssembly module, which the platform loads into its own
-program: `ankka init --language rust --hosting wasm` starts one, and
-[Hosting](https://docs.ankka.cloud/concepts/hosting/) says what each cannot do.
-
 ## The sidecar
 
 Running the service locally and the integration test both start the ankka sidecar in Docker:

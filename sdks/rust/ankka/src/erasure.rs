@@ -8,9 +8,8 @@
 //! })
 //! ```
 //!
-//! One per service. [`service!`](crate::service!) exports it as `ankka1_erase`; the runtime runs it
-//! on a fresh instance on every application of an erasure request and on each re-run, so it must
-//! be idempotent. A handler that fails is recorded as failed for that run and run again on the next
+//! One per service. The runtime runs it on every application of an erasure request and on each
+//! re-run, so it must be idempotent. A handler that fails is recorded as failed for that run and run again on the next
 //! pass; the platform's own duties do not wait for it.
 
 use std::fmt;
@@ -100,7 +99,7 @@ pub(crate) type Handler = Box<
 /// The component id an erasure handler's context carries.
 pub const ERASURE_COMPONENT: &str = "erasure-handler";
 
-/// Runs `handler` for one call, answering the reply `ankka1_erase` gives back. With no handler,
+/// Runs `handler` for one call, answering the reply the runtime is given. With no handler,
 /// the reply's error says so.
 pub(crate) async fn answer(
     handler: Option<&Handler>,

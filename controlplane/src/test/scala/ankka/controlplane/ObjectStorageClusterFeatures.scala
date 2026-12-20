@@ -80,7 +80,6 @@ class ObjectStorageClusterFeatures
   override protected def ranElsewhere: Map[String, String] = Map(
     "the variables of a bucket are given to the process and not to the platform's own program" ->
       "SidecarClusterSuite",
-    "a module that asks for a variable of its bucket is told its value" -> "SidecarClusterSuite",
     "the console shows what a service has for object storage beside its database" ->
       "the console's browser suite, console/e2e/tests/services.spec.ts"
   ) ++ durability

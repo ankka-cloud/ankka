@@ -217,7 +217,7 @@ Break one behaviour deliberately and the suite names it and no other.
 - changed `features/secrets/languages.feature`: the database holds a service secret only encrypted in every language
 - changed `features/secrets/languages.feature`: a service secret that was never kept is read as none in every language
 - changed `features/secrets/languages.feature`: keeping a service secret again replaces its value in every language
-- changed `features/secrets/read-record.feature`: a read through a process or a module is recorded without a component
+- changed `features/secrets/read-record.feature`: a read through a process is recorded without a component
 - changed `features/secrets/secret-key.feature`: the process of a deployed service is not given the secret key
 - changed `features/secrets/secret-manager.feature`: a service in every language passes every behaviour of the secret store on the Secret Manager backend
 - changed `features/service-calls/calling.feature`: a service in every language is admitted by name by a route that admits only it

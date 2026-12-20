@@ -8,13 +8,12 @@
 //! ```
 //!
 //! A task is a record of the platform's own (`ankka-task`), as an instance is (`ankka-agent-instance`);
-//! these calls read and write them, and call the agent, through the same `invoke` import every call
+//! these calls read and write them, and call the agent, through the same `invoke` every call
 //! uses, and each is awaited.
 //!
-//! An instance's notifications are a stream that stays open while the instance works, so a process
-//! has them (`InstanceCalls::notifications`) and a module, whose every call is answered whole, has
-//! not: there, read the task's record, with [`TaskCalls::get`] or [`TaskCalls::wait`] for a short
-//! wait.
+//! An instance's notifications are a stream that stays open while the instance works
+//! (`InstanceCalls::notifications`). A task's record is read with [`TaskCalls::get`], or
+//! [`TaskCalls::wait`] for a short wait.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -22,11 +21,11 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::Client;
-use crate::abi::imports::Import;
 use crate::components::{AutonomousAgent, TaskType};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode};
 use crate::host;
+use crate::host::Import;
 use crate::personal::DataSubject;
 use crate::proto::{self, Kind};
 
@@ -139,9 +138,9 @@ thread_local! {
     static MINTED: Cell<u64> = const { Cell::new(0) };
 }
 
-/// An id for a task or an instance nobody named, shaped as a UUID. A module has no source of
-/// randomness, so it is derived from what differs between calls — the runtime's clock and the
-/// call's trace, both in its metadata — and a count of the ids this instance has made.
+/// An id for a task or an instance nobody named, shaped as a UUID. It is derived from what differs
+/// between calls — the runtime's clock and the call's trace, both in its metadata, and the
+/// machine's clock — and a count of the ids this thread has made.
 fn fresh_id(metadata: &Metadata) -> String {
     let n = MINTED.with(|m| {
         m.set(m.get().wrapping_add(1));
@@ -154,7 +153,6 @@ fn fresh_id(metadata: &Metadata) -> String {
         seed.push_str(v);
         seed.push(';');
     }
-    #[cfg(not(target_arch = "wasm32"))]
     if let Ok(elapsed) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         seed.push_str(&elapsed.as_nanos().to_string());
     }
@@ -488,8 +486,8 @@ impl TaskCalls {
     }
 
     /// Awaits the task's end by reading its record until it has completed, failed or been
-    /// cancelled, at most `reads` times. A module has no clock to sleep on, so the reads follow
-    /// one another as fast as the runtime answers them: this suits a task that is nearly done. A
+    /// cancelled, at most `reads` times. The reads follow one another as fast as the runtime
+    /// answers them, with no sleep between: this suits a task that is nearly done. A
     /// task that has not ended is refused with `Timeout`, naming where it had got to; a longer
     /// wait belongs in a workflow step retried on a timer, or with the caller.
     pub async fn wait(&self, reads: u32) -> Result<TaskSnapshot<Value>, CommandError> {
@@ -615,7 +613,6 @@ pub struct AgentState {
     /// The tasks queued behind it, in order.
     pub queued: Vec<String>,
     /// The approval requests the current task waits on, and nobody has decided.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub awaiting: Vec<crate::live::ApprovalRequest>,
 }
 
@@ -760,7 +757,6 @@ impl InstanceCalls {
                 .and_then(Value::as_u64)
                 .unwrap_or(0) as u32,
             queued,
-            #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
             awaiting: current.map(crate::live::undecided).unwrap_or_default(),
         })
     }

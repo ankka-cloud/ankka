@@ -16,7 +16,6 @@ Feature: A service's topology in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -34,7 +33,6 @@ Feature: A service's topology in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

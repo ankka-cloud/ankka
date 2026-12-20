@@ -24,9 +24,7 @@ import org.slf4j.LoggerFactory
 /**
  * The sidecar image: ankka's runtime booted from a discovery handshake instead of a Scala builder.
  *
- * Two modes, one wiring. Given `ANKKA_WASM_MODULE` it loads that WebAssembly module into this
- * process and discovers what it declares from the module's exports; otherwise it is a sidecar and
- * dials the developer's process. Either way: discover → validate → build remote descriptors, agents
+ * It dials the developer's process, then: discover → validate → build remote descriptors, agents
  * and endpoints over a `Conversation` → `Ankka.service` with the same extensions an in-process
  * service registers → start. Everything after discovery is the existing runtime: cluster formation,
  * persistence, projections, timers, observability.
@@ -58,13 +56,13 @@ object Main:
         // One ActorSystem for the whole process: the conversation needs a scheduler before the
         // service exists, so the system is created here and handed to the builder.
         val system = ActorSystem(Behaviors.empty[Nothing], "ankka", ClusterConfig.layered(config))
-        if settings.isModuleMode then runModule(settings, system) else runProcess(settings, system)
+        runProcess(settings, system)
 
   /** The `ANKKA_AUTH_` named set, read once for the whole process (feature 022). */
   private[sidecar] def readAuth(env: Map[String, String]): Either[Vector[String], OidcConfig] =
     OidcConfig.fromEnv(env)
 
-  /** The process mode: dial the developer's process, discover over gRPC. */
+  /** Dial the developer's process, discover over gRPC, host what it declared. */
   private def runProcess(settings: Settings, system: ActorSystem[?]): Int =
     val channel = ManagedChannelBuilder
       .forAddress(settings.processHost, settings.processPort)
@@ -98,52 +96,8 @@ object Main:
             1
 
   /**
-   * The module mode: load the module, discover from one instance of it, host it. A module the
-   * runtime refuses — it does not load, or its declaration breaks a rule — is every problem logged
-   * and exit 1, since there is no process to report them to.
-   */
-  private def runModule(settings: Settings, system: ActorSystem[?]): Int =
-    val path    = settings.wasmModule.get
-    val started = for
-      module <- wasm.ModuleLoader.load(path)
-      imports = wasm.HostImports(
-        settings.commandTimeout,
-        settings.requestTimeout,
-        serviceClientTimeout = settings.serviceClientTimeout
-      )
-      bootstrap <- scala.util
-        .Try(wasm.GuestInstance.build(module, imports.values, settings.wasmMaxMemoryPages))
-        .toEither
-        .left
-        .map(e => Vector(s"the module could not be instantiated: ${e.getMessage}"))
-      discovered <- wasm.WasmDiscovery.discover(
-        bootstrap,
-        module,
-        BuildInfo.version,
-        authConfigured = !settings.auth.isEmpty
-      )
-    yield (module, imports, discovered)
-    started match
-      case Left(problems) =>
-        log.error(problems.mkString(s"refusing to host $path:\n  - ", "\n  - ", ""))
-        system.terminate()
-        1
-      case Right((module, imports, discovered)) =>
-        try
-          val conversation = wasm.WasmConversation(module, settings, imports, discovered.shapeOf)
-          val service = build(discovered, settings, conversation, system, imports = Some(imports))
-          scala.concurrent.Await
-            .ready(service.whenTerminated, scala.concurrent.duration.Duration.Inf)
-          0
-        catch
-          case e: Throwable =>
-            log.error("the runtime failed to start", e)
-            system.terminate()
-            1
-
-  /**
-   * The server a process's or a module's routes are served by. It gives no OpenAPI document
-   * (feature 067): those routes carry no shapes, and the platform says such a service has none.
+   * The server a process's routes are served by. It gives no OpenAPI document (feature 067): those
+   * routes carry no shapes, and the platform says such a service has none.
    */
   private[sidecar] def httpServer(
       mounted: Vector[ankka.http.HttpEndpoint],
@@ -155,16 +109,14 @@ object Main:
 
   /**
    * What `run` and the tests share: the wiring from a discovered spec, and the conversation that
-   * reaches whatever declared it, to a started service. `imports` is the module mode's way back in;
-   * absent, the extension serves the process's callback server.
+   * reaches whatever declared it, to a started service.
    */
   def build(
       discovered: Discovery.Discovered,
       settings: Settings,
       conversation: Conversation,
       system: ActorSystem[?],
-      models: Models = Models.fromEnv(),
-      imports: Option[wasm.HostImports] = None
+      models: Models = Models.fromEnv()
   ): AnkkaService =
     val timers = TimerRuntime()
     // The agent loop is the sidecar's; the process plans, and runs tools. Session memory is an
@@ -221,15 +173,12 @@ object Main:
     // call it cannot make. A consumer redelivered at a restart was refused on the callback port and
     // left the process's channel backing off for a second, failing every call behind it.
     // A process keeps its own objects (feature 055): its SDK speaks S3 itself, or keeps a directory
-    // store whose addresses it serves at /_ankka/storage. Only a module reaches a bucket through the
-    // runtime, so only a module's sidecar builds a store; one built beside a process would never be
-    // asked, could refuse to start over a directory it cannot write, and would hide the process's
-    // /_ankka/storage.
-    val registered = Ankka.service
+    // store whose addresses it serves at /_ankka/storage. So the sidecar builds no store: one built
+    // here would never be asked, could refuse to start over a directory it cannot write, and would
+    // hide the process's /_ankka/storage.
+    val stored = Ankka.service
       .registerAll(discovered.descriptors ++ agents ++ autonomousAgents ++ memory ++ mcpDescriptors)
-    val stored =
-      if imports.isEmpty then registered.withStorage(ankka.sdk.ObjectStorage.unavailable)
-      else registered
+      .withStorage(ankka.sdk.ObjectStorage.unavailable)
     // Feature 042: the process's handler, run as the runtime runs any other, on one instance.
     val handled =
       if discovered.spec.erasureHandler then
@@ -243,7 +192,6 @@ object Main:
           conversation,
           timers,
           served,
-          imports,
           Some(discovered.spec.protocolVersion)
         )
       )

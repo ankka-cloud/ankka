@@ -1,12 +1,12 @@
-//! Calling another service, the clock and random bytes as a Rust module sees them, natively: who is
+//! Calling another service, the clock and random bytes as a Rust service sees them in a unit test: who is
 //! given the clients, what each answer of the runtime becomes, and the stand-ins a unit test puts in
-//! the runtime's place. The runtime's own rule about where a call may be made is held by its host
-//! suite, with guests that link no library.
+//! the runtime's place. The runtime's own rule about where a call may be made is held by its own
+//! suites.
 
 use std::cell::Cell;
 
-use ankka::abi::imports::{Import, NativeHost, call_request, with_native_host};
 use ankka::effects::{consumer, view, workflow};
+use ankka::host::{Import, NativeHost, call_request, with_native_host};
 use ankka::prelude::*;
 use ankka::proto;
 use ankka::services::MAX_BODY_BYTES;
@@ -280,9 +280,8 @@ fn a_service_error_becomes_a_command_error_a_handler_can_answer() {
 }
 
 #[test]
-fn the_import_beneath_the_client_is_public_and_carries_the_request_as_it_was_encoded() {
-    // What a handler that goes round the client reaches: the crate does not stop it, and in a
-    // module the runtime does.
+fn the_call_beneath_the_client_is_public_and_carries_the_request_as_it_was_encoded() {
+    // What a handler that goes round the client reaches: the crate does not stop it.
     let services = ScriptedServices::new();
     services.answer("wallet", |_| ScriptedServices::text("ok"));
     let request = proto::ServiceRequest {
@@ -470,7 +469,7 @@ fn a_context_has_the_clients_only_when_it_was_built_with_them() {
 
 #[test]
 fn the_time_is_the_clock_a_test_fixed_and_not_what_the_metadata_says() {
-    // A module built before this read `ankka.now`; the time is asked for now.
+    // The metadata states `ankka.now`; the time is asked for now.
     let stamped = Metadata::default().set("ankka.now", "1000");
     let ctx = Context::new("c", "e", 0, stamped);
     let fixed = Instant::from_epoch_millis(1_700_000_000_123);

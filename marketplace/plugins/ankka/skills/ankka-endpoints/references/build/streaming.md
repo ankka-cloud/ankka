@@ -10,9 +10,6 @@ rows and keeps a watched query open, which [Views](views.md#streaming-a-query) d
 workflow refuses a streaming call rather than ignoring it, because a caller waiting for tokens that never
 come would wait forever.
 
-A service hosted as a [WebAssembly module](../concepts/hosting.md) answers every call whole: its agent's reply
-is given when it is complete, and it declares no streaming route. The Rust samples here are a process's.
-
 ## Declaring a streaming handler
 
 A streaming handler is registered as a stream rather than a command, and answers many times instead of

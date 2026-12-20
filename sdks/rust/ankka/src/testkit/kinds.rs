@@ -1,6 +1,6 @@
 //! Unit testkits for the kinds beside the event sourced entity: key value entities, workflows,
 //! views, consumers, timed actions and agents. Like the event sourced kit, each drives its
-//! component through the dispatch its module's exports use, so every value crosses its codec.
+//! component through the dispatch a served service uses, so every value crosses its codec.
 //!
 //! A kit built `with_service(build())` answers its component's calls to the service's event
 //! sourced entities in memory — a workflow step that reads a cart, a tool that counts something —
@@ -17,8 +17,6 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::unit::{InMemory, hosted, in_memory};
-use crate::abi::block_on;
-use crate::abi::imports::{Import, NativeHost, with_native_host};
 use crate::codec::{decode_payload, encode_payload};
 use crate::components::agent::Stage;
 use crate::components::autonomous::Registration as AutonomousRegistration;
@@ -31,6 +29,8 @@ use crate::effects::consumer::{ConsumerEffect, Outgoing};
 use crate::effects::view::ViewEffect;
 use crate::effects::{CommandError, ErrorCode, Retention};
 use crate::graph::{self, Element, GraphConsumer};
+use crate::host::block_on;
+use crate::host::{Import, NativeHost, with_native_host};
 use crate::proto::{self, Kind, Payload};
 use crate::reads::{Lifecycle, WorkflowStatus};
 use crate::service::{PROTOCOL_VERSION, Service};
@@ -863,7 +863,7 @@ fn published(effect: &ConsumerEffect) -> Vec<Published> {
 /// the bytes that would be on the topic, under the key it would have there, so a test asserts on
 /// what a reader of the graph would see. An answer the library refuses — an element the reader
 /// would not accept, a change with no sequence number and no stated version — panics, as it does
-/// in a module.
+/// in a served service.
 pub struct GraphConsumerTestKit<G: GraphConsumer> {
     registration: Box<dyn Registered>,
     runtime: Option<Rc<InMemory>>,
@@ -1231,7 +1231,7 @@ impl<C: Agent> AgentTestKit<C> {
 
 /// Runs an autonomous agent's parts for one task — its tools, its guardrails and its task types'
 /// rules — as the runtime calls them. There is no loop here and no model: the runtime runs those,
-/// and what a module decides is only ever one of these three calls.
+/// and what a service decides is only ever one of these three calls.
 pub struct AutonomousAgentTestKit<C: AutonomousAgent> {
     task_id: String,
     registration: AutonomousRegistration<C>,
@@ -1327,7 +1327,7 @@ impl<C: AutonomousAgent> AutonomousAgentTestKit<C> {
         }
     }
 
-    /// Checks `result` as the runtime asks the module to: decoded, then every rule in order.
+    /// Checks `result` as the runtime asks the service to: decoded, then every rule in order.
     pub fn check_result<R>(&self, task_type: &TaskType<R>, result: &R) -> ResultCheck
     where
         R: Serialize + DeserializeOwned + 'static,

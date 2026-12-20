@@ -12,9 +12,8 @@
 //! let credited: Receipt = wallet.post("/internal/credits", &Credit { amount: 5 }).await?;
 //! ```
 //!
-//! Every call is awaited until the service answers or the runtime's wait for it ends. A
-//! module that never calls another service imports nothing for it, and so runs on a runtime that
-//! predates the call (protocol 1.10).
+//! Every call is awaited until the service answers or the runtime's wait for it ends (protocol
+//! 1.10).
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

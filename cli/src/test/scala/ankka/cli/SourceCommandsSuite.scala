@@ -83,18 +83,10 @@ class SourceCommandsSuite extends munit.FunSuite:
       val (root, dir) = service(files*)
       assertEquals(SourceCommands.language(dir), Some(expected))
       assertEquals(
-        SourceCommands.default(root, "orders", expected, hosting = "process"),
+        SourceCommands.default(root, "orders", expected),
         Some(RunCommand(words, directory(root)))
       )
     }
-  }
-
-  test("a rust service hosted as a module is built, not run") {
-    val (root, dir) = service("Cargo.toml" -> "[package]")
-    assertEquals(
-      SourceCommands.default(root, "orders", Language.Rust, hosting = "wasm"),
-      Some(RunCommand(Vector("cargo", "module"), dir))
-    )
   }
 
   test("a directory the rules cannot tell has no language") {

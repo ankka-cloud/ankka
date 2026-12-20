@@ -148,7 +148,7 @@ with an `AUTHENTICATED` route and no issuers is asserted to exit, naming the rou
 - added `features/service-identity/languages.feature`: a service with an authenticated route and no issuer listed does not start
 - added `features/service-identity/languages.feature`: a service written in Scala with an authenticated route and no issuer listed does not start
 - added `features/service-identity/languages.feature`: the missing issuer is reported together with every other problem found in the service
-- added `features/service-identity/languages.feature`: a module is not shown its issuer settings
+*Superseded:* a module is not shown its issuer settings, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

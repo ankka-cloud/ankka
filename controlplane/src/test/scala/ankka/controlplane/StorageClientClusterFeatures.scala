@@ -99,7 +99,7 @@ class StorageClientClusterFeatures
       "a signed URL is made without a request to the object store" ->
         "S3BucketSuite (runtime): signed with the store unreachable, and nothing sent",
       // languages.feature, one runner per scenario: the conformance suite runs each case against
-      // the Scala reference in process, every process reference and the Rust one as a module.
+      // the Scala reference in process and every process reference.
       "an object is kept and read through the storage client in every language" ->
         "ConformanceSuite (sidecar): storage.round-trip, against each language's reference",
       "the storage client lists, tells what an object is and deletes in every language" ->

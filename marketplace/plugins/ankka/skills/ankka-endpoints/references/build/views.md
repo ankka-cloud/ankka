@@ -1339,7 +1339,6 @@ below: get("/{nodeId}/below", s.list(s.string), async (ep: TreeEndpoint, req) =>
 fn declared() -> Vec<DeclaredQuery> {
     let table = table_of(Self::COMPONENT_ID);
     vec![
-        #[cfg(feature = "process")]
         crate::process_only::all_rows(&table),
         query(
             "under",
@@ -2491,7 +2490,6 @@ tokens, and its other columns are kept. See [Views](personal-data.md#views) on t
   [Broker topics](topics.md#rebuilding-by-version).
 - A watch is live, not a record: it may give a watcher fewer versions of a row than were written, and
   gives nothing written while it was not open. A watched query is decided for each written row alone.
-- A WebAssembly module reads a view whole: it cannot stream a query or watch one.
 - A declared query compares a personal field only by equality with a given value, on a field marked for
   lookup, and lookup fields are declared in Scala only.
 

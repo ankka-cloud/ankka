@@ -114,7 +114,7 @@ backoff, removes what is dropped, and loads each with `keep_alive: -1`.
 
 The component patches the operator with `ANKKA_MODELS_ADDRESS`, `ANKKA_MODELS_STATUS_URL` and
 `ANKKA_MODELS_NAMESPACE` (all or none, `ModelServerSettings`), and the control plane with the address.
-With them, `Rendering` puts `ANKKA_MODELS_ADDRESS` on every platform container (embedded, wasm, a process's
+With them, `Rendering` puts `ANKKA_MODELS_ADDRESS` on every platform container (embedded, a process's
 sidecar; never web or the process), so **adding the component rolls every service once**.
 `InstallationModels.decide` reads the descriptor's `ANKKA_MODEL_<X>_PRESET = installation` providers and
 the status document (`ModelServerDocumentReader`, two seconds) and holds the Deployment until each named

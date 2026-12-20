@@ -1,5 +1,5 @@
 //! Autonomous agents: what discovery says about one, what its declaration is refused for, the
-//! verdicts `ankka1_check_task_result` answers, the calls the client makes and in what order, and
+//! verdicts a check of a task's result answers, the calls the client makes and in what order, and
 //! the testkit.
 
 use ankka::testkit::block_on;
@@ -7,10 +7,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ankka::Client;
-use ankka::abi::exports::Export;
-use ankka::abi::imports::{Import, NativeHost, with_native_host};
 use ankka::client::{Attachment, NewTask};
 use ankka::components::ResultCheck;
+use ankka::host::{Import, NativeHost, with_native_host};
 use ankka::prelude::*;
 use ankka::proto::{self, Kind};
 use ankka::testkit::AutonomousAgentTestKit;
@@ -120,7 +119,7 @@ impl AutonomousAgent for Answerer {
 }
 
 fn detail(service: Service) -> proto::AutonomousAgentDetail {
-    let spec = service.discover(&Default::default()).spec.unwrap();
+    let spec = service.discover(&Default::default());
     let component = spec.components.into_iter().next().unwrap();
     assert_eq!(component.kind, Kind::AutonomousAgent as i32);
     match component.detail {
@@ -264,9 +263,7 @@ fn check(task_type: &str, result_json: &str) -> proto::task_result_verdict::Verd
         result_json: result_json.into(),
         metadata: None,
     };
-    let reply = service.call(Export::CheckTaskResult, &request.encode_to_vec());
-    proto::TaskResultVerdict::decode(reply.as_slice())
-        .unwrap()
+    ankka::host::block_on(service.check_task_result(request))
         .verdict
         .unwrap()
 }
@@ -316,7 +313,7 @@ fn the_first_rule_to_refuse_is_the_one_reported() {
 
 #[test]
 #[should_panic(expected = "the rule threw")]
-fn a_rule_that_panics_traps_rather_than_deciding() {
+fn a_rule_that_panics_fails_the_check_rather_than_deciding() {
     check("answer", r#"{"answer":"boom","sources":["memory"]}"#);
 }
 
@@ -330,12 +327,7 @@ fn a_tool_is_run_for_its_task() {
         arguments_json: r#"{"id":"x"}"#.into(),
         metadata: None,
     };
-    let reply = proto::ToolResult::decode(
-        service
-            .call(Export::InvokeTool, &request.encode_to_vec())
-            .as_slice(),
-    )
-    .unwrap();
+    let reply = ankka::host::block_on(service.invoke_tool(request));
     assert_eq!(
         reply.result,
         Some(proto::tool_result::Result::Ok(

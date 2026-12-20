@@ -1,6 +1,5 @@
-//! What only a process does: routes that answer as they go, sockets, and the client's calls that
-//! answer more than once.
-#![cfg(feature = "process")]
+//! What answers more than once: routes that answer as they go, sockets, and the client's calls that
+//! follow a stream.
 
 mod served;
 

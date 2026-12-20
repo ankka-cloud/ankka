@@ -13,23 +13,19 @@ import scala.concurrent.duration.*
  * What the sidecar adds to the runtime it hosts: the way back in for the service's own code, and an
  * opinion on readiness.
  *
- * The way back in is the loopback callback server for a process, or — for a module, given `imports`
- * — the `ankka1` imports, bound to the same `ClientLogic` once the service exists. There is no
- * server in the module mode: nothing outside this process calls back.
+ * The way back in is the loopback callback server, bound once the service exists.
  *
  * Readiness is "discovered and the process is reachable": discovery completed before this extension
  * was even built, and reachability is asked of the conversation at most once a second. A process
  * that stops answering makes the pod un-ready while the sidecar keeps its cluster membership and
- * its shards (FR-013), which is the whole reason the sidecar is a separate container. A module is
- * in this process, so it is reachable whenever the runtime is.
+ * its shards (FR-013), which is the whole reason the sidecar is a separate container.
  */
 final class SidecarExtension(
     settings: Settings,
     conversation: Conversation,
     timers: TimerRuntime,
     servedRoutes: Vector[ServedRoute],
-    imports: Option[wasm.HostImports] = None,
-    /** The protocol the process or module declared in discovery: what it may be served. */
+    /** The protocol the process declared in discovery: what it may be served. */
     declaredProtocol: Option[String] = None
 ) extends RuntimeExtension:
 
@@ -47,36 +43,27 @@ final class SidecarExtension(
     // This extension starts before the timers, so a timer scheduled in between is "not running",
     // which a process retries, rather than a thrown IllegalStateException.
     val scheduler = () => scala.util.Try(timers.timerScheduler).toOption
-    imports match
-      case Some(hostImports) =>
-        hostImports.bind(ClientLogic(service, settings, scheduler, declaredProtocol))
-        log.info(
-          "hosting {} from the module {}",
-          service.registry,
-          settings.wasmModule.getOrElse("")
-        )
-      case None =>
-        // Feature 042: every erasure notice reaches the process before the runtime's own duties,
-        // which wait for each instance holding the stream to drop the subject's key.
-        // An instance's ack is waited for at most the notice bound (FR-022), the keyring's.
-        val bound = scala.util
-          .Try(
-            ankka.runtime.keyring.KeyringSettings
-              .from(service.system.settings.config)
-              .noticeBound
-          )
-          .getOrElse(60.seconds)
-        val notices = ProcessNotices(bound)
-        notices.attach(
-          ankka.runtime.keyring.ErasureHooks.of(service.system)
-        )
-        val client = ClientService(service, settings, scheduler, declaredProtocol, notices)
-        server = Some(CallbackServer.start(client, settings.callbackBind, settings.callbackPort))
-        log.info(
-          "sidecar hosting {} against the process at {}",
-          service.registry,
-          settings.processAddress
-        )
+    // Feature 042: every erasure notice reaches the process before the runtime's own duties,
+    // which wait for each instance holding the stream to drop the subject's key.
+    // An instance's ack is waited for at most the notice bound (FR-022), the keyring's.
+    val bound = scala.util
+      .Try(
+        ankka.runtime.keyring.KeyringSettings
+          .from(service.system.settings.config)
+          .noticeBound
+      )
+      .getOrElse(60.seconds)
+    val notices = ProcessNotices(bound)
+    notices.attach(
+      ankka.runtime.keyring.ErasureHooks.of(service.system)
+    )
+    val client = ClientService(service, settings, scheduler, declaredProtocol, notices)
+    server = Some(CallbackServer.start(client, settings.callbackBind, settings.callbackPort))
+    log.info(
+      "sidecar hosting {} against the process at {}",
+      service.registry,
+      settings.processAddress
+    )
 
   override def stop(): Unit =
     server.foreach(_.shutdownNow())

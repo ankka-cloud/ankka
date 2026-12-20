@@ -292,15 +292,3 @@ speaking `1.1`. An SDK that needs a newer protocol minor needs a platform that s
 the SDK in `pyproject.toml`, set `protocol` to the version the new SDK speaks, rebuild the image and
 apply the descriptor.
 
-## A Rust service built as a module
-
-The Rust crate builds a process unless the project asks for a module. A service built as a module before
-it did, with version 0.21 of the crate or earlier, goes on running as it is. When it takes a later version of
-the crate, its project changes two things, which
-[the crate's own page](../reference/rust-sdk.md#what-a-modules-author-changes-when-taking-this-release)
-shows: it asks for the module in `Cargo.toml`, and marks `async` the handlers that may call something. The
-descriptor, the image and everything the service has stored stay as they are.
-
-An image built as a module and described with `"hosting": "process"`, or the reverse, does not become ready,
-and `ankka services get` says which way the image looks to have been built. See
-[How a service is hosted](../concepts/hosting.md).

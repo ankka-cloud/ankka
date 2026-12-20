@@ -1,6 +1,6 @@
 //! The topics page's examples: a view over a topic, and a consumer that reads one topic and
 //! publishes to another, stating the contract the topic carries. A component that reads a topic
-//! needs a broker, so neither is in the module's service.
+//! needs a broker, so neither is in the cart's service.
 
 use ankka::effects::{consumer, view};
 use ankka::prelude::*;

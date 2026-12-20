@@ -1968,8 +1968,7 @@ ankka.SSEEvents("/{id}/events", func(ctx context.Context, req *ankka.Request) it
 
 A gateway in front of the service still bounds the response, as it bounds any stream through it; see
 [limitations](../reference/limitations.md). In Rust the waits are `Client::await_end` and
-`invoke_then_await_end`. A module cannot stream, and its instance is held for as long as the wait, so a
-module waits from a step, a route or a tool rather than a command.
+`invoke_then_await_end`.
 
 Every instance of the service, and the runtime beside a process, must be at a release that can wait. An
 instance from before waiting answers a wait as an unknown handler, and the caller is told so; a process

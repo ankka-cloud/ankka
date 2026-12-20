@@ -112,8 +112,8 @@ final case class RemoteViewDescriptor(
   override def declaredHandlers: Vector[DeclaredHandler] = Vector(ViewDescriptor.OnChange)
 
 /**
- * A keyed view in another process or a module: several entity sources, each change sent with the
- * component it came from, and answered with row changes by key (protocol 1.13).
+ * A keyed view in another process: several entity sources, each change sent with the component it
+ * came from, and answered with row changes by key (protocol 1.13).
  */
 final case class RemoteKeyedViewDescriptor(
     componentId: ComponentId,

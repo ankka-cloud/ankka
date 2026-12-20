@@ -16,9 +16,8 @@ and looks at it in the local console. You need Rust through `rustup` and Docker;
 A Rust service runs as a **process**, and the ankka runtime runs beside it as a **sidecar**. The sidecar
 owns everything stateful and distributed: the journal, sharding, projections, timers, HTTP and the agent
 loop. Your process owns the decisions: given this command and this state, what should happen. The two talk
-over loopback, and the crate hides that. The same service can be built to a WebAssembly module that the
-runtime loads into its own process instead; [How a service is hosted](../concepts/hosting.md) says what each
-is and how to choose.
+over loopback, and the crate hides that. [How a service is hosted](../concepts/hosting.md) says what a
+process is and what it cannot do.
 
 ## Create the project
 
@@ -437,7 +436,7 @@ cargo run
 
 On Linux the sidecar's container cannot reach a
 process on loopback: there, start it with `ankka::process::run_on("0.0.0.0", …)` while it runs locally
-([Rust SDK](../reference/rust-sdk.md#choosing-the-hosting)).
+([Rust SDK](../reference/rust-sdk.md#a-process)).
 
 In another terminal:
 

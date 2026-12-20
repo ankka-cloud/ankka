@@ -34,13 +34,6 @@ import ankka.sidecar.{
   Settings,
   SidecarExtension
 }
-import ankka.sidecar.wasm.{
-  GuestInstance,
-  HostImports,
-  ModuleLoader,
-  WasmConversation,
-  WasmDiscovery
-}
 import ankka.core.secrets.ReadRecord
 import ankka.sdk.BucketExposure
 import ankka.testkit.StorageBackendChoice
@@ -49,7 +42,6 @@ import io.grpc.{ManagedChannel, ManagedChannelBuilder}
 import org.apache.pekko.actor.typed.ActorSystem
 
 import java.net.URI
-import java.nio.file.Path
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import scala.concurrent.{Await, ExecutionContext}
 import scala.concurrent.duration.*
@@ -58,10 +50,8 @@ import scala.util.Try
 /**
  * What the conformance suite drives: a service reachable over HTTP, restartable, with the journal
  * and the recorder in this JVM and a scripted model the suite can script. Either the Scala
- * reference in-process, the sidecar in this JVM in front of a process that speaks the protocol —
- * chosen by `-Dankka.conformance.target=<host:port>` — or the runtime in this JVM hosting a
- * WebAssembly module, by `-Dankka.conformance.target=wasm:<path>`, in the guest shape
- * `-Dankka.conformance.shape` names (`stateless`, the default, or `stateful`).
+ * reference in-process, or the sidecar in this JVM in front of a process that speaks the protocol,
+ * chosen by `-Dankka.conformance.target=<host:port>`.
  */
 trait ConformanceTarget:
   def name: String
@@ -75,8 +65,7 @@ trait ConformanceTarget:
   /** How the target's program is hosted, as a record names it. */
   def hosting: String = this match
     case _: ConformanceTarget.InProcess => "embedded"
-    case _: ConformanceTarget.Sidecar   => "process"
-    case _                              => "module"
+    case _                              => "process"
 
   /**
    * Where the target's consumers publish, in this JVM: what a producing consumer wrote can be read
@@ -136,11 +125,8 @@ trait ConformanceTarget:
   /** A new service on the same database: every instance is gone from memory. */
   def restart(): Unit
 
-  /** True when a service in another language is at the far end: a process, or a module. */
+  /** True when a service in another language is at the far end, as a process. */
   def isProcess: Boolean
-
-  /** True for a WebAssembly module, which answers every call whole and so cannot stream. */
-  def isModule: Boolean = false
 
   /** The keyring the target's service holds its data subjects' keys in (feature 042). */
   def keyring: ankka.testkit.InMemoryKeyring
@@ -272,8 +258,8 @@ object ConformanceTarget:
   /**
    * The issuer every target's `AUTHENTICATED` route accepts (feature 022): one per run, its keys on
    * loopback, its name `test` and its audience `conformance`, as the reference in each language
-   * expects. A process or a module is verified by the sidecar's rule, the in-process reference by
-   * the same rule, so every target answers a token the same way.
+   * expects. A process is verified by the sidecar's rule, the in-process reference by the same
+   * rule, so every target answers a token the same way.
    */
   /**
    * Every target runs at installation `a`, beside an installation `b` that cannot be reached
@@ -349,9 +335,9 @@ object ConformanceTarget:
 
   /**
    * A Garage the storage cases run against under `-Dankka.conformance.storage=garage` (feature
-   * 055), for the in-process and module targets, whose store is the runtime's; by default their
-   * store is in memory. Either way the unnamed bucket is there and `photos` is public. A process
-   * target speaks S3 itself, from the variables its SDK's conformance launcher sets.
+   * 055), for the in-process target, whose store is the runtime's; by default its store is in
+   * memory. Either way the unnamed bucket is there and `photos` is public. A process target speaks
+   * S3 itself, from the variables its SDK's conformance launcher sets.
    */
   lazy val garage: Option[ConformanceGarage] =
     sys.props
@@ -366,12 +352,6 @@ object ConformanceTarget:
 
   def fromProperty(model: TestModelProvider): ConformanceTarget =
     sys.props.get("ankka.conformance.target").filter(_.nonEmpty) match
-      case Some(module) if module.startsWith("wasm:") =>
-        ModuleTarget(
-          Path.of(module.stripPrefix("wasm:")),
-          sys.props.getOrElse("ankka.conformance.shape", "stateless"),
-          model
-        )
       case Some(address) =>
         if sys.props.get("ankka.conformance.reference").exists(_.trim.nonEmpty) then
           throw IllegalArgumentException(
@@ -392,13 +372,13 @@ object ConformanceTarget:
         d.queries.find(_.name == query).map(_.statement)
     }.flatten
 
-  /** Whether a consumer a process or a module declared is given mirrored changes. */
+  /** Whether a consumer a process declared is given mirrored changes. */
   private def mirroredIn(spec: Spec, id: String): Option[Boolean] =
     spec.components.collectFirst {
       case c if c.id == id && c.detail.isConsumer => c.detail.consumer.exists(_.mirroredChanges)
     }
 
-  /** A declared query's statement as a process or a module sent it in discovery. */
+  /** A declared query's statement as a process sent it in discovery. */
   private def declaredIn(spec: Spec, view: String, query: String): Option[String] =
     spec.components.collectFirst {
       case c if c.id == view && c.detail.isView =>
@@ -608,7 +588,7 @@ object ConformanceTarget:
       60.seconds,
       b =>
         ConformanceTarget.withImpostor(
-          // The process's or the module's erasure handler, run as Main runs it.
+          // The process's erasure handler, run as Main runs it.
           ConformanceTarget.handled(discovered.spec.erasureHandler, conversation, settings)(
             b.withConversation(conversation)
           )
@@ -702,193 +682,4 @@ object ConformanceTarget:
     def stop(): Unit =
       Try(kit.stop())
       channel.shutdownNow()
-      stopShared()
-
-  /**
-   * The runtime's module mode in this JVM, on `AnkkaTestKit`'s Postgres: the module loaded, its
-   * declaration discovered from its exports, every component hosted over `WasmConversation`. The
-   * module reads its guest shape from `ANKKA_CONFORMANCE_SHAPE` through the `config` import, set
-   * here as an override on the imports rather than in the environment, which a JVM cannot change.
-   */
-  /**
-   * `env` is what the module reads through its `config` import beyond the shape and the broker: the
-   * host suite names `ANKKA_CONFORMANCE_CALLS`, which has the reference register what it drives.
-   */
-  final class ModuleTarget(
-      path: Path,
-      shape: String,
-      val model: TestModelProvider,
-      env: Map[String, String] = Map.empty
-  ) extends ConformanceTarget:
-    private val settings =
-      Settings(
-        "127.0.0.1:0",
-        0,
-        "127.0.0.1",
-        60.seconds,
-        5.seconds,
-        10.seconds,
-        10.seconds,
-        wasmModule = Some(path),
-        auth = ConformanceTarget.auth
-      )
-    private val module =
-      ModuleLoader.load(path).fold(p => throw IllegalStateException(p.mkString("; ")), identity)
-    // The shape the module runs in, and a broker named: the reference registers the components
-    // that publish only where there is one, and here there is — `broker`, in this JVM. The value
-    // is read by the module alone; nothing connects to it.
-    private val overrides = Map(
-      "ANKKA_CONFORMANCE_SHAPE"       -> shape,
-      "ANKKA_KAFKA_BOOTSTRAP_SERVERS" -> "the conformance suite's in-memory broker"
-    ) ++ env
-    private val imports =
-      HostImports(
-        settings.commandTimeout,
-        settings.requestTimeout,
-        name => overrides.get(name).orElse(sys.env.get(name))
-      )
-    @volatile private var lastProblems = Vector.empty[String]
-
-    private def discover(protocolVersion: String) =
-      val bootstrap = GuestInstance.build(module, imports.values, settings.wasmMaxMemoryPages)
-      val result    = WasmDiscovery.discover(
-        bootstrap,
-        module,
-        BuildInfo.version,
-        protocolVersion,
-        authConfigured = !settings.auth.isEmpty
-      )
-      lastProblems = result.left.getOrElse(Vector.empty)
-      result
-
-    private val discovered = discover(Discovery.ProtocolVersion).fold(
-      problems =>
-        throw IllegalStateException(
-          problems.mkString("the module was refused:\n  - ", "\n  - ", "")
-        ),
-      identity
-    )
-    private val conversation =
-      WasmConversation(module, settings, imports, discovered.shapeOf)
-    private val timers = TimerRuntime(200.millis)
-    private val agents = discovered.agents.map { c =>
-      RemoteAgent.descriptor(
-        RemoteAgent.spec(c).toOption.get,
-        conversation,
-        ConformanceTarget.models(model),
-        settings.commandTimeout
-      )
-    }
-    private val autonomous = discovered.autonomousAgents.map(c =>
-      RemoteAutonomousAgent.descriptor(
-        c,
-        conversation,
-        ConformanceTarget.models(model),
-        settings.commandTimeout
-      )
-    )
-    private val endpoints =
-      discovered.endpoints.map(e =>
-        RemoteEndpoint.from(e, conversation, settings, ConformanceTarget.authenticated)
-      )
-    // The MCP endpoints, mounted beside the others as Main mounts them (feature 054).
-    private val mcpEndpoints =
-      discovered.mcpEndpoints.map(e =>
-        RemoteMcpEndpoint.from(e, conversation, settings, ConformanceTarget.authenticated)
-      )
-    private val mcpRuntime =
-      Option.when(RemoteMcpEndpoint.needsRuntime(discovered.mcpEndpoints))(McpRuntime())
-    private val served: Vector[ServedRoute] =
-      endpoints.flatMap(_.served) ++ mcpEndpoints.flatMap(_.served)
-    private val kit = AnkkaTestKit.start(
-      discovered.descriptors ++ agents ++ autonomous ++ AgentRuntime.descriptors ++
-        mcpRuntime.fold(Vector.empty[ankka.core.ComponentDescriptor])(_ =>
-          McpRuntime.descriptors.toVector
-        ),
-      Seq(
-        SidecarExtension(settings, conversation, timers, served, Some(imports)),
-        ProjectionRuntime
-          .withBroker(broker, broker)
-          .withDeclaredBroker(ConformanceReference.DeclaredBroker, broker, broker),
-        timers,
-        AgentRuntime.withDefaultModel(model).withVariables(mcpVariables)
-      ) ++ mcpRuntime.toSeq ++ Seq(
-        HttpServer
-          .at("127.0.0.1", 0)((endpoints ++ mcpEndpoints).map(e => _ => e)*)
-          .withGrants(ConformanceTarget.grants)
-      ),
-      60.seconds,
-      b =>
-        ConformanceTarget.withImpostor(
-          // The process's or the module's erasure handler, run as Main runs it.
-          ConformanceTarget.handled(discovered.spec.erasureHandler, conversation, settings)(
-            b.withConversation(conversation)
-          )
-        ),
-      localServices = ConformanceTarget.localServices(scripted),
-      secretBackend = ConformanceTarget.secretBackend,
-      storage = ConformanceTarget.storageBackend,
-      settings = ConformanceTarget.installation
-    )
-    def name: String               = s"module $path ($shape)"
-    def baseUrl: String            = kit.service.boundAddresses.find(_.startsWith("http")).get
-    def system: ActorSystem[?]     = kit.service.system
-    def restart(): Unit            = kit.restartService()
-    def isProcess: Boolean         = true
-    def keyring                    = kit.keyring
-    def project: String            = kit.project
-    override def isModule: Boolean = true
-    def problems: Vector[String]   = lastProblems
-    def componentIds: Set[String]  = discovered.spec.components.map(_.id).toSet
-    def mirroredChanges(id: String): Option[Boolean] =
-      ConformanceTarget.mirroredIn(discovered.spec, id)
-    def recordedReads: Vector[ReadRecord]       = kit.recordedReads
-    def readOnlyHandlers: Set[(String, String)] =
-      discovered.spec.components
-        .flatMap(c => c.handlers.filter(_.readOnly).map(h => (c.id, h.name)))
-        .toSet
-    def endpointRoutes: Set[String] = served.map(r => s"${r.method} ${r.path}").toSet
-    def topology: String            = ConformanceTarget.topologyOf(kit)
-    def discoverWith(protocolVersion: String): Option[Either[Vector[String], Unit]] =
-      Some(discover(protocolVersion).map(_ => ()))
-    def refusalAt(protocolVersion: String): Option[Option[String]] =
-      Some(
-        Try(discover(protocolVersion))
-          .fold(e => Some(e.toString), _.left.toOption.map(_.mkString("; ")))
-      )
-    def declaredStatement(view: String, query: String): Option[String] =
-      ConformanceTarget.declaredIn(discovered.spec, view, query)
-    def problemsWithStatement(view: String, query: String, statement: String): Vector[String] =
-      ConformanceTarget.validateWith(discovered.spec, view, query, statement)
-    def contractRelay =
-      discovered.descriptors.collectFirst {
-        case c: ankka.runtime.remote.RemoteConsumerDescriptor
-            if c.componentId.toString == "contract-relay" =>
-          c.source match
-            case ankka.runtime.remote.RemoteSource.Topic(_, _, options) =>
-              (options, c.publication.get)
-            case other => throw IllegalStateException(s"contract-relay reads $other")
-      }
-    def handleBoth(first: Int, second: Int): Vector[Option[Int]] =
-      given ExecutionContext = system.executionContext
-      import ankka.runtime.remote.{ConsumerOutcome, ConsumerRequest, Payload}
-      def request(n: Int) = ConsumerRequest(
-        ankka.core.ComponentId("contract-relay"),
-        Some(Payload(Payload.Json, "fanned", s"""{"n":$n}""".getBytes("UTF-8"))),
-        ankka.core.Metadata.empty.withSubject(s"c-$n")
-      )
-      // Both sent before either is awaited.
-      val sent = Vector(first, second).map(n => conversation.handleConsumer(request(n)))
-      Await.result(scala.concurrent.Future.sequence(sent), 30.seconds).map {
-        case ConsumerOutcome.Produce(payload, _) =>
-          Json
-            .parse(String(payload.data, "UTF-8"))
-            .toOption
-            .flatMap(_("n"))
-            .flatMap(_.asDouble)
-            .map(_.toInt)
-        case _ => None
-      }
-    def stop(): Unit =
-      Try(kit.stop()): Unit
       stopShared()

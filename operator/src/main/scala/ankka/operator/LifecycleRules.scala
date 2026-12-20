@@ -164,13 +164,11 @@ object LifecycleRules:
     }
 
   /**
-   * An image run as a process that was built as something else (feature 072): a module's image says
-   * so as it ends, and one that says nothing and ends at once is reported by what can be seen.
+   * An image run as a process that was built as something else (feature 072): one that says nothing
+   * and ends at once is reported by what can be seen.
    */
   private def otherHosting(spec: AnkkaServiceSpec, problem: PodProblem): Option[String] =
     if spec.hosting != Rendering.ProcessHosting then None
-    else if problem.message.contains(PodProblem.HoldsAModule) then
-      Some("the image tried to hand over a module: it looks built as a module")
     else
       problem.exitedAtOnce
         .filter(_.endsWith(Rendering.AppContainerSuffix))

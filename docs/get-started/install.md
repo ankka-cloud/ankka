@@ -29,7 +29,7 @@ and this page says where that applies.
 | [uv](https://docs.astral.sh/uv/) and Python | Python services | Python 3.12 |
 | [Node.js](https://nodejs.org/) | TypeScript services | 22.22 or later; 24 recommended |
 | [Go](https://go.dev/) | Go services | 1.26 or later |
-| [rustup](https://rustup.rs/) | Rust services; with the `wasm32-unknown-unknown` target for one built to a WebAssembly module | stable Rust, edition 2024 |
+| [rustup](https://rustup.rs/) | Rust services | stable Rust, edition 2024 |
 | [kind](https://kind.sigs.k8s.io/) and `kubectl` | a local platform to deploy to | recent |
 | [just](https://github.com/casey/just) | optional shortcuts in the repository | any |
 
@@ -219,11 +219,9 @@ cargo add ankka@0.21.0 serde --features serde/derive
 cargo add --dev ankka@0.21.0 --features testkit                 # the integration testkit, which needs Docker
 ```
 
-That builds a service hosted as a process. One built to a WebAssembly module needs the target,
-`rustup target add wasm32-unknown-unknown`, and asks the crate for it; see
-[Choosing the hosting](../reference/rust-sdk.md#choosing-the-hosting).
+That builds a service hosted as a process; see [Rust SDK](../reference/rust-sdk.md#a-process).
 
-The image that runs beside a process and the one that loads a module are the same, `ankka-sidecar`: the
+The image that runs beside a process is `ankka-sidecar`: the
 crate's integration testkit takes `ANKKA_SIDECAR_IMAGE`, else the published
 image at the crate's version. To use a crate that is not released yet, depend on it by path from a checkout
 of the repository, `ankka = { path = "/path/to/ankka/sdks/rust/ankka" }`; it is version `0.0.0` and starts

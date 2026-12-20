@@ -13,21 +13,19 @@ Feature: Proving an SDK compatible
     And each behaviour is reported by name as passing or failing
 
   Scenario Outline: the conformance suite passes against the reference service in every language
-    Given the reference service written in "<language>"<shape>
+    Given the reference service written in "<language>"
     When the conformance suite runs against it
     Then every behaviour passes
 
     Examples:
-      | language   | shape                                          |
-      | Scala      |                                                |
-      | Python     |                                                |
-      | TypeScript |                                                |
-      | Rust WASM  | , with every component that has state stateless |
-      | Rust WASM  | , with every component that has state stateful  |
-      | Rust       |                                                |
-      | Java       |                                                |
-      | Kotlin     |                                                |
-      | Go         |                                                |
+      | language   |
+      | Scala      |
+      | Python     |
+      | TypeScript |
+      | Rust       |
+      | Java       |
+      | Kotlin     |
+      | Go         |
 
   Scenario Outline: an SDK's MCP endpoint answers as the Scala reference does
     Given the reference service written in "<language>", which declares an MCP endpoint
@@ -39,7 +37,6 @@ Feature: Proving an SDK compatible
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -55,7 +52,6 @@ Feature: Proving an SDK compatible
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

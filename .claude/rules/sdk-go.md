@@ -7,8 +7,7 @@ paths:
 # The Go SDK
 
 A process SDK, like Python's and TypeScript's: a Go program serves the protocol over gRPC and the
-sidecar image is the platform's program beside it (spec 059). It has no module: what a Go guest would
-cost and need is measured in `specs/072-hosting-choice/module-languages.md`.
+sidecar image is the platform's program beside it (spec 059).
 
 ## The module
 
@@ -220,7 +219,7 @@ Missing, below.
 | secrets/languages.feature | the database holds a service secret only encrypted in every language | Go | conformance secret.stored-encrypted |
 | secrets/languages.feature | a service secret that was never kept is read as none in every language | Go | conformance secret.absent |
 | secrets/languages.feature | keeping a service secret again replaces its value in every language | Go | conformance secret.overwrite |
-| secrets/read-record.feature | a read through a process or a module is recorded without a component | Go | conformance secret.put-then-get (asserts the record's hosting and no component for a process target) |
+| secrets/read-record.feature | a read through a process is recorded without a component | Go | conformance secret.put-then-get (asserts the record's hosting and no component for a process target) |
 | secrets/secret-key.feature | the process of a deployed service is not given the secret key | Go | SidecarClusterSuite (k3s, `cluster` workflow) "... not given the secret key (Go)" (the process's `/proc` environment) |
 | secrets/secret-manager.feature | a service in every language passes every behaviour of the secret store on the Secret Manager backend | Go | conformance secret.* with `ANKKA_CONFORMANCE_SECRETS=secret-manager go run ./cmd/conformance` (wired in `cmd/conformance/main.go`; no run on that backend is recorded) |
 | service-calls/calling.feature | a service in every language is admitted by name by a route that admits only it | Go | SidecarClusterSuite (k3s, `cluster` workflow) "... admitted by name (Go)"; conformance service.request-reaches-target |
@@ -241,7 +240,7 @@ Missing, below.
 | sockets/languages.feature | a service does not declare a socket route to a platform older than socket routes | Go | `go test sdks/go -run TestASocketRouteNeedsProtocol19` |
 | storage-client/languages.feature | an object is kept and read through the storage client in every language | Go | conformance "storage.round-trip: an object kept is read back with its content type and length" |
 | storage-client/languages.feature | the storage client lists, tells what an object is and deletes in every language | Go | conformance "storage.list: ...", "storage.stat: ...", "storage.delete-twice: ..." |
-| storage-client/languages.feature | no object passes through the platform's own program | Go | conformance "storage.large: an object above the import's bound is kept by a process, refused to a module" |
+| storage-client/languages.feature | no object passes through the platform's own program | Go | conformance "storage.large: an object larger than one message of the protocol is kept by a process" |
 | storage-client/languages.feature | every SDK refuses the same object names for the same reasons | Go | conformance "storage.rules: every SDK refuses the same object names and prefixes for the same reasons"; `go test sdks/go -run TestStorageRulesMatchTheFixture` |
 | storage-client/languages.feature | the storage client in every language keeps its objects in a directory on a developer's machine | Go | `go test sdks/go -run TestTheDirectoryStoreKeepsTheRuntimesLayout`; `go test sdks/go -run TestTheChoiceOfStore`; `go test sdks/go/examples/shopping-cart -run TestTheStorageRoutesKeepAndReadObjects` (slow, directory store through the sidecar) |
 | timers/languages.feature | a recurring timer fires once for each period in every language | Go | conformance timer.recurring.cadence |

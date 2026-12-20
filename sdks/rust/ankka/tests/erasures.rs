@@ -1,4 +1,4 @@
-//! Asking for an erasure request from a Rust module (feature 042): the `AskErasureRequest` the
+//! Asking for an erasure request from a Rust service (feature 042): the `AskErasureRequest` the
 //! client writes, the answer it reads back, a refusal surfaced with the control plane's code, and
 //! which handlers are given the client. The runtime's own answers are the sidecar's.
 

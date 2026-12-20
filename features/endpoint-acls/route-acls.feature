@@ -44,7 +44,6 @@ Feature: A route's own ACL
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -63,7 +62,6 @@ Feature: A route's own ACL
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

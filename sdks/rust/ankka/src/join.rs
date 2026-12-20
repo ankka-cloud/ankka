@@ -58,8 +58,8 @@ joins! {
     join6(a: A, b: B, c: C, d: D, e: E, f: F);
 }
 
-/// Waits for two to six futures together and answers what each did, as a tuple. In a process the
-/// calls they make are in flight at once; a module's are answered one after another.
+/// Waits for two to six futures together and answers what each did, as a tuple. The calls they
+/// make are in flight at once.
 ///
 /// ```ignore
 /// let (cart, stock) = ankka::join!(
@@ -104,11 +104,10 @@ pub async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F:
 }
 
 /// Runs `work` that blocks its thread, a long computation or a library that waits by itself, and
-/// answers what it did. In a process it runs on a thread kept for such work, so the handlers beside
-/// this one go on; in a module, which has one thread, it runs here. It is given no context: what it
+/// answers what it did. It runs on a thread kept for such work, so the handlers beside this one go
+/// on; in a unit test it runs where it is called. It is given no context: what it
 /// needs is moved into it. A panic in it is the handler's.
 pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     if let Some(process) = crate::process::current() {
         return match process.io.spawn_blocking(work).await {
             Ok(done) => done,
@@ -123,7 +122,7 @@ pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stat
 
 #[cfg(test)]
 mod tests {
-    use crate::abi::block_on;
+    use crate::host::block_on;
 
     #[test]
     fn what_is_waited_for_together_answers_in_the_order_it_was_given() {

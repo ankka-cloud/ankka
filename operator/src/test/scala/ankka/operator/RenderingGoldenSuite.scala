@@ -70,7 +70,6 @@ class RenderingGoldenSuite extends munit.FunSuite:
       ProvisioningPlan.Ready(recovered = false)
     ),
     ("process", base.copy(hosting = "process"), Settings.default, provisioning),
-    ("wasm", base.copy(hosting = "wasm"), Settings.default, provisioning),
     (
       "supplied-database",
       base.copy(provisionDatabase = false),

@@ -436,9 +436,7 @@ impl AutonomousAgent for ConformanceAnswerer {
             Schema::object().string("id", "the id things were recorded under"),
             ConformanceAssistant::lookup,
         );
-        #[cfg(feature = "process")]
-        let tools = crate::process_only::sensitive_lookup(tools);
-        tools
+        crate::process_only::sensitive_lookup(tools)
     }
 
     fn guardrails() -> Guardrails<ConformanceAnswerer> {

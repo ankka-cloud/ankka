@@ -2,10 +2,10 @@
 //! iteration, until it completes the task with a result its type's rules accept, fails it, or spends
 //! its budget.
 //!
-//! The module declares the agent — what it is for, its tools and guardrails, and the task types it
+//! The service declares the agent — what it is for, its tools and guardrails, and the task types it
 //! accepts, each with a result type, rules and an iteration budget. The runtime runs everything
 //! else: the loop, the model, the task records and the instance's own record. It calls into the
-//! module for three things only — run a tool, check a guardrail, check a result — each naming the
+//! service for three things only — run a tool, check a guardrail, check a result — each naming the
 //! task it is for, which a tool reads as [`Context::task_id`].
 //!
 //! A tool may run more than once for one request of the model: after a crash, the tools of the last
@@ -33,14 +33,14 @@ use std::rc::Rc;
 use serde::de::DeserializeOwned;
 
 use super::agent::{Guardrails, Schema, Tools};
-use super::{ComponentOf, Registered, Running, Shape, kinds};
+use super::{ComponentOf, Registered, Running, kinds};
 use crate::context::{Context, Metadata};
 use crate::proto::{self, Kind};
 
-/// The tool the model completes a task with; the runtime's, never a module's.
+/// The tool the model completes a task with; the runtime's, never a service's.
 pub const COMPLETE_TASK: &str = "complete_task";
 
-/// The tool the model fails a task with; the runtime's, never a module's.
+/// The tool the model fails a task with; the runtime's, never a service's.
 pub const FAIL_TASK: &str = "fail_task";
 
 /// An autonomous agent. Implement it on a unit struct and register the struct's value. Its
@@ -72,7 +72,6 @@ pub trait AutonomousAgent: Sized + 'static {
     }
 
     /// The MCP servers whose tools are offered beside the agent's own (protocol 1.11).
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     fn mcp_servers() -> Vec<crate::live::McpServer> {
         Vec::new()
     }
@@ -177,8 +176,8 @@ impl<R: DeserializeOwned + 'static> TaskType<R> {
     }
 
     /// Rule `name`, an `async fn`: a check every result must pass. Rules run in the order they are declared, and
-    /// the first rejection is the one reported. A rule that panics has decided nothing: the module
-    /// traps, and the runtime checks the result again.
+    /// the first rejection is the one reported. A rule that panics has decided nothing: the check
+    /// fails, and the runtime checks the result again.
     pub fn rule<F>(mut self, name: &str, check: F) -> TaskType<R>
     where
         F: AsyncFn(&R, &Context) -> Verdict + 'static,
@@ -265,7 +264,6 @@ trait Declared {
     fn problems(&self) -> &[String];
     fn check<'a>(&'a self, result_json: &'a str, ctx: &'a Context) -> Running<'a, ResultCheck>;
     /// One rule alone, for the testkit.
-    #[cfg(not(target_arch = "wasm32"))]
     fn rule<'a>(
         &'a self,
         rule: &'a str,
@@ -296,7 +294,6 @@ impl<R: DeserializeOwned + 'static> Declared for TaskType<R> {
         Box::pin(self.verdict(result_json, ctx))
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn rule<'a>(
         &'a self,
         rule: &'a str,
@@ -482,7 +479,7 @@ impl<C: AutonomousAgent> Registration<C> {
         .with_services()
     }
 
-    /// Checks one result as `ankka1_check_task_result` does.
+    /// Checks one result, as the runtime asks for it to be checked.
     pub(crate) async fn check(
         &self,
         task_type: &str,
@@ -497,7 +494,6 @@ impl<C: AutonomousAgent> Registration<C> {
 
     /// Runs one rule of `task_type` alone: `None` when there is no such rule, `Err` when the result
     /// does not decode.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn rule(
         &self,
         task_type: &str,
@@ -520,15 +516,8 @@ impl<C: AutonomousAgent> Registered for Registration<C> {
         Kind::AutonomousAgent
     }
 
-    fn shape(&self) -> Shape {
-        Shape::Stateless
-    }
-
     fn to_component(&self) -> proto::Component {
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         let mcp_servers = C::mcp_servers().iter().map(|s| s.to_proto()).collect();
-        #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
-        let mcp_servers = Vec::new();
         proto::Component {
             kind: Kind::AutonomousAgent as i32,
             id: C::COMPONENT_ID.to_string(),
@@ -600,7 +589,6 @@ impl<C: AutonomousAgent> Registered for Registration<C> {
         }
         problems.extend(self.tools.problems(&owner));
         problems.extend(self.guardrails.problems(&owner));
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         problems.extend(crate::live::mcp_problems(&owner, &C::mcp_servers()));
         problems
     }

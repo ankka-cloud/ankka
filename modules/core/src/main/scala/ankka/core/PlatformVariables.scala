@@ -3,11 +3,10 @@ package ankka.core
 /**
  * Which variables are the platform's, said once.
  *
- * Three programs read this: the control plane refuses a descriptor that gives a variable only the
- * platform sets (`ServiceSpec.problems`); the operator splits a process-hosted service's
- * environment between the platform's container and the developer's (`Rendering.containersFor`); and
- * the module host answers a module's `config` import (`HostImports.lookup`). Before this object
- * each kept a list of its own, and they had drifted.
+ * Two programs read this: the control plane refuses a descriptor that gives a variable only the
+ * platform sets (`ServiceSpec.problems`), and the operator splits a process-hosted service's
+ * environment between the platform's container and the developer's (`Rendering.containersFor`).
+ * Before this object each kept a list of its own, and they had drifted.
  *
  * The operator depends on `crd` alone, so it cannot see `core`. It compiles **this same file**
  * instead (`operator`'s `unmanagedSources` in `build.sbt`). That is why the file imports nothing
@@ -284,10 +283,6 @@ private[ankka] object PlatformVariables:
     "ANKKA_SIDECAR_BIND",
     // Where a local service's console endpoint listens, for a test kit's container.
     LocalEndpointAddress,
-    // How the runtime finds and sizes a module.
-    "ANKKA_WASM_MODULE",
-    "ANKKA_WASM_INSTANCES",
-    "ANKKA_WASM_MAX_MEMORY_PAGES",
     // Where telemetry goes: the installation's, given only to the platform's program.
     OtlpEndpoint,
     OtlpHeaders,
@@ -371,7 +366,7 @@ private[ankka] object PlatformVariables:
 
   /** Read by the platform's program from its own environment, whoever set them. */
   val RuntimeReadPrefixes: Vector[String] =
-    Vector("ANKKA_CLUSTER_", "ANKKA_WASM_", "ANKKA_SIDECAR_", "ANKKA_PROCESS_")
+    Vector("ANKKA_CLUSTER_", "ANKKA_SIDECAR_", "ANKKA_PROCESS_")
   val RuntimeReadNames: Set[String] = Set("ANKKA_BASE_DOMAIN", "ANKKA_HTTPS_PORT")
 
   def platformOnly(name: String): Boolean = PlatformOnly.contains(name)
@@ -383,9 +378,8 @@ private[ankka] object PlatformVariables:
 
   /**
    * The developer's program's own, never the platform's: where its bucket is and how to reach it
-   * (feature 034). In none of the lists above, so they reach a process and a module unwithheld. A
-   * descriptor that gives one has an object store of its own, and cannot also ask the platform for
-   * a bucket.
+   * (feature 034). In none of the lists above, so they reach a process unwithheld. A descriptor
+   * that gives one has an object store of its own, and cannot also ask the platform for a bucket.
    */
   val ObjectStoragePrefix: String = "ANKKA_S3_"
 
@@ -413,12 +407,3 @@ private[ankka] object PlatformVariables:
   /** The bucket a variable's `<NAME>` names: the inverse of `bucketVariableSuffix`. */
   def bucketNameOf(suffix: String): String =
     suffix.toLowerCase(java.util.Locale.ROOT).replace('_', '-')
-
-  /**
-   * What a module's `config` import answers as absent. A module runs in the platform's own
-   * container, so its environment holds every variable the platform's program reads; this is the
-   * read-time version of the split the operator makes for a process.
-   */
-  def withheldFromModule(name: String): Boolean =
-    platformOnly(name) || runtimeOnly(name) ||
-      RuntimeReadNames.contains(name) || RuntimeReadPrefixes.exists(name.startsWith)

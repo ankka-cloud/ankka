@@ -20,7 +20,6 @@ Feature: Agents in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -38,7 +37,6 @@ Feature: Agents in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -54,7 +52,6 @@ Feature: Agents in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -71,7 +68,6 @@ Feature: Agents in every language
       | Python     | the process                     |
       | TypeScript | the process                     |
       | Rust       | the process                     |
-      | Rust WASM  | the platform's own program      |
       | Java       | the platform's own program      |
       | Kotlin     | the platform's own program      |
       | Go         | the process                     |
@@ -89,7 +85,6 @@ Feature: Agents in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

@@ -1,8 +1,6 @@
-//! What only a service hosted as a process can do: answer a route as a stream or with a socket, read
-//! an agent's reply as it is written, follow an agent's instance or a view, have a person decide
-//! whether a tool runs, and keep an object without holding it whole. A module answers every call
-//! whole and holds no connection, so nothing here is part of a module's build: code that names it
-//! does not compile as one.
+//! What answers more than once or holds a connection: a route answered as a stream or with a
+//! socket, an agent's reply read as it is written, an agent's instance or a view followed, a person
+//! deciding whether a tool runs, and an object kept without holding it whole.
 
 mod agents;
 mod client;

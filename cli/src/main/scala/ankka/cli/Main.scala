@@ -1684,8 +1684,7 @@ object Main:
       Opts
         .option[String](
           "hosting",
-          "How the platform runs the service: a rust service is hosted as process (the default) or " +
-            "wasm, a WebAssembly module. Every other language has one hosting."
+          "How the platform runs the service. Every language has one hosting, which is the default."
         )
         .orNone,
       Opts
@@ -1783,10 +1782,7 @@ object Main:
         s"created $where\n\n  cd $name\n  npm install\n  npm test\n  docker compose up -d && npm start\n\nsee README.md for the rest"
       case Language.Rust =>
         Scaffold.render(request, ankka.core.BuildInfo.version): Unit
-        val start =
-          if request.hosted == ServiceSpec.Wasm then "cargo module && docker compose up -d runtime"
-          else "docker compose up -d && cargo run"
-        s"created $where\n\n  cd $name\n  cargo test\n  $start\n\nsee README.md for the rest"
+        s"created $where\n\n  cd $name\n  cargo test\n  docker compose up -d && cargo run\n\nsee README.md for the rest"
       case Language.Go =>
         Scaffold.render(request, ankka.core.BuildInfo.version): Unit
         s"created $where\n\n  cd $name\n  go mod tidy\n  go vet ./...\n  go test ./...\n  ANKKA_SLOW=1 go test ./...\n  docker compose up -d && go run .\n\nsee README.md for the rest"

@@ -1,5 +1,5 @@
-//! The storage client as a Rust module sees it: the rules, held to the fixture every SDK reads;
-//! the client's contract over the unit test's store, which answers the `storage` import as the
+//! The storage client as a Rust service sees it: the rules, held to the fixture every SDK reads;
+//! the client's contract over the unit test's store, which answers a storage call as the
 //! runtime does; the bound on a body, both ways; and who is given the client. The runtime's own
 //! answers are held by the conformance suite's `storage.*` cases.
 
@@ -367,15 +367,15 @@ fn a_put_above_the_bound_is_too_large_and_nothing_reaches_the_store() {
 /// A store that refuses to be asked anything: a call that reaches it fails the test.
 struct Untouchable;
 
-impl ankka::abi::imports::NativeHost for Untouchable {
-    fn call(&self, import: ankka::abi::imports::Import, _: &[u8]) -> Vec<u8> {
+impl ankka::host::NativeHost for Untouchable {
+    fn call(&self, import: ankka::host::Import, _: &[u8]) -> Vec<u8> {
         panic!("{import:?} reached the store")
     }
 }
 
 #[test]
 fn a_put_above_the_bound_makes_no_call() {
-    ankka::abi::imports::with_native_storage(Untouchable, || {
+    ankka::host::with_native_storage(Untouchable, || {
         block_on(async {
             let refused = storage()
                 .default()

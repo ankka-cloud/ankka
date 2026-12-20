@@ -6,8 +6,8 @@ import ankka.sdk.{ChangeSource, KeyedViewDescriptor}
 
 /**
  * What a keyed view may read (`contracts/keyed-views.md`, K1–K5), checked once for every keyed view
- * however it arrived: written in Scala, or discovered from a process or a module. A service that
- * breaks a rule does not start, and the problem names the view.
+ * however it arrived: written in Scala, or discovered from a process. A service that breaks a rule
+ * does not start, and the problem names the view.
  *
  * A keyed view reads entities and workflows, never a topic. A topic is refused beside either
  * because only the entity's or the workflow's half could be rebuilt — a broker retains a window,

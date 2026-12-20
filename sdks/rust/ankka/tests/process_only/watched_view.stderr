@@ -1,5 +1,0 @@
-error[E0599]: no method named `watch` found for struct `Client` in the current scope
-  --> tests/process_only/watched_view.rs:26:36
-   |
-26 |     let mut changes = ctx.client().watch::<_, _, Row>(Rows, "all-rows", &[]);
-   |                                    ^^^^^ method not found in `Client`

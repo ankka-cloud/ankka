@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ankka::Client;
-use ankka::abi::imports::{Import, NativeHost, with_native_host};
+use ankka::host::{Import, NativeHost, with_native_host};
 use ankka::prelude::*;
 use ankka::proto::{self, Kind};
 use ankka::testkit::{InMemoryStorage, ScriptedErasures, block_on, with_erasures, with_storage};

@@ -2,7 +2,6 @@ package ankka.sidecar
 
 import ankka.protocol.v1.client.*
 import ankka.protocol.v1.payload as pb
-import ankka.sidecar.wasm.HostImports
 import ankka.testkit.{AnkkaTestKit, LogCapturing}
 import org.apache.pekko.actor.typed.ActorSystem
 
@@ -10,8 +9,8 @@ import scala.concurrent.Await
 import scala.concurrent.duration.*
 
 /**
- * The secret store as a process and a module reach it: `ClientLogic`'s three calls, which the gRPC
- * service and the module imports both delegate to, against a real database.
+ * The secret store as a process reaches it: `ClientLogic`'s three calls, which the gRPC service
+ * delegates to, against a real database.
  */
 class ClientSecretsSuite extends munit.FunSuite with LogCapturing:
 
@@ -74,11 +73,4 @@ class ClientSecretsSuite extends munit.FunSuite with LogCapturing:
       assert(got.result.error.exists(_.message.contains("ANKKA_SECRET_KEY")), got.toString)
       assertEquals(await(client.deleteSecret(DeleteSecretRequest("acme"))).error, None)
     finally testKit.restartService(secretKey = key)
-  }
-
-  test("a module may import the three secret calls, and is not shown the key") {
-    val imports = HostImports(5.seconds, 5.seconds, Map("ANKKA_SECRET_KEY" -> "set").get)
-    val names   = imports.values.functions().map(_.name()).toSet
-    assert(Set("get_secret", "put_secret", "delete_secret").subsetOf(names), names.toString)
-    assertEquals(imports.lookup("ANKKA_SECRET_KEY"), None)
   }

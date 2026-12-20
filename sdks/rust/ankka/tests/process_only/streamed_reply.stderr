@@ -1,5 +1,0 @@
-error[E0599]: no method named `next` found for opaque type `impl Future<Output = std::result::Result<Vec<std::string::String>, CommandError>>` in the current scope
-  --> tests/process_only/streamed_reply.rs:16:11
-   |
-16 |     reply.next().await.is_some()
-   |           ^^^^ method not found in `impl Future<Output = std::result::Result<Vec<std::string::String>, CommandError>>`

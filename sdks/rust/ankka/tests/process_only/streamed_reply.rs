@@ -1,4 +1,4 @@
-//! An agent's reply read as it is written: a module is handed it whole.
+//! An agent's reply read as it is written.
 use ankka::prelude::*;
 
 struct Helper;

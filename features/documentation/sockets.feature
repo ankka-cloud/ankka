@@ -13,7 +13,6 @@ Feature: The documentation of socket routes
     Given the published documentation
     When a developer reads about what a socket does not do
     Then the documentation says that a frame is text only
-    And the documentation says that a module cannot declare a socket route
     And the documentation says that the platform keeps no record of who holds a socket open and keeps no frame
     And the documentation says that a socket route is not reached under a mount
 

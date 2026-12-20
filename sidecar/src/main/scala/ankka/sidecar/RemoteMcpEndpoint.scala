@@ -18,8 +18,8 @@ import scala.concurrent.Await
 import scala.util.control.NonFatal
 
 /**
- * An MCP endpoint the developer's process or module declared in discovery, served by the sidecar
- * (feature 054).
+ * An MCP endpoint the developer's process declared in discovery, served by the sidecar (feature
+ * 054).
  *
  * It is an ordinary `McpEndpoint`: the sidecar answers the protocol, applies the endpoint's and
  * each tool's ACL, checks a call's arguments against the tool's schema and opens the tool's span,

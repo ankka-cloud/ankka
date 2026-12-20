@@ -2,16 +2,7 @@ package ankka.sidecar
 
 import ankka.protocol.v1.client.*
 import ankka.protocol.v1.payload as pb
-import ankka.core.{
-  CommandError,
-  ComponentId,
-  DataSubject,
-  ErrorCode,
-  KeyAnswer,
-  Keyring,
-  Metadata,
-  PersonalCipher
-}
+import ankka.core.{CommandError, ComponentId, DataSubject, ErrorCode, KeyAnswer, Keyring, Metadata}
 import ankka.core.keyring.KeyringNotice
 import ankka.runtime.{CallOrigin, Trace}
 import ankka.runtime.keyring.{ErasureHooks, ServiceKeyring}
@@ -170,67 +161,6 @@ class ClientPersonalSuite extends munit.FunSuite with LogCapturing:
     finally ErasureHooks.of(testKit.service.system).onProcess(_ => scala.concurrent.Future.unit)
   }
 
-  // ── A module's two imports (protocol 1.23) ──────────────────────────────────
-
-  import ankka.protocol.v1.wasm.{KeyringOpenRequest, KeyringSealRequest}
-  import com.google.protobuf.ByteString
-
-  private def seal(subject: String, json: String, manifest: String = "player-registered") =
-    logic.keyringSeal(KeyringSealRequest(subject, manifest, ByteString.copyFromUtf8(json))).reply
-
-  private def open(envelope: ByteString, manifest: String = "player-registered") =
-    logic.keyringOpen(KeyringOpenRequest(envelope, manifest)).reply
-
-  test("a module's field is sealed as a Scala field is, and read back") {
-    val envelope = seal("player/m1", "\"ada@example.com\"").envelope.getOrElse(fail("no envelope"))
-    val text     = envelope.toStringUtf8
-    assert(
-      text.startsWith(
-        s"""{"$$personal":1,"project":"${testKit.project}","subject":"player/m1","c":"""
-      ),
-      text
-    )
-    assert(!text.contains("ada@example.com"), text)
-    assertEquals(
-      open(envelope) match
-        case ankka.protocol.v1.wasm.KeyringOpenReply.Reply.Value(v) => Some(v.toStringUtf8)
-        case _                                                      => None
-      ,
-      Some("\"ada@example.com\"")
-    )
-  }
-
-  test("a module's field under another manifest fails authentication; an erased one reads erased") {
-    val envelope = seal("player/m2", "\"bo@example.com\"").envelope.getOrElse(fail("no envelope"))
-    val corrupt  = open(envelope, manifest = "deposit-made").error
-    assertEquals(corrupt.map(_.details.get("personal")), Some(Some("corrupt")), corrupt.toString)
-    testKit.keyring.erase(testKit.project, DataSubject("player/m2")): Unit
-    assertEquals(open(envelope).erased, Some(true))
-    val refused = seal("player/m2", "\"bo@example.com\"").error
-    assertEquals(refused.map(_.code), Some(pb.ErrorCode.CONFLICT), refused.toString)
-    assertEquals(seal("player m2", "1").error.map(_.code), Some(pb.ErrorCode.BAD_REQUEST))
-  }
-
-  test("a module's erased field is written by the host, under the host's project") {
-    val reply = logic
-      .keyringSeal(
-        KeyringSealRequest("player/m4", "player-registered", ByteString.EMPTY, erased = true)
-      )
-      .reply
-    val text = reply.envelope.map(_.toStringUtf8).getOrElse(fail(reply.toString))
-    assertEquals(text, s"""{"$$personal":1,"project":"${testKit.project}","subject":"player/m4"}""")
-  }
-
-  test("a module's keyring imports are refused outside a call into the module") {
-    val host = ankka.sidecar.wasm.HostImports(5.seconds, 5.seconds)
-    val e    = intercept[ankka.sidecar.wasm.ImportRefused](
-      host.keyringSeal(
-        KeyringSealRequest("player/m3", "m", ByteString.copyFromUtf8("1")).toByteArray
-      )
-    )
-    assert(e.getMessage.contains("keyring_seal may not be called outside"), e.getMessage)
-  }
-
   test("a handler's finality is immediate, or after an ISO-8601 duration, and nothing else") {
     assertEquals(RemoteErasureHandler.finality("immediate"), Finality.Immediate)
     assertEquals(RemoteErasureHandler.finality(""), Finality.Immediate)
@@ -265,19 +195,16 @@ class ClientPersonalSuite extends munit.FunSuite with LogCapturing:
   private def subjectOfThisRun(prefix: String) =
     s"player/$prefix-${java.util.UUID.randomUUID().toString.take(8)}"
 
-  test("a module's field met in a keyring outage is UNAVAILABLE, never INTERNAL") {
+  test("a key asked for in a keyring outage is UNAVAILABLE, never INTERNAL") {
     val subject = subjectOfThisRun("out")
     testKit.keyring.outage(1.minute)
     try
-      val sealing = seal(subject, "\"ada@example.com\"").error
-      assertEquals(sealing.map(_.code), Some(pb.ErrorCode.UNAVAILABLE), sealing.toString)
-      assertEquals(sealing.flatMap(_.details.get("personal")), Some("unavailable"))
       val asked = key(subject, create = true).error
       assertEquals(asked.map(_.code), Some(pb.ErrorCode.UNAVAILABLE), asked.toString)
       assertEquals(asked.flatMap(_.details.get("personal")), Some("unavailable"))
     finally testKit.keyring.recover()
-    // Once the keyring answers again, the same write is sealed.
-    assert(seal(subject, "\"ada@example.com\"").envelope.isDefined)
+    // Once the keyring answers again, the same write is given its key.
+    assert(key(subject, create = true).key.isDefined)
   }
 
   test("another project's key the keyring refuses reads as erased; a write under it is refused") {
@@ -382,47 +309,6 @@ class ClientPersonalSuite extends munit.FunSuite with LogCapturing:
       assert(e.message.contains(s"'$bad'"), e.message)
   }
 
-  // ── A field read from another project, written again (FR-027) ───────────────
-
-  test("a module's field read from another project is sealed again under that project's key") {
-    val subject = DataSubject(subjectOfThisRun("foreign"))
-    val brand   = s"brand-${java.util.UUID.randomUUID().toString.take(6)}"
-    // The producing project holds the subject's key; this service reads it under a grant.
-    val key = testKit.keyring.key(brand, subject, create = true) match
-      case KeyAnswer.Key(k) => k
-      case other            => fail(other.toString)
-    def sealUnder(s: DataSubject, json: String) = logic
-      .keyringSeal(
-        KeyringSealRequest(s.value, "card", ByteString.copyFromUtf8(json), project = brand)
-      )
-      .reply
-    val reply = sealUnder(subject, "\"ada@example.com\"")
-    val text  = reply.envelope.map(_.toStringUtf8).getOrElse(fail(reply.toString))
-    assert(text.contains(s""""project":"$brand""""), text)
-    val boxed  = """"c":"([^"]+)"""".r.findFirstMatchIn(text).map(_.group(1)).getOrElse(fail(text))
-    val opened = PersonalCipher.open(
-      key,
-      java.util.Base64.getDecoder.decode(boxed),
-      PersonalCipher.associatedData(subject.value, brand, "card")
-    )
-    assertEquals(opened.map(String(_, "UTF-8")), Some("\"ada@example.com\""))
-    // Erased there: written erased, under that project. (A key this service was given is held
-    // for `foreign-ttl`, so the erased one is a subject it was never given.)
-    val gone = DataSubject(subjectOfThisRun("gone"))
-    testKit.keyring.key(brand, gone, create = true): Unit
-    testKit.keyring.erase(brand, gone): Unit
-    assertEquals(
-      sealUnder(gone, "\"x\"").envelope.map(_.toStringUtf8),
-      Some(s"""{"$$personal":1,"project":"$brand","subject":"${gone.value}"}""")
-    )
-    // A key that project never made is not made by this one, there or here.
-    val never  = DataSubject(subjectOfThisRun("never"))
-    val absent = sealUnder(never, "\"x\"")
-    assert(absent.envelope.exists(!_.toStringUtf8.contains("\"c\"")), absent.toString)
-    assertEquals(testKit.keyring.keysMade(brand, never), 0)
-    assertEquals(testKit.keyring.keysMade(testKit.project, never), 0)
-  }
-
   // ── A follower behind the sidecar reads with its home's keys (FR-032) ───────
 
   test("a follower's key is its home's, through the relay, and an unreachable home is no erasure") {
@@ -433,21 +319,16 @@ class ClientPersonalSuite extends munit.FunSuite with LogCapturing:
     def logicOf(kit: AnkkaTestKit) =
       given ActorSystem[?] = kit.service.system
       ClientLogic(kit.service, settings, () => None)
-    def sealAt(kit: AnkkaTestKit, s: DataSubject, json: String): ByteString =
-      logicOf(kit)
-        .keyringSeal(KeyringSealRequest(s.value, "event", ByteString.copyFromUtf8(json)))
-        .reply
-        .envelope
-        .getOrElse(fail(s"not sealed at ${kit.project}"))
     try
       val atHome  = group.start(home, Seq.empty)
       val there   = group.start(follower, Seq.empty)
       val project = atHome.project
       val subject = DataSubject(subjectOfThisRun("replicated"))
-      // Written at the home, as a replicated entity's event is.
-      val written = sealAt(atHome, subject, "\"ada\"")
+      // Made at the home, as a replicated entity's first write makes it.
       val homeKey = await(
-        logicOf(atHome).getSubjectKey(SubjectKeyRequest(subject.value, project = project))
+        logicOf(atHome).getSubjectKey(
+          SubjectKeyRequest(subject.value, create = true, project = project)
+        )
       ).reply.key
       assert(homeKey.isDefined)
 
@@ -458,15 +339,6 @@ class ClientPersonalSuite extends munit.FunSuite with LogCapturing:
         followed.getSubjectKey(SubjectKeyRequest(subject.value, project = project, home = home))
       ).reply
       assertEquals(handed.key, homeKey, handed.toString)
-      val opened = followed.keyringOpen(KeyringOpenRequest(written, "event"), Some(home)).reply
-      assertEquals(
-        opened match
-          case ankka.protocol.v1.wasm.KeyringOpenReply.Reply.Value(v) => Some(v.toStringUtf8)
-          case _                                                      => None
-        ,
-        Some("\"ada\""),
-        opened.toString
-      )
       assertEquals(there.keyring.keysMade(project, subject), 0)
       assert(!there.keyring.holdsKey(project, subject))
       // Asked of its own keyring, as before, the follower read the field as erased.
@@ -480,14 +352,16 @@ class ClientPersonalSuite extends munit.FunSuite with LogCapturing:
       // The home's keyring does not answer: UNAVAILABLE, so the read fails and is retried, and is
       // never read as erased.
       val unreached = DataSubject(subjectOfThisRun("unreached"))
-      val envelope  = sealAt(atHome, unreached, "\"bo\"")
+      await(
+        logicOf(atHome).getSubjectKey(
+          SubjectKeyRequest(unreached.value, create = true, project = project)
+        )
+      ): Unit
       TestKeyringRelay.block(follower, home)
       val cut = await(
         followed.getSubjectKey(SubjectKeyRequest(unreached.value, project = project, home = home))
       ).reply
       assertEquals(cut.error.map(_.code), Some(pb.ErrorCode.UNAVAILABLE), cut.toString)
-      val unopened = followed.keyringOpen(KeyringOpenRequest(envelope, "event"), Some(home)).reply
-      assertEquals(unopened.error.map(_.code), Some(pb.ErrorCode.UNAVAILABLE), unopened.toString)
       TestKeyringRelay.unblockAll()
       // A follower never makes a key, even for a write.
       val made = await(

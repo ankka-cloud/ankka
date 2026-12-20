@@ -8,10 +8,10 @@ license = "Apache-2.0"
 repository = "https://github.com/ankka-cloud/ankka"
 homepage = "https://github.com/ankka-cloud/ankka/tree/main/sdks/rust"
 documentation = "https://docs.rs/ankka"
-description = "Build ankka services in Rust, hosted as a process or as a WebAssembly module"
-keywords = ["ankka", "wasm", "event-sourcing", "agents", "serverless"]
-categories = ["wasm", "web-programming"]
-include = ["src/**", "build.rs", "protocol/**", "Cargo.toml", "README.md"]
+description = "Build ankka services in Rust: entities, workflows, views, agents and endpoints on the actor model"
+keywords = ["ankka", "event-sourcing", "agents", "actors", "serverless"]
+categories = ["web-programming", "asynchronous"]
+include = ["src/**", "build.rs", "protocol/**", "proto/**", "Cargo.toml", "README.md"]
 
 [lints]
 workspace = true
@@ -27,6 +27,25 @@ serde_json = "1"
 # A contract's fingerprint is the SHA-256 of its schema under RFC 8785 (feature 037).
 serde_jcs = "0.4"
 sha2 = "0.11"
+# Random bytes: the nonce a personal field is sealed with, and what a handler asks its context for.
+getrandom = "0.4"
+# The server the platform's own program dials and the client back to it.
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "router", "server"] }
+tonic-prost = "0.14"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+futures-core = "0.3"
+bytes = "1"
+# The object store's HTTP client, with its TLS.
+http-body = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The cipher personal fields are sealed with.
+aes-gcm = "0.10"
+hmac = "0.13"
 # The integration testkit: Postgres and the runtime image in Docker. Only with `testkit`, so a
 # service's dependencies never include Docker tooling unless it asks.
 testcontainers = { version = "0.28", optional = true, features = ["blocking"] }
@@ -40,51 +59,8 @@ trybuild = "1.0.121"
 [build-dependencies]
 prost-build = "0.14"
 protox = "0.10"
-tonic-prost-build = { version = "0.14", optional = true }
-
-# Random bytes outside a module, for a unit test: a module asks the runtime, and Rust's standard
-# library has no source. For the native target only, so no module's dependencies include it.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-getrandom = "0.4"
-# What only a process needs, behind `process` and never compiled for a module: the server the
-# platform's own program dials and the client back to it, the object store's HTTP client with its
-# TLS, and the cipher personal fields are sealed with.
-tonic = { version = "0.14", optional = true, default-features = false, features = ["channel", "codegen", "router", "server"] }
-tonic-prost = { version = "0.14", optional = true }
-tokio = { version = "1", optional = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-stream = { version = "0.1", optional = true, features = ["net"] }
-futures-core = { version = "0.3", optional = true }
-bytes = { version = "1", optional = true }
-http-body = { version = "1", optional = true }
-http-body-util = { version = "0.1", optional = true }
-hyper = { version = "1", optional = true, features = ["client", "http1"] }
-hyper-util = { version = "0.1", optional = true, features = ["client-legacy", "http1", "tokio"] }
-hyper-rustls = { version = "0.27", optional = true, default-features = false, features = ["http1", "ring", "webpki-roots"] }
-rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
-aes-gcm = { version = "0.10", optional = true }
-hmac = { version = "0.13", optional = true }
+tonic-prost-build = "0.14"
 
 [features]
-# How the service is hosted. A process is what a project gets when it asks for nothing; one that
-# builds a module says `default-features = false, features = ["module"]`, and takes none of what
-# only a process needs.
-default = ["process"]
-process = [
-    "dep:aes-gcm",
-    "dep:bytes",
-    "dep:futures-core",
-    "dep:hmac",
-    "dep:http-body",
-    "dep:http-body-util",
-    "dep:hyper",
-    "dep:hyper-rustls",
-    "dep:hyper-util",
-    "dep:rustls",
-    "dep:tokio",
-    "dep:tokio-stream",
-    "dep:tonic",
-    "dep:tonic-prost",
-    "dep:tonic-prost-build",
-]
-module = []
+default = []
 testkit = ["dep:testcontainers", "dep:ureq"]

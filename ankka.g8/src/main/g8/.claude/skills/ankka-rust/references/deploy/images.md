@@ -5,9 +5,7 @@
 Source: https://docs.ankka.cloud/deploy/images/
 A service is deployed as a container image, and the descriptor names that image. A Scala, Java or Kotlin service's image
 holds the service and the ankka runtime in one JVM. The image of a service hosted as a process holds only your
-process and the SDK; the platform supplies the runtime as a sidecar container beside it. The image of a
-service built to a WebAssembly module holds only the module; the platform copies the module out of it and
-runs its own runtime with the module loaded.
+process and the SDK; the platform supplies the runtime as a sidecar container beside it.
 
 ## A Scala service
 
@@ -174,10 +172,6 @@ docker build -t my-cart:1.0.0 .
 
 ## A Rust service
 
-A Rust service is a process unless it is built as a module, and each has an image of its own.
-
-### As a process
-
 The image holds one static executable and nothing else: no Rust toolchain, no C library and no shell.
 The template `ankka init --language rust` writes a two-stage `Dockerfile`. The first stage is Alpine's Rust
 image, compiling for a target that links no C library; the second copies the executable in and runs it as
@@ -219,38 +213,6 @@ docker build -t my-cart:1.0.0 .
 The process listens on port 9010 for the sidecar and declares no HTTP port. The descriptor says
 `"hosting": "process"`.
 
-### As a module
-
-A module's image carries the module and one command that copies it. The platform runs
-the image once per pod, as an init container with a shared volume mounted at `/ankka/module`, and then
-starts its own runtime image with the module loaded; the image never runs as the service. Build the module
-first, then an image from `busybox` that copies it. The example cart's Dockerfile, built with its cargo
-workspace as the context; in your own project the module under `target/` is named after your crate, with
-`-` as `_`:
-
-```text
-# The module image for a service hosted as a module: the module and one command that copies it where
-# the platform's runtime loads it from. The platform runs this once per pod, as an init container with
-# /ankka/module mounted; the runtime image is the platform's own. Build the module first, from
-# sdks/rust: cargo module -p shopping-cart
-FROM busybox:1.37
-COPY target/wasm32-unknown-unknown/release/shopping_cart.wasm /service.wasm
-# Run with nowhere to put it, as a process would be, it says so where the platform reads it.
-CMD ["sh", "-c", "if [ -d /ankka/module ]; then exec cp /service.wasm /ankka/module/service.wasm; fi; echo 'this image holds an ankka module and was given nowhere to put it' | tee /dev/termination-log >&2; exit 1"]
-```
-
-```bash
-cargo module
-docker build -t my-cart-module:1.0.0 .
-```
-
-**The image's contract is exactly that copy.** Run with `/ankka/module` mounted, it writes one file,
-`service.wasm`, there and exits 0. Run without it, as a process is run, it says that it holds a module and
-exits 1, which `ankka services get` reports as an image built for the other hosting. An image that exits non-zero, or cannot be pulled, fails the pod's start,
-and `ankka services get` reports the reason. The image can be any base with a `cp`; `busybox` keeps it a
-few hundred kilobytes more than the module. The descriptor says `"hosting": "wasm"` and the protocol the
-crate speaks. See [Deploy a service](deploy-a-service.md#services-in-another-language).
-
 ## A web-hosted service
 
 A web-hosted service's image is any program that serves HTTP on the port the `PORT` variable names, with
@@ -275,8 +237,7 @@ service's image is yours to build, and an image built on an amd64 laptop runs on
 |---|---|
 | Scala | `ANKKA_IMAGE_PLATFORMS=linux/amd64,linux/arm64 sbt Docker/publish`. The template's build reads the variable; unset, the image is this machine's architecture, which is what `kind load` wants. A multi-platform build pushes and cannot be loaded, so it needs `Docker / dockerRepository` set. |
 | Java | `./mvnw package jib:build -Dimage=…`; Jib builds for the platforms its `<from><platforms>` lists, `linux/amd64` unless set. |
-| Kotlin, Python, TypeScript, Go, Rust as a process, web | `docker buildx build --platform linux/amd64,linux/arm64 --push -t registry.example.com/acme/orders:1.4.2 .` |
-| Rust as a module | nothing: a WebAssembly module has no architecture, and the runtime that loads it is the platform's. |
+| Kotlin, Python, TypeScript, Go, Rust, web | `docker buildx build --platform linux/amd64,linux/arm64 --push -t registry.example.com/acme/orders:1.4.2 .` |
 
 Building for the architecture your machine is not needs buildx with a `docker-container` builder
 (`docker buildx create --use`) and QEMU, which Docker Desktop and OrbStack provide; a JVM or Node image

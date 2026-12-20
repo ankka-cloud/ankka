@@ -260,11 +260,10 @@ class InitSuite extends munit.FunSuite:
     assert(Init.problems(request("orders", Some("Orders.App"))).exists(_.contains("is invalid")))
   }
 
-  test("a rust service is hosted as a process unless a module is asked for") {
+  test("a rust service is hosted as a process, asked for or not") {
     for (asked, hosting, runs) <- Seq(
         (Vector.empty, "process", "docker compose up -d && cargo run"),
-        (Vector("--hosting", "process"), "process", "docker compose up -d && cargo run"),
-        (Vector("--hosting", "wasm"), "wasm", "cargo module")
+        (Vector("--hosting", "process"), "process", "docker compose up -d && cargo run")
       )
     do
       val dir  = Files.createTempDirectory("init")
@@ -273,12 +272,11 @@ class InitSuite extends munit.FunSuite:
       assertEquals(code, 0, err)
       val descriptor = Files.readString(dir.resolve("shop/service.json"))
       assert(descriptor.contains(s"\"hosting\": \"$hosting\""), descriptor)
-      assertEquals(Files.exists(dir.resolve("shop/src/main.rs")), hosting == "process")
+      assert(Files.exists(dir.resolve("shop/src/main.rs")))
       assert(out.contains(runs), out)
   }
 
-  test("a project checks and builds a rust service as its hosting needs") {
-    assume(TemplateSwitch.onPath("jq"), "jq reads the descriptor in the workflows")
+  test("a project checks a rust service and builds its image for both architectures") {
     val workspace          = Files.createTempDirectory("init")
     val project            = workspace.resolve("shop")
     def ran(args: String*) =
@@ -286,9 +284,8 @@ class InitSuite extends munit.FunSuite:
       assertEquals(code, 0, err)
     ran("init", "shop", "--project", "--services", "orders,billing", "--dir", workspace.toString)
     ran("init", "stock", "--language", "rust", "--dir", project.toString)
-    ran("init", "prices", "--language", "rust", "--hosting", "wasm", "--dir", project.toString)
 
-    // Programs that say how they were called; cargo has the aliases its project declares, no others.
+    // Programs that say how they were called.
     val tools                            = Files.createDirectories(workspace.resolve("tools"))
     val calls                            = workspace.resolve("calls")
     def tool(name: String, body: String) =
@@ -298,12 +295,7 @@ class InitSuite extends munit.FunSuite:
       )
       file.toFile.setExecutable(true): Unit
     tool("docker", "")
-    tool(
-      "cargo",
-      """if [ "$1" = module ] && ! grep -qs '^module' .cargo/config.toml; then
-        |  echo "error: no such command: module" >&2; exit 101
-        |fi""".stripMargin
-    )
+    tool("cargo", "")
 
     def workflow(name: String) =
       Files.readString(project.resolve(s".github/workflows/$name.yml"))
@@ -330,9 +322,8 @@ class InitSuite extends munit.FunSuite:
     // `${x,,}` is bash 4's, and macOS has bash 3.
     val build = script(workflow("deploy"), "- name: Build and push the image")
       .replace("${DOCKER_REPOSITORY,,}", "$DOCKER_REPOSITORY")
-    for (service, module) <- Vector("stock" -> false, "prices" -> true) do
+    for service <- Vector("stock") do
       val checked = called(checks, project.resolve(s"services/$service"))
-      assertEquals(checked.contains("cargo module"), module, checked.toString)
       assert(checked.contains("cargo test --features slow"), checked.toString)
       val built = called(
         build,
@@ -343,11 +334,9 @@ class InitSuite extends munit.FunSuite:
         "DOCKER_REPOSITORY" -> "ghcr.io/acme",
         "GITHUB_ENV"        -> workspace.resolve("env").toString
       )
-      assertEquals(built.contains("cargo module"), module, built.toString)
       val both = "docker buildx build --platform linux/amd64,linux/arm64 --push " +
         s"-t ghcr.io/acme/$service:1.0.0 services/$service"
-      assertEquals(built.contains(both), !module, built.toString)
-      assertEquals(built.contains(s"docker push ghcr.io/acme/$service:1.0.0"), module)
+      assertEquals(built, Vector(both))
   }
 
   test("a hosting its language does not have is refused, naming those it has") {
@@ -355,7 +344,8 @@ class InitSuite extends munit.FunSuite:
         ("python", "wasm", "process"),
         ("typescript", "wasm", "process"),
         ("go", "wasm", "process"),
-        ("rust", "embedded", "process or wasm"),
+        ("rust", "wasm", "process"),
+        ("rust", "embedded", "process"),
         ("scala", "process", "embedded")
       )
     do

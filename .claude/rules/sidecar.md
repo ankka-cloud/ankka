@@ -23,8 +23,7 @@ it, and each SDK refuses a runtime below 1.19 when it declares a replicated enti
 mirrored changes, after every older reason so an older runtime is still told the oldest thing it
 lacks. A process is told its installation on `Init`, each event's installation on `Event`, and
 `installation`/`at_home` on a command; it answers a `ReplicationChange` beside its events. Platform
-records (kinds 3–7) never reach a process as events. A module is told the event's installation and
-`mirrored` on `FoldRequest`, since it does not know where it runs.
+records (kinds 3–7) never reach a process as events.
 
 ## Traps
 
@@ -60,8 +59,7 @@ records (kinds 3–7) never reach a process as events. A module is told the even
   new stream was deregistered, heard no notice, and every erasure waited on an ack that could not
   come. `streams.remove(instance, queue)`, and only the waits handed on that queue are settled.
 - **The sidecar cannot tell which entity a key is asked for, so a replicated entity's home is on the
-  wire** (2026-11-05, FR-032). `SubjectKeyRequest.home` from a process; for a module the host keeps it
-  on the call site. A key request without it is answered by the follower's own keyring, which holds
+  wire** (2026-11-05, FR-032). `SubjectKeyRequest.home` from a process. A key request without it is answered by the follower's own keyring, which holds
   none of the home's keys and reads every field erased, silently. `ClientPersonalSuite`'s follower
   case fails without the routing.
 - **A process SDK keys its key cache by home as well as project** (2026-11-05, FR-032). Python,
@@ -86,14 +84,11 @@ records (kinds 3–7) never reach a process as events. A module is told the even
   older runtime answers `UNIMPLEMENTED`, which every SDK reports naming 1.18. The hold and the re-ask are
   the runtime's; a process sees one call. `Error.details` is read by every SDK (`error.details`) and is
   filled only by a wait; prost's struct literals need `..Default::default()` for it.
-- **A module's panic message does not cross its trap.** A Rust step that panics fails with "Trapped on
-  unreachable instruction", not its text, so a conformance case may assert a failed workflow's step but
-  only that its reason is non-empty.
 - **A Python endpoint without its own `__init__` was handed a client and failed its first request**:
   `object.__init__`'s `*args` counted as a parameter. The private endpoint never reached its handler,
   so nothing noticed until the conformance suite's caller cases.
-- **A module's fresh instance knows only what the request carries.** A Rust task rule calls the client from
-  a fresh instance with no context but the request, and a result check or guardrail check carried no
+- **A call made on a handler's behalf is attributed only by what the request carries.** A Rust task rule
+  calls the client with no context but the request, and a result check or guardrail check carried no
   metadata, so every call a rule made was counted from the unknown caller. Only the Rust conformance run
   saw it; the Python and TypeScript references passed because their rules call nothing. Anything the runtime
   asks a process to do on a handler's behalf carries the handler's metadata.
@@ -173,11 +168,6 @@ records (kinds 3–7) never reach a process as events. A module is told the even
   alike; its timer thunk answers "not running" rather than throwing in the moment before the timers
   start.
 
-- **A module's `storage` import carries whole objects, bounded at 4,000,000 bytes** (2026-10-19,
-  protocol 1.21). `ClientLogic.answerStorage` refuses a put above the bound before anything is kept,
-  and a get after a `stat` before a byte is read; a listing answers pages of 1000 with `next`. A
-  Python or TypeScript process never reaches it: it speaks S3 itself from its own variables, so no
-  object passes through the sidecar. The import is permitted where `request` is (`CallSite.mayStore`).
 - **One `/_ankka` prefix is a process's: `/_ankka/storage`, for its directory store on a laptop.**
   `Discovery` refuses any other endpoint under `/_ankka`, naming it, and `HttpServer` admits the one
   only from a `RemoteEndpoint` (`servesReservedStorage`) and only when the runtime serves no
@@ -190,8 +180,7 @@ records (kinds 3–7) never reach a process as events. A module is told the even
   directory; in the sidecar image that is `/opt/docker`, which its user cannot write, so every process
   test kit's sidecar refused to start, and one that could write it answered `/_ankka/storage` itself
   and hid the process's own. A process speaks to its store itself, so `Main` hands a process's
-  service `ObjectStorage.unavailable`; a module's store is the runtime's, and the image sets
-  `ANKKA_STORAGE_DIR=/tmp/ankka-storage` for it. The Python and TypeScript kits' slow storage tests
+  service `ObjectStorage.unavailable`. The Python and TypeScript kits' slow storage tests
   fail against an image without the change.
 - **A conversation's request stream is written from several threads, and grpc-java's
   `StreamObserver` is not thread-safe** (2026-11-09, #87). A workflow's command goes out on the

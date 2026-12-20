@@ -55,7 +55,7 @@ Feature: Every read of a secret leaves a record
     When the database of "payments" is restored to that point
     Then the read record still holds every read made after it
 
-  Scenario Outline: a read through a process or a module is recorded without a component
+  Scenario Outline: a read through a process is recorded without a component
     Given a deployed service "payments" written in "<language>" that has kept "sk-acme-1" as the service secret "acme"
     When a handler of "payments" reads the service secret "acme"
     Then the read record names the service "payments" and its hosting
@@ -66,7 +66,6 @@ Feature: Every read of a secret leaves a record
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario: a read record whose retention has passed is removed

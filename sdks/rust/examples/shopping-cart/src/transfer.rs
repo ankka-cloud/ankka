@@ -1,6 +1,6 @@
 //! The workflows page's examples in Rust: a transfer between two wallets with compensation, a quote
 //! an endpoint starts and waits for, and an onboarding whose step starts another workflow and waits
-//! for its end. None of it is in the module's service; `build` assembles it for the tests.
+//! for its end. None of it is in the cart's service; `build` assembles it for the tests.
 
 use ankka::effects::workflow;
 use ankka::prelude::*;

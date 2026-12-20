@@ -22,9 +22,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::event_sourced::EncodedReply;
-use super::{
-    ComponentOf, HeldState, Lent, Registered, Shape, Stateful, failure, kinds, name_problem,
-};
+use super::{ComponentOf, HeldState, Lent, Registered, Stateful, failure, kinds, name_problem};
 use crate::codec::{Auto, decode_payload, encode_payload};
 use crate::context::{Context, Metadata};
 use crate::effects::key_value::{KeyValueEffect, materialise_key_value};
@@ -38,9 +36,6 @@ pub trait KeyValueEntity: Sized + 'static {
 
     /// The component's id.
     const COMPONENT_ID: &'static str;
-
-    /// Whether its instances keep their state between calls; stateless unless said otherwise.
-    const SHAPE: Shape = Shape::Stateless;
 
     /// The manifest its state is stored under; the state type's simple name unless set.
     const STATE_MANIFEST: Option<&'static str> = None;
@@ -152,7 +147,6 @@ impl<C: KeyValueEntity> KeyValueHandlers<C> {
 }
 
 pub(crate) struct Registration<C: KeyValueEntity> {
-    shape: Shape,
     handlers: KeyValueHandlers<C>,
     codec: Auto<C::State>,
 }
@@ -168,7 +162,6 @@ impl<C: KeyValueEntity> ComponentOf<kinds::KeyValue> for C {
 
     fn registration() -> Box<dyn Registered> {
         Box::new(Registration::<C> {
-            shape: C::SHAPE,
             handlers: C::handlers(),
             codec: C::state_codec(),
         })
@@ -182,14 +175,6 @@ impl<C: KeyValueEntity> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::KeyValueEntity
-    }
-
-    fn shape(&self) -> Shape {
-        self.shape
-    }
-
-    fn set_shape(&mut self, shape: Shape) {
-        self.shape = shape;
     }
 
     fn to_component(&self) -> proto::Component {
@@ -223,15 +208,10 @@ impl<C: KeyValueEntity> Registered for Registration<C> {
     fn handle(&self, request: proto::HandleRequest, held: &mut HeldState) -> proto::HandleReply {
         let entity_id = request.entity_id.clone();
         let stateful = Stateful {
-            shape: self.shape,
             codec: &self.codec,
             entity_id: &entity_id,
         };
-        let reply = self.handle_command(&stateful, request, held);
-        if reply.failure.is_some() {
-            stateful.restore(held);
-        }
-        reply
+        self.handle_command(&stateful, request, held)
     }
 }
 

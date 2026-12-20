@@ -1,6 +1,6 @@
 //! Agents: a request planned here, run by the runtime. A handler describes what to ask the model
 //! — messages, tools and guardrails by name — and the runtime runs the loop: the model call, the
-//! session's memory, and calls back into the module to run a tool or check a guardrail.
+//! session's memory, and calls back into the service to run a tool or check a guardrail.
 //!
 //! ```ignore
 //! impl Agent for Assistant {
@@ -19,7 +19,7 @@ use std::rc::Rc;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::{ComponentOf, Registered, Running, Shape, failure, kinds, name_problem};
+use super::{ComponentOf, Registered, Running, failure, kinds, name_problem};
 use crate::codec::decode_payload;
 use crate::context::{Context, Metadata};
 use crate::effects::ErrorCode;
@@ -54,7 +54,6 @@ pub trait Agent: Sized + 'static {
     }
 
     /// The MCP servers whose tools are offered beside the agent's own (protocol 1.11).
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     fn mcp_servers() -> Vec<crate::live::McpServer> {
         Vec::new()
     }
@@ -169,7 +168,6 @@ type Plan =
     Box<dyn for<'a> Fn(&'a Payload, &'a Context) -> Running<'a, Result<AgentEffect, String>>>;
 type ToolRun = Box<dyn for<'a> Fn(&'a str, &'a Context) -> Running<'a, Result<String, String>>>;
 /// A check of what an MCP server's tool answered: the tool, and its text.
-#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
 type ResultCheck =
     Box<dyn for<'a> Fn(&'a str, &'a str, &'a Context) -> Running<'a, Result<(), String>>>;
 type Check = Box<dyn for<'a> Fn(Stage, &'a str, &'a Context) -> Running<'a, Result<(), String>>>;
@@ -208,7 +206,6 @@ impl<C: Agent> AgentHandlers<C> {
 
     /// A request handler whose reply the caller reads as the model writes it, with
     /// [`Client::invoke_stream`](crate::Client::invoke_stream).
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub fn streaming<In, F>(self, name: &str, handler: F) -> AgentHandlers<C>
     where
         In: DeserializeOwned + 'static,
@@ -345,7 +342,6 @@ impl<C> Tools<C> {
     /// the call ([`Client::decide`](crate::Client::decide)): refused when nobody has decided `within` a
     /// time, or waiting for as long as it takes when none is given. Needs a runtime speaking
     /// protocol 1.11.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub fn tool_requiring_approval<Args, F>(
         mut self,
         name: &str,
@@ -416,7 +412,6 @@ impl<C> Tools<C> {
 /// [`AutonomousAgent`](super::AutonomousAgent)'s.
 pub struct Guardrails<C> {
     pub(super) entries: Vec<(String, Check)>,
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     results: Vec<(String, ResultCheck)>,
     problems: Vec<Declared>,
     marker: PhantomData<fn() -> C>,
@@ -433,7 +428,6 @@ impl<C> Guardrails<C> {
     pub fn new() -> Guardrails<C> {
         Guardrails {
             entries: Vec::new(),
-            #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
             results: Vec::new(),
             problems: Vec::new(),
             marker: PhantomData,
@@ -466,7 +460,6 @@ impl<C> Guardrails<C> {
     /// Guardrail `name` over what an [`McpServer`](crate::live::McpServer)'s tool answered, before the
     /// model reads it: the check is given the tool's name and its text, and `Err` keeps the text from
     /// the model, which is told the reason. Needs a runtime speaking protocol 1.11.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub fn result_guardrail<F>(mut self, name: &str, check: F) -> Guardrails<C>
     where
         F: AsyncFn(&str, &str, &Context) -> Result<(), String> + 'static,
@@ -491,14 +484,7 @@ impl<C> Guardrails<C> {
 
     /// The result guardrails' names, as discovery lists them.
     pub(super) fn result_names(&self) -> Vec<String> {
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
-        {
-            self.results.iter().map(|(n, _)| n.clone()).collect()
-        }
-        #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
-        {
-            Vec::new()
-        }
+        self.results.iter().map(|(n, _)| n.clone()).collect()
     }
 
     /// What is wrong with the guardrails, each naming `owner`.
@@ -525,7 +511,6 @@ impl<C> Guardrails<C> {
             &request.session_id,
             request.metadata.as_ref(),
         );
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         if request.stage == proto::guardrail_request::Stage::Result as i32 {
             let named = self.results.iter().find(|(n, _)| *n == request.guardrail);
             let result = match named {
@@ -602,10 +587,6 @@ impl<C: Agent> Registered for Registration<C> {
         Kind::Agent
     }
 
-    fn shape(&self) -> Shape {
-        Shape::Stateless
-    }
-
     fn to_component(&self) -> proto::Component {
         let mut handlers: Vec<proto::Handler> = self
             .handlers
@@ -618,10 +599,7 @@ impl<C: Agent> Registered for Registration<C> {
             })
             .collect();
         handlers.sort_by(|a, b| a.name.cmp(&b.name));
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         let mcp_servers = C::mcp_servers().iter().map(|s| s.to_proto()).collect();
-        #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
-        let mcp_servers = Vec::new();
         proto::Component {
             kind: Kind::Agent as i32,
             id: C::COMPONENT_ID.to_string(),
@@ -642,7 +620,6 @@ impl<C: Agent> Registered for Registration<C> {
         let mut problems = self.handlers.problems.clone();
         problems.extend(self.tools.problems(&owner));
         problems.extend(self.guardrails.problems(&owner));
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         problems.extend(crate::live::mcp_problems(&owner, &C::mcp_servers()));
         if C::COMPONENT_ID.is_empty() {
             problems.push("an agent has an empty component id".to_string());

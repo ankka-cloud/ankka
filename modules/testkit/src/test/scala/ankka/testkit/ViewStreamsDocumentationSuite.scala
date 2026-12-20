@@ -63,7 +63,6 @@ class ViewStreamsDocumentationSuite extends munit.FunSuite:
   test("the documentation says what view streams do not do") {
     says(
       "reference/limitations.md",
-      "**A module reads a view whole.**",
       "**A watch of a view guarantees no delivery.**",
       "may give a watcher fewer versions of a row than were written"
     )

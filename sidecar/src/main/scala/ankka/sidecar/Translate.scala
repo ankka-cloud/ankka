@@ -30,8 +30,7 @@ import scala.concurrent.duration.*
 
 /**
  * Between the protocol's generated messages and the runtime's plain values, one way and the other.
- * One copy, shared by every conversation — the gRPC one with a process and the one with a module —
- * so the two cannot disagree about what a message means.
+ * One copy, so no two places can disagree about what a message means.
  */
 private[sidecar] object Translate:
   def toCode(code: ErrorCode): pb.ErrorCode = code match
@@ -354,7 +353,7 @@ private[sidecar] object Translate:
     case GuardrailResult.Result.Block(reason) => Left(reason)
     case _                                    => Right(())
 
-  /** What a process or a module answered about a task's result: decoded, then held to its rules. */
+  /** What a process answered about a task's result: decoded, then held to its rules. */
   def fromTaskResultVerdict(answer: PbVerdict): TaskResultVerdict = answer.verdict match
     case PbVerdict.Verdict.Malformed(problem) => TaskResultVerdict.Malformed(problem)
     case PbVerdict.Verdict.Reject(r)          => TaskResultVerdict.Reject(r.rule, r.reason)

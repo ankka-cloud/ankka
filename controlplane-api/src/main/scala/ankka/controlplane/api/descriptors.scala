@@ -168,14 +168,12 @@ final case class ServiceSpec(
      * the JVM in it is the node. `process`: the image is a process in another language, and the
      * platform runs the sidecar — ankka's own runtime — beside it; the descriptor cannot name the
      * sidecar's image or set its variables, by the same rule that refuses the cluster's variables.
-     * `wasm`: the image carries a WebAssembly module, and the platform runs its own runtime with
-     * the module loaded into it — one container, the module delivered by running the image once.
      */
     hosting: String = ServiceSpec.Embedded,
     /**
-     * The sidecar protocol version the image's SDK speaks — `"1.0"`. Required with `process` or
-     * `wasm` hosting, meaningless with `embedded`. Checked against the platform's own when the
-     * service is projected (`Compatibility.supportsProtocol`): same major, minor not above.
+     * The sidecar protocol version the image's SDK speaks — `"1.0"`. Required with `process`
+     * hosting, meaningless with `embedded`. Checked against the platform's own when the service is
+     * projected (`Compatibility.supportsProtocol`): same major, minor not above.
      */
     protocol: Option[String] = None,
     /**
@@ -263,13 +261,8 @@ final case class ServiceSpec(
   /** The declared runtime, parsed; `None` when undeclared; the problem text when malformed. */
   def declaredRuntime: Option[Either[String, Version]] = runtime.map(Version.parse)
 
+  /** Written in another language: a process beside the platform's own program. */
   def isProcessHosted: Boolean = hosting == ServiceSpec.Process
-
-  /** A WebAssembly module the platform's runtime loads, rather than an image that is the node. */
-  def isModuleHosted: Boolean = hosting == ServiceSpec.Wasm
-
-  /** Written in another language: a process beside the runtime, or a module inside it. */
-  def isPolyglot: Boolean = isProcessHosted || isModuleHosted
 
   /** Any program that serves HTTP, beside the platform's proxy (feature 021). */
   def isWebHosted: Boolean = hosting == ServiceSpec.Web
@@ -372,23 +365,19 @@ final case class ServiceSpec(
             "from the platform, so it cannot be declared"
         )
     val hostingProblems =
-      if !ServiceSpec.Hostings.contains(hosting) then
+      // A descriptor kept from a release that hosted WebAssembly modules still reads; it is
+      // refused here, with what to do, and not as a hosting nobody has heard of.
+      if hosting == ServiceSpec.Wasm then Vector(ServiceSpec.WasmRefusal)
+      else if !ServiceSpec.Hostings.contains(hosting) then
         Vector(
-          s"hosting must be \"${ServiceSpec.Embedded}\", \"${ServiceSpec.Process}\", " +
-            s"\"${ServiceSpec.Wasm}\" or \"${ServiceSpec.Web}\", not \"$hosting\""
+          s"hosting must be \"${ServiceSpec.Embedded}\", \"${ServiceSpec.Process}\" " +
+            s"or \"${ServiceSpec.Web}\", not \"$hosting\""
         )
-      else if isPolyglot && protocol.isEmpty then
+      else if isProcessHosted && protocol.isEmpty then
         Vector(s"protocol must be declared for $hosting hosting")
-      else if !isPolyglot && protocol.nonEmpty then
-        Vector("protocol is meaningful only for process or wasm hosting")
+      else if !isProcessHosted && protocol.nonEmpty then
+        Vector("protocol is meaningful only for process hosting")
       else Vector.empty
-    // The runtime a module is loaded into is the platform's, and it serves the module's routes.
-    val moduleProblems =
-      Option
-        .when(isModuleHosted && !http)(
-          "a wasm service's runtime serves HTTP; remove \"http\": false"
-        )
-        .toVector
     val protocolProblems = declaredProtocol.flatMap(_.left.toOption).map("protocol " + _).toVector
     // The same shape as the HTTP port's rules: the range is checked whether or not gRPC is served,
     // the variable is refused by name, and the field is the only way to say it.
@@ -420,12 +409,12 @@ final case class ServiceSpec(
           if !Compatibility.servesGrpc(platform, runtime)
         yield Compatibility.grpcRefusal(runtime)) ++
         Option
-          .when(grpc && (isPolyglot || isWebHosted))(
+          .when(grpc && (isProcessHosted || isWebHosted))(
             "only an embedded service serves gRPC; remove \"grpc\" or use embedded hosting"
           )
           .toVector
     runtimeProblems ++ imageProblems ++ envProblems ++ portProblems ++ portEnvProblems ++ platformEnvProblems ++
-      serviceNameEnvProblems ++ secretProblems ++ hostingProblems ++ moduleProblems ++ webProblems ++
+      serviceNameEnvProblems ++ secretProblems ++ hostingProblems ++ webProblems ++
       protocolProblems ++
       grpcProblems ++ objectStorageProblems ++ resources.problems ++ databaseProblems ++
       edge.toVector.flatMap(EdgeRules.problems)
@@ -547,15 +536,21 @@ object ServiceSpec:
   /** `ankka.grpc.port`'s default in `modules/grpc`'s `reference.conf`. Adopted, not chosen. */
   val DefaultGrpcPort: Int = 9090
 
-  // Which variables are the platform's is `core`'s `PlatformVariables`, read here, by the operator
-  // and by the module host alike; this object holds no list of its own.
+  // Which variables are the platform's is `core`'s `PlatformVariables`, read here and by the
+  // operator alike; this object holds no list of its own.
 
   val Embedded: String = "embedded"
   val Process: String  = "process"
-  val Wasm: String     = "wasm"
   val Web: String      = "web"
 
-  val Hostings: Vector[String] = Vector(Embedded, Process, Wasm, Web)
+  val Hostings: Vector[String] = Vector(Embedded, Process, Web)
+
+  /** What a descriptor written for a WebAssembly module says; no service is hosted that way. */
+  val Wasm: String = "wasm"
+
+  val WasmRefusal: String =
+    s"hosting \"$Wasm\" is not supported: build the service as a process and declare " +
+      s"\"hosting\": \"$Process\""
 
   /** The port a web-hosted service's program is told when its descriptor states none. */
   val DefaultProcessPort: Int = 8080
@@ -1063,8 +1058,8 @@ final case class ServiceStatus(
      */
     paused: Boolean = false,
     /**
-     * `embedded`, `process` (feature 009), `wasm` (feature 016) or `web` (feature 021): where the
-     * developer's code runs. Display only.
+     * `embedded`, `process` (feature 009) or `web` (feature 021): where the developer's code runs.
+     * Display only.
      */
     hosting: String = "embedded",
     /** The protocol the service declared, for a process- or module-hosted one. Display only. */

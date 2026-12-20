@@ -3,9 +3,9 @@ package ankka.core
 /**
  * The one declaration of which variables are the platform's.
  *
- * The control plane refuses, the operator routes and the module host withholds by reading this
- * object, so its contents are pinned here member by member: a variable that moves from one part to
- * another changes what three programs do, and should fail one suite saying so.
+ * The control plane refuses and the operator routes by reading this object, so its contents are
+ * pinned here member by member: a variable that moves from one part to another changes what two
+ * programs do, and should fail one suite saying so.
  */
 class PlatformVariablesSuite extends munit.FunSuite:
   import PlatformVariables.*
@@ -29,9 +29,6 @@ class PlatformVariablesSuite extends munit.FunSuite:
         "ANKKA_SIDECAR_BIND",
         // Where a local service's console endpoint listens, for a test kit's container (feature 042).
         "ANKKA_OBSERVABILITY_ADDRESS",
-        "ANKKA_WASM_MODULE",
-        "ANKKA_WASM_INSTANCES",
-        "ANKKA_WASM_MAX_MEMORY_PAGES",
         "ANKKA_OTLP_ENDPOINT",
         "ANKKA_OTLP_HEADERS",
         // Where the installation keeps its secrets (feature 038).
@@ -94,11 +91,10 @@ class PlatformVariablesSuite extends munit.FunSuite:
     cloud.foreach { name =>
       assert(name.startsWith("ANKKA_CLOUD_"), name)
       assert(platformOnly(name), name)
-      assert(withheldFromModule(name), name)
     }
     // The account and the location are what a service's secret store names its secrets under on
-    // Secret Manager (feature 038), so they reach the platform's program — never a process or a
-    // module. The rest are the operator's, the control plane's and the provider's alone.
+    // Secret Manager (feature 038), so they reach the platform's program — never a process.
+    // The rest are the operator's, the control plane's and the provider's alone.
     assertEquals(cloud.filter(runtimeOnly).toSet, Set(CloudAccount, CloudLocation))
   }
 
@@ -154,23 +150,20 @@ class PlatformVariablesSuite extends munit.FunSuite:
     assert(!runtimeOnly(Installation))
     assert(runtimeOnly("ANKKA_INSTALLATION_VIENNA_DB_PASSWORD"))
     assert(!platformOnly("ANKKA_INSTALLATION_VIENNA_DB_PASSWORD"))
-    assert(withheldFromModule("ANKKA_INSTALLATION_VIENNA_DB_PASSWORD"))
   }
 
   test("which installations this one replicates with is the platform's to name (spec 057)") {
     assertEquals(Installations, "ANKKA_INSTALLATIONS")
     assert(platformOnly(Installations))
     assert(!runtimeOnly(Installations), "not under the sibling databases' prefix")
-    assert(withheldFromModule(Installations))
   }
 
   test("how long a call to another service waits is the platform's program's to know") {
     // The platform's program makes the call, for a process as for itself, so a descriptor may give
-    // the setting and it goes there: never to the process, and a module is told it is not set.
+    // the setting and it goes there: never to the process.
     assertEquals(ServiceClientTimeout, "ANKKA_SERVICE_CLIENT_TIMEOUT")
     assert(runtimeOnly(ServiceClientTimeout))
     assert(!platformOnly(ServiceClientTimeout))
-    assert(withheldFromModule(ServiceClientTimeout))
   }
 
   test("a web-hosted program is told where to listen and where to call") {
@@ -184,7 +177,7 @@ class PlatformVariablesSuite extends munit.FunSuite:
   test("the variables the platform's program reads from its own environment") {
     assertEquals(
       RuntimeReadPrefixes,
-      Vector("ANKKA_CLUSTER_", "ANKKA_WASM_", "ANKKA_SIDECAR_", "ANKKA_PROCESS_")
+      Vector("ANKKA_CLUSTER_", "ANKKA_SIDECAR_", "ANKKA_PROCESS_")
     )
     assertEquals(RuntimeReadNames, Set("ANKKA_BASE_DOMAIN", "ANKKA_HTTPS_PORT"))
   }
@@ -216,25 +209,9 @@ class PlatformVariablesSuite extends munit.FunSuite:
     assert(!shared("ANKKA_DB_HOST"))
   }
 
-  test("a module is kept from what the platform sets, what is its program's, and what it reads") {
-    assert(withheldFromModule("ANKKA_NAMESPACE_PREFIX"), "platform-only")
-    assert(withheldFromModule("ANKKA_SECRET_KEY"), "runtime-only by name")
-    assert(withheldFromModule("ANKKA_DB_PASSWORD"), "runtime-only by prefix")
-    assert(withheldFromModule("ANKKA_AUTH_ISSUERS"), "runtime-only by prefix: the issuers")
-    assert(withheldFromModule("ANKKA_SOCKET_MAX_FRAME_SIZE"), "runtime-only by prefix: a socket's")
-    assert(withheldFromModule("ANKKA_MCP_TICKETS_URL"), "runtime-only by prefix: an MCP server")
-    assert(withheldFromModule("ANKKA_VIEW_UNREAD_BOUND"), "runtime-only by prefix: a watch's")
-    assert(withheldFromModule("ANKKA_SSE_HEARTBEAT"), "runtime-only by prefix: the SSE heartbeat")
-    assert(withheldFromModule("ANKKA_CLUSTER_SERVICE_X"), "read by the runtime")
-    assert(withheldFromModule("ANKKA_BASE_DOMAIN"), "read by the runtime, by name")
-    assert(!withheldFromModule("ANKKA_KAFKA_BOOTSTRAP_SERVERS"), "shared, so a module may read it")
-    assert(!withheldFromModule("MY_SETTING"))
-  }
-
-  test("the telemetry settings are the platform's alone, exactly, and kept from a module") {
+  test("the telemetry settings are the platform's alone, exactly") {
     assert(platformOnly(OtlpEndpoint) && platformOnly(OtlpHeaders))
     assert(!platformOnly("ANKKA_OTLP_ENDPOINT_X"))
-    assert(withheldFromModule(OtlpEndpoint) && withheldFromModule(OtlpHeaders))
     assert(
       !runtimeOnly(OtlpEndpoint),
       "a process is not given it, and a descriptor may not give it"
@@ -244,7 +221,6 @@ class PlatformVariablesSuite extends munit.FunSuite:
   test("which grants name a service, and how it believes a machine, are the platform's to say") {
     for name <- Vector(ProjectGrants, MachineIssuer, MachineJwksUrl, MachineJwksCa) do
       assert(platformOnly(name), name)
-      assert(withheldFromModule(name), name)
     assert(!platformOnly(MachineTokenRate), "the control plane's own setting, never a service's")
   }
 
@@ -299,7 +275,6 @@ class PlatformVariablesSuite extends munit.FunSuite:
       assert(!platformOnly(name), name)
       assert(!runtimeOnly(name), name)
       assert(!shared(name), name)
-      assert(!withheldFromModule(name), name)
   }
 
   test("the installation's object store settings are named once and rendered on no pod") {
@@ -323,7 +298,6 @@ class PlatformVariablesSuite extends munit.FunSuite:
       assert(!platformOnly(name), name)
       assert(!runtimeOnly(name), name)
       assert(!shared(name), name)
-      assert(!withheldFromModule(name), name)
   }
 
   test("a named bucket's variable suffix is derived one way and undone the other") {

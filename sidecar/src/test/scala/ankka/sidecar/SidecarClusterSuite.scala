@@ -19,10 +19,6 @@ import scala.jdk.CollectionConverters.*
  * Postgres in the namespace as the supplied database (no CNPG: what this suite proves is the
  * two-container pod, not provisioning, which the operator's own suites cover).
  *
- * And a wasm-hosted service beside it: the Rust cart's conformance reference built to a module and
- * shipped in a module image, run by the platform's runtime image with the module copied in by an
- * init container — plus two images that must fail, and say why.
- *
  * Every assertion that matters takes the real path: requests from the node to the Service's
  * clusterIP, never a port-forward; the app container killed from inside the pod; a probe pod in the
  * namespace trying the loopback ports.
@@ -37,14 +33,7 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
   private val PythonImage  =
     sys.props.getOrElse("ankka.python.image", s"sample-shopping-cart-python:${BuildInfo.imageTag}")
 
-  /**
-   * The Rust reference module's image, built here when cargo is present; its cases skip otherwise.
-   */
-  private val RustImage     = s"sample-shopping-cart-rust-module:${BuildInfo.imageTag}"
-  private val WrongAbiImage = s"ankka-wasm-wrong-abi:${BuildInfo.imageTag}"
-  private val NoCopyImage   = s"ankka-wasm-no-copy:${BuildInfo.imageTag}"
-  private val RustService   = "rust-cart"
-  private var rustBuilt     = false
+  private val RustService = "rust-cart"
 
   /**
    * The Go shopping cart, built against the SDK released at `ReleasedSdk` from a file proxy (see
@@ -124,7 +113,6 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
       val output = new String(build.getInputStream.readAllBytes())
       assertEquals(build.waitFor(), 0, s"docker build failed:\n$output")
 
-      buildModuleImages()
       buildAuthImage()
       buildGoImage()
       buildRustProcessImage()
@@ -140,8 +128,6 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
       // CI runner) failed the import, while every laptop that had passed.
       docker(repositoryRoot, "pull", "-q", KeysImage)
       ClusterImages.importInto(k3s, KeysImage)
-      (Vector(WrongAbiImage, NoCopyImage) ++ Option.when(rustBuilt)(RustImage))
-        .foreach(ClusterImages.importInto(k3s, _))
 
       k8s = new KubernetesClientBuilder()
         .withConfig(Config.fromKubeconfig(k3s.getKubeConfigYaml))
@@ -169,8 +155,6 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
         )
         .serverSideApply(): Unit
       deployPostgres()
-      // Two services never share a database; the wasm one has its own.
-      deployPostgres("postgres-rust")
       deployPostgres("postgres-accounts")
       deployKeys()
 
@@ -182,7 +166,7 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
 
   // The authentication cases' services are used by no other case, and one of them never starts on
   // purpose: left running, it restarted a JVM every few minutes through every case after it, on a
-  // node whose CPU the rollout and wasm cases need. Gone after each case, whichever it was.
+  // node whose CPU the rollout cases need. Gone after each case, whichever it was.
   override def afterEach(context: AfterEach): Unit =
     if !munitIgnore && k8s != null then
       Vector(AuthService, UnlistedService).foreach(name =>
@@ -217,8 +201,8 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
    */
   private def podDiagnosis(): String =
     try
-      // Every pod in the namespace, not only the cart's: a case waiting on another service (the
-      // wasm cases' `rust-cart`) printed nothing at all.
+      // Every pod in the namespace, not only the cart's: a case waiting on another service
+      // printed nothing at all.
       k8s
         .pods()
         .inNamespace(Namespace)
@@ -325,69 +309,9 @@ class SidecarClusterSuite extends munit.FunSuite with LogCapturing:
     assertEquals(process.waitFor(), 0, s"docker ${args.mkString(" ")} failed:\n$output")
 
   /**
-   * The module images: the Rust conformance reference (cargo, then the example's Dockerfile), a
-   * module exporting ABI version 2, and an image whose copy fails. The last two are assembled here,
-   * from WebAssembly text and a one-line Dockerfile, so they need no toolchain.
-   */
-  private def buildModuleImages(): Unit =
-    val rust = repositoryRoot.resolve("sdks/rust")
-    rustBuilt =
-      try
-        new ProcessBuilder(
-          "cargo",
-          "build",
-          "-p",
-          "shopping-cart",
-          "--release",
-          "--target",
-          "wasm32-unknown-unknown",
-          "--no-default-features",
-          "--features",
-          "module,conformance"
-        ).directory(rust.toFile).inheritIO().start().waitFor() == 0
-      catch case _: java.io.IOException => false
-    if rustBuilt then
-      docker(
-        rust,
-        "build",
-        "-q",
-        "-f",
-        "examples/shopping-cart/Dockerfile.module",
-        "-t",
-        RustImage,
-        "."
-      )
-    // In CI the runner was given cargo to run these cases, so a module that did not build is a
-    // failure: skipped, every wasm case would report green having run nothing.
-    else if sys.env.contains("CI") then
-      fail("the Rust module did not build (is cargo, with wasm32-unknown-unknown, on PATH?)")
-    else
-      println("SidecarClusterSuite: the Rust module did not build; the wasm service's cases skip")
-
-    val wrong = Files.createTempDirectory("wrong-abi")
-    Files.write(
-      wrong.resolve("service.wasm"),
-      com.dylibso.chicory.wabt.Wat2Wasm.parse(
-        """(module (memory (export "memory") 1)
-          |  (func (export "ankka1_alloc") (param i32) (result i32) i32.const 0)
-          |  (func (export "ankka1_free") (param i32 i32))
-          |  (func (export "ankka1_discover") (param i32 i32) (result i64) i64.const 0)
-          |  (func (export "ankka2_discover") (param i32 i32) (result i64) i64.const 0))""".stripMargin
-      )
-    )
-    Files.writeString(
-      wrong.resolve("Dockerfile"),
-      "FROM busybox:1.37\nCOPY service.wasm /service.wasm\nCMD [\"cp\", \"/service.wasm\", \"/ankka/module/service.wasm\"]\n"
-    )
-    docker(wrong, "build", "-q", "-t", WrongAbiImage, ".")
-    val noCopy = Files.createTempDirectory("no-copy")
-    Files.writeString(noCopy.resolve("Dockerfile"), "FROM busybox:1.37\nCMD [\"false\"]\n")
-    docker(noCopy, "build", "-q", "-t", NoCopyImage, ".")
-
-  /**
    * The sample's image with one more module: a service whose only endpoint is `AUTHENTICATED` and
-   * answers what the principal carried. Assembled here, like the module images, so the sample
-   * itself never needs an issuer to start.
+   * answers what the principal carried. Assembled here, so the sample itself never needs an issuer
+   * to start.
    */
   private def buildAuthImage(): Unit =
     val dir = Files.createTempDirectory("auth-probe")
@@ -1122,40 +1046,7 @@ spec:
     assertEquals(http, 0, "the HTTP port should answer; nc is not the problem")
   }
 
-  // ── a wasm service ─────────────────────────────────────────────────────────
-
-  private def wasmSpec(
-      name: String,
-      image: String,
-      instances: Int = 1,
-      restarts: Int = 0,
-      deadline: Int = 600
-  ): AnkkaServiceSpec =
-    AnkkaServiceSpec(
-      projectId = Project,
-      serviceName = name,
-      generation = 1L,
-      image = image,
-      hosting = "wasm",
-      port = Some(9000),
-      env = List(
-        EnvEntry("ANKKA_DB_HOST", Some(s"postgres-rust.$Namespace.svc"), None, None),
-        EnvEntry("ANKKA_DB_PORT", Some("5432"), None, None),
-        EnvEntry("ANKKA_DB_NAME", Some("ankka"), None, None),
-        EnvEntry("ANKKA_DB_USER", Some("ankka"), None, None),
-        EnvEntry("ANKKA_DB_PASSWORD", Some("ankka"), None, None),
-        EnvEntry("GREETING", Some("hello from the descriptor"), None, None),
-        // Has the reference register what the suite drives to see it call another service.
-        EnvEntry("ANKKA_CONFORMANCE_CALLS", Some("on"), None, None),
-        // This installation has erasure off, so no keyring reaches the module, and a runtime
-        // refuses a service whose erasure handler would never run (feature 042).
-        EnvEntry("ANKKA_CONFORMANCE_ERASURE", Some("off"), None, None)
-      ) ++ issuerEnv,
-      provisionDatabase = false,
-      autoscaling = AutoscalingSpec(minInstances = instances, maxInstances = instances),
-      restarts = restarts,
-      progressDeadlineSeconds = deadline
-    )
+  // ── helpers for the services after the first ───────────────────────────────
 
   private def applyAs(name: String, s: AnkkaServiceSpec): Unit =
     val r = new AnkkaService
@@ -1183,120 +1074,6 @@ spec:
       .map(_.intValue)
       .getOrElse(0)
 
-  private def rustHttp(
-      path: String,
-      post: Option[String] = None,
-      diagnose: Boolean = false
-  ): (Int, String) =
-    val (code, body) = ankka.operator.InPod.curl(
-      k3s,
-      Namespace,
-      prober,
-      s"https://$RustService.$Namespace.svc.cluster.local:9000$path",
-      method = if post.isDefined then "POST" else "GET",
-      body = post,
-      maxSeconds = if diagnose then DiagnoseSeconds else 10,
-      timings = diagnose
-    )
-    (code, body)
-
-  private def onlyWithRust(): Unit = assume(rustBuilt, "cargo is not on PATH")
-
-  test("wasm: the descriptor becomes one container with the module copied in, Ready, and serving") {
-    onlyWithRust()
-    // The process-hosted cases are done: their service leaves the node, which runs every JVM of
-    // both services otherwise, and answers in seconds rather than milliseconds when it does.
-    resources.withName(Service).delete(): Unit
-    waitFor(180.seconds)(pods.isEmpty)
-    applyAs(RustService, wasmSpec(RustService, RustImage))
-    waitFor(300.seconds)(readyReplicasOf(RustService) >= 1)
-    val pod = podsOf(RustService).head.getSpec
-    assertEquals(pod.getContainers.asScala.map(_.getImage).toVector, Vector(SidecarImage))
-    assert(
-      pod.getInitContainers.asScala.map(_.getImage).contains(RustImage),
-      pod.getInitContainers.toString
-    )
-    waitFor(60.seconds)(statusOf(RustService).exists(_.lifecycle == "Ready"))
-    val (added, addBody) =
-      rustHttp("/carts/r1/items", Some("""{"productId":"p1","name":"Pen","quantity":2}"""))
-    assertEquals(added / 100, 2, addBody)
-    val (code, body) = rustHttp("/carts/r1")
-    assertEquals(code, 200, body)
-    assert(body.contains("\"productId\":\"p1\""), body)
-  }
-
-  test(
-    "a service exports whatever language it is written in, with no change to its code (Rust WASM)"
-  ) {
-    onlyWithRust()
-    ankka.operator.CollectorStack
-      .waitFor(k3s, s"a span of the Rust $RustService") { seen =>
-        seen.exists(_.service == RustService)
-      }: Unit
-  }
-
-  test("wasm: the module reads the descriptor's variables, and none of the platform's") {
-    onlyWithRust()
-    val (secret, secretBody) = rustHttp("/conformance/config/ANKKA_DB_PASSWORD")
-    assertEquals(secret, 404, s"a reserved variable reached the module: $secretBody")
-    val (collector, collectorBody) = rustHttp("/conformance/config/ANKKA_OTLP_ENDPOINT")
-    assertEquals(collector, 404, s"the collector's address reached the module: $collectorBody")
-    val (greeting, greetingBody) = rustHttp("/conformance/config/GREETING")
-    assertEquals(greeting, 200, greetingBody)
-    assert(greetingBody.contains("hello from the descriptor"), greetingBody)
-  }
-
-  test("wasm: scaling 1→3 leaves the first pod, and a restart refuses no request") {
-    onlyWithRust()
-    val first = podsOf(RustService).head.getMetadata.getName
-    applyAs(RustService, wasmSpec(RustService, RustImage, instances = 3))
-    waitFor(300.seconds)(readyReplicasOf(RustService) == 3)
-    assert(podsOf(RustService).exists(_.getMetadata.getName == first), "the first pod was replaced")
-
-    val before = podsOf(RustService).map(_.getMetadata.getName).toSet
-    followLogs(RustService)
-    applyAs(RustService, wasmSpec(RustService, RustImage, instances = 3, restarts = 1))
-    var refused  = Vector.empty[String]
-    var requests = 0
-    val deadline = System.nanoTime() + 300.seconds.toNanos
-    while podsOf(RustService)
-        .exists(p => before.contains(p.getMetadata.getName)) && System.nanoTime() < deadline
-    do
-      val (code, body) = rustHttp("/carts/r1", diagnose = true)
-      if code != 200 then refused :+= s"$code $body"
-      requests += 1
-    waitFor(120.seconds)(readyReplicasOf(RustService) == 3 && podsOf(RustService).forall(readyOf))
-    assert(
-      requests > 5,
-      s"the rollout finished before the loop measured anything ($requests requests)"
-    )
-    assert(
-      refused.isEmpty,
-      s"${refused.size} of $requests requests were refused during the rollout: ${refused
-          .mkString(" | ")}${if refused.isEmpty then "" else rolloutReport(RustService, before)}"
-    )
-  }
-
-  test("wasm: a module of another ABI version fails the service, naming the versions") {
-    applyAs("wrong-abi", wasmSpec("wrong-abi", WrongAbiImage, deadline = 120))
-    // Failed may be reported first for a failed readiness probe, before the container has exited
-    // often enough to be backing off; the reason that names the versions follows.
-    def detail = statusOf("wrong-abi").flatMap(_.detail).getOrElse("")
-    waitFor(300.seconds)(
-      statusOf("wrong-abi").exists(_.lifecycle == "Failed") && detail.contains("ankka2_discover")
-    )
-    assert(detail.contains("version 2"), detail)
-    resources.withName("wrong-abi").delete(): Unit
-  }
-
-  test("wasm: a module image whose copy fails is the service's reported failure") {
-    applyAs("no-copy", wasmSpec("no-copy", NoCopyImage, deadline = 120))
-    waitFor(300.seconds)(statusOf("no-copy").exists(_.lifecycle == "Failed"))
-    val detail = statusOf("no-copy").flatMap(_.detail).getOrElse("")
-    assert(detail.contains("InitContainerFailed") || detail.contains("init container"), detail)
-    resources.withName("no-copy").delete(): Unit
-  }
-
   // ── a process calls another service as itself (feature 025) ─────────────────
 
   private val SampleImage    = s"sample-shopping-cart:${BuildInfo.imageTag}"
@@ -1320,6 +1097,10 @@ spec:
    */
   private def startCallers(): Unit =
     if !callersStarted then
+      // The first service's cases are done: it leaves the node, which otherwise runs every JVM of
+      // every service, and answers in seconds rather than milliseconds when it does.
+      scala.util.Try(resources.withName(Service).delete()): Unit
+      waitFor(180.seconds)(pods.isEmpty)
       ClusterImages.importInto(k3s, SampleImage)
       deployPostgres("postgres-carts")
       deployPostgres("postgres-orders")
@@ -1382,35 +1163,6 @@ spec:
       )
       assertEquals((code, body), (200, s"admitted: $Project/$OrdersService"))
     finally ankka.operator.InPod.prober(k3s, Namespace, Service): Unit
-  }
-
-  test("a module's consumer is admitted by name by a route that admits only its service") {
-    onlyWithRust()
-    startCallers()
-    val route = "/callers/rust-cart-alone"
-    // From the suite's prober, which holds the certificate of the service `cart`: the route admits
-    // the module's service alone, so `cart` is refused, and the admission below is by name.
-    val (refusedCode, refusedBody) = ankka.operator.InPod.curl(
-      k3s,
-      Namespace,
-      prober,
-      s"https://$CartsService.$Namespace.svc.cluster.local:9000$route"
-    )
-    assertEquals(refusedCode, 403, refusedBody)
-    // Asked of the module's entity: its consumer reads the event, calls `carts` through the
-    // module's `request` import, and sends the entity what it was answered. The runtime made the
-    // call with the module's service's certificate, which is all `carts` read.
-    val (asked, askBody) = rustHttp(
-      "/service-calls/asks/admitted-1/ask",
-      Some(s"""{"service":"$CartsService","path":"$route"}""")
-    )
-    assertEquals(asked / 100, 2, askBody)
-    def state = rustHttp("/service-calls/asks/admitted-1")._2
-    waitFor(120.seconds)(state.contains(""""answers":[{"""))
-    assert(
-      state.contains(s"""{"status":200,"body":"admitted: $Project/$RustService"}"""),
-      state
-    )
   }
 
   test("the process of a service that calls other services holds no certificate") {
@@ -1553,37 +1305,6 @@ spec:
     resources.withName(name).delete(): Unit
   }
 
-  test("a module that asks for a variable of its bucket is told its value") {
-    onlyWithRust()
-    applyAs(
-      RustService,
-      wasmSpec(RustService, RustImage, instances = 1, restarts = 2)
-        .copy(provisionObjectStorage = true)
-    )
-    // The pod template changes, so the instances roll; the new ones answer the bucket's name. Asked
-    // from inside the module's own pod, with its own certificate, so the case needs no other service.
-    var lastAnswer = ""
-    try
-      waitFor(300.seconds) {
-        podsOf(RustService).exists { pod =>
-          val (code, body) = ankka.operator.InPod.curl(
-            k3s,
-            Namespace,
-            pod.getMetadata.getName,
-            s"https://$RustService.$Namespace.svc.cluster.local:9000/conformance/config/ANKKA_S3_BUCKET",
-            container = Some(RustService)
-          )
-          lastAnswer = s"${pod.getMetadata.getName}: $code $body"
-          code == 200 && body.contains(s"$Project.$RustService")
-        }
-      }
-    catch
-      case e: Throwable =>
-        val (_, described) = kubectl("get", "pods", "-n", Namespace, "-o", "wide")
-        val status         = statusOf(RustService).map(_.toString).getOrElse("no status")
-        fail(s"${e.getMessage}\nlast answer: $lastAnswer\nstatus: $status\n$described")
-  }
-
   // ── services written in other languages (specs 059 and 072): features/polyglot/deploying.feature ──
   //
   // Last, so the services before them have left the node: their sidecars are JVMs too, and a node
@@ -1715,7 +1436,7 @@ spec:
     RustProcessImage,
     ("ankka-rust", ReleasedSdk),
     rustLogged,
-    // Asked of an entity: its consumer reads the event and calls `carts`, as the module's does.
+    // Asked of an entity: its consumer reads the event and calls `carts`.
     { cart =>
       val (asked, body) = cart.http(
         "/service-calls/asks/admitted-2/ask",
@@ -2006,27 +1727,3 @@ spec:
       assertEquals(code, 200, body)
       assert(body.contains("\"productId\":\"p1\""), body)
     }
-
-  // ── an image built for the other hosting (spec 072): features/polyglot/hosting.feature ─────────
-
-  test("an image built as a process and described as a module is said to look built as a process") {
-    applyAs("mistaken", wasmSpec("mistaken", RustProcessImage, deadline = 120))
-    def status = statusOf("mistaken")
-    def detail = status.flatMap(_.detail).getOrElse("")
-    waitFor(180.seconds)(detail.contains("it looks built as a process"))
-    assert(!status.exists(_.lifecycle == "Ready"), status.toString)
-    waitFor(180.seconds)(status.exists(_.lifecycle == "Failed"))
-    assert(detail.contains("it looks built as a process"), detail)
-    resources.withName("mistaken").delete(): Unit
-  }
-
-  test("an image built as a module and described as a process is said to look built as a module") {
-    onlyWithRust()
-    applyAs("mistaken", spec().copy(serviceName = "mistaken", image = RustImage))
-    def status = statusOf("mistaken")
-    waitFor(180.seconds)(
-      status.flatMap(_.detail).exists(_.contains("it looks built as a module"))
-    )
-    assert(!status.exists(_.lifecycle == "Ready"), status.toString)
-    resources.withName("mistaken").delete(): Unit
-  }

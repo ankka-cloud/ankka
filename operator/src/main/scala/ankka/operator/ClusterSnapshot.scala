@@ -46,19 +46,6 @@ object PodProblem:
   /** What containerd says of an image whose manifest list has no entry for the node's platform. */
   val NoMatchForPlatform: String = "no match for platform in manifest"
 
-  /**
-   * What a module's image says when it is run as a process, with nowhere to put its module (feature
-   * 072): the module template's Dockerfile writes it where the kubelet reads a container's last
-   * words.
-   */
-  val HoldsAModule: String = "this image holds an ankka module and was given nowhere to put it"
-
-  /** The reason reported for an init container that should have copied a module, and runs on. */
-  val ModuleNotHandedOver: String = "ModuleNotHandedOver"
-
-  /** How long a module's image has to copy its module: far longer than a copy takes. */
-  val ModuleHandoverSeconds: Long = 60L
-
   /** A container that ends within this long of starting ended at once. */
   private val AtOnceSeconds: Long = 10L
 
@@ -107,8 +94,7 @@ object PodProblem:
 
   /**
    * The first actionable problem: an init container's first, since nothing else starts until they
-   * have — a wasm service's module image that cannot be pulled, or that exits non-zero rather than
-   * copying its module, is the whole story of that pod.
+   * have — a schema step that cannot start or exits non-zero is the whole story of that pod.
    */
   def of(pod: Pod): Option[PodProblem] =
     val name = Option(pod.getMetadata).map(_.getName).getOrElse("")
@@ -123,26 +109,6 @@ object PodProblem:
         .orElse(exited(name, containers))
         .orElse(restarted(name, containers))
     }
-
-  /**
-   * A module's init container still running long after a copy would have ended (feature 072): an
-   * image built to run as a process, under a descriptor that says it holds a module. It starts,
-   * finds no one to serve, and never ends, so no state but how long it has run explains the pod.
-   */
-  def moduleNotHandedOver(pod: Pod, now: Instant): Option[PodProblem] =
-    for
-      status    <- Option(pod.getStatus)
-      statuses  <- Option(status.getInitContainerStatuses)
-      container <- statuses.asScala.find(_.getName.endsWith(Rendering.ModuleContainerSuffix))
-      running   <- Option(container.getState).flatMap(s => Option(s.getRunning))
-      started   <- instant(running.getStartedAt)
-      if started.plusSeconds(ModuleHandoverSeconds).isBefore(now)
-    yield PodProblem(
-      Option(pod.getMetadata).map(_.getName).getOrElse(""),
-      ModuleNotHandedOver,
-      "the image is still running and has handed over no module: it looks built as a process",
-      image = Option(container.getImage).filter(_.nonEmpty)
-    )
 
   private def instant(text: String): Option[Instant] =
     Option(text).flatMap(t => scala.util.Try(Instant.parse(t)).toOption)
@@ -195,8 +161,8 @@ object PodProblem:
   /**
    * A container that has just exited non-zero, between the kubelet's restarts: neither waiting in
    * back-off yet nor running, it is otherwise invisible here, and a failed readiness probe would be
-   * all the service reported. What it said as it exited is the reason — which is where a runtime
-   * that refused its module names why.
+   * all the service reported. What it said as it exited is the reason — which is where a sidecar
+   * that refused what its process declared names why.
    */
   private def exited(
       pod: String,

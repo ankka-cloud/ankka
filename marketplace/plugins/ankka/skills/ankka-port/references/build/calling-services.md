@@ -30,11 +30,8 @@ entity's.
 A workflow's command handlers share their context with its steps, so a workflow's client answers only
 inside a step; a call from a command handler is refused with a message saying so.
 
-A service hosted as a WebAssembly module keeps the same rule with one difference. In Rust, hosted either
-way, a handler's context answers `None` for the client in an entity, a view and
-a workflow's command. A module that makes the call from one of those anyway is stopped by the runtime:
-the call does not return, the handler's caller is answered with a fault naming the handler, and an
-entity keeps the state it had. See the [Rust SDK](../reference/rust-sdk.md#calling-other-services).
+In Rust a handler's context answers `None` for the client in an entity, a view and
+a workflow's command. See the [Rust SDK](../reference/rust-sdk.md#calling-other-services).
 
 ## Calling from an endpoint
 
@@ -547,9 +544,7 @@ called continues it: its handler's span is under the call's, under the same trac
 crosses services is one trace. See [Telemetry](../operate/telemetry.md).
 
 A service hosted as a process never holds a certificate or a key. It asks the runtime beside it to make
-the call, and the runtime makes it with the service's certificate. A module asks the runtime that
-loaded it in the same way, and the runtime attributes the call to the handler it was running, whatever the
-module says.
+the call, and the runtime makes it with the service's certificate.
 
 ## On a developer's machine
 

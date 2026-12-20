@@ -14,8 +14,8 @@
 //! }
 //! ```
 //!
-//! A handler is a function of the change and its context: a module's fresh instance remembers
-//! nothing, so everything arrives as an argument. It reads the view's own rows through
+//! A handler is a function of the change and its context: it remembers nothing between changes,
+//! so everything arrives as an argument. It reads the view's own rows through
 //! [`Context::rows`].
 
 use std::marker::PhantomData;
@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::view::{DeclaredQuery, Source, change_context};
-use super::{ComponentOf, Registered, Running, Shape, kinds};
+use super::{ComponentOf, Registered, Running, kinds};
 use crate::codec::Auto;
 use crate::context::Context;
 use crate::effects::keyed_view::{KeyedViewEffect, RowChange};
@@ -179,10 +179,6 @@ impl<C: KeyedView> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::View
-    }
-
-    fn shape(&self) -> Shape {
-        Shape::Stateless
     }
 
     fn to_component(&self) -> proto::Component {

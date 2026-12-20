@@ -8,7 +8,7 @@ use std::rc::Rc;
 use serde::de::DeserializeOwned;
 
 use super::view::change_context;
-use super::{ComponentOf, Registered, Running, Shape, kinds};
+use super::{ComponentOf, Registered, Running, kinds};
 use crate::codec::decode_payload;
 use crate::context::Context;
 use crate::effects::CommandError;
@@ -123,10 +123,6 @@ impl<C: TimedAction> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::TimedAction
-    }
-
-    fn shape(&self) -> Shape {
-        Shape::Stateless
     }
 
     fn to_component(&self) -> proto::Component {

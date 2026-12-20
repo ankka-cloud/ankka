@@ -1,6 +1,6 @@
 Feature: The documentation of view streams
   A developer learns from the documentation how a query is answered as a stream and how a query is
-  watched, what a watch promises and what it does not, and that a module reads a view whole.
+  watched, and what a watch promises and what it does not.
 
   Scenario: the documentation of views describes a query answered as a stream and a watched query
     Given the published documentation
@@ -18,5 +18,4 @@ Feature: The documentation of view streams
   Scenario: the documentation says what view streams do not do
     Given the published documentation
     When a reader reads about what ankka does not do
-    Then the documentation says a module reads a view whole
-    And the documentation says a watch may not give a watcher every change
+    Then the documentation says a watch may not give a watcher every change

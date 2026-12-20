@@ -89,9 +89,9 @@ fn preferences_are_kept_under_the_travellers_id() {
 /// Answers the plan query and the standing, as the runtime would for a run that has ended.
 struct Ended;
 
-impl ankka::abi::imports::NativeHost for Ended {
-    fn call(&self, import: ankka::abi::imports::Import, _: &[u8]) -> Vec<u8> {
-        use ankka::abi::imports::Import;
+impl ankka::host::NativeHost for Ended {
+    fn call(&self, import: ankka::host::Import, _: &[u8]) -> Vec<u8> {
+        use ankka::host::Import;
         use ankka::proto;
         use prost::Message;
         match import {
@@ -123,7 +123,7 @@ impl ankka::abi::imports::NativeHost for Ended {
 
 #[test]
 fn a_run_is_observed_as_its_plan_and_as_the_engines_standing() {
-    let (state, lifecycle) = ankka::abi::imports::with_native_host(Ended, || {
+    let (state, lifecycle) = ankka::host::with_native_host(Ended, || {
         ankka::testkit::block_on(observe(&ankka::Client::default(), "plan-1"))
     })
     .unwrap();

@@ -17,7 +17,6 @@ Feature: Reading a workflow's standing in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -34,7 +33,6 @@ Feature: Reading a workflow's standing in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -50,17 +48,14 @@ Feature: Reading a workflow's standing in every language
       | Python     | paused              | paused      |
       | TypeScript | paused              | paused      |
       | Rust       | paused              | paused      |
-      | Rust WASM  | paused              | paused      |
       | Go         | paused              | paused      |
       | Python     | ended               | completed   |
       | TypeScript | ended               | completed   |
       | Rust       | ended               | completed   |
-      | Rust WASM  | ended               | completed   |
       | Go         | ended               | completed   |
       | Python     | was never started   | not started |
       | TypeScript | was never started   | not started |
       | Rust       | was never started   | not started |
-      | Rust WASM  | was never started   | not started |
       | Go         | was never started   | not started |
 
   Scenario Outline: the component test kit answers a workflow's standing it was told
@@ -112,14 +107,8 @@ Feature: Reading a workflow's standing in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
-  Scenario: a runtime from before the read refuses a module that reads a workflow's standing
-    Given a service "planner" written in "Rust WASM" whose handler reads the standing of a workflow
-    When "planner" is started beside a runtime at a protocol version before the standing read
-    Then "planner" does not start
-    And the developer is told the module imports the standing read, which the runtime does not provide
 
   Scenario: a runtime from before the read refuses a workflow's standing, naming the protocol version
     Given a service "planner" written in "Python" whose handler reads the standing of a workflow

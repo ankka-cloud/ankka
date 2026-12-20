@@ -16,8 +16,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::abi::imports::{with_native_clock, with_native_random, with_native_services};
 use crate::codec::time::Instant;
+use crate::host::{with_native_clock, with_native_random, with_native_services};
 use crate::proto;
 use crate::services::ServiceResponse;
 

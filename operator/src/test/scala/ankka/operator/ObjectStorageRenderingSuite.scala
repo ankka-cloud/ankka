@@ -35,7 +35,7 @@ class ObjectStorageRenderingSuite extends munit.FunSuite:
     provisionObjectStorage = true
   )
 
-  private val Hostings = Vector("embedded", "process", "wasm", "web")
+  private val Hostings = Vector("embedded", "process", "web")
 
   private def resource(spec: AnkkaServiceSpec): AnkkaService =
     val r = new AnkkaService

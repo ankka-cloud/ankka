@@ -43,8 +43,8 @@ final class CallersEndpoint(services: ServiceClients) extends HttpEndpoint("/cal
     get("/orders-alone")(() => s"admitted: ${describe(caller)}")
   }
 
-  // The same for the service the platform's cluster suite deploys as a WebAssembly module, which
-  // calls this route from a consumer: admitted because the runtime made the call as that service.
+  // The same for the service the platform's cluster suite deploys from the Rust example, which
+  // calls this route: admitted because the runtime made the call as that service.
   withAcl(Acl.allowCallers(Callers.service("rust-cart"))) {
     get("/rust-cart-alone")(() => s"admitted: ${describe(caller)}")
   }

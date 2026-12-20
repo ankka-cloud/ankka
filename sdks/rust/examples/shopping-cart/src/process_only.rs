@@ -1,6 +1,5 @@
-//! What the reference has only as a process: routes that stream, sockets, an agent whose tools wait
-//! for a person, and the client's calls that answer more than once. None of it is in a module's
-//! build, where none of it compiles.
+//! The reference's parts that answer more than once: routes that stream, sockets, an agent whose
+//! tools wait for a person, and the client's calls that follow a stream.
 
 use std::sync::Mutex;
 

@@ -22,7 +22,7 @@ final case class ReadRecord(
     at: Instant,
     project: String,
     service: String,
-    /** How the service's program is hosted: `embedded`, `process` or `module`. */
+    /** How the service's program is hosted: `embedded` or `process`. */
     hosting: String,
     /** The secret's name. */
     name: String,
@@ -35,7 +35,7 @@ final case class ReadRecord(
     traceId: Option[String] = None,
     /** The span of the handler that asked: the request, within its trace. */
     spanId: Option[String] = None,
-    /** The component that asked, where it can be known: never through a process or a module. */
+    /** The component that asked, where it can be known: never through a process. */
     component: Option[String] = None,
     componentKind: Option[String] = None,
     /** On Secret Manager: a newer version had been disabled, and was not the one read. */

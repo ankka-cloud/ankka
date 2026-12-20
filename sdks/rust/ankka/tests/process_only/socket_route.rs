@@ -1,4 +1,4 @@
-//! A socket route: a module cannot hold a socket.
+//! A socket route.
 use ankka::prelude::*;
 
 struct Api;
