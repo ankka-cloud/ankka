@@ -469,8 +469,14 @@ images, whose majors are decisions. A Pekko bump merged here is then mirrored ac
   `maven-central` (or `public`) to the front. And `dependency-cache.yml` resolves the build on a
   push to `main` that changes a build file, so `main` holds the `cache: sbt` cache a pull request
   and a tag can read; `setup-java`'s key has no fallback, so a pull request that changes
-  `Dependencies.scala` still starts cold and relies on the mirror alone. Gradle and Maven steps do
-  not go through the mirror.
+  `Dependencies.scala` still starts cold and relies on the mirror alone.
+- **`sbt new` does not read `~/.sbt/repositories`** (2026-12-20). Giter8's launcher fetches Giter8 with
+  Coursier's defaults, straight from Maven Central, and keeps it in `~/.g8/boot`, which `cache: sbt`
+  does not hold; so `template-scala` failed with 429 on one pull request after another, sbt itself
+  cached and mirrored. The mirror action also sets `COURSIER_REPOSITORIES`, which Coursier does read.
+  Gradle and Maven use neither. `~/.g8/boot`, the Java template's `~/.m2/repository` and Gradle's
+  caches are kept on `main` by `dependency-cache.yml`, under the keys `ci` computes: change both
+  files together. A cache a pull request saves is read by that pull request alone.
 - **`actions/checkout` hijacks pushes to any other GitHub repository.** It persists the workflow's
   token as `http.https://github.com/.extraheader`, which matches *every* github.com URL and beats
   the `x-access-token:<token>@host` credentials written into a push URL. The release's template

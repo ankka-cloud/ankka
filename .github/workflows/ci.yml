@@ -463,6 +463,13 @@ jobs:
         with:
           sbt-runner-version: ${{ matrix.sbt-runner }}
       - uses: ./.github/actions/maven-central-mirror
+      # Giter8 downloads itself on the first `sbt new` and keeps the jars here, by version, outside
+      # everything `cache: sbt` holds. sbt's version decides Giter8's, and `dependency-cache` keeps a
+      # copy on `main` under the same key.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.g8/boot
+          key: giter8-${{ runner.os }}-sbt-${{ matrix.sbt-runner }}
       - run: sbt --script-version
       - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=scala 'cli/testOnly ankka.cli.TemplateSuite'
 
@@ -485,6 +492,15 @@ jobs:
           cache: sbt
       - uses: sbt/setup-sbt@v1
       - uses: ./.github/actions/maven-central-mirror
+      # Maven does not go through the mirror. This commit's own artifacts (`cloud/ankka`) are left out:
+      # the suite publishes them afresh. `dependency-cache` keeps a copy on `main` under the same key.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository/*
+            !~/.m2/repository/cloud
+          key: template-java-m2-${{ hashFiles('project/Dependencies.scala', 'cli/src/main/templates/java/pom.xml') }}
+          restore-keys: template-java-m2-
       - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=java 'cli/testOnly *JavaTemplateSuite'
 
   # The project template, rendered by `ankka init --project` into a directory outside this build: its
@@ -549,12 +565,14 @@ jobs:
           cache: sbt
       - uses: sbt/setup-sbt@v1
       - uses: ./.github/actions/maven-central-mirror
+      # Gradle does not go through the mirror; `dependency-cache` keeps a copy on `main` under this key.
       - uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('sdks/kotlin/**/*.gradle.kts', 'sdks/kotlin/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       - run: diff -r protocol/fixtures sdks/kotlin/fixtures
       - run: sdks/kotlin/gradlew-this-commit.sh check conformance
       - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=kotlin 'cli/testOnly *KotlinTemplateSuite'
