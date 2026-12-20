@@ -141,7 +141,7 @@ None.
 ### Praise
 
 - `controlplane/src/test/scala/ankka/controlplane/EdgeProofsClusterSuite.scala:219` — praise: the reason a path rule refuses `@` is held as a proof of the gateway's behaviour, with both readings side by side and a comment that says what a red line would allow. A later gateway release that decodes `%40` will say so itself.
-- `.claude/attack-playbook.md:143` — praise: ANKKA-8 and ANKKA-9 turn the two techniques this branch met into questions for every later change, as `REVIEW.md` asks.
+- `.claude/attack-playbook.md:160` — praise: ANKKA-11 and ANKKA-12 turn the two techniques this branch met into questions for every later change, as `REVIEW.md` asks.
 
 ### The resolutions, one by one
 
