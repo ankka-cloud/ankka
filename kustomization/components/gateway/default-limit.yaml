@@ -1,0 +1,23 @@
+# What every route is held to unless a policy of its own says otherwise: this many requests from one
+# client address at once, given back evenly over a minute. Envoy Gateway counts each route of the
+# Gateway apart, so an address over the limit at one service is answered at another. Both figures are
+# replaced by the overlay from ankka-platform.requestLimitDefault. Each proxy counts for itself.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: ankka-default-limit
+  namespace: ankka-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: 0.0.0.0/0 }
+          limit: { requests: 1200, unit: Minute }
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: "::/0" }
+          limit: { requests: 1200, unit: Minute }

@@ -87,7 +87,7 @@ class OperatorClusterSuite extends munit.FunSuite:
         .serverSideApply(): Unit
 
       // The Gateway API's CRDs (feature 005) — the standard channel of the version Envoy Gateway
-      // v1.9.1 bundles — so the operator's routes can be written and read. No controller: these
+      // v1.9.5 bundles — so the operator's routes can be written and read. No controller: these
       // cases are about the objects the operator renders, not about traffic, which is
       // ExposureClusterSuite's job.
       client

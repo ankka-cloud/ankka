@@ -22,13 +22,16 @@ object GatewayStack:
   val CertManager: String =
     "https://github.com/cert-manager/cert-manager/releases/download/v1.21.2/cert-manager.yaml"
   val EnvoyGateway: String =
-    "https://github.com/envoyproxy/gateway/releases/download/v1.9.1/install.yaml"
+    "https://github.com/envoyproxy/gateway/releases/download/v1.9.5/install.yaml"
 
   /**
    * The NodePort the gateway's HTTPS listener is pinned to (components/gateway/envoyproxy.yaml).
    */
   val HttpsNodePort: Int = 30443
   val HttpNodePort: Int  = 30080
+
+  /** The default request limit a suite's gateway starts with: a local platform's. */
+  val DefaultLimit: Int = 60000
 
   /**
    * @param k3s
@@ -88,13 +91,23 @@ object GatewayStack:
       component.resolve("gateway-client-certificate.yaml"),
       component.resolve("gateway.yaml"),
       component.resolve("redirect-route.yaml"),
+      component.resolve("default-limit.yaml"),
+      component.resolve("denied.yaml"),
+      component.resolve("clients.yaml"),
       repoRoot.resolve("kustomization/overlays/local/local-ca.yaml")
     )
     // Through kubectl on the node, not the fabric8 client: `selfSigned: {}` is an empty object,
     // and a typed client that omits empty values turns the Issuer into one with no type — the
     // certificate then never issues. The manifests are applied as written, as deploy-local.sh does.
     val combined = files
-      .map(file => Files.readString(file).replace("BASE_DOMAIN", baseDomain))
+      .map(file =>
+        Files
+          .readString(file)
+          .replace("BASE_DOMAIN", baseDomain)
+          // A suite's every request comes from one address, as a local platform's does: the limit is
+          // the one that platform states, so no suite meets it but one that sets its own.
+          .replace("requests: 1200", s"requests: $DefaultLimit")
+      )
       .mkString("\n---\n")
     k3s.copyFileToContainer(
       org.testcontainers.images.builder.Transferable.of(combined.getBytes(StandardCharsets.UTF_8)),

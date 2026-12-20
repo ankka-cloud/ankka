@@ -113,6 +113,7 @@ than ignored. A field a newer release of ankka knows needs the installation upgr
 | `objectStorageVersionAgeDays` | integer | — | After how many days an object's earlier versions are deleted, in a store that keeps them. No effect in Garage, which keeps one version. |
 | `buckets` | array of [buckets](#buckets) | `[]` | The service's named buckets, each reached by its name and exposed in its own way, beside the bucket `provisionObjectStorage` gives. |
 | `personal` | boolean | `false` | Whether the service holds personal fields, encrypted under keys the installation's keyring holds. An installation whose erasure is off refuses `true`, saying so. See [Personal data and erasure](../build/personal-data.md) and [Erasure on the platform](../platform/erasure.md). |
+| `edge` | object | none | The service's request limits and closed paths at the installation's gateway. See [protection at the gateway](#protection-at-the-gateway). |
 
 ### image
 
@@ -490,6 +491,62 @@ none (ANKKA_DATABASE=none)` — and the timer scheduler refuses every timer. Any
 with `database '<value>' is not a choice; leave it out, or say "none" for a service with no database`,
 and `"none"` beside an `ANKKA_DB_*` variable with `database "none" and an ANKKA_DB_ variable: a service
 with no database supplies none`.
+
+## Protection at the gateway
+
+`edge` states what the installation's gateway refuses on the service's behalf, once the service is exposed.
+Without it the installation's default request limit holds. It is available to every hosting.
+
+```json title="service.json"
+{
+  "name": "shop",
+  "service": {
+    "image": "registry.example.com/acme/shop:1.4.0",
+    "edge": {
+      "rateLimit": { "requests": 300, "per": "minute" },
+      "rules": [
+        { "path": "/login", "methods": ["POST"], "rateLimit": { "requests": 10, "per": "minute" } },
+        { "path": "/admin", "allowFrom": ["203.0.113.0/24", "2001:db8::/32"] }
+      ]
+    }
+  }
+}
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `edge.rateLimit` | `{ "requests", "per" }` | the installation's default | The request limit for each client address, for the whole service. |
+| `edge.rules` | array, at most 16 | `[]` | Path rules. |
+| `edge.rules[].path` | string | required | A path, matched with everything under it by whole elements. |
+| `edge.rules[].methods` | array of HTTP methods | every method | The methods the rule's `rateLimit` counts. Only beside a `rateLimit`. |
+| `edge.rules[].rateLimit` | `{ "requests", "per" }` | none | A request limit for each client address, for the requests under the path. |
+| `edge.rules[].allowFrom` | array of ranges, 1 to 32 | none | The only addresses a request under the path may come from, whatever its method. Each is an IPv4 or IPv6 address or range. |
+
+`requests` is a whole number of at least 1 and `per` is `second`, `minute` or `hour`. A rule states a
+`rateLimit`, an `allowFrom` or both. How they behave is in
+[Limit and close a service at the gateway](../deploy/protect.md).
+
+| Problem | Message |
+|---|---|
+| the object states nothing | `edge: states neither a rateLimit nor a rule; leave it out for the installation's default` |
+| a limit that is not one | `edge.rateLimit.requests: 0 is not a number of requests; it is 1 or more` |
+| an unknown period | `edge.rateLimit.per: 'day' is not a period; it is second, minute or hour` |
+| more than 16 rules | `edge.rules: 17 path rules; a service has at most 16` |
+| a path that is not one | `edge.rules[0].path: 'login' does not start with '/'`, or that it holds an empty element, a `..`, or a character other than letters, digits, `-`, `.`, `_`, `~` and `/` |
+| a rule that states neither | `edge.rules[0]: states neither a rateLimit nor allowFrom` |
+| `methods` with no `rateLimit`, empty, or naming an unknown method | `edge.rules[0].methods: …` |
+| an `allowFrom` that is empty, over 32, or holds something that is not a range | `edge.rules[0].allowFrom: 'office' is not a range` |
+| two rules for one path with a method in common | `edge.rules[1]: '/login' already has a path rule (edge.rules[0])` |
+| two rules that close one path | `edge.rules[1].allowFrom: '/admin' is already closed by edge.rules[0]; one rule names every range a path admits` |
+| a limit over the installation's ceiling | `edge.rateLimit of 20000 requests a minute is over the installation's ceiling of 12000 requests a minute` |
+| a limit whose whole is over it | `edge.rateLimit of 20000 requests an hour lets an address send 20000 at once, which is over the installation's ceiling of 12000 requests a minute` |
+
+The ceiling is the installation's, so only the control plane checks it; the command line checks the rest
+before anything is sent. A limit is held to it twice: as a rate, so `1` a `second` is `60` a `minute`, and by its
+`requests` alone, since an address may send all of them at once. Under a ceiling of 12,000 a minute the most an
+hourly limit may state is therefore 12,000 an hour. A rollback is
+held to the ceiling as it is now. A ceiling lowered later leaves what a service already has until its
+descriptor is next applied.
 
 ## Fields you will not find
 

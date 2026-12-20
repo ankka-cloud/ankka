@@ -61,7 +61,11 @@ class PlatformVariablesSuite extends munit.FunSuite:
         // Where the installation's model server is (feature 053).
         "ANKKA_MODELS_ADDRESS",
         // Where the installation's keyring is (feature 042).
-        "ANKKA_KEYRING_ADDRESS"
+        "ANKKA_KEYRING_ADDRESS",
+        // Whom the installation's gateway admits and refuses (feature 070).
+        "ANKKA_TRUSTED_RANGES",
+        "ANKKA_OWN_ADDRESSES",
+        "ANKKA_DENIED_RANGES"
       )
     )
     assert(PlatformOnly.contains(HttpPort))
@@ -248,6 +252,23 @@ class PlatformVariablesSuite extends munit.FunSuite:
     assertEquals(BrokerNodes, "ANKKA_BROKER_NODES")
     assert(!platformOnly(BrokerNodes))
     assert(!runtimeOnly(BrokerNodes))
+  }
+
+  test("the installation's request limits are the control plane's own settings") {
+    assertEquals(RequestLimitDefault, "ANKKA_REQUEST_LIMIT_DEFAULT")
+    assertEquals(RequestLimitCeiling, "ANKKA_REQUEST_LIMIT_CEILING")
+    for name <- Vector(RequestLimitDefault, RequestLimitCeiling) do
+      assert(!platformOnly(name), name)
+      assert(!runtimeOnly(name), name)
+  }
+
+  test("whom the gateway admits and refuses is the installation's to say, never a descriptor's") {
+    assertEquals(
+      Vector(TrustedRanges, OwnAddresses, DeniedRanges),
+      Vector("ANKKA_TRUSTED_RANGES", "ANKKA_OWN_ADDRESSES", "ANKKA_DENIED_RANGES")
+    )
+    for name <- Vector(TrustedRanges, OwnAddresses, DeniedRanges) do
+      assert(platformOnly(name), name)
   }
 
   test("erasure's settings are the control plane's and the operator's own, never a service's") {

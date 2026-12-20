@@ -69,6 +69,7 @@ final class InstallationCommandSuite extends FunSuite:
         "account    acct",
         "location   europe-west2",
         "kms key    keys/ankka",
+        "limits     not stated",
         "model server: none"
       ).mkString("\n")
     )
@@ -82,7 +83,10 @@ final class InstallationCommandSuite extends FunSuite:
 
   test("an installation with no cloud provider says none, and no model server") {
     answer = """{"platformVersion":"0.7.0"}"""
-    assertEquals(run()._2.trim, "platform   0.7.0\nprovider   none\nmodel server: none")
+    assertEquals(
+      run()._2.trim,
+      "platform   0.7.0\nprovider   none\nlimits     not stated\nmodel server: none"
+    )
   }
 
   test("an installation that says where it keeps its secrets prints the backend and the record") {
@@ -96,6 +100,7 @@ final class InstallationCommandSuite extends FunSuite:
         "secrets    postgres",
         "records    365d",
         "access log unknown",
+        "limits     not stated",
         "model server: none"
       ).mkString("\n")
     )
@@ -114,6 +119,7 @@ final class InstallationCommandSuite extends FunSuite:
         "access log unknown",
         "broker     nodes 3, copies 3, in sync 2",
         "retention  longest 30d",
+        "limits     not stated",
         "model server: none"
       ).mkString("\n")
     )
@@ -131,4 +137,16 @@ final class InstallationCommandSuite extends FunSuite:
     val (code, out) = run("-o", "json")
     assertEquals(code, 0, out)
     assertEquals(out.trim, """{"platformVersion":"0.7.0"}""")
+  }
+
+  test("the request limits at the installation's gateway are printed") {
+    answer =
+      """{"platformVersion":"0.7.0","requestLimits":{"default":{"requests":1200,"per":"minute"},"ceiling":{"requests":12000,"per":"minute"}}}"""
+    val out = run()._2
+    assert(
+      out.linesIterator.contains(
+        "limits     1200 requests a minute by default, 12000 at most, for each client address"
+      ),
+      out
+    )
   }

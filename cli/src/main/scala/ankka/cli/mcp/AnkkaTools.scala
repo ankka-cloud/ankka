@@ -177,7 +177,7 @@ private[cli] final class AnkkaTools(
     Tool(
       "installation_status",
       "Installation backups",
-      "Where the installation's backups go, the least any project keeps them for, whether a copy outside the cluster is required, whether the backups share the cluster's failure domain, and how they are encrypted; and its model server, with each model it serves and its state. Under `release`: this command line's ankka release, the installation's, and whether a newer one is available.",
+      "Where the installation's backups go, the least any project keeps them for, whether a copy outside the cluster is required, whether the backups share the cluster's failure domain, and how they are encrypted; its model server, with each model it serves and its state; and its request limits at the gateway, the default a service that states none has and the most a descriptor may state (requestLimits). Under `release`: this command line's ankka release, the installation's, and whether a newer one is available.",
       schema(Nil),
       readOnly = true,
       idempotent = true
@@ -207,7 +207,7 @@ private[cli] final class AnkkaTools(
     Tool(
       "get_service",
       "Get a service",
-      "One service's full status: lifecycle, instances, generation, image, hosting, database, bucket and its object storage phase, broker, the topics it uses that its project has not declared, each topic source with its group, version, lag, what it is failing on and what its topic still holds per partition (topicSources, gap), warnings such as a view over a topic that keeps less than the installation's threshold (warnings), each side it takes on a declared topic's contract (topicChecks), whether its instances read the project's grants (grants), each other project's topic it reads or publishes to and whether that project grants it (crossProjectTopics), each named bucket with its exposure, its name in the store, its address and whether it is kept though no longer named (buckets), hostname if exposed, and detail explaining a state that is not Ready. `confirmed: false` means the control plane is restating what it last knew.",
+      "One service's full status: lifecycle, instances, generation, image, hosting, database, bucket and its object storage phase, broker, the topics it uses that its project has not declared, each topic source with its group, version, lag, what it is failing on and what its topic still holds per partition (topicSources, gap), warnings such as a view over a topic that keeps less than the installation's threshold (warnings), each side it takes on a declared topic's contract (topicChecks), whether its instances read the project's grants (grants), each other project's topic it reads or publishes to and whether that project grants it (crossProjectTopics), each named bucket with its exposure, its name in the store, its address and whether it is kept though no longer named (buckets), hostname if exposed, what holds for it at the gateway: its request limit for each client address, its path rules, and whether the gateway has accepted them (edge), and detail explaining a state that is not Ready. `confirmed: false` means the control plane is restating what it last knew.",
       schema(Seq("name"), serviceArg, projectArg),
       readOnly = true,
       idempotent = true
@@ -410,7 +410,7 @@ private[cli] final class AnkkaTools(
     Tool(
       "apply_service",
       "Apply a service descriptor",
-      "Create or update a service from its descriptor — its desired state. The descriptor is validated with the platform's own rules before it is sent. Increments the service's generation and rolls its instances if anything Kubernetes sees changed.",
+      "Create or update a service from its descriptor — its desired state. The descriptor is validated with the platform's own rules before it is sent. `service.edge` states its protection at the gateway: a request limit for each client address, and path rules that limit a path or close it to all but named address ranges. Increments the service's generation and rolls its instances if anything Kubernetes sees changed.",
       schema(
         Seq("descriptor"),
         "descriptor" -> Json.obj(

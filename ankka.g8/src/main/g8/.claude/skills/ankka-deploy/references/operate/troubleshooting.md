@@ -243,6 +243,30 @@ kubectl -n ankka-<project> get configmap ankka-service-ca
 kubectl -n ankka-gateway get certificate ankka-gateway-client
 ```
 
+### The hostname answers 429
+
+The client address has sent more than the request limit that holds there, and the gateway refused the
+request: no instance saw it. `X-RateLimit-Reset` on the answer says in how many seconds there is something to
+spend again, and `ankka services get` shows the limit on its `protection` line. Callers behind one address
+share one allowance. Raise the service's own limit, up to the installation's ceiling, in its descriptor; see
+[Limit and close a service at the gateway](../deploy/protect.md).
+
+### The hostname answers 403 with `RBAC: access denied`
+
+The gateway refused the client address: the path admits other ranges, or the installation denies this one. An
+ACL's refusal is the service's own answer and reads differently. `ankka services get` shows the ranges each
+closed path admits. When every caller is refused, whatever its address, the gateway is probably seeing a
+load balancer's address in place of the caller's; see
+[Install on a cloud cluster](../platform/install-cloud.md#check-that-the-gateway-sees-callers-addresses). At
+`auth.<base domain>`, the identity provider's administration console answers the installation's trusted
+ranges alone.
+
+### The hostname answers 500 just after `expose`
+
+A service whose descriptor closes a path is answered for by the gateway until it has accepted the rule, so
+the path is never open for a moment. `ankka services get` says `pending` on its `protection` line meanwhile,
+and `rejected: <reason>` when the gateway will not accept it.
+
 ### `expose` is refused
 
 The hostname is derived as `<service>-<project>.<base domain>`, and `expose` refuses one that cannot work:

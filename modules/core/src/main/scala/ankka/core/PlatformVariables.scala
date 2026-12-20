@@ -180,6 +180,26 @@ private[ankka] object PlatformVariables:
    */
   val BrokerNodes: String = "ANKKA_BROKER_NODES"
 
+  /**
+   * The installation's request limits at its gateway, as requests a minute for each client address:
+   * what a service that states none is held to, and the most a descriptor may state. The control
+   * plane's own settings, never a service's.
+   */
+  val RequestLimitDefault: String = "ANKKA_REQUEST_LIMIT_DEFAULT"
+  val RequestLimitCeiling: String = "ANKKA_REQUEST_LIMIT_CEILING"
+
+  /**
+   * The address ranges the installation's closed paths answer, comma-separated. The operator writes
+   * them into the gateway's policies.
+   */
+  val TrustedRanges: String = "ANKKA_TRUSTED_RANGES"
+
+  /** The addresses the installation's own clusters reach its hostnames from, comma-separated. */
+  val OwnAddresses: String = "ANKKA_OWN_ADDRESSES"
+
+  /** The address ranges refused at every hostname of the installation, comma-separated. */
+  val DeniedRanges: String = "ANKKA_DENIED_RANGES"
+
   /** Which installation this service runs at, for a replicated entity's home (feature 051). */
   val Installation: String = "ANKKA_INSTALLATION"
 
@@ -296,7 +316,11 @@ private[ankka] object PlatformVariables:
     // Where the installation's model server is (feature 053).
     ModelsAddress,
     // Where the installation's keyring is (feature 042).
-    KeyringAddress
+    KeyringAddress,
+    // Whom the installation's gateway admits and refuses: the operator's to read, on no pod.
+    TrustedRanges,
+    OwnAddresses,
+    DeniedRanges
   ) ++ SecretStoreSettings
 
   /**

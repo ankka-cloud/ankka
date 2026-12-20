@@ -63,6 +63,13 @@ final class Operator(
     new MachineReconciler(client, settings, new Fabric8Executor(client))
   private val machineQueue = new WorkQueue(settings, machineReconciler.reconcile, "machines")
 
+  /**
+   * The gateway's policies (feature 070): the installation's address ranges written into those the
+   * components ship, and a service looked at again when the gateway answers for one of its own.
+   */
+  private val edge =
+    new EdgeReconciler(client, settings, new Fabric8Executor(client), queue.enqueue)
+
   /** Each informer by the kind it watches, for the health check. */
   @volatile private var informers: Vector[(String, SharedIndexInformer[?])] = Vector.empty
   @volatile private var started                                             = false
@@ -325,6 +332,7 @@ final class Operator(
     queue.start()
     projectQueue.start()
     machineQueue.start()
+    edge.start()
     started = true
 
     log.info(
@@ -347,7 +355,7 @@ final class Operator(
       informers.collect {
         case (kind, informer) if !informer.isRunning => s"the $kind informer has stopped"
         case (kind, informer) if !informer.hasSynced => s"the $kind informer has not synced"
-      } ++ Vector(queue, projectQueue, machineQueue).flatMap(_.problems)
+      } ++ Vector(queue, projectQueue, machineQueue).flatMap(_.problems) ++ edge.problems
 
   /** Waits until the process is interrupted. The informers do the work on their own threads. */
   def awaitTermination(): Unit =
@@ -401,6 +409,7 @@ final class Operator(
   def close(): Unit =
     platform.foreach(_.shutdownNow()): Unit
     started = false
+    edge.close()
     informers.foreach(_._2.close())
     informers = Vector.empty
     queue.stop()

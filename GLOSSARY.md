@@ -3384,8 +3384,118 @@ The job a set-up gives a repository, which checks its documentation on a pull re
 and publishes it when a release is tagged. The documentation tool keeps it the same in every
 repository.
 
+## Protection at the gateway
+
+### client address
+The address a request or a call from the internet reaches the gateway from. Many
+people may share one, and one person may change theirs; it says where a request came from and
+never who sent it.
+
+Avoid: IP, source address, remote address
+
+### range
+A set of client addresses written as one address or as an address and a prefix
+length, of either family of addresses: "203.0.113.0/24", "2001:db8::/32".
+
+Avoid: CIDR, subnet, network range
+
+### request limit
+How many requests and calls one client address may send at once to one exposed service, or to
+the paths a path rule names, given back evenly over a period of a second, a minute or an hour. An
+address that never stops is answered at most twice the limit in any one period. Each proxy of the
+gateway counts for itself, and counts each hostname of a service, its gRPC calls and each path
+rule apart. It is not a quota, which counts projects, services and instances, and
+not a byte rate, which is the broker's, nor the rate limit of a model provider.
+
+Avoid: throttle
+
+### default request limit
+The request limit an exposed service has when its descriptor states none. The
+installation states it; the platform's is "1200" requests a minute, and a local platform's
+"60000", since everything there comes from one machine.
+
+### limit ceiling
+The highest request limit a descriptor may state in an installation, compared as a
+rate whatever the period. The installation states it; the platform's is "12000" requests a minute.
+
+### over the limit
+Of a client address: having sent as many requests as a request limit allows, and not
+yet been given any back. Of a request or a call: refused by the gateway for that reason, before it reaches an
+instance, and told when to try again. Nothing bans the address: it is answered again as the
+limit is given back, and has the whole of it once the period has passed.
+
+Avoid: rate limited, banned
+
+### protection
+What a descriptor states holds at the gateway for its service once it is exposed: a
+request limit for the whole service, path rules, or both. A service that states none has the
+default request limit.
+
+### path rule
+One entry of a service's protection: a path, matched as a prefix by whole elements,
+with a request limit for the requests under it, admitted ranges, or both, and optionally the
+methods its request limit counts. Where several match a request, the longest path decides.
+
+### admitted ranges
+The ranges a path rule names as the only client addresses that may send a request
+under its path. They say where a request may come from; the ACL still decides who the caller is.
+
+Avoid: allowlist, whitelist
+
+### closed path
+A path that answers only some client addresses: of a service, one under a path rule
+with admitted ranges; of the sign-in host, every path that is not a public path.
+
+### not admitted
+Of a request refused by the gateway because of the client address it came from: one
+in the installation's denied ranges, or one outside those a closed path answers. No handler runs.
+
+### denied ranges
+The ranges an installation names whose client addresses are refused at every hostname
+the gateway serves, whatever a service's protection says. None unless the installation names them.
+
+Avoid: blocklist, blacklist, ban list
+
+### trusted ranges
+The ranges an installation names as where the people who run it work from. The closed
+paths of the sign-in host and the telemetry store answer them. An installation that names none
+trusts no address but its own; a local platform trusts the developer's machine.
+
+Avoid: staff ranges, office addresses
+
+### own addresses
+Of an installation: the client addresses its clusters reach its hostnames from, when
+a workload calls one of them as the internet would. They are answered on the sign-in host's
+closed paths, and are held to its sign-in limit as any client address is.
+
+Avoid: egress addresses
+
+### sign-in host
+The hostname at which the installation's issuer answers: where a member signs in, and
+where a service fetches the keys to check a token with.
+
+### public path
+Of the sign-in host: a path that answers any client address, because signing in or
+checking a token needs it. The installation's issuer's own paths and what its pages load, and no
+other.
+
+### issuer's administration
+The part of the installation's issuer through which the issuer itself is managed: its
+people, its clients and its settings. Members never need it; it is a closed path.
+
+Avoid: admin console
+
+### sign-in attempt
+One request to the sign-in host that offers something to be checked: a password, a
+token request or a reset. The sign-in limit, "120" a minute for each client address, counts them.
+
+### sign-in limit
+The request limit the platform puts on sign-in attempts, the same on every
+installation of a release.
+
 ## Everyday words
 
+sixth, climbing, doubled, encoded,
 nit, touches, touched, trustworthy,
 fits, optional, completeness, verbatim, exits, help, defect, cycle, met, recommends, consistency, consistent, invoice, invoices, invoiced, discount, stock, rendered, rendering, refreshed, signal, executable, absolute, trusted, generated, another, path, unbounded, CI, JSON, preceded, keywords, terminal
 vehicle, inspection, sale, persisted, persisting, reacts, validated, coordinated, takeover, adopted, merged, filters, abandoned,

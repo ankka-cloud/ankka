@@ -287,8 +287,38 @@ feature also says what that feature does not do.
 - **Quotas count projects, services and instances, and nothing else.** An organization's quota does not
   cover memory, CPU or storage, there is no per-project quota, and a quota lowered below what an
   organization holds refuses new things but stops nothing that runs.
-- **Nothing at the gateway but routing.** There is no authentication, rate limiting or header policy at the
-  gateway, and one gateway per installation.
+- **The gateway limits and closes, and does nothing else.** It holds each client address to a request limit
+  at every exposed service and refuses addresses a path does not admit (see
+  [Limit and close a service at the gateway](../deploy/protect.md)). It authenticates nobody, inspects nothing
+  a request carries, bans no address and has no header policy. There is one gateway per installation.
+- **A request limit is counted by each proxy of the gateway.** With several proxies an address is answered up
+  to the limit at each. A proxy remembers 10,000 addresses for each thing it counts, so a caller with more
+  addresses than that outruns a limit. Each IPv6 address is counted on its own, and most IPv6 hosts may use
+  any of a whole range, so for them a limit, the one on signing in included, slows a caller and stops none.
+- **A request limit is counted apart for each way in.** Each hostname of a service, its gRPC calls, each path
+  rule and each method a path rule names has a count of its own, and so do the identity provider's token
+  endpoint and its sign-in forms. A limit is given back evenly over its period, so an address that spends it
+  at once is answered at most twice the limit in any one period.
+- **An address is not a person.** People and workloads behind one address share one allowance, the limit on
+  signing in included. A caller who changes address is not stopped by a limit; only a closed path or an ACL
+  stops one.
+- **Nothing absorbs abuse before the cluster.** The gateway is where traffic first arrives, so a flood that
+  fills the network or the proxies is not stopped by a limit. An installation behind another proxy or a
+  content delivery network is not supported: the gateway would see that proxy's address in place of every
+  caller's. Connections are bounded for each proxy and not for each address, so one caller that keeps
+  opening them can use up a proxy's 10,000. The broker's external listener has its own caps on connections
+  and none of these limits.
+- **A closed path is open through a mount.** A web-hosted service that mounts another passes the internet's
+  requests to it at its own hostname, and only the web-hosted service's own path rules are asked. A path
+  closed on the mounted service is closed there only when the web-hosted service closes it too, under the
+  mount. The mounted service's request limits do not hold there either.
+- **The gateway reads a path as ankka's own server does, and not as every program does.** Matching is case
+  sensitive, and an encoded semicolon (`%3b`) is part of an element's name. A path rule's limit, unlike a
+  closed path, does not cover an element with a `;parameter`. A web-hosted program that ignores case, drops
+  parameters or decodes them first can therefore serve a path the rule for it does not cover.
+- **A bucket reachable from the internet has the installation's default request limit and no other.** A
+  service's `edge` covers its own hostnames. The bucket's route is held to the default for each client
+  address, which no descriptor can raise, and cannot be closed to address ranges.
 - **Two protocols: HTTP and gRPC.** A service has at most an HTTP port and a gRPC port, and serves no other
   protocol. A web page cannot call a gRPC endpoint: gRPC-Web is not routed. An MCP endpoint rides on the
   HTTP port.

@@ -26,7 +26,8 @@ ankka services unexpose cart    # removes the route; the service keeps running
 
 **Exposure changes who can reach an endpoint, not who is allowed to call it.** Every HTTP endpoint
 declares an `acl`, and that is the only check on who may call it: the gateway does no authentication of
-its own. An endpoint whose ACL is `AllowAll` on an exposed service on a real installation is on the
+its own. It does hold each client address to a request limit, and can close a path to all but named
+addresses; see [Limit and close a service at the gateway](protect.md). An endpoint whose ACL is `AllowAll` on an exposed service on a real installation is on the
 internet. Choose the ACL before running `expose`. See [HTTP endpoints](../build/http-endpoints.md).
 
 A service mounted under a web-hosted service needs no exposure: a browser reaches it under the

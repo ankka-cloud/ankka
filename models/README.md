@@ -9,6 +9,7 @@ finds the orders nobody wrote a test for.
 |---|---|---|
 | `replication/handover.qnt` | a replicated entity's home, followers, replication set and handover | issue #311 |
 | `cloud/database-credential.qnt` | a managed database's credential, issued, written, reported and ended by a cloud provider that can stop between any two steps, and the one host a provider removes | that a login named by its generation alone breaks the one in the Secret when the provider stops before it reports |
+| `gateway/closedpath.qnt` | a closed path of an exposed service: the operator's two objects, the gateway's controller reading between its writes, and what a member is shown | the three designs it is kept to find: the route before its policy, the policy first with nothing waited for, an acceptance read without its generation |
 | `examples/checkout.qnt` | nothing of ankka's: the example a reader of `docs/build/protocol-models.md` is shown, a checkout workflow and a timer sharing an order | the fault it is written to show |
 
 ## Running

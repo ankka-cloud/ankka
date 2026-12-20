@@ -153,6 +153,30 @@ object Names:
   /** The service's route, named after it like its Service: one per service, in its namespace. */
   def httpRoute(serviceName: String): String = serviceName
 
+  /** The policy that closes a service's paths at the gateway: one per service. */
+  def edge(serviceName: String): String = s"$serviceName-edge"
+
+  /** The route, and the limit policy of the same name, of one path rule that states a limit. */
+  def edgeRoute(serviceName: String, id: String): String = s"$serviceName-edge-$id"
+
+  /**
+   * What tells one path rule of a service from another: its path and its methods, whatever order
+   * the descriptor lists them in, so a rule keeps its objects when the list is reordered. A path
+   * with one trailing `/` is the path without it.
+   */
+  def edgeRuleId(path: String, methods: Seq[String]): String =
+    val plain = if path.length > 1 then path.stripSuffix("/") else path
+    digestOf(s"$plain\u0000${methods.sorted.mkString(",")}")
+
+  /** Ten hex characters that tell one text from another. */
+  def digestOf(text: String): String =
+    java.security.MessageDigest
+      .getInstance("SHA-256")
+      .digest(text.getBytes("UTF-8"))
+      .map(b => f"${b & 0xff}%02x")
+      .mkString
+      .take(10)
+
   def serviceNameProblems(serviceName: String): Vector[String] =
     if serviceName.isEmpty then Vector("service name must not be empty")
     else if !isLabel(serviceName) then Vector(s"service name '$serviceName' is not a DNS label")

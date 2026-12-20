@@ -529,8 +529,40 @@ gains goes in `ErasureReplay.Table` and its own `ALTER`, never in a DDL file.
   route", not fail.** The read-first removal and the status read both run for every service on
   every pass; `Fabric8Executor` treats a 404 on the *type* as absent. Only an exposed service's
   `EnsureHttpRoute` is allowed to fail on a missing CRD, loudly.
-- **Envoy Gateway's CRDs need Kubernetes ≥ 1.32.** Its experimental `xbackends` CRD carries a
-  CEL rule using `format.dns1123Label()`, which a 1.31 API server rejects
+- **What the gateway refuses is Envoy Gateway's own policies, and two reconcilers write them**
+  (2026-12-19, feature 070). `EdgeRendering` makes a service's (`SecurityPolicy` `<service>-edge`, a
+  `BackendTrafficPolicy` per limit, an extra `HTTPRoute` per limited path); `EdgeReconciler` fills
+  `spec.authorization.rules` of every policy a component ships with the label
+  `ankka.cloud/edge-admits`. A component never states `rules`: whatever applies it would take them back.
+  `EdgeProofsClusterSuite` holds what the pinned release does; run it first after moving the pin.
+- **A route's policy replaces the Gateway's whole policy of that kind** (2026-12-19). A service with a
+  `SecurityPolicy` loses the Gateway's denied ranges, so they are repeated first in every one rendered.
+- **A local limit is a bucket refilled continuously, not a count per minute** (2026-12-19). 120 a minute
+  is 120 at once and two a second after: 200 posts over 12 seconds let 144 through. A test sends
+  "at once" and allows for what was given back, or uses 1 a minute when it needs a refusal to last.
+- **A bucket belongs to an entry of the proxy's routes** (2026-12-19): each hostname, each match and
+  each method of one `HTTPRoute` counts apart. And two routes with the same matches are the older one's,
+  so a limit on `/` must go on the service's own route or it never counts.
+- **Writing a policy before its route does not mean the gateway sees it first** (2026-12-19). Its
+  controller lists each kind from a cache of its own watch. A service that closes a path is held, its
+  route with no `backendRefs` (answered 500), until the policy is `Accepted` at its generation with the
+  rules being written (`models/gateway/closedpath.qnt`). A policy with no route has no status at all, so
+  there is nothing to wait for without the route.
+- **`genericKubernetesResources(apiVersion, kind)` throws where the cluster lacks the kind, with no
+  status code** (2026-12-19): `Could not find the metadata for the given apiVersion and kind`, which a
+  `getCode == 404` guard does not catch. A read made for every service then fails every pass in a
+  cluster without Envoy Gateway, as every broker suite's is. Name the type with a
+  `ResourceDefinitionContext` (`EdgeReconciler.context`) and the answer is a 404.
+- **A closed path is closed at the service's own hostnames and nowhere else** (2026-12-19). A web-hosted
+  service that mounts it passes the internet's requests in under its own rules, and a call inside the
+  cluster never meets the gateway. And a path rule's *limit* is a route, which Envoy matches by whole
+  elements with no allowance for `;x=1`, where its *closed path* is an expression that has one.
+- **A service's bucket routes carry its identity labels** (2026-12-19). Select what belongs to the
+  service's own hostnames by `ankka.cloud/edge`, never by `ankka.cloud/service`.
+- **A process-hosted or web-hosted pod's containers are `<service>` and `<service>-app`** (2026-12-19):
+  the platform's, then the developer's. A test that asks for `process` reads nothing.
+- **Envoy Gateway's CRDs need Kubernetes ≥ 1.32, and the pinned release supports 1.33 to 1.36.** Its
+  experimental `xbackends` CRD carries a CEL rule using `format.dns1123Label()`, which a 1.31 API server rejects
   (`CustomResourceDefinition … is invalid: … x-kubernetes-validations[0].rule`) — with `kubectl`
   as much as with fabric8, so it looked like a client bug first. The k3s test image moved from
   v1.31.2 to v1.35.1 for this; and `kubectl apply` of a multi-document manifest applies everything
@@ -757,6 +789,14 @@ gains goes in `ErasureReplay.Table` and its own `ALTER`, never in a DDL file.
   `exposeObjectStorage` (or the bucket) leaves no route; that is why `RenderingUnchangedSuite` was repinned
   for feature 034, gaining one action line per fixture and no object. A repin that changes an object is a
   service rolling on upgrade, and is never accepted.
+- **A k3s suite that reads a service through an in-JVM control plane passes `topology`**
+  (2026-12-19). The one that ships (`InstanceTopologies`) builds its client from the machine's
+  kubeconfig, not from the suite's k3s, and is asked on every read of a service with an instance
+  ready. On a laptop that is whatever cluster the current context names, a real one included; on a
+  runner there is none, and each read costs its retries: `EdgeProtectionClusterFeatures` took over
+  90 minutes there and 22 on a laptop whose cluster answered. `Some(new ScriptedTopologies)` says no
+  instance reports one; `ObserverPod` reads the k3s pods. Run a new suite once with `KUBECONFIG`
+  naming an empty file: that is what a runner has.
 - **A k3s suite that runs a control plane applies `ankkaproject.yaml` beside `ankkaservice.yaml`**
   (2026-10-24), whether or not it declares a topic: `ProjectTopicsTrigger` writes every project's
   resource, and without the type its consumer failed the same envelope for ever, `Not Found`

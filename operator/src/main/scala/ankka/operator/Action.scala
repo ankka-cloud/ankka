@@ -88,6 +88,36 @@ enum Action:
   case RemoveHttpRoute(namespace: String, name: String, ownerUid: String)
 
   /**
+   * The rules of a gateway policy the platform's components ship for the operator to fill (feature
+   * 070): the installation's denied and trusted address ranges. Server-side apply of the rules
+   * alone, so the policy stays its component's and only its rules are the operator's.
+   */
+  case EnsureAdmissions(namespace: String, name: String, rules: Vector[AdmissionRule])
+
+  /**
+   * A gateway policy of one service's protection (feature 070): its authorization or one limit.
+   * Server-side apply, owned by the resource.
+   */
+  case EnsureEdgePolicy(policy: io.fabric8.kubernetes.api.model.GenericKubernetesResource)
+
+  /**
+   * Removes the routes of path rules a service no longer states, and the gateway's policies it no
+   * longer needs: each only when this resource owns it. Asked for only when one was seen.
+   */
+  case PruneEdgeRoutes(
+      namespace: String,
+      serviceName: String,
+      ownerUid: String,
+      keep: Set[String]
+  )
+  case PruneEdgePolicies(
+      namespace: String,
+      serviceName: String,
+      ownerUid: String,
+      keep: Set[PolicyRef]
+  )
+
+  /**
    * A service's own identity and its one permission — reading the pods of its own project, so its
    * nodes can find each other. All owned by the resource; none needs a delete verb.
    */
@@ -384,7 +414,15 @@ enum Action:
     case EnsureHttpRoute(r) =>
       s"ensure httproute ${r.getMetadata.getNamespace}/${r.getMetadata.getName}"
     case RemoveHttpRoute(ns, name, _) => s"remove httproute $ns/$name if owned"
-    case EnsureServiceAccount(sa)     =>
+    case EnsureEdgePolicy(p)          =>
+      s"ensure ${p.getKind.toLowerCase} ${p.getMetadata.getNamespace}/${p.getMetadata.getName}"
+    case PruneEdgeRoutes(ns, name, _, keep) =>
+      s"remove path rules' routes of $ns/$name but ${keep.size}"
+    case PruneEdgePolicies(ns, name, _, keep) =>
+      s"remove gateway policies of $ns/$name but ${keep.size}"
+    case EnsureAdmissions(ns, name, rules) =>
+      s"ensure ${rules.size} rules on securitypolicy $ns/$name"
+    case EnsureServiceAccount(sa) =>
       s"ensure serviceaccount ${sa.getMetadata.getNamespace}/${sa.getMetadata.getName}"
     case EnsureRole(r) => s"ensure role ${r.getMetadata.getNamespace}/${r.getMetadata.getName}"
     case EnsureRoleBinding(b) =>

@@ -378,3 +378,69 @@ class StatusIngestSuite extends munit.FunSuite with LogCapturing:
     val restated = StatusIngest.observe(known, ClusterView.Unreachable("down"))
     assertEquals(restated.buckets.map(_.name), Vector("photos"))
   }
+
+  // Feature 070: what the gateway says of a service's protection, and what a member is shown.
+
+  private val protective = ServiceDescriptor(
+    "cart",
+    ServiceSpec(
+      "cart:1.0",
+      edge = Some(EdgeSpec(rules = Vector(EdgeRule("/admin", allowFrom = Some(Vector("::/0"))))))
+    )
+  )
+
+  private def exposed(d: ServiceDescriptor) =
+    Service.empty(ServiceKey("checkout", "cart")).onApplied(d, 4L).onExposed
+
+  private def afterReport(to: Service, edge: Option[String]): Service =
+    val o = StatusIngest.observe(
+      to,
+      ClusterView.Reported(AnkkaServiceStatus(generation = 4L, lifecycle = "Ready", edge = edge))
+    )
+    assertEquals(o.edge, edge)
+    to.onObserved(
+      ankka.controlplane.domain.ServiceEvent.ServiceObserved(
+        o.generation,
+        o.lifecycle,
+        o.readyInstances,
+        o.desiredInstances,
+        o.detail,
+        edge = o.edge
+      )
+    )
+
+  test("a service's protection is shown holding only on the gateway's word") {
+    for (word, state, reason) <- Vector(
+        (None, "pending", None),
+        (Some("pending"), "pending", None),
+        (Some("accepted"), "holding", None),
+        (Some("rejected: Invalid: no such secret"), "rejected", Some("Invalid: no such secret"))
+      )
+    do
+      val shown = afterReport(exposed(protective), word).edgeStatus
+      assertEquals((shown.state, shown.reason), (state, reason), s"$word")
+      assertEquals(shown.rules, protective.service.edge.get.rules)
+  }
+
+  test("a service that states nothing has the installation's default, held without being asked") {
+    assertEquals(exposed(descriptor).edgeStatus.state, "holding")
+    assertEquals(exposed(descriptor).edgeStatus.rateLimit, None, "the endpoint adds its figure")
+  }
+
+  test("protection of a service that is not exposed holds nowhere yet, and says when it will") {
+    val shown = exposed(protective).onUnexposed.edgeStatus
+    assertEquals(shown.state, "not exposed")
+    assert(shown.reason.exists(_.contains("once the service is exposed")), shown.reason)
+  }
+
+  test("an acceptance is forgotten as soon as something else is asked for") {
+    val held = afterReport(exposed(protective), Some("accepted"))
+    assertEquals(held.edgeStatus.state, "holding")
+    assertEquals(held.onApplied(protective, 5L).edgeStatus.state, "pending")
+    assertEquals(held.onUnexposed.onExposed.edgeStatus.state, "pending")
+    // An outage restates it rather than losing it.
+    assertEquals(
+      StatusIngest.observe(held, ClusterView.Unreachable("timeout")).edge,
+      Some("accepted")
+    )
+  }

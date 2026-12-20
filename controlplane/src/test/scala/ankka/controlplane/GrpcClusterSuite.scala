@@ -533,6 +533,45 @@ class GrpcClusterSuite extends munit.FunSuite with LogCapturing:
     assertEquals(cart.cartId, "from-outside")
   }
 
+  /** The gateway's default request limit, as the installation's overlay would set it (070). */
+  private def limitEveryRoute(perMinute: Int): Unit =
+    val patch = (0 to 1)
+      .map(i =>
+        s"""{"op":"replace","path":"/spec/rateLimit/local/rules/$i/limit/requests","value":$perMinute}"""
+      )
+      .mkString("[", ",", "]")
+    val policy      = Seq("-n", "ankka-gateway", "backendtrafficpolicy", "ankka-default-limit")
+    val (code, out) =
+      kubectl((Seq("patch") ++ policy ++ Seq("--type", "json", "-p", patch))*)
+    assertEquals(code, 0, out)
+    waitFor(60.seconds) {
+      val (_, seen) = kubectl(
+        (Seq("get") ++ policy ++ Seq(
+          "-o",
+          "jsonpath={.metadata.generation} {.status.ancestors[0].conditions[?(@.type==\"Accepted\")].observedGeneration}"
+        ))*
+      )
+      seen.trim.split(' ') match
+        case Array(wanted, observed) => wanted == observed
+        case _                       => false
+    }
+    // The proxies have it a moment after the controller has accepted it.
+    Thread.sleep(5000)
+
+  test("a gRPC call from outside is counted as a request is") {
+    // features/edge-protection/default-limit.feature: the gateway tells a call from a request by
+    // its content type and counts each where it is answered, so the limit is the call's own.
+    limitEveryRoute(5)
+    try
+      val codes = (1 to 8).map(_ => code(whoCalledFromOutside(Cart)))
+      assertEquals(codes.take(5).toSet, Set(Status.Code.OK), codes.toString)
+      assertEquals(codes.drop(5).toSet, Set(Status.Code.UNAVAILABLE), codes.toString)
+      // The service's HTTP requests from the same address have a count of their own.
+      assertEquals(curlHost(Cart, "/carts/counted")._1, 200)
+    finally limitEveryRoute(GatewayStack.DefaultLimit)
+    assertEquals(code(whoCalledFromOutside(Cart)), Status.Code.OK)
+  }
+
   test(
     "a request to a route at the hostname of a service that serves gRPC is answered by its HTTP endpoint"
   ) {

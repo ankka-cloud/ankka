@@ -21,6 +21,20 @@ object Labels:
   val ServiceKey: String   = "ankka.cloud/service"
 
   /**
+   * On what the operator makes at the gateway for a service's protection, and on each route that
+   * protection covers: its value is the service. A key of its own, because a service's public
+   * buckets have routes too, with the same identity labels, at hostnames its path rules say nothing
+   * of.
+   */
+  val EdgeKey: String = "ankka.cloud/edge"
+
+  /** On the route of one path rule, beside the key above: what is pruned when the rule goes. */
+  val EdgeRuleKey: String = "ankka.cloud/edge-rule"
+
+  /** An annotation on a service's authorization: which rules it was written with. */
+  val EdgeDigestKey: String = "ankka.cloud/edge-digest"
+
+  /**
    * The generation is an annotation, never a label.
    *
    * On the *pod template* it is what makes a rolling replacement happen, which is why restart and
@@ -113,14 +127,15 @@ object Labels:
    * Descriptor labels merged *under* the identity labels.
    *
    * A descriptor must not be able to override its own identity — that would let one service
-   * impersonate another, or disown itself so the operator stopped managing it.
+   * impersonate another, or disown itself so the operator stopped managing it. Nor may it carry the
+   * keys the gateway's policies choose routes by, which would put a route under another service's.
    */
   def merged(
       projectId: String,
       serviceName: String,
       extra: Map[String, String]
   ): Map[String, String] =
-    extra ++ identity(projectId, serviceName)
+    (extra -- Vector(EdgeKey, EdgeRuleKey, EdgeAdmissions.Key)) ++ identity(projectId, serviceName)
 
   /**
    * Binds an object's life to the resource's.

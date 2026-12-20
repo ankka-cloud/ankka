@@ -58,8 +58,9 @@ the service over TLS, to verify the service's certificate against the installati
 and to require the name `<service>.<namespace>.svc.cluster.local`. The gateway presents a certificate of
 its own when it connects, so the service knows the request came through the gateway.
 
-The operator may manage `HTTPRoute`s and `BackendTLSPolicy`s and nothing else about routing: not gateways,
-listeners or the certificates the gateway serves. A deployed service's own identity cannot read routes at
+The operator may manage `HTTPRoute`s, `BackendTLSPolicy`s and the gateway's policies that limit and refuse
+requests. It may manage nothing else about routing: not a gateway, its own listeners or the certificates it
+serves, and not how its proxies run. A deployed service's own identity cannot read routes at
 all.
 
 The route's status is reported back. A route the gateway has not accepted, or has accepted but cannot
@@ -73,8 +74,39 @@ calls alike. The gateway speaks HTTP/2 to the gRPC port, over TLS with the same 
 puts no limit of its own on how long a gRPC call lasts or stays idle, so a stream runs for as long as its
 caller and the service keep it open. gRPC-Web is not routed.
 
-The gateway applies no authentication, rate limit or header policy of its own: who may call an endpoint is
-decided by the endpoint's ACL.
+The gateway authenticates nobody: who may call an endpoint is decided by the endpoint's ACL.
+
+### What the gateway refuses
+
+Everything the gateway refuses is decided by the address a connection comes from. A header that claims
+another, such as `X-Forwarded-For`, is passed on and not believed. Four things are refused, each from a value
+in the installation's `ankka-platform` ConfigMap or from a service's descriptor:
+
+| Refused | Where | From |
+|---|---|---|
+| an address in the installation's denied ranges | every hostname | `deniedRanges` |
+| an address over the default request limit | every route that states no limit of its own | `requestLimitDefault`, 1,200 requests a minute |
+| an address over a service's own limit, or outside the ranges a path admits | the service | the descriptor's `edge` object, at most `requestLimitCeiling` |
+| an address outside the trusted ranges | the platform's own closed paths | `trustedRanges` and `ownAddresses` |
+
+A bucket reachable from the internet is a route of its own at the store's hostname, so it is held to the default
+request limit, which no descriptor raises.
+
+The platform's own closed paths are everything on the identity provider's hostname but the `ankka` realm and
+the files its sign-in pages load, its administration console and master realm among them, and the whole of the
+telemetry store's hostname where an installation includes it. An installation that names no trusted range has
+them closed to every address but its own. Posts to the identity provider's token endpoint and to its sign-in
+forms are limited to 120 a minute for each address, and so are requests for a machine's token at
+`api.<base domain>/oauth/token`. The gateway also closes a connection whose request headers have not arrived
+within ten seconds of the first byte, or that has had no request in progress for a minute, and holds at most 10,000
+connections in each proxy.
+
+The operator writes the address ranges into the gateway's policies. A policy the platform ships for it to
+fill carries the label `ankka.cloud/edge-admits`, with the value `trusted` or `all`, and states a default action
+and no rules. A route an installation adds of its own is closed the same way: give it a `SecurityPolicy` with
+that label, the value `trusted` and `defaultAction: Deny`.
+
+See [Limit and close a service at the gateway](../deploy/protect.md).
 
 ### A bucket reachable from the internet
 
@@ -277,7 +309,7 @@ failure in the detail. There is deliberately no liveness probe; see
 
 ## What a cluster must provide
 
-Two things, beyond Kubernetes 1.32 or later:
+Two things, beyond Kubernetes 1.33 or later:
 
 - **A network that enforces `NetworkPolicy`.** Every API server accepts a policy; only a network plugin
   that implements them refuses anything. kind 0.24 and later, k3s, GKE Dataplane V2, Calico and Cilium

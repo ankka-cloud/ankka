@@ -112,7 +112,9 @@ object KeycloakStack:
       "admin-secret.yaml",
       "zero-trust.yaml",
       "keycloak.yaml",
-      "httproute.yaml"
+      "httproute.yaml",
+      "sign-in-limit.yaml",
+      "closed.yaml"
     )
       .map(file =>
         Files

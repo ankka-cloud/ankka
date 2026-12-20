@@ -434,3 +434,36 @@ class ServiceProjectionSuite extends munit.FunSuite with LogCapturing:
       Vector("buckets: 'archive': project secret 'their-creds' has no entry 'secret-key'")
     )
   }
+
+  test("a service's protection is projected whole, whether or not it is exposed (feature 070)") {
+    val stated = descriptor().copy(service =
+      descriptor().service.copy(edge =
+        Some(
+          EdgeSpec(
+            Some(RequestLimit(300, "minute")),
+            Vector(
+              EdgeRule("/login/", Some(Vector("POST")), Some(RequestLimit(10, "hour"))),
+              EdgeRule("/admin", allowFrom = Some(Vector("203.0.113.0/24")))
+            )
+          )
+        )
+      )
+    )
+    val Right(spec) = ServiceProjection.project(service(d = stated), config): @unchecked
+    assert(!spec.exposed)
+    assertEquals(
+      spec.edge,
+      Some(
+        ankka.crd.EdgeResource(
+          Some(ankka.crd.LimitResource(300, "minute")),
+          List(
+            ankka.crd
+              .EdgeRuleResource("/login", List("POST"), Some(ankka.crd.LimitResource(10, "hour"))),
+            ankka.crd.EdgeRuleResource("/admin", allowFrom = List("203.0.113.0/24"))
+          )
+        )
+      )
+    )
+    val Right(none) = ServiceProjection.project(service(), config): @unchecked
+    assertEquals(none.edge, None)
+  }

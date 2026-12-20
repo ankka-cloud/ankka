@@ -55,7 +55,8 @@ object StatusIngest:
         storage = service.storage,
         grants = service.grants,
         hostnames = service.hostnameReports,
-        buckets = service.buckets
+        buckets = service.buckets,
+        edge = service.edgeReport
       )
 
     case ClusterView.Refused(reason) =>
@@ -73,7 +74,8 @@ object StatusIngest:
         storage = service.storage,
         grants = service.grants,
         hostnames = service.hostnameReports,
-        buckets = service.buckets
+        buckets = service.buckets,
+        edge = service.edgeReport
       )
 
     case ClusterView.NoReport =>
@@ -91,7 +93,8 @@ object StatusIngest:
         storage = service.storage,
         grants = service.grants,
         hostnames = service.hostnameReports,
-        buckets = service.buckets
+        buckets = service.buckets,
+        edge = service.edgeReport
       )
 
     case ClusterView.Reported(status) =>
@@ -132,7 +135,8 @@ object StatusIngest:
               b.kept,
               b.detail
             )
-          )
+          ),
+        edge = status.edge
       )
 
   /**

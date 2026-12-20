@@ -251,7 +251,13 @@ final case class ServiceSpec(
      * installation's keyring, and an installation whose erasure is off refuses it. A service that
      * says nothing holds none, and is deployed exactly as before.
      */
-    personal: Boolean = false
+    personal: Boolean = false,
+    /**
+     * The service's protection at the installation's gateway (feature 070): a request limit for
+     * each client address, and path rules. What holds once the service is exposed; a service that
+     * says nothing has the installation's default request limit.
+     */
+    edge: Option[EdgeSpec] = None
 ):
 
   /** The declared runtime, parsed; `None` when undeclared; the problem text when malformed. */
@@ -421,7 +427,8 @@ final case class ServiceSpec(
     runtimeProblems ++ imageProblems ++ envProblems ++ portProblems ++ portEnvProblems ++ platformEnvProblems ++
       serviceNameEnvProblems ++ secretProblems ++ hostingProblems ++ moduleProblems ++ webProblems ++
       protocolProblems ++
-      grpcProblems ++ objectStorageProblems ++ resources.problems ++ databaseProblems
+      grpcProblems ++ objectStorageProblems ++ resources.problems ++ databaseProblems ++
+      edge.toVector.flatMap(EdgeRules.problems)
 
   /**
    * Asking the platform for a bucket, and having a store of one's own, are two different services
@@ -1163,7 +1170,13 @@ final case class ServiceStatus(
      * `_ankka.<hostname> TXT "ankka-project=<project>"`, with `<hostname>` written literally.
      * Present on every read of one service; absent on a listing row.
      */
-    proofRecord: Option[DnsRecord] = None
+    proofRecord: Option[DnsRecord] = None,
+    /**
+     * What holds for the service at the installation's gateway (feature 070): its request limit,
+     * its path rules, and whether the gateway has accepted them. Absent from an older control
+     * plane.
+     */
+    edge: Option[EdgeStatus] = None
 ):
   /** `mounted`, `rollout needed`, or nothing to say: what `services get` shows (feature 040). */
   def grantsPhrase: Option[String] =
@@ -1303,8 +1316,19 @@ final case class Installation(
      * Where project databases are made, and whether a project may have a host of its own (feature
      * 071). Absent from a control plane older than managed databases.
      */
-    database: Option[InstallationDatabase] = None
+    database: Option[InstallationDatabase] = None,
+    /**
+     * The request limits at the installation's gateway (feature 070). Absent from a control plane
+     * older than this field.
+     */
+    requestLimits: Option[InstallationRequestLimits] = None
 )
+
+/**
+ * What a service that states no request limit is held to, and the most a descriptor may state, each
+ * for one client address.
+ */
+final case class InstallationRequestLimits(default: RequestLimit, ceiling: RequestLimit)
 
 /**
  * The installation's broker: how many nodes it has, absent when the control plane was not told

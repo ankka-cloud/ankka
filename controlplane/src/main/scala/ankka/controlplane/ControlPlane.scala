@@ -163,6 +163,9 @@ object ControlPlane:
       /** Whether the installation erases personal data (feature 042, `ANKKA_ERASURE`). */
       erasure: => ankka.controlplane.tenancy.ErasureSettings =
         ankka.controlplane.tenancy.ErasureSettings.off,
+      /** The request limits at the installation's gateway (feature 070). */
+      edge: => ankka.controlplane.tenancy.EdgeSettings =
+        ankka.controlplane.tenancy.EdgeSettings.default,
       /**
        * How a custom hostname's proof record is read (feature 045). `None` reads DNS through the
        * resolver `deploy` names, or the system's; a suite passes one it scripts.
@@ -227,7 +230,8 @@ object ControlPlane:
               projects = topics,
               topicPolicy = topicPolicy,
               proofs = lookup,
-              erasure = erasure
+              erasure = erasure,
+              edge = edge
             )
           case None =>
             ServiceEndpoint(
@@ -239,7 +243,8 @@ object ControlPlane:
               projects = topics,
               topicPolicy = topicPolicy,
               proofs = lookup,
-              erasure = erasure
+              erasure = erasure,
+              edge = edge
             ),
       clients => WhoamiEndpoint(clients, acl, clock),
 
@@ -258,7 +263,8 @@ object ControlPlane:
           topicPolicy,
           brokerFacts,
           erasure,
-          databases
+          databases,
+          edge
         ),
       // Feature 071: the shared database host's restore, a platform administrator's alone.
       clients => InstallationDatabaseEndpoint(clients, acl, topics, clock)
@@ -327,6 +333,7 @@ object ControlPlane:
       ankka.controlplane.tenancy.BrokerFacts.from(config)
     val erasure =
       ankka.controlplane.tenancy.ErasureSettings.from(config)
+    val edge = ankka.controlplane.tenancy.EdgeSettings.from(config)
     // Feature 042: the log and the keyring an erasure request is applied through.
     val erasurePlane = ankka.controlplane.erasure.ErasurePlane(
       if erasure.enabled then ankka.controlplane.erasure.KeyringAdmin.fromEnvironment()
@@ -393,6 +400,7 @@ object ControlPlane:
             topicPolicy = topicPolicy,
             brokerFacts = brokerFacts,
             erasure = erasure,
+            edge = edge,
             erasures = Some(erasurePlane),
             databases = databases
           )*
@@ -422,6 +430,7 @@ object ControlPlane:
             topicPolicy = topicPolicy,
             brokerFacts = brokerFacts,
             erasure = erasure,
+            edge = edge,
             erasures = Some(erasurePlane),
             databases = databases
           )*

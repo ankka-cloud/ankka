@@ -326,3 +326,14 @@ class CrdSchemaSuite extends munit.FunSuite:
       .toSet
     assertEquals(phases, Set("Waiting", "Provisioned", "Recovered", "Supplied", "Failed", "Kept"))
   }
+
+  test("a service's protection is declared field for field, in both directions (feature 070)") {
+    import ankka.crd.{EdgeResource, EdgeRuleResource, LimitResource}
+    assertEquals(declared("spec", "edge"), fieldsOf(classOf[EdgeResource]))
+    assertEquals(declared("spec", "edge", "rateLimit"), fieldsOf(classOf[LimitResource]))
+    assertEquals(declared("spec", "edge", "rules", "items"), fieldsOf(classOf[EdgeRuleResource]))
+    assertEquals(
+      declared("spec", "edge", "rules", "items", "rateLimit"),
+      fieldsOf(classOf[LimitResource])
+    )
+  }

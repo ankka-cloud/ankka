@@ -270,7 +270,7 @@ with a token may read it. Response:
 | `retention.unbounded` | boolean, optional | `true` when a topic may keep its messages for ever; absent when there is a bound. |
 | `erasure` | object, optional | Whether erasure is on (`enabled`, from `ANKKA_ERASURE`) and how many keyring instances hold its keys (`keyringInstances`); absent from an older control plane. See [Erasure on the platform](../platform/erasure.md). |
 | `database` | object, optional | Where project databases are made: `backend` (`cluster` or `managed`), `ownHosts`, whether an owner may ask for a database host of a project's own, and `sharedClass`, the shared host's. Absent from an older control plane. See [Managed databases](../platform/databases.md#managed-databases). |
-
+| `requestLimits` | object, optional | The request limits at the installation's gateway, for each client address: `default`, what a service that states none is held to, and `ceiling`, the most a descriptor may state, each `{ "requests": 1200, "per": "minute" }`. Absent from an older control plane. See [Limit and close a service at the gateway](../deploy/protect.md). |
 | `backups` | object | Where the installation's backups go, and how safely. |
 
 A fact the control plane cannot read is absent rather than guessed, so a requirement that names one
@@ -1134,6 +1134,7 @@ Every service route answers with a service status, except where noted:
 | `topicChecks` | list, optional | Each side the service's components take on a declared topic with a contract: `topic`, `component`, `direction`, `stated`, `state` (`checked`, `mismatch` or `unchecked`). Absent as `topicSources` is. |
 | `customHostnames` | list, optional | Each [custom hostname](../deploy/custom-hostnames.md) the service holds, in the order added: `hostname`; `state`, which is `pending`, `serving` or `rejected`; `reason`, the certificate authority's or the gateway's words when there is something to say; `record`, the DNS record that points the name at the installation (`name`, `kind`, `value`); and `note`, when no record can be given, such as an apex on an installation that has published no address. Every one is `pending` with the reason `the service is not exposed` while the service is not exposed. Absent when the service holds none. |
 | `proofRecord` | object, optional | The record that proves the project controls a name it brings: `{ "name": "_ankka.<hostname>", "kind": "TXT", "value": "ankka-project=<project>" }`, with `<hostname>` written literally, since it is the same beside every name. On every read of one service; absent on a listing row. |
+| `edge` | object, optional | What holds for the service at the installation's gateway: `rateLimit`, its request limit for each client address; `default`, `true` when that is the installation's and not its own; `rules`, its path rules as the descriptor states them; `state`, which is `holding`, `pending`, `rejected` or `not exposed`; and `reason`, the gateway's words when it refused them. Absent from an older control plane. See [Limit and close a service at the gateway](../deploy/protect.md). |
 
 ### `GET /services/{projectId}`
 

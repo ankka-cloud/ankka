@@ -149,7 +149,9 @@ final case class Settings(
      * the operator is stuck. Ten minutes: the longest wait a pass makes on purpose is a
      * transition's 90 seconds, and every call it makes is bounded.
      */
-    stallBound: FiniteDuration = 10.minutes
+    stallBound: FiniteDuration = 10.minutes,
+    /** Whom the installation's gateway admits to closed paths and refuses everywhere (070). */
+    edge: EdgeAddresses = EdgeAddresses.none
 ):
   /**
    * The store new buckets are made in (research R1a D1): the backend the installation names, else
@@ -321,6 +323,7 @@ object Settings:
       ),
       cloud = CloudSettings.read(raw),
       hostnameIssuer = raw("ankka.operator.hostname-issuer", "ANKKA_HOSTNAME_ISSUER"),
+      edge = EdgeAddresses.read(raw),
       storageMoverImage = string(
         "ankka.operator.storage-mover-image",
         "ANKKA_STORAGE_MOVER_IMAGE",

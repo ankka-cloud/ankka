@@ -27,6 +27,8 @@ final class ServiceReconciler(
 
   override def requeueWith(f: (ServiceRef, FiniteDuration) => Unit): Unit = later = f
 
+  private val edgeMemory = EdgeMemory()
+
   def reconcile(ref: ServiceRef): Unit =
     val resources =
       client.resources(classOf[AnkkaService]).inNamespace(ref.namespace).withName(ref.name)
@@ -78,6 +80,12 @@ final class ServiceReconciler(
       settings.models,
       settings.models.fold(Left(InstallationModels.NoServer))(ModelServerDocumentReader.read)
     )
+    // Feature 070: what the gateway has for the service, asked only while there may be something.
+    val edgeView = edgeMemory.look(
+      ref,
+      states = spec.edge.isDefined,
+      reported = Option(resource.getStatus).exists(_.edge.isDefined)
+    )(executor.observeEdge(namespace, spec.serviceName))
     // A refusal says more than a wait, whichever of the two it comes from.
     val secretHold = (secretAccess.flatMap(_.hold).toVector ++ secretSyncs.holds).sortBy {
       case _: SecretAccess.Hold.Refused => 0
@@ -172,7 +180,8 @@ final class ServiceReconciler(
       else Vector.empty,
       InstallationModels.withheld(modelsPlan),
       namedBuckets,
-      managed
+      managed,
+      edgeView
     ) match
       case Left(problems) =>
         // A resource that cannot be rendered leaves nothing half-applied. The status says
@@ -231,6 +240,10 @@ final class ServiceReconciler(
             // back is applied once the store has it (feature 055), not at the next resync.
             if namedHeld.isDefined then later(ref, ServiceReconciler.NamedBucketRecheck)
             val observed = status(snapshotOf(namespace, spec), Vector.empty, resource)
+            // Protection the gateway has not accepted yet is asked about again shortly: a service may
+            // be held from serving until it has, and only an authorization's change is watched.
+            if observed.edge.contains(EdgeStatus.Pending) then
+              later(ref, ServiceReconciler.EdgeRecheck)
             report(
               ref,
               resource,
@@ -665,6 +678,15 @@ final class ServiceReconciler(
           executor.observeRoute(namespace, Names.httpRoute(spec.serviceName))
         )
       ),
+      // Feature 070: the gateway's word on the protection as it was just written.
+      edge = Option
+        .when(spec.edge.isDefined && EdgeRendering.rendered(spec, settings))(
+          executor.observeEdge(namespace, spec.serviceName)
+        )
+        .flatMap { view =>
+          val plan = EdgeRendering.plan(resource, spec, namespace, settings, view)
+          EdgeStatus.decide(plan.wantedPolicies, plan.wantedRoutes, view)
+        },
       // Feature 045: each custom hostname while exposed, read only when there are some.
       hostnames = HostnameRules.statuses(
         spec,
@@ -701,6 +723,9 @@ object ServiceReconciler:
    * How soon a service held back for a named bucket being made is looked at again (feature 055).
    */
   val NamedBucketRecheck: FiniteDuration = FiniteDuration(3, java.util.concurrent.TimeUnit.SECONDS)
+
+  /** How soon a service whose protection the gateway has not accepted is looked at again (070). */
+  val EdgeRecheck: FiniteDuration = FiniteDuration(3, java.util.concurrent.TimeUnit.SECONDS)
 
   /** What holds a service for the project secrets it takes variables from, one per secret. */
   final case class ProjectSecretsPass(holds: Vector[SecretAccess.Hold], unacknowledged: Boolean)

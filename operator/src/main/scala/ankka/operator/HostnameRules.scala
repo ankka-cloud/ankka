@@ -129,6 +129,28 @@ private[operator] object Generic:
   ): Option[String] =
     field(resource, path*).collect { case s: String => s }
 
+  /**
+   * The `Accepted` condition for each thing a gateway policy is attached to (feature 070):
+   * `status.ancestors[].conditions[]`. One that names no generation is of none the policy ever had.
+   */
+  def verdicts(
+      resource: io.fabric8.kubernetes.api.model.GenericKubernetesResource
+  ): Vector[PolicyView.Verdict] =
+    for
+      ancestors  <- field(resource, "status", "ancestors").toVector
+      ancestor   <- elements(ancestors)
+      conditions <- child(ancestor, "conditions").toVector
+      condition  <- elements(conditions)
+      if child(condition, "type").contains("Accepted")
+    yield
+      def text(key: String) = child(condition, key).map(_.toString).getOrElse("")
+      PolicyView.Verdict(
+        text("status") == "True",
+        text("observedGeneration").toLongOption.getOrElse(-1L),
+        text("reason"),
+        text("message").stripSuffix(".")
+      )
+
   /** `status.conditions` by type: (status, reason, message). */
   def conditions(
       resource: io.fabric8.kubernetes.api.model.GenericKubernetesResource
