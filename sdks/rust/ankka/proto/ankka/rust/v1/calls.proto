@@ -113,3 +113,75 @@ message KeyringOpenReply {
     ankka.protocol.v1.Error error = 3;
   }
 }
+
+// A call on the service's object storage, between a bucket's client and whatever answers it: a
+// unit test's store. A running process speaks S3 itself.
+message StorageRequest {
+  optional string bucket = 1;                 // absent: the service's own bucket
+  enum Op {
+    PUT = 0;
+    GET = 1;
+    DELETE = 2;
+    LIST = 3;
+    STAT = 4;
+    SIGNED_URL = 5;
+    URL = 6;                                  // a public bucket's address, signed by nothing
+    ERASE = 7;                                // every object, and every version, under
+                                              // `subjects/<name>/`, where `name` is a data subject
+  }
+  Op op = 2;
+  string name = 3;                            // the object's name, or the prefix for LIST
+  string content_type = 4;                    // for PUT
+  optional bytes body = 5;                    // for PUT; at most 4000000 bytes
+  enum Access {
+    READ = 0;
+    KEEP = 1;
+  }
+  Access access = 6;                          // for SIGNED_URL
+  uint32 expires_seconds = 7;                 // for SIGNED_URL
+  optional string continuation = 8;           // for LIST, the `next` of the page before;
+                                              // a page holds at most 1000 entries
+}
+
+// Exactly one case is set. A refusal or a fault is `error`, never a panic.
+message StorageReply {
+  oneof reply {
+    StoredObject object = 1;                  // GET
+    ObjectInfo info = 2;                      // STAT
+    ObjectEntries entries = 3;                // LIST
+    string url = 4;                           // SIGNED_URL, URL
+    ankka.protocol.v1.Empty done = 5;         // PUT, DELETE; a GET or STAT that finds nothing
+    ankka.protocol.v1.Error error = 6;
+    ErasedObjects erased = 7;                 // ERASE
+  }
+}
+
+message ErasedObjects {
+  uint64 count = 1;                           // objects removed
+  string finality = 2;                        // "immediate", or "after:" and an ISO-8601 duration
+}
+
+message StoredObject {
+  string content_type = 1;
+  bytes body = 2;
+  uint64 length = 3;
+  string last_kept = 4;                       // ISO-8601
+}
+
+message ObjectInfo {
+  string name = 1;
+  string content_type = 2;
+  uint64 length = 3;
+  string last_kept = 4;                       // ISO-8601
+}
+
+message ObjectEntries {
+  repeated ObjectEntry entries = 1;           // in name order
+  optional string next = 2;                   // absent: the last page
+}
+
+message ObjectEntry {
+  string name = 1;
+  uint64 length = 2;
+  string last_kept = 3;                       // ISO-8601
+}
