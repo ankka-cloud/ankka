@@ -168,7 +168,7 @@ Work in the worktree of branch `071-managed-databases`. Every `sbt` command take
 - [X] T069 [P] The `ankka-platform` and `ankka-deploy` skills' `pages:` and text in `tools/docs/skill/`; `just docs-sync`; the console's Database section shows `managed` and the host (`console/`), with its Playwright case
 - [X] T070 `.claude/rules/kubernetes.md`: the traps this build found, dated; `research.md` *Verified during implementation* with each verify-first item's outcome and the measured times of SC-002, SC-004 and SC-006
 - [X] T071 `just features`, `just models`, `sbt scalafmtAll scalafmtSbt`, then `sbt -Dankka.cluster.tests=off buildAll`
-- [ ] T072 `gh workflow run cluster --ref 071-managed-databases` (every suite) green: `ManagedDatabaseClusterFeatures`' shards, and unchanged `CloudProviderClusterFeatures`, `ObjectStorageGcsClusterFeatures`, `OperatorClusterSuite`, the 041 suites and `EndToEndClusterSuite`
+- [X] T072 `gh workflow run cluster --ref 071-managed-databases` (every suite) green: `ManagedDatabaseClusterFeatures`' shards, and unchanged `CloudProviderClusterFeatures`, `ObjectStorageGcsClusterFeatures`, `OperatorClusterSuite`, the 041 suites and `EndToEndClusterSuite`
 - [X] T073 Run `ManagedDatabaseClusterFeatures` once by hand in external mode against kind with `cloudProvider: gcp`, `databaseBackend: managed` and no provider deployed, to prove the mode starts and reports the absence; record the command and outcome in research. Note in the pull request that SC-009's second half waits on `ankka-gcp`
 
 ---

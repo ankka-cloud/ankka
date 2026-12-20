@@ -466,6 +466,13 @@ Found while building, 2026-12-19 on, each beside what it bears on.
   which no later report moves. The model has both shortcuts as instances that fail: `aReissuePutsItOff`,
   and `timedByTheLastReport`, which times the login just replaced too and cuts off instances that were
   never told of another.
+- **The full cluster run, and two suites that failed in it (T072).** Run 50536334467 on 961d510 passed 125
+  of 127 jobs; `ObjectStorageGcsClusterFeatures: move` and `SidecarClusterSuite`, arm64 only, failed on all
+  three of its attempts. Run again alone on b696970, which changes one test, they passed 9 of 9 and 4 of 4.
+  So on arm64 the move failed 3 of 12 here and 0 of 13 elsewhere, and the sidecar 3 of 7 here and 5 of 18
+  elsewhere. `main` has had the move fail the same way on amd64 (run 50439942568, first attempt). The
+  branch changes neither the mover nor the sidecar. **Why the mover's job failed is not known**: the suite
+  waited out its bound without saying; it now stops at a failed move and prints the mover's report.
 
 ## Declined remediations
 
