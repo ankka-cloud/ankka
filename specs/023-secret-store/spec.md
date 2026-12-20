@@ -174,7 +174,7 @@ reference and each SDK's process; the operator's rendering suite asserts the key
 - added `features/secrets/languages.feature`: a service secret that was never kept is read as none in every language
 - added `features/secrets/languages.feature`: keeping a service secret again replaces its value in every language
 - added `features/secrets/secret-key.feature`: the process of a deployed service is not given the secret key
-- added `features/secrets/secret-key.feature`: a module is not shown the secret key
+*Superseded:* a module is not shown the secret key, by the platform hosting no module: a service outside the JVM is a process
 - added `features/secrets/secret-key.feature`: a deployed service is given a secret key of its own
 - added `features/secrets/secret-key.feature`: a secret key the descriptor gives is the one the service has
 - added `features/secrets/secret-key.feature`: a service deleted and deployed again reads the service secrets it kept before
@@ -233,9 +233,9 @@ are the one list, by reading them from it rather than comparing literals.
 **Acceptance Scenarios**:
 
 - added `features/secrets/platform-settings.feature`: a platform setting a descriptor gives is kept from the process
-- added `features/secrets/platform-settings.feature`: a module that asks for a platform setting is told that it is not set
-- added `features/secrets/platform-settings.feature`: every platform setting kept from a process is kept from a module
-- added `features/secrets/platform-settings.feature`: a variable newly made a platform setting is kept from a process and from a module alike
+*Superseded:* a module that asks for a platform setting is told that it is not set, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* every platform setting kept from a process is kept from a module, by the platform hosting no module: a service outside the JVM is a process
+- added `features/secrets/platform-settings.feature`: a variable newly made a platform setting is kept from a process
 - added `features/secrets/platform-settings.feature`: a descriptor may not give a variable the platform alone sets, however it gives it
 
 ---

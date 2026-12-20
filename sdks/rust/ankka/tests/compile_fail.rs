@@ -9,14 +9,9 @@ fn what_must_not_compile_does_not() {
     trybuild::TestCases::new().compile_fail("tests/compile_fail/*.rs");
 }
 
-/// What only a process can do does not build as a module, and does as a process: the same files,
-/// with the features each hosting is built with.
+/// What answers more than once builds: a route that streams, a socket, a streamed reply, a
+/// watched view and a tool that waits for a person.
 #[test]
-fn what_only_a_process_can_do_builds_as_a_process_alone() {
-    let t = trybuild::TestCases::new();
-    if cfg!(feature = "process") {
-        t.pass("tests/process_only/*.rs");
-    } else {
-        t.compile_fail("tests/process_only/*.rs");
-    }
+fn what_answers_more_than_once_builds() {
+    trybuild::TestCases::new().pass("tests/process_only/*.rs");
 }

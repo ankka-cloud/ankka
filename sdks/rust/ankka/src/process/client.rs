@@ -15,8 +15,8 @@ use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Status};
 
-use crate::abi::imports::{Import, Level};
 use crate::effects::{CommandError, ErrorCode};
+use crate::host::{Import, Level};
 use crate::proto;
 
 /// The longest the client leaves between two tries to connect.

@@ -1,7 +1,6 @@
 Feature: A socket route in every language
   A socket route works the same whether the service is written in Scala, Python or TypeScript,
   because the platform's own program holds the socket, decides the ACL and passes each frame on.
-  A module cannot hold a socket, so a module that declares a socket route does not start.
 
   Scenario Outline: frames cross a socket both ways in every language
     Given a service "notices" written in "<language>" that declares the socket route "/stream"
@@ -111,10 +110,3 @@ Feature: A socket route in every language
     When "notices" starts
     Then "notices" does not start
     And the reason names the protocol version
-
-  Scenario: a module that declares a socket route does not start
-    Given a service "notices" written in "Rust WASM" that declares the socket route "/stream"
-    When "notices" starts
-    Then "notices" does not start
-    And the reason names the socket route "/stream"
-    And the reason says that a module cannot hold a socket

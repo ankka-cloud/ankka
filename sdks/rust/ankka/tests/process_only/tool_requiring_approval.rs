@@ -1,4 +1,4 @@
-//! A tool that waits for a person: a module cannot decide, or wait for who does.
+//! A tool that waits for a person.
 use ankka::prelude::*;
 
 struct Refunds;

@@ -1,5 +1,5 @@
 //! The one reduction of an event sourced effect: fold its events into the state and compute its
-//! reply from the result. The unit testkit shows what this answers, and the exports encode what this
+//! reply from the result. The unit testkit shows what this answers, and the service encodes what this
 //! answers, so the two cannot disagree about what a handler did.
 
 use super::common::{CommandError, Outcome, Retention};

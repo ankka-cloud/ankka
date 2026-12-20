@@ -40,24 +40,9 @@ pub use view::{DeclaredQuery, Source, TopicSource, View, query, table_of};
 pub use workflow::{Recovery, Steps, Workflow, WorkflowHandlers, WorkflowSettings};
 
 /// A handler that has been called and not yet finished. It is not `Send`: a handler runs where its
-/// service was built, in a module's instance or on one of a process's worker threads, and stays there.
+/// service was built, on one of a process's worker threads, and stays there.
 #[doc(hidden)]
 pub type Running<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
-
-/// Whether a component's module instance keeps its state between calls.
-///
-/// The runtime holds the state either way, so a trap loses nothing. `Stateless` (the default) is
-/// handed the state on every call and keeps nothing; `Stateful` is handed it once, on the first call
-/// after the instance is loaded, and keeps the decoded value until the runtime passivates it —
-/// cheaper per call for a large state, at the cost of the instance being pinned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Shape {
-    /// Handed the state on every call.
-    #[default]
-    Stateless,
-    /// Handed the state once per loaded instance, and keeps it.
-    Stateful,
-}
 
 /// Markers telling the kinds apart, so one method can take a component of any kind. A service
 /// never names one; they are inferred.
@@ -109,7 +94,7 @@ pub trait ComponentOf<M> {
     fn registration() -> Box<dyn Registered>;
 }
 
-/// A registered component, whatever its kind: what discovery describes and the exports dispatch
+/// A registered component, whatever its kind: what discovery describes and a call is dispatched
 /// to. Not implemented by services.
 #[doc(hidden)]
 pub trait Registered {
@@ -118,14 +103,6 @@ pub trait Registered {
 
     /// The component's kind.
     fn kind(&self) -> Kind;
-
-    /// Whether its instances keep their state.
-    fn shape(&self) -> Shape;
-
-    /// Registers it with another shape than its own; only the stateful kinds have one to change.
-    fn set_shape(&mut self, shape: Shape) {
-        let _ = shape;
-    }
 
     /// The component as discovery describes it.
     fn to_component(&self) -> proto::Component;
@@ -220,13 +197,12 @@ pub trait Registered {
     }
 }
 
-/// The decoded states a stateful component's instances keep between calls, by entity id. Empty
-/// for a stateless component.
+/// The decoded state a conversation keeps between calls, by entity id. Empty outside a
+/// conversation, where every call is handed the state and answers the state after it.
 #[doc(hidden)]
 #[derive(Default)]
 pub struct HeldState {
     states: std::collections::HashMap<String, Box<dyn Any>>,
-    encoded: std::collections::HashMap<String, proto::Payload>,
     conversation: bool,
 }
 
@@ -274,7 +250,6 @@ impl<S: 'static> Drop for Lent<'_, S> {
 impl HeldState {
     /// What one conversation of a process holds: its instance's state, by value and never encoded
     /// for its own sake, since the platform keeps the journal and asks for what it needs.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub(crate) fn for_conversation() -> HeldState {
         HeldState {
             conversation: true,
@@ -288,7 +263,6 @@ impl HeldState {
     }
 
     /// Whether a state is held for `entity_id`.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub(crate) fn holds(&self, entity_id: &str) -> bool {
         self.states.contains_key(entity_id)
     }
@@ -307,22 +281,6 @@ impl HeldState {
     pub fn take<S: 'static>(&mut self, entity_id: &str) -> Option<S> {
         let state = self.states.remove(entity_id)?;
         state.downcast().ok().map(|s| *s)
-    }
-
-    /// Keeps the encoded form of the state last answered for `entity_id`: what a fault restores.
-    pub fn put_encoded(&mut self, entity_id: &str, state: proto::Payload) {
-        self.encoded.insert(entity_id.to_string(), state);
-    }
-
-    /// The encoded form of the state last answered for `entity_id`.
-    pub fn encoded(&self, entity_id: &str) -> Option<&proto::Payload> {
-        self.encoded.get(entity_id)
-    }
-
-    /// Forgets `entity_id`: the runtime passivated it.
-    pub fn remove(&mut self, entity_id: &str) {
-        self.states.remove(entity_id);
-        self.encoded.remove(entity_id);
     }
 }
 
@@ -352,17 +310,15 @@ pub(crate) fn failure(
     }
 }
 
-/// The state of a key value entity or workflow, held between calls in the stateful shape: what a
-/// call starts from, and what it keeps after. The event sourced entity has its own, since it
-/// also folds.
+/// The state of a key value entity or workflow: what a call starts from, and what a conversation
+/// keeps after. The event sourced entity has its own, since it also folds.
 pub(crate) struct Stateful<'a, S> {
-    pub(crate) shape: Shape,
     pub(crate) codec: &'a Auto<S>,
     pub(crate) entity_id: &'a str,
 }
 
 impl<S: Serialize + DeserializeOwned + 'static> Stateful<'_, S> {
-    /// The state the runtime sent, else — stateful — the one kept, else the empty one.
+    /// The state its caller sent, else the one a conversation holds, else the empty one.
     pub(crate) fn current(
         &self,
         sent: Option<&Payload>,
@@ -374,15 +330,15 @@ impl<S: Serialize + DeserializeOwned + 'static> Stateful<'_, S> {
                 .codec
                 .decode_value(&payload.data)
                 .map_err(|e| format!("the state does not decode: {e}")),
-            None if self.shape == Shape::Stateful || held.is_conversation() => {
+            None if held.is_conversation() => {
                 Ok(held.take::<S>(self.entity_id).unwrap_or_else(empty))
             }
             None => Ok(empty()),
         }
     }
 
-    /// The state after a call, encoded; kept too in the stateful shape. In a process's conversation
-    /// it is kept, and encoded only when the call wrote it.
+    /// The state after a call, encoded. In a process's conversation it is kept, and encoded only
+    /// when the call wrote it.
     pub(crate) fn keep(
         &self,
         state: S,
@@ -397,25 +353,10 @@ impl<S: Serialize + DeserializeOwned + 'static> Stateful<'_, S> {
             .codec
             .to_payload(&state)
             .map_err(|e| format!("the state does not encode: {e}"))?;
-        if self.shape == Shape::Stateful {
-            held.put(self.entity_id, state);
-            held.put_encoded(self.entity_id, encoded.clone());
-        } else if held.is_conversation() {
+        if held.is_conversation() {
             held.put(self.entity_id, state);
         }
         Ok(encoded)
-    }
-
-    /// After a fault the call's work is discarded: a stateful instance goes on from what it kept.
-    pub(crate) fn restore(&self, held: &mut HeldState) {
-        if self.shape != Shape::Stateful || held.get::<S>(self.entity_id).is_some() {
-            return;
-        }
-        if let Some(encoded) = held.encoded(self.entity_id)
-            && let Ok(state) = self.codec.decode_value(&encoded.data)
-        {
-            held.put(self.entity_id, state);
-        }
     }
 }
 

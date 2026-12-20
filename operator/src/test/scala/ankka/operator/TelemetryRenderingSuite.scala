@@ -75,13 +75,8 @@ class TelemetryRenderingSuite extends munit.FunSuite:
     assertEquals(named(app, PlatformVariables.OtlpEndpoint), None)
   }
 
-  test("a module-hosted service has the address on its one container, the runtime's") {
-    val Vector(only) = containers(render("wasm", withAddress))
-    assertEquals(named(only, PlatformVariables.OtlpEndpoint).map(_.getValue), Some(address))
-  }
-
   test("the headers are a reference to the service's own Secret, written before the Deployment") {
-    for hosting <- Vector("embedded", "process", "wasm") do
+    for hosting <- Vector("embedded", "process") do
       val actions = render(hosting, withHeaders)
       val ref     = named(containers(actions).head, PlatformVariables.OtlpHeaders)
         .map(_.getValueFrom.getSecretKeyRef)

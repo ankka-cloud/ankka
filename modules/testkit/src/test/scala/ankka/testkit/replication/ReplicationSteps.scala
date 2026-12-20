@@ -1588,8 +1588,7 @@ object LanguagesFeatures:
   val commands: Map[String, String] = Map(
     "Python"     -> "cd sdks/python && uv run conformance",
     "TypeScript" -> "cd sdks/typescript && npm run conformance",
-    "Rust"       -> "cd sdks/rust && ./conformance.sh process",
-    "Rust WASM"  -> "cd sdks/rust && ./conformance.sh stateless stateful",
+    "Rust"       -> "cd sdks/rust && ./conformance.sh",
     "Go"         -> "cd sdks/go/examples/shopping-cart && go run ./cmd/conformance",
     "Kotlin"     -> "sdks/kotlin/gradlew-this-commit.sh :samples:reference:conformance",
     "Java"       ->
@@ -1608,8 +1607,6 @@ final class StatusFeatures extends ReplicationSteps("../../features/replication/
     "the test kit reads how a copy stands from the running service" ->
       ("each SDK's integration test against a running service: " +
         LanguagesFeatures.commands.values.mkString("; ")),
-    "a runtime from before the read refuses a module that reads how a copy stands" ->
-      "the sidecar's WasmHostSuite: a module importing `replication` is refused where it is not provided",
     "a runtime from before the read refuses how a copy stands, naming the protocol version" ->
       "sdks/python/tests/test_client_reads.py, and the same case in the TypeScript and Go SDKs' tests"
   )

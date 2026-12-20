@@ -61,7 +61,7 @@ check moved above it would make the command need whatever that check needs.
 the certificate on first call) and handed to endpoints, workflow steps, consumers, timed actions and
 agents (feature 025). An entity's and a view's contexts have no `services`; a workflow's is
 `StepScope.stepsOnly`, as its secret store is. A Python or TypeScript process asks its sidecar with
-`Client.Request` (protocol 1.8) — a module through its `request` import (1.10, `.claude/rules/wasm.md`) —
+`Client.Request` (protocol 1.8),
 and `ClientLogic.request` makes the call with the same client, as the
 handler the forwarded `ankka-caller` names — believed only when declared, so it can refuse an entity's
 handler and a workflow's command handler. What every door shares is the client's, not the sidecar's:
@@ -168,7 +168,7 @@ answering `Forbidden` naming both installations, which the forwarder returns unc
   way removes the row (`syncWake`). `Ankka.host` adds a `TimerRuntime` to a service with a workflow
   that declared none, since only its sweeper runs the row. `WorkflowPauseWakeSuite` (testkit) runs at
   a one-second idle timeout and reads a side channel rather than the workflow: a query would start
-  the stopped entity and hide the fault. A workflow hosted for a process or a module is a
+  the stopped entity and hide the fault. A workflow hosted for a process is a
   `remote.RemoteWorkflowDescriptor` in the registry, not a `WorkflowDescriptor`, though it runs on
   the same engine and writes the same row: `TimerRuntime.workflowsOf` names both (#255), or its row
   is retried as a timed action that does not exist and the pause never ends after passivation.

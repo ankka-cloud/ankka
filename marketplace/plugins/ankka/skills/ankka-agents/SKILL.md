@@ -130,9 +130,9 @@ An agent implements `Agent`: `handlers()` (`AgentHandlers::new().command("ask", 
 Self::lookup)`, the schema written out because a Rust type carries no field descriptions, the arguments
 decoded into the tool's `Args`, an `Err` a message for the model) and `guardrails()`
 (`async fn(Stage, &str, &Context) -> Result<(), String>`). The runtime runs the loop and holds the model's key.
-Handlers, tools, guardrails and rules are `async`. In a process, `AgentHandlers::new().streaming(name, f)` streams a
+Handlers, tools, guardrails and rules are `async`. `AgentHandlers::new().streaming(name, f)` streams a
 reply, read with `client.invoke_stream(..)`; `Tools::new().tool_requiring_approval(..)` waits for a person, whose
-`client.decide(..)` goes on; and `mcp_servers()` lists MCP servers. A module has none of the three. `AgentTestKit::<C>::new(session, ScriptedModel::new().expect_tool_call(..)
+`client.decide(..)` goes on; and `mcp_servers()` lists MCP servers. `AgentTestKit::<C>::new(session, ScriptedModel::new().expect_tool_call(..)
 .expect_text(..))` runs a plan in process and fails when the script runs out. An autonomous agent implements
 `AutonomousAgent` (`COMPONENT_ID`, `DESCRIPTION`, `accepts()` returning `TaskAcceptance::new(task_type,
 max_iterations)`, and the same `Tools` and `Guardrails`); a task type is a value from a function,

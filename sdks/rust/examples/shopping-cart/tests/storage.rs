@@ -1,37 +1,22 @@
-//! The storage client through the runtime: the conformance reference's `/conformance/storage`
-//! routes against the runtime's directory store, which the integration kit keeps on the host. What
-//! a handler keeps is read from the directory; what the test seeds there a handler reads; both
-//! outlive a restart. Needs Docker and the runtime image (`--features slow`).
+//! The storage client beside the runtime: the conformance reference's `/conformance/storage`
+//! routes against the directory store the integration kit gives the service. What a handler keeps
+//! is read from the directory; what the test seeds there a handler reads; both outlive a restart.
+//! Needs Docker and the runtime image (`--features slow`).
 
 #[cfg(feature = "slow")]
 mod slow {
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
-
     use ankka::serde_json::Value;
-    use ankka::testkit::{AnkkaTestKit, Module};
+    use ankka::testkit::{AnkkaTestKit, Process};
+    use shopping_cart::conformance::ConformanceEndpoint;
 
-    /// The example built as the conformance reference, copied out of the one file every build of
-    /// the example writes, so another build cannot replace it under the test.
-    fn reference() -> Module {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-        let built = Command::new(cargo)
-            .current_dir(&dir)
-            .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
-            .args(["-p", "shopping-cart", "--no-default-features"])
-            .args(["--features", "module,conformance"])
-            .status()
-            .expect("cargo runs");
-        assert!(built.success(), "the conformance reference did not build");
-        let workspace = dir.join("../..");
-        let module = workspace.join("target/wasm32-unknown-unknown/release/shopping_cart.wasm");
-        let copy = std::env::temp_dir().join(format!(
-            "shopping-cart-reference-{}.wasm",
-            std::process::id()
-        ));
-        std::fs::copy(Path::new(&module), &copy).expect("the module is copied out");
-        Module::at(copy).unwrap()
+    /// The routes the test drives, and what they name: the whole reference asks for an MCP server.
+    fn reference() -> Process {
+        Process::of(|| {
+            ankka::Service::new("storage")
+                .register(shopping_cart::entity::ShoppingCart)
+                .register(shopping_cart::checkout_workflow::CheckoutWorkflow)
+                .endpoint(ConformanceEndpoint)
+        })
     }
 
     fn record(body: &[u8]) -> Value {

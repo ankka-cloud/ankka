@@ -76,9 +76,9 @@ An endpoint implements `Endpoint` (`ENDPOINT_ID`, `PREFIX`, a required `acl()` â
 `async`; `get`/`delete` handlers take `&Request`, `post`/`put`/`patch` handlers also the decoded body (`()` for none); `.with_acl(..)`
 after a route replaces the endpoint's for it. A handler answers `Result<R, HttpProblem>`: any serializable
 value (`Done` and `()` answer 204) or a `Response`; a `CommandError` from `request.client()` becomes its
-status with `?`. The service never binds a port. In a process a route
+status with `?`. The service never binds a port. A route
 streams with `.stream(path, async |request, out: &mut TextSink| ..)` or `.sse(..)`, and holds a socket with
-`.socket(path, async |request, socket: Socket| ..)`; a module answers every request whole, and none of these compiles in one.
+`.socket(path, async |request, socket: Socket| ..)`.
 `EndpointTestKit::<E>::with_service(build())` tests the routes against the service's entities in memory.
 
 ## Java differences

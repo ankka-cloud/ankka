@@ -559,8 +559,6 @@ Service::new("players").erasure_handler(async |ctx: &Context, subject: &DataSubj
 })
 ```
 
-`service!` exports the handler as `ankka1_erase`.
-
 ///
 
 /// tab | Go
@@ -670,8 +668,6 @@ let asked = erasures
     .ask(AskErasure::of(subject).reason("aml-retention"))
     .await?;
 ```
-
-A WebAssembly module asks through the `erasure_ask` import, wherever it may make a request.
 
 ///
 

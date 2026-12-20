@@ -17,7 +17,6 @@ Feature: Workflow sources in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -34,7 +33,6 @@ Feature: Workflow sources in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -56,7 +54,6 @@ Feature: Workflow sources in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

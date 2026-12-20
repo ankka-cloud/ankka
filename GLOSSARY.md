@@ -1,7 +1,7 @@
 # Glossary
 
 The words the platform's features use, each in exactly one sense. A term marked *Proposed.* has
-still to be settled by `/speckit-clarify`: the retention terms under *Broker*, *Modules*, *Object
+still to be settled by `/speckit-clarify`: the retention terms under *Broker*, *Object
 storage*, *Cross-project access*, *Backups and recovery* and *Cloud provider*, at present. The platform's established words
 are defined as `docs/reference/glossary.md` defines them for the people who build on it. The
 shopping cart sample has a glossary of its own, in `samples/shopping-cart/`.
@@ -111,7 +111,7 @@ The document that states how a service is to be deployed. A member applies it.
 
 ### embedded
 Of a service: written in Scala, Java or Kotlin, so that the developer's program is itself the
-platform's. The opposite of hosted as a process or as a module.
+platform's. The opposite of hosted as a process.
 
 ### process
 Of a service hosted as a process: the developer's program in a language other than Scala, run
@@ -160,11 +160,6 @@ What a developer's test starts a whole service with, on the developer's machine.
 ### control plane
 The part of the platform that members operate their organizations, projects and
 services through.
-
-### module
-A service built as a WebAssembly module that the platform's own program loads. It has
-no environment of its own and reads its configuration from the platform, which withholds its own
-settings.
 
 ## People
 
@@ -607,8 +602,7 @@ What a service is run from.
 
 ### hosting
 How the platform runs a service's image: what the image has to be, and what the platform runs
-beside it. A language has one hosting or more, and the developer chooses among them for each
-service.
+beside it. The language a service is written in decides its hosting.
 
 ### environment
 The named values a descriptor gives a service's image when it runs.
@@ -678,8 +672,7 @@ A service the platform publishes as an example, such as the shopping cart.
 ### platform setting
 A variable the platform's own program reads. Some the platform alone sets, and a
 descriptor may not give them; the others a descriptor may give, and they are for the platform's
-program and never for the developer's: a process is not given them, and a module that asks for one
-is told that it is not set.
+program and never for the developer's: a process is not given them.
 
 Avoid: reserved variable, platform variable
 
@@ -900,7 +893,7 @@ and it is not a history.
 What the platform records of every read, keep and removal of a service secret, on
 either secret backend: the secret's name, the project, the service, its hosting, the outcome, the
 time, the trace id and the request where known, and the component and its kind where the caller
-can be known, which it cannot be through a process or a module; never the value. The control plane
+can be known, which it cannot be through a process; never the value. The control plane
 keeps it in a database of its own, never the service's, so a restore of the service's database does
 not rewind it. It is acknowledged before a read's value is returned, and a read whose record is not
 acknowledged is refused; an owner may list it; it is kept for the installation's retention.
@@ -1289,15 +1282,9 @@ for a descriptor, for programs that drive the control plane from outside the pla
 The library a developer writes a service with, one for each language the platform hosts.
 A service built with one says which SDK and which version of it.
 
-Avoid: guest library, PDK
-
 ### protocol
-The platform's way of talking to a process or a module: the messages that pass between
+The platform's way of talking to a process: the messages that pass between
 the platform's own program and the developer's code. A service's code speaks one protocol version.
-
-### ABI version
-Which version of the platform's way of loading and calling a module a module was made
-for. The platform loads only a module made for an ABI version it speaks.
 
 ### conformance suite
 What defines a compatible SDK: it drives a reference service through every conversation
@@ -1330,14 +1317,6 @@ view's declared query, which reads the view's table.
 ### component test kit
 What a developer's test runs one component with, with no platform, no database and no
 network, showing each effect as values. It is not the test kit, which starts a whole service.
-
-### stateless
-Of a component in a module: handed its state with every call, and handing back the new
-one.
-
-### stateful
-Of a component in a module: handed its state once, when its entity is loaded, and keeping
-it between calls until the entity is passivated.
 
 ### loaded
 Of an entity: held by one instance, ready to handle commands.
@@ -1886,16 +1865,6 @@ Avoid: dropped
 ### thread
 One of the limited number of things a machine runs a service's work on at once. A
 handler that is waiting holds none.
-
-## Modules
-
-### random bytes
-*Proposed.* Bytes nobody could have known beforehand, which the platform gives a module that asks
-for them. A module has none of its own.
-
-### interrupted
-*Proposed.* Of a module: stopped by the platform part way through what it is doing. A module
-cannot be, so the platform stops waiting for one and never stops the module itself.
 
 ## Blueprints
 

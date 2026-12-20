@@ -120,9 +120,9 @@ abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends
   }
 
   test("a project made from a template states its service's name") {
-    // On both services a compose file can start: the sidecar for a process, the runtime for a
-    // module. The name is what keeps two local services on one broker from sharing a group. An
-    // embedded service's compose file starts only Postgres; the service names itself.
+    // On the sidecar the compose file starts. The name is what keeps two local services on one
+    // broker from sharing a group. An embedded service's compose file starts only Postgres; the
+    // service names itself.
     val compose = Files.readString(project.resolve("docker-compose.yml"))
     if embedded then
       assert(compose.contains("postgres:"), compose)
@@ -130,7 +130,7 @@ abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends
     else
       assertEquals(
         compose.linesIterator.map(_.trim).count(_ == s"ANKKA_SERVICE_NAME: $Name"),
-        2,
+        1,
         compose
       )
   }
@@ -178,7 +178,7 @@ abstract class PolyglotTemplateSuite(language: Language, tools: String*) extends
     // Java and Kotlin are hosted in the runtime's process, and declare the one they were built
     // against; the others speak its protocol.
     if embedded then
-      assert(!descriptor.service.isPolyglot, descriptor.service.toString)
+      assert(!descriptor.service.isProcessHosted, descriptor.service.toString)
       assertEquals(descriptor.service.protocol, None)
       assertEquals(descriptor.service.runtime, Some(Version))
     else assertEquals(descriptor.service.protocol, Some(Protocol.version.toString))

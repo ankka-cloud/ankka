@@ -2,11 +2,9 @@
 //!
 //! [`AnkkaTestKit::start`] starts Postgres with the platform's schema — copied out of the runtime
 //! image, so a test can never pass against a schema the platform does not have — and the runtime
-//! image, with the service hosted as the test says. `Process::of` serves it in the test's own
-//! process, where a debugger reaches its handlers, and the runtime calls it there;
-//! [`Module::build`] builds the package under test for `wasm32-unknown-unknown`, and the runtime
-//! loads the module it wrote. [`http`](AnkkaTestKit::http) talks to the runtime's HTTP port, where
-//! the service's routes are served; [`restart`](AnkkaTestKit::restart)
+//! image. [`Process::of`] serves the service in the test's own process, where a debugger reaches
+//! its handlers, and the runtime calls it there. [`http`](AnkkaTestKit::http) talks to the
+//! runtime's HTTP port, where the service's routes are served; [`restart`](AnkkaTestKit::restart)
 //! replaces the runtime against the same database, which is how a test proves durability rather
 //! than caching.
 //!
@@ -16,7 +14,7 @@
 //! `ankka-sidecar:latest`, the image `sbt sidecar/Docker/publishLocal` builds.
 //!
 //! ```ignore
-//! let mut rt = AnkkaTestKit::start(Process::of(my_service::build))?; // or Module::build()?
+//! let mut rt = AnkkaTestKit::start(Process::of(my_service::build))?;
 //! let r = rt.http().post("/carts/cart-1/items").json(&item).send()?;
 //! rt.restart()?;
 //! ```
@@ -27,7 +25,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-#[cfg(feature = "process")]
 use testcontainers::core::Host;
 use testcontainers::core::{AccessMode, IntoContainerPort, Mount, WaitFor};
 use testcontainers::runners::SyncRunner;
@@ -42,15 +39,7 @@ pub const POSTGRES_IMAGE: &str = "postgres:17-alpine";
 pub const HTTP_PORT: u16 = 9000;
 
 /// The port the runtime answers a process's calls on inside its container.
-#[cfg(feature = "process")]
 const CALLBACK_PORT: u16 = 9011;
-
-/// Where the runtime loads the module from inside its container.
-pub const MODULE_PATH: &str = "/module/service.wasm";
-
-/// Where the runtime keeps the service's buckets inside its container: a directory of the host's,
-/// which [`AnkkaTestKit::storage`] reads and seeds.
-pub const STORAGE_PATH: &str = "/storage";
 
 const PUBLISHED_RUNTIME: &str = "ghcr.io/ankka-cloud/ankka-sidecar";
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
@@ -71,7 +60,7 @@ fn error(what: impl fmt::Display) -> TestkitError {
     TestkitError(what.to_string())
 }
 
-/// The runtime image the kit starts: see the module's documentation. A release publishes the crate
+/// The runtime image the kit starts: see this module's documentation. A release publishes the crate
 /// and the runtime image under one version, so the crate's own version names the image it was
 /// tested with.
 pub fn runtime_image() -> String {
@@ -107,126 +96,13 @@ fn unique(prefix: &str) -> String {
     format!("{prefix}-{}-{nanos}-{next}", std::process::id())
 }
 
-// ── The module ───────────────────────────────────────────────────────────────
-
-/// A service's built module: the file the runtime loads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Module {
-    path: PathBuf,
-}
-
-impl Module {
-    /// Builds the package whose tests are running — `CARGO_PKG_NAME`, from `CARGO_MANIFEST_DIR`,
-    /// both of which cargo sets for a test — with `cargo build --release --target
-    /// wasm32-unknown-unknown`, and answers the module it wrote. A package that declares a feature
-    /// `module` of its own, because it is built as a process too, is built with that feature alone. From the package's own directory,
-    /// so every `.cargo/config.toml` from there up applies, the workspace's stack size among them.
-    pub fn build() -> Result<Module, TestkitError> {
-        let package = std::env::var("CARGO_PKG_NAME")
-            .map_err(|_| error("CARGO_PKG_NAME is not set: Module::build runs under cargo test"))?;
-        let dir = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| {
-            error("CARGO_MANIFEST_DIR is not set: Module::build runs under cargo test")
-        })?;
-        Module::build_package(&package, Path::new(&dir))
-    }
-
-    /// Builds `package` from `dir` as [`build`](Self::build) does.
-    pub fn build_package(package: &str, dir: &Path) -> Result<Module, TestkitError> {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-        let hosting: &[&str] = if declares_module(&cargo, package, dir)? {
-            &["--no-default-features", "--features", "module"]
-        } else {
-            &[]
-        };
-        let output = Command::new(cargo)
-            .current_dir(dir)
-            .args([
-                "build",
-                "--release",
-                "--target",
-                "wasm32-unknown-unknown",
-                "-p",
-                package,
-            ])
-            .args(hosting)
-            .args(["--message-format", "json-render-diagnostics"])
-            .stderr(Stdio::inherit())
-            .output()
-            .map_err(|e| error(format!("cargo could not be run: {e}")))?;
-        if !output.status.success() {
-            return Err(error(format!("building the module of '{package}' failed")));
-        }
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let module = stdout
-            .lines()
-            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .filter(|m| m["reason"] == "compiler-artifact")
-            .filter(|m| {
-                m["target"]["kind"]
-                    .as_array()
-                    .is_some_and(|k| k.iter().any(|k| k == "cdylib"))
-            })
-            .flat_map(|m| {
-                m["filenames"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|f| f.as_str().map(PathBuf::from))
-                    .collect::<Vec<_>>()
-            })
-            .find(|f| f.extension().is_some_and(|e| e == "wasm"));
-        module.map(|path| Module { path }).ok_or_else(|| {
-            error(format!(
-                "'{package}' built no module: it needs crate-type = [\"cdylib\"]"
-            ))
-        })
-    }
-
-    /// A module already built.
-    pub fn at(path: impl AsRef<Path>) -> Result<Module, TestkitError> {
-        let path = path
-            .as_ref()
-            .canonicalize()
-            .map_err(|e| error(format!("no module at {}: {e}", path.as_ref().display())))?;
-        Ok(Module { path })
-    }
-
-    /// Where the module is.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-/// Whether `package` declares a feature named `module`, as one built for both hostings does.
-fn declares_module(cargo: &str, package: &str, dir: &Path) -> Result<bool, TestkitError> {
-    let output = Command::new(cargo)
-        .current_dir(dir)
-        .args(["metadata", "--no-deps", "--format-version", "1"])
-        .output()
-        .map_err(|e| error(format!("cargo could not be run: {e}")))?;
-    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| {
-        error(format!(
-            "cargo metadata answered nothing to read ({e}): {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
-    })?;
-    Ok(metadata["packages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|p| p["name"] == package && p["features"]["module"].is_array()))
-}
-
 // ── The process ──────────────────────────────────────────────────────────────
 
-/// A service to serve as a process, in the test's own.
-#[cfg(feature = "process")]
+/// A service to serve in the test's own process.
 pub struct Process {
     build: Box<dyn Fn() -> crate::Service + Send + Sync>,
 }
 
-#[cfg(feature = "process")]
 impl Process {
     /// The service `build` makes, served in the test's own process: the function a service's `main`
     /// hands `ankka::process::run`.
@@ -237,37 +113,7 @@ impl Process {
     }
 }
 
-/// How the service under test is hosted: a `Process`, or a [`Module`].
-pub struct Hosted(Hosting);
-
-enum Hosting {
-    Module(Module),
-    #[cfg(feature = "process")]
-    Process(Process),
-}
-
-impl From<Module> for Hosted {
-    fn from(module: Module) -> Hosted {
-        Hosted(Hosting::Module(module))
-    }
-}
-
-#[cfg(feature = "process")]
-impl From<Process> for Hosted {
-    fn from(process: Process) -> Hosted {
-        Hosted(Hosting::Process(process))
-    }
-}
-
-/// The service while the kit runs.
-enum Service {
-    Module(Module),
-    #[cfg(feature = "process")]
-    Process(crate::process::Serving),
-}
-
-#[cfg(feature = "process")]
-fn serve(process: Process, storage: &Path) -> Result<Service, TestkitError> {
+fn serve(process: Process, storage: &Path) -> Result<crate::process::Serving, TestkitError> {
     let environment = [
         ("ANKKA_STORAGE_BACKEND", "directory".to_string()),
         ("ANKKA_STORAGE_DIR", storage.display().to_string()),
@@ -283,14 +129,12 @@ fn serve(process: Process, storage: &Path) -> Result<Service, TestkitError> {
             .collect(),
         directory: std::env::current_dir().map_err(error)?,
     };
-    crate::process::start(process.build, settings)
-        .map(Service::Process)
-        .map_err(|problems| {
-            error(format!(
-                "the service is not served: {}",
-                problems.join("; ")
-            ))
-        })
+    crate::process::start(process.build, settings).map_err(|problems| {
+        error(format!(
+            "the service is not served: {}",
+            problems.join("; ")
+        ))
+    })
 }
 
 // ── The runtime and its database ─────────────────────────────────────────────
@@ -356,7 +200,7 @@ impl Beside {
 /// Postgres with the platform's schema and, when running, the runtime hosting one service.
 pub struct AnkkaTestKit {
     image: String,
-    service: Service,
+    service: crate::process::Serving,
     network: String,
     database: String,
     env: Vec<(String, String)>,
@@ -367,16 +211,15 @@ pub struct AnkkaTestKit {
 }
 
 impl AnkkaTestKit {
-    /// Starts Postgres and the runtime image hosting `service`, a `Process` or a [`Module`], ready
-    /// to serve.
-    pub fn start(service: impl Into<Hosted>) -> Result<AnkkaTestKit, TestkitError> {
+    /// Starts Postgres and the runtime image beside `service`, ready to serve.
+    pub fn start(service: Process) -> Result<AnkkaTestKit, TestkitError> {
         AnkkaTestKit::start_with(service, Vec::new())
     }
 
-    /// As [`start`](Self::start), with `env` on the runtime's container. A module reads its
-    /// configuration there; a process reads the test's own environment.
+    /// As [`start`](Self::start), with `env` on the runtime's container. The service reads its
+    /// configuration from the test's own environment.
     pub fn start_with(
-        service: impl Into<Hosted>,
+        service: Process,
         env: Vec<(String, String)>,
     ) -> Result<AnkkaTestKit, TestkitError> {
         let image = runtime_image();
@@ -385,15 +228,9 @@ impl AnkkaTestKit {
         // Postgres reads the directory as its own user, so it must be readable by others: on Linux
         // a bind mount keeps the host's permissions.
         set_readable(&ddl)?;
-        // The runtime writes the directory store as its own user, which on Linux is not the test's.
         let storage = std::env::temp_dir().join(unique("ankka-storage"));
         std::fs::create_dir_all(&storage).map_err(error)?;
-        set_writable(&storage)?;
-        let service = match service.into().0 {
-            Hosting::Module(module) => Service::Module(module),
-            #[cfg(feature = "process")]
-            Hosting::Process(process) => serve(process, &storage)?,
-        };
+        let service = serve(service, &storage)?;
         let mut kit = AnkkaTestKit {
             image,
             service,
@@ -482,14 +319,13 @@ impl AnkkaTestKit {
         image: &str,
         port: u16,
         env: Vec<(String, String)>,
-        service: Option<&Service>,
+        service: Option<&crate::process::Serving>,
     ) -> Result<Beside, TestkitError> {
         let (name, tag) = split_image(image);
         let described = GenericImage::new(name, tag).with_exposed_port(port.tcp());
-        #[cfg(feature = "process")]
         let described = match service {
-            Some(Service::Process(_)) => described.with_exposed_port(CALLBACK_PORT.tcp()),
-            _ => described,
+            Some(_) => described.with_exposed_port(CALLBACK_PORT.tcp()),
+            None => described,
         };
         let mut request = described
             .with_network(self.network.clone())
@@ -497,27 +333,7 @@ impl AnkkaTestKit {
         for (k, v) in self.database_env().into_iter().chain(env) {
             request = request.with_env_var(k, v);
         }
-        if let Some(Service::Module(module)) = service {
-            request = request
-                .with_env_var("ANKKA_WASM_MODULE", MODULE_PATH)
-                .with_mount(
-                    Mount::bind_mount(module.path().display().to_string(), MODULE_PATH)
-                        .with_access_mode(AccessMode::ReadOnly),
-                );
-            // The directory store, on the host, so a test reads and seeds the service's buckets
-            // and a restart keeps them. The caller's `env` may name another store.
-            if !self.env.iter().any(|(k, _)| k == "ANKKA_STORAGE_BACKEND") {
-                request = request
-                    .with_env_var("ANKKA_STORAGE_BACKEND", "directory")
-                    .with_env_var("ANKKA_STORAGE_DIR", STORAGE_PATH)
-                    .with_mount(Mount::bind_mount(
-                        self.storage.display().to_string(),
-                        STORAGE_PATH,
-                    ));
-            }
-        }
-        #[cfg(feature = "process")]
-        if let Some(Service::Process(serving)) = service {
+        if let Some(serving) = service {
             let process = format!("host.docker.internal:{}", serving.address().port());
             request = request
                 .with_env_var("ANKKA_PROCESS_ADDRESS", process)
@@ -564,15 +380,12 @@ impl AnkkaTestKit {
                 self.env.clone(),
                 Some(&self.service),
             )?;
-            #[cfg(feature = "process")]
-            if let Service::Process(serving) = &self.service {
-                let port = runtime
-                    .container
-                    .get_host_port_ipv4(CALLBACK_PORT.tcp())
-                    .map_err(|e| error(format!("the runtime published no callback port: {e}")))?;
-                serving.redirect(&format!("127.0.0.1:{port}"));
-                serving.reached_at(runtime.http.base());
-            }
+            let port = runtime
+                .container
+                .get_host_port_ipv4(CALLBACK_PORT.tcp())
+                .map_err(|e| error(format!("the runtime published no callback port: {e}")))?;
+            self.service.redirect(&format!("127.0.0.1:{port}"));
+            self.service.reached_at(runtime.http.base());
             self.runtime = Some(runtime);
         }
         Ok(())

@@ -1,10 +1,6 @@
 //! A workflow's standing and how a replicated entity's copy stands (protocol 1.24): the runtime's own
 //! reads, which run no handler and journal nothing, made through `ctx.client().lifecycle(..)` and
 //! `.replication(..)`.
-//!
-//! Each import is in a link block of its own, so a module that reads neither imports neither and
-//! runs on a runtime from before 1.24. A runtime from before 1.24 refuses to load a module that
-//! imports either, naming the import.
 
 use std::collections::BTreeMap;
 

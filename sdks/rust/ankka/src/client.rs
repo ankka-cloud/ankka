@@ -1,7 +1,5 @@
 //! Calling other components: an entity's command, a workflow's, an agent's; a view's query; a
-//! timer. Every call is awaited. In a module it is answered before the await returns: the runtime
-//! parks the thread it runs the module on, and nothing else waits. In a process a handler that
-//! waits holds no thread.
+//! timer. Every call is awaited, and a handler that waits holds no thread.
 //!
 //! A component is named by its value, so its kind and id come from its declaration:
 //!
@@ -17,13 +15,13 @@ pub mod autonomous;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::abi::imports::Import;
 use crate::codec::time::Duration;
 use crate::codec::{EncodingError, decode_payload, encode_payload};
 use crate::components::{ComponentOf, kinds};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode};
 use crate::host;
+use crate::host::Import;
 use crate::personal::DataSubject;
 use crate::proto::{self, Kind};
 use crate::reads::{Lifecycle, ReplicationStatus};
@@ -67,21 +65,9 @@ pub(crate) fn answered<R: DeserializeOwned + 'static>(
     }
 }
 
-/// Why a call to an agent whose turn waits for a person has no reply. A process is told what the
-/// person is asked; a module, which cannot decide, only that they are.
+/// Why a call to an agent whose turn waits for a person has no reply: what the person is asked.
 pub(crate) fn approval(awaited: proto::ApprovalAwaited) -> CommandError {
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
-    {
-        crate::live::approval_awaited(&crate::live::ApprovalRequest::all(awaited))
-    }
-    #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
-    {
-        let _ = awaited;
-        CommandError::new(
-            ErrorCode::Conflict,
-            "the agent's turn is awaiting an approval decision, which a module cannot make",
-        )
-    }
+    crate::live::approval_awaited(&crate::live::ApprovalRequest::all(awaited))
 }
 
 /// The longest period a recurring timer may have, in days: a century.
@@ -184,13 +170,13 @@ impl Client {
         P: Serialize + 'static,
     {
         let _ = component;
-        let started = crate::abi::imports::now();
+        let started = crate::host::now();
         let request = self.request(C::kind(), C::component_id(), workflow_id, name, &payload)?;
         let reply: proto::InvokeReply = host::call(Import::Invoke, request).await?;
         if let Some(proto::invoke_reply::Result::Error(error)) = reply.result {
             return Err(CommandError::from_proto(&error));
         }
-        let spent = (crate::abi::imports::now() - started).max(0);
+        let spent = (crate::host::now() - started).max(0);
         let left = (timeout.to_millis() - spent).max(1);
         self.await_end_by_name(C::component_id(), workflow_id, Duration::of_millis(left))
             .await
@@ -198,8 +184,7 @@ impl Client {
 
     /// The standing of the workflow `workflow_id` of `component`: the runtime's own read, which runs
     /// no handler and journals nothing. A workflow never started answers `NotStarted`. Needs a
-    /// runtime at protocol 1.24: a module that calls it imports `lifecycle`, and an older runtime
-    /// refuses to load it.
+    /// runtime at protocol 1.24.
     pub async fn lifecycle<C>(
         &self,
         component: C,
@@ -340,42 +325,6 @@ impl Client {
     {
         let request = self.request(kind, component_id, entity_id, name, &payload)?;
         answered(host::call(Import::Invoke, request).await?)
-    }
-
-    #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
-    /// Calls a streaming handler, answering its tokens once the stream has ended: a module is
-    /// handed a streaming reply whole.
-    pub async fn invoke_stream<C, M, P>(
-        &self,
-        component: C,
-        entity_id: &str,
-        name: &str,
-        payload: P,
-    ) -> Result<Vec<String>, CommandError>
-    where
-        C: ComponentOf<M>,
-        P: Serialize + 'static,
-    {
-        let _ = component;
-        let request = self.request(C::kind(), C::component_id(), entity_id, name, &payload)?;
-        let reply: proto::StreamTokens = host::call(Import::InvokeStream, request).await?;
-        let mut tokens = Vec::new();
-        for token in reply.tokens {
-            match token.token {
-                Some(proto::stream_token::Token::Text(text)) => tokens.push(text),
-                Some(proto::stream_token::Token::Completed(_)) | None => {}
-                // A wait's tokens (protocol 1.18); a handler's stream never carries them.
-                Some(proto::stream_token::Token::Heartbeat(_))
-                | Some(proto::stream_token::Token::Ended(_)) => {}
-                Some(proto::stream_token::Token::Failed(error)) => {
-                    return Err(CommandError::from_proto(&error));
-                }
-                Some(proto::stream_token::Token::Approval(awaited)) => {
-                    return Err(approval(awaited));
-                }
-            }
-        }
-        Ok(tokens)
     }
 
     /// Asks view `view` its query `name`, answering the rows as `R`.

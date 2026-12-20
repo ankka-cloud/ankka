@@ -1,18 +1,17 @@
 ---
 title: Rust SDK
-description: A map of the Rust crate — installing it, every component kind with its trait, effects and testkit, choosing a process or a module, which handlers are async, and the crate's own commands.
+description: A map of the Rust crate — installing it, every component kind with its trait, effects and testkit, how it runs as a process, which handlers are async, and the crate's own commands.
 kind: reference
 languages: [rust]
 components: [event-sourced-entity, key-value-entity, view, consumer, workflow, timed-action, agent, autonomous-agent, http-endpoint]
-related: [concepts/hosting.md, concepts/polyglot.md, get-started/first-service-rust.md, reference/wasm-abi.md, reference/typescript-sdk.md, reference/scala-sdk.md]
+related: [concepts/hosting.md, concepts/polyglot.md, get-started/first-service-rust.md, reference/typescript-sdk.md, reference/scala-sdk.md]
 ---
 
 # Rust SDK
 
 The Rust SDK is the crate `ankka`. The ankka runtime owns the journal, sharding, projections, timers, HTTP and
 the agent loop, and your functions decide what each command does. A Rust service runs as a process, which the
-runtime runs beside, or is built to a WebAssembly module, which the runtime loads into its own process; the
-components are the same. This page lists what each component kind is made of.
+runtime runs beside. This page lists what each component kind is made of.
 [Services in other languages](../concepts/polyglot.md) explains the model.
 
 ## Installing
@@ -32,19 +31,11 @@ ankka = { version = "0.21.0", features = ["testkit"] }   # the integration testk
 The `testkit` feature adds a Docker client and an HTTP client, so a service's own dependencies carry no
 Docker tooling.
 
-## Choosing the hosting
+## A process
 
-The crate builds a **process** unless the project says it builds a **module**. What each is and cannot do is
-[How a service is hosted](../concepts/hosting.md); this is how a project says which.
-
-| | A process | A module |
-|---|---|---|
-| In `Cargo.toml` | `ankka = "0.21.0"` | `ankka = { version = "0.21.0", default-features = false, features = ["module"] }`, and `crate-type = ["cdylib", "rlib"]` under `[lib]` |
-| What starts it | `ankka::process::run(build)` in `main` | `ankka::service!(build);` once, at the crate's root |
-| Build | `cargo build` | `cargo build --release --target wasm32-unknown-unknown`, which a project made by `ankka init --language rust --hosting wasm` names `cargo module` |
-| Descriptor | `"hosting": "process"` | `"hosting": "wasm"` |
-
-A process:
+A Rust service is hosted as a **process**: one executable, with the platform's sidecar beside it. What a
+process is and cannot do is [How a service is hosted](../concepts/hosting.md). `main` hands the crate the
+function that builds the service, and the descriptor says `"hosting": "process"`:
 
 <!-- include: sdks/rust/examples/shopping-cart/src/main.rs#process-main -->
 ```rust
@@ -54,37 +45,20 @@ fn main() {
 }
 ```
 
-A module:
-
-<!-- include: sdks/rust/examples/shopping-cart/src/lib.rs#module -->
-```rust
-// The functions the runtime calls in a module, emitted once. A process runs `build` from `main`.
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
-```
-
-Building for `wasm32-unknown-unknown` without asking for a module does not compile, and the error is the line
-to write. A module is given none of the dependencies only a process needs.
-
-One project can build both, as the example in the ankka repository does: it declares features `process` and
-`module` of its own that turn on the crate's, and keeps what only a process can do behind
-`#[cfg(feature = "process")]`.
-
 A process listens on loopback, where the sidecar beside it finds it. On Linux a sidecar in a container, which
 `docker compose` and `ankka local run` start, cannot reach the machine's loopback: there, run the process with
 `ankka::process::run_on("0.0.0.0", build)`. It takes loopback or `0.0.0.0` and refuses any other address, since
 whoever reaches the process may call its handlers. On the platform use `run`.
 
-In a process, a panic in a handler fails that request, with the panic's words, and nothing else, so leave the
+A panic in a handler fails that request, with the panic's words, and nothing else, so leave the
 release profile's `panic` as it is. The words reach whoever called: a route's caller in a 500, an MCP tool's
 caller, and the model when an agent's tool panics. Answer an error with a message of your own where a panic's
-would say too much; `unwrap()` on an error prints the error. In a module a panic is a trap: the call fails, the instance is thrown away,
-and the runtime still holds its state.
+would say too much; `unwrap()` on an error prints the error.
 
 ## Which handlers are async
 
 A handler that may call something, and so may wait, is an `async fn`. One that only answers an effect is a
-plain function. It is the same in both hostings.
+plain function.
 
 | Plain | `async` |
 |---|---|
@@ -98,10 +72,10 @@ plain function. It is the same in both hostings.
 Every call on the client, and on `Services`, `Secrets`, `Bucket` and `Erasures`, is awaited. No handler needs to
 be `Send`: it runs on one thread from its start to its end.
 
-In a process a handler that waits holds no thread, and a thousand may wait at once. One that blocks its thread,
+A handler that waits holds no thread, and a thousand may wait at once. One that blocks its thread,
 for a long computation or a library that waits by itself, holds the handlers beside it too, so such work goes
 through `ankka::blocking(|| ...).await`. `ankka::join!(a, b)` and `ankka::join_all(calls)` wait for several calls
-together: in a process they are in flight at once, and in a module they are answered one after another.
+together, in flight at once.
 
 ## Codec and types
 
@@ -303,8 +277,9 @@ See [Timers](../build/timers.md).
 
 A handler returns a plan; the runtime runs the model loop, calls your code back for each tool with the
 model's arguments decoded as `Args`, and checks guardrails. A tool's `Err` is a message for the model, not a
-failure. In a process a handler declared with `streaming` sends its reply as the model writes it, a tool can
-wait for a person, and an agent can use MCP servers: see [Agents in a process](#agents-in-a-process). See
+failure. A handler declared with `streaming` sends its reply as the model writes it, a tool can
+wait for a person, and an agent can use MCP servers: see
+[Agents: streamed replies, approvals and MCP servers](#agents-streamed-replies-approvals-and-mcp-servers). See
 [Agents](../build/agents.md).
 
 ## Autonomous agent
@@ -382,9 +357,7 @@ impl AutonomousAgent for ConformanceAnswerer {
             Schema::object().string("id", "the id things were recorded under"),
             ConformanceAssistant::lookup,
         );
-        #[cfg(feature = "process")]
-        let tools = crate::process_only::sensitive_lookup(tools);
-        tools
+        crate::process_only::sensitive_lookup(tools)
     }
 
     fn guardrails() -> Guardrails<ConformanceAnswerer> {
@@ -444,7 +417,7 @@ async fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, Ht
 | `client.autonomous_agent(Agent).instance(id)` | `.assign(ids)` (an `Assignment` of accepted and refused ids), `.suspend()`, `.resume()`, `.terminate()`, `.state()` (an `AgentState`: `phase`, `current_task`, `iteration`, `queued`) |
 
 `wait` reads the record as fast as the runtime answers: it suits a task that is nearly done, and a longer wait
-belongs to a workflow step retried on a timer, or to the caller. In a process `.instance(id).notifications()`
+belongs to a workflow step retried on a timer, or to the caller. `.instance(id).notifications()`
 tells what an instance does as it does it. An id the caller does not choose is made from the clock and the
 call's trace, and one that names an existing task is made again.
 
@@ -470,7 +443,7 @@ asks for. `with_service(build())` answers their calls to the service's entities 
 
 The service never binds an HTTP port: the runtime serves the routes and hands each request over. `acl` is
 required, as in the other SDKs: an endpoint without one does not compile. A route's id is
-`"METHOD template"`. In a process a route can stream, or open a socket; see
+`"METHOD template"`. A route can stream, or open a socket; see
 [Routes that stream, and sockets](#routes-that-stream-and-sockets). See [HTTP endpoints](../build/http-endpoints.md).
 
 ## Calling components
@@ -487,12 +460,12 @@ let answer: String = ctx.client().invoke_by_name(Kind::Agent, "assistant", sessi
 | `invoke(Component, entity_id, name, input)` | calls a handler and waits for its reply, as `R` |
 | `send(Component, entity_id, name, input)` | dispatches the call and carries on; nothing it answers comes back. The way to call a handler that never replies |
 | `invoke_by_name(kind, component_id, entity_id, name, input)` | the same, for a component this service does not declare |
-| `invoke_stream(...)` | a streaming handler's tokens, once the reply has ended; in a process, [as they are written](#agents-in-a-process) |
+| `invoke_stream(...)` | a streaming handler's tokens, once the reply has ended; `invoke_stream` reads them [as they are written](#reading-as-it-happens) |
 | `query(View, name, key)`, `query_by_name(...)` | a view's rows |
 | `schedule(...)`, `schedule_recurring(...)`, `cancel(timer_id)` | timers; `schedule_recurring` since protocol 1.12 |
 | `await_end(Workflow, workflow_id, timeout)`, `invoke_then_await_end(Workflow, workflow_id, name, input, timeout)`, `await_end_by_name(...)` | waits for a workflow's end and answers its state, as `S`; a failed or deleted workflow is an `Err` whose code is `WorkflowFailed` and whose `details` hold `step` and `reason`. Since protocol 1.18. Wait from a step, a route or a tool |
-| `lifecycle(Workflow, workflow_id)`, `lifecycle_by_name(...)` | the workflow's standing, a `Lifecycle` (`status`, `pending_step`, `retries`, `failure`, `is_terminal()`); the runtime's own read, which runs no handler. Since protocol 1.24: a module that calls it imports `lifecycle`, and an older runtime refuses to load it |
-| `replication(Entity, entity_id)`, `replication_by_name(...)` | how this installation's copy of a replicated entity stands, a `ReplicationStatus` (`home`, `replication_set`, `pending_handover`, `conflict`, `position`); an entity that is not replicated is an `Err` with `NotFound`. Since 1.24, imported as `replication` |
+| `lifecycle(Workflow, workflow_id)`, `lifecycle_by_name(...)` | the workflow's standing, a `Lifecycle` (`status`, `pending_step`, `retries`, `failure`, `is_terminal()`); the runtime's own read, which runs no handler. Since protocol 1.24 |
+| `replication(Entity, entity_id)`, `replication_by_name(...)` | how this installation's copy of a replicated entity stands, a `ReplicationStatus` (`home`, `replication_set`, `pending_handover`, `conflict`, `position`); an entity that is not replicated is an `Err` with `NotFound`. Since protocol 1.24 |
 
 A call that is not awaited is not made. A refusal is an `Err(CommandError)` whose `code` is the
 refusal's. Inside a handler `ctx.client()` carries the request's trace, so the call is a child span. See
@@ -500,29 +473,10 @@ refusal's. Inside a handler `ctx.client()` carries the request's trace, so the c
 
 ## Configuration
 
-`ankka::config("NAME")` answers a variable the service's descriptor set, or `None`. In a process that is its
-environment, which the platform gives nothing of its own but where the sidecar is; in a module the runtime
-answers, and answers `None` for every name the platform reserves — model keys, the database's credentials, the
-cluster's and the runtime's own settings.
-
-## A module's shapes
-
-In a process an entity keeps its state for as long as it is in memory. In a module a stateful-kind component —
-an event sourced entity, a key value entity or a workflow — is stateless by default: the runtime hands it its state on every call and it keeps nothing between calls. Declared
-`Shape::Stateful`, it is handed its state once, when its instance is loaded, and keeps it until the runtime
-unloads it, which saves decoding the state on every command.
-
-```rust
-impl EventSourcedEntity for ShoppingCart {
-    const SHAPE: Shape = Shape::Stateful;
-    // ...
-}
-// or, chosen when the service is built:
-Service::new("cart").register_as(ShoppingCart, Shape::Stateful)
-```
-
-The runtime holds the state in both shapes, so a module that faults loses nothing. Choose stateful for a
-state that is large or costly to decode; stateless otherwise.
+`ankka::config("NAME")` answers a variable the service's descriptor set, or `None`. It reads the process's
+environment, which the platform gives nothing of its own but where the sidecar is: the names the platform
+reserves — model keys, the database's credentials, the cluster's and the runtime's own settings — go to the
+sidecar and never to the process.
 
 ## Secret store
 
@@ -533,9 +487,7 @@ endpoint, a consumer, a timed action, an agent, an autonomous agent's tools and 
 `Option<String>`) and `delete(name)` each return a `Result` whose error is the runtime's `CommandError`.
 
 The runtime holds the store and its key; your code never sees the key, and `config("ANKKA_SECRET_KEY")` is
-`None`. In a module the three imports, `get_secret`, `put_secret` and `delete_secret`, are reached through a function
-of their own, so a module that never keeps a secret imports none of them and runs on a runtime from before
-protocol 1.4. Natively, a unit test talks to an in-memory store that applies the runtime's rules, unless a
+`None`. A unit test talks to an in-memory store that applies the runtime's rules, unless a
 `NativeHost` answers. The integration test kit sets a generated `ANKKA_SECRET_KEY` on the runtime it
 starts.
 
@@ -591,14 +543,6 @@ A call fails with a `ServiceError`:
 
 A `ServiceError` converts into a `CommandError`, so `?` works in a handler that answers one.
 
-**In a module the rule about where a call may be made is the runtime's too.** `ctx.services()` being
-`None` is the earlier answer, with the better message. A command that reaches the client some other way is
-stopped by the runtime: the call does not return, the command is answered with a fault naming the import
-and the command, and the entity keeps the state it had.
-
-A module that never calls another service imports nothing for it. One that does needs a runtime that
-speaks protocol 1.10, and an earlier runtime refuses the module at start, naming the import `request`.
-
 In a unit test, `ScriptedServices` plays the other services: `answer(name, |request| …)` says what a
 service answers, `unresolvable`, `unanswered` and `mismatch` make a call fail in each way, `requests()` is
 every request made, and `run(|| …)` runs the code under test with them in place. A call to a service with
@@ -606,8 +550,7 @@ no script fails the test, naming the service.
 
 ## The time and random bytes
 
-`ctx.now()` is the clock, read when it is called, from any handler: the system's in a process, the runtime's in
-a module. Two reads in one handler may
+`ctx.now()` is the system's clock, read when it is called, from any handler. Two reads in one handler may
 differ, so a handler that needs one time reads it once. When an event is applied again the time is still
 the present: an event's time belongs in the event.
 
@@ -616,15 +559,7 @@ applying the event again does not run the command again.
 
 A unit test fixes either with the test kit's `with_clock(instant, || …)` and `with_random(&bytes, || …)`.
 
-A module that reads the time or asks for random bytes imports `now` or `random`, and needs a runtime that
-speaks protocol 1.10; an earlier runtime refuses the module at start, naming the import. A module built with
-an earlier version of the crate reads the time the runtime states on every call, and still runs.
-
-## What only a process can do
-
-Each of these exists only when the crate builds a process: code that names one does not compile as a module.
-
-### Routes that stream, and sockets
+## Routes that stream, and sockets
 
 | Part | API |
 |---|---|
@@ -653,14 +588,14 @@ async fn echo(request: &Request, socket: Socket) -> Result<(), HttpProblem> {
 }
 ```
 
-### Reading as it happens
+## Reading as it happens
 
 `Live<T>` is what the platform sends as it happens: `next().await` answers the next, or `None` at the end, and it
 is a `Stream`. Dropped, it ends what is behind it.
 
 | Call | Answers |
 |---|---|
-| `client.invoke_stream(Agent, session, name, input)` | `Live<Token>`: `Token::Text`, or `Token::AwaitingApproval` when the turn stops for a person. Awaited whole, it is every token, as in a module |
+| `client.invoke_stream(Agent, session, name, input)` | `Live<Token>`: `Token::Text`, or `Token::AwaitingApproval` when the turn stops for a person. Awaited whole, it is every token |
 | `client.query_stream(View, name, values)` | `Live<RowChange<R>>`: a query's rows as the database gives them, however many |
 | `client.watch(View, name, values)`, `client.watch_row(View, key)` | `Live<RowChange<R>>`: the rows now, `RowChange::CaughtUp`, then each change. The query is declared with `query(name, statement).watched()`. A watch the platform ends is an `Err` that says why |
 | `client.autonomous_agent(Agent).instance(id).notifications()` | `Live<Notification>`: `kind`, `at`, `task_id` and every field sent |
@@ -683,7 +618,7 @@ is a `Stream`. Dropped, it ends what is behind it.
 )
 ```
 
-### Agents in a process
+## Agents: streamed replies, approvals and MCP servers
 
 | Part | API |
 |---|---|
@@ -694,7 +629,7 @@ is a `Stream`. Dropped, it ends what is behind it.
 | MCP servers | `fn mcp_servers() -> Vec<McpServer>` on `Agent` or `AutonomousAgent`: `McpServer::new(name)`, `.at(url)`, `.service(name, path)`, `.in_project(project)`, `.requiring_approval(within)`, `.header(name, variable)` |
 | What an MCP server's tool answers | `Guardrails::new().result_guardrail(name, f)`, `f: async fn(tool, text, &Context) -> Result<(), String>` |
 
-### Objects of any size
+## Objects of any size
 
 `Bucket::put_stream(name, body, length, content_type)` keeps exactly `length` bytes of a `Stream` without holding
 them, and `get_stream(name)` answers an `ObjectStream` whose bytes are read as they are taken. `put` and `get` have
@@ -711,23 +646,6 @@ problems prints them and exits before it listens. A call to the sidecar waits wh
 process lets what is running end for up to 25 seconds. `ankka::process::refusals()` is what the sidecar has said it
 refused.
 
-A module's `service!` writes every function the runtime calls, and a panic hook that sends a panic's message to
-the runtime's log before the module traps. The runtime refuses a module with problems, logging each.
-
-## What a module's author changes when taking this release
-
-A project that builds a module with an earlier version of the crate changes two things, and its module then
-imports and depends on what it did:
-
-1. In `Cargo.toml`, ask for the module: `default-features = false, features = ["module"]`, in
-   `[dependencies]` and `[dev-dependencies]` alike.
-2. Mark `async` the handlers that [may call](#which-handlers-are-async), and await their calls. The compiler
-   names each one that is missing it.
-
-An image built before the change goes on running as it did: its descriptor says `"hosting": "wasm"` and
-nothing about it has changed. Described as a process by mistake, it is reported by what it does when run, and
-not as a module's image, because it does not say that it is one.
-
 ## Testing
 
 | Kit | Drives |
@@ -743,7 +661,6 @@ not as a module's image, because it does not say that it is one.
 | `AutonomousAgentTestKit::<C>::new(task_id)` | An autonomous agent's tools, guardrails and task rules for one task, with no loop. |
 | `EndpointTestKit::<E>::new()` | An endpoint's routes by method and path, with no runtime; `with_service(build())` answers its calls to the service's entities in memory. `with_lifecycle(Workflow, id, Lifecycle)` and `with_replication(Entity, id, ReplicationStatus)` say what a read answers; otherwise a read is answered from the components it runs in memory (`workflow::<W>(id)` drives one), and a read of neither is refused, naming it. |
 | `AnkkaTestKit::start(Process::of(build))` | The whole service, served in the test's own process beside the real sidecar and a throwaway Postgres (feature `testkit`, Docker). `restart()` starts a new sidecar on the same database. |
-| `AnkkaTestKit::start(Module::build()?)` | The same, with the service built to a module and loaded by the real runtime. |
 
 The kits that call other components take `with_service(build())` too. Unit kits run handlers, async ones
 included, with no async runtime, and still round-trip every value through the codec; a test that awaits a call of
@@ -756,16 +673,14 @@ its own runs it with `ankka::testkit::block_on`. `ScriptedServices`, `with_clock
 From `sdks/rust` in the ankka repository:
 
 ```bash
-cargo test --workspace                                              # the crate, the fixtures, the example
-cargo test -p ankka --no-default-features --features module         # the crate as a module is built from it
-cargo module -p shopping-cart                                       # the example's module
-cargo test -p shopping-cart --features slow                         # both hostings, for real; needs Docker
-./conformance.sh                                                    # the platform's suite: a module in both shapes, and a process
-./conformance-broken.sh                                             # one behaviour broken, which the suite must name
-./scripts/pack-smoke.sh                                             # the package, built alone both ways
-./scripts/proto.sh                                                  # refresh the crate's copy of the protocol
+cargo test --workspace                          # the crate, the fixtures, the example
+cargo test -p shopping-cart --features slow     # the example beside the real sidecar; needs Docker
+./conformance.sh                                # the platform's suite against the example's reference service
+./conformance-broken.sh                         # one behaviour broken, which the suite must name
+./scripts/pack-smoke.sh                         # the package, built alone
+./scripts/proto.sh                              # refresh the crate's copy of the protocol
 ```
 
 The crate carries a copy of the protocol so it builds from crates.io alone; `scripts/proto.sh` refreshes it.
-The conformance suite needs sbt and runs the platform's suite against the example's reference service three
-ways. See [Adding a language SDK](../contributing/language-sdks.md#a-guest-library).
+The conformance suite needs sbt and runs the platform's suite against the example's reference service.
+See [Adding a language SDK](../contributing/language-sdks.md).

@@ -101,7 +101,7 @@ Open the one a task needs; each is one topic and stands alone.
 
 ### Concepts
 
-- `references/concepts/polyglot.md` — How a service in Java, Kotlin, Python, TypeScript, Go or Rust works with the ankka runtime — in its JVM, as a process beside a sidecar, or as a WebAssembly module — with the runtime owning everything durable.
+- `references/concepts/polyglot.md` — How a service in Java, Kotlin, Python, TypeScript, Go or Rust works with the ankka runtime — in its JVM, or as a process beside a sidecar — with the runtime owning everything durable.
 
 ### Build
 

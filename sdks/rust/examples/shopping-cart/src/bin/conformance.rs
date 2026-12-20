@@ -1,4 +1,4 @@
-//! Serves the conformance reference as a process and runs the platform's conformance suite against
+//! Serves the conformance reference and runs the platform's conformance suite against
 //! it, exiting with sbt's status. Needs Docker, which the suite starts Postgres in, and sbt.
 //!
 //! `ANKKA_CONFORMANCE_ONLY` narrows the run to matching cases (`'*es.*'`); `ANKKA_BENCHMARKS` turns

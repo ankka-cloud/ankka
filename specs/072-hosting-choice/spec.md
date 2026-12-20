@@ -152,7 +152,7 @@ backed by one; the row that was "Rust" is renamed "Rust WASM" and is backed as b
 - changed `features/secrets/languages.feature`: the database holds a service secret only encrypted in every language
 - changed `features/secrets/languages.feature`: a service secret that was never kept is read as none in every language
 - changed `features/secrets/languages.feature`: keeping a service secret again replaces its value in every language
-- changed `features/secrets/read-record.feature`: a read through a process or a module is recorded without a component
+- changed `features/secrets/read-record.feature`: a read through a process is recorded without a component
 - changed `features/secrets/secret-manager.feature`: a service in every language passes every behaviour of the secret store on the Secret Manager backend
 - changed `features/service-identity/languages.feature`: an authenticated route admits a verified token in every language
 - changed `features/service-identity/languages.feature`: an authenticated route challenges a token that does not verify in every language
@@ -190,9 +190,9 @@ backed by one; the row that was "Rust" is renamed "Rust WASM" and is backed as b
 - changed `features/service-calls/sdks.feature`: the conformance suite's call to another service passes for every SDK
 - changed `features/service-calls/sdks.feature`: an SDK's type checks accept a call to another service
 - changed `features/zero-trust/callers.feature`: a service in any language is told the same calling workload
-- added `features/polyglot/hosting.feature`: one service's code built as a process and as a module answers a caller the same
+*Superseded:* one service's code built as a process and as a module answers a caller the same, by the platform hosting no module: a service outside the JVM is a process
 - added `features/polyglot/hosting.feature`: a Rust process whose handler fails says what the failure said
-- added `features/polyglot/hosting.feature`: a handler that waits is written once and runs in a process and in a module
+*Superseded:* a handler that waits is written once and runs in a process and in a module, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -231,7 +231,7 @@ reference as a process; a service that declares a socket route does not build as
 - changed `features/storage-client/languages.feature`: no object passes through the platform's own program
 - changed `features/view-streams/languages.feature`: every row is given as a stream in every language that can read one
 - changed `features/view-streams/languages.feature`: a watcher is given the rows now and then a row that comes to match in every language that can read one
-- added `features/polyglot/hosting.feature`: code that declares what only a process can do does not build as a module
+*Superseded:* code that declares what only a process can do does not build as a module, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -274,14 +274,14 @@ of the platform; deploy each kind of image described as the other and read the s
 - changed `features/polyglot/documentation.feature`: the documentation of a language states every kind of component with a tested sample
 - changed `features/secrets/secret-key.feature`: the process of a deployed service is not given the secret key
 - added `features/polyglot/template.feature`: a service started in Rust with no hosting named is hosted as a process
-- added `features/polyglot/template.feature`: a service started in Rust as a module is hosted as a module
+*Superseded:* a service started in Rust as a module is hosted as a module, by the platform hosting no module: a service outside the JVM is a process
 - added `features/polyglot/template.feature`: starting a service with a hosting its language does not have is refused, naming the hostings it has
 - removed `features/wasm/installing.feature`: the Rust SDK added from the package registry builds a module
-- added `features/wasm/installing.feature`: the Rust SDK added from the package registry builds a process
-- added `features/wasm/installing.feature`: the Rust SDK builds a module when a module is asked for
-- added `features/wasm/installing.feature`: a module built with the SDK asks the platform for nothing a process needs
-- added `features/wasm/installing.feature`: a Rust process's image holds its one executable and no language runtime
-- added `features/polyglot/hosting.feature`: an image built for one hosting and described as the other is named in the report of its service
+- added `features/polyglot/hosting.feature`: the Rust SDK added from the package registry builds a process
+*Superseded:* the Rust SDK builds a module when a module is asked for, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module built with the SDK asks the platform for nothing a process needs, by the platform hosting no module: a service outside the JVM is a process
+- added `features/polyglot/hosting.feature`: a Rust process's image holds its one executable and no language runtime
+*Superseded:* an image built for one hosting and described as the other is named in the report of its service, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -304,18 +304,18 @@ is stated of Rust.
 
 **Acceptance Scenarios**:
 
-- changed `features/object-storage/hostings.feature`: a module that asks for a variable of its bucket is told its value
-- changed `features/polyglot/standing.feature`: a runtime from before the read refuses a module that reads a workflow's standing
-- changed `features/replication/status.feature`: a runtime from before the read refuses a module that reads how a copy stands
-- changed `features/secrets/platform-settings.feature`: a module that asks for a platform setting is told that it is not set
-- changed `features/secrets/secret-key.feature`: a module is not shown the secret key
-- changed `features/service-identity/languages.feature`: a module is not shown its issuer settings
-- changed `features/sockets/languages.feature`: a module that declares a socket route does not start
-- added `features/documentation/hosting.feature`: the documentation says what a process and a module each cannot do, in one place
+*Superseded:* a module that asks for a variable of its bucket is told its value, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a runtime from before the read refuses a module that reads a workflow's standing, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a runtime from before the read refuses a module that reads how a copy stands, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module that asks for a platform setting is told that it is not set, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module is not shown the secret key, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module is not shown its issuer settings, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module that declares a socket route does not start, by the platform hosting no module: a service outside the JVM is a process
+- added `features/documentation/hosting.feature`: the documentation says what a process cannot do, in one place
 - added `features/documentation/hosting.feature`: the documentation says which hostings each language has
-- added `features/documentation/hosting.feature`: the documentation of the Rust SDK shows a service hosted as a process and as a module
+- added `features/documentation/hosting.feature`: the documentation of the Rust SDK shows a service hosted as a process
 - added `features/documentation/hosting.feature`: the documentation's limitations name a hosting where the hosting is the cause
-- added `features/documentation/hosting.feature`: a coding agent asked for a Rust service writes a process unless a module is asked for
+- added `features/documentation/hosting.feature`: a coding agent asked for a Rust service writes a process
 
 ---
 
@@ -334,7 +334,7 @@ and a recommendation; the documentation's hosting page lists the languages with 
 
 **Acceptance Scenarios**:
 
-- added `features/documentation/hosting.feature`: the documentation says which languages can be hosted as a module today
+*Superseded:* the documentation says which languages can be hosted as a module today, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

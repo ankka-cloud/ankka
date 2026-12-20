@@ -1,5 +1,0 @@
-error[E0599]: no method named `tool_requiring_approval` found for struct `ankka::components::Tools<C>` in the current scope
-  --> tests/process_only/tool_requiring_approval.rs:14:22
-   |
-14 |         Tools::new().tool_requiring_approval(
-   |         -------------^^^^^^^^^^^^^^^^^^^^^^^ method not found in `ankka::components::Tools<_>`

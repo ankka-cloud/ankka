@@ -21,7 +21,7 @@ of these in turn:
 | A member of an organization | A session, or a deploy token | Their role, in their organization; a deploy token made for one project reaches that project |
 | A registered machine | A machine token | The routes its grants name |
 | A descriptor's author | The right to deploy a `service.json` | What the descriptor may declare: nothing of the platform's, nothing of another service's |
-| A process behind the sidecar, or a module | Whatever the protocol lets it say | The sidecar believes a declaration, never a claim (`.claude/rules/sidecar.md`, `wasm.md`) |
+| A process behind the sidecar | Whatever the protocol lets it say | The sidecar believes a declaration, never a claim (`.claude/rules/sidecar.md`) |
 | A third party whose text a model reads | A document, a web page, a record's field, an MCP server's tool description or result, another agent's reply | The tools' own checks and the service's declared controls; the text is data, whatever it says |
 | A model provider, a judgment provider, or a gateway in front of one | Every prompt and state sent to it, and the answer the platform will act on | What the platform verifies of an answer before believing it; nothing of the provider's reaches a caller or a record unexamined |
 
@@ -134,7 +134,7 @@ new sensitive action is asked where its record is.
   A grant, a handover, a reconcile pass, a rolling update, a message between installations. Then
   `.claude/rules/models.md` applies, and the question for the model is what a party can do in the
   window before the other has heard.
-- **ANKKA-6. Does the change behave differently for a process behind the sidecar, a module, or a
+- **ANKKA-6. Does the change behave differently for a process behind the sidecar or a
   web-hosted service than for a JVM service?** A check made by the JVM SDK and not by the sidecar is
   a check the languages outside the JVM do not have.
 - **ANKKA-7. Does the change alter what the platform says it does not do?** Then

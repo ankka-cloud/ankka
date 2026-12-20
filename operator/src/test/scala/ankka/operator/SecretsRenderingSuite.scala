@@ -65,8 +65,8 @@ class SecretsRenderingSuite extends munit.FunSuite:
     PlatformVariables.CloudLocation      -> "europe-west2"
   )
 
-  test("the settings reach the platform's program of an embedded, a process and a module service") {
-    for hosting <- Vector("embedded", "process", "wasm") do
+  test("the settings reach the platform's program of an embedded and a process service") {
+    for hosting <- Vector("embedded", "process") do
       val cs       = containers(embedded.copy(hosting = hosting), onSecretManager)
       val platform = cs.head
       expected.foreach((name, value) =>

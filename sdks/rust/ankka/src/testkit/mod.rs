@@ -3,40 +3,32 @@
 //! The unit kits run asynchronous handlers themselves, so a test needs no async runtime. A test that
 //! awaits something of its own, a client's call say, runs it with [`block_on()`].
 //!
-//! [`unit`](mod@unit) runs one component natively — no module, no runtime, no Docker — driving it through the
-//! same dispatch its exports use, so every input, event, state and reply crosses its codec as it
-//! would on the wire. `integration` (feature `testkit`) runs the whole service,
-//! as a process or as a module, with the real runtime image and a throwaway Postgres.
+//! [`unit`](mod@unit) runs one component in memory — no runtime, no Docker — driving it through the
+//! same dispatch a process uses, so every input, event, state and reply crosses its codec as it
+//! would on the wire. `integration` (feature `testkit`) runs the whole service, served by the test,
+//! with the real runtime image and a throwaway Postgres.
 
-#[cfg(all(feature = "testkit", not(target_arch = "wasm32")))]
+#[cfg(feature = "testkit")]
 pub mod integration;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod kinds;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod services;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod unit;
 
-#[cfg(all(feature = "testkit", feature = "process", not(target_arch = "wasm32")))]
-pub use integration::Process;
-#[cfg(all(feature = "testkit", not(target_arch = "wasm32")))]
-pub use integration::{AnkkaTestKit, DirectoryStore, Hosted, Http, Module, TestkitError};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "testkit")]
+pub use integration::{AnkkaTestKit, DirectoryStore, Http, Process, TestkitError};
 pub use kinds::{
     AgentReply, AgentTestKit, Answered, AutonomousAgentTestKit, ConsumerTestKit,
     GraphConsumerTestKit, KeyValueEntityTestKit, KeyValueOutcome, KeyedViewTestKit, Published,
     ScriptedModel, StepNext, TimedActionTestKit, ViewTestKit, WorkflowTestKit,
 };
-#[cfg(not(target_arch = "wasm32"))]
 pub use services::{ScriptedRequest, ScriptedServices, with_clock, with_random};
-#[cfg(not(target_arch = "wasm32"))]
 pub use unit::{
     CommandOutcome, EndpointTestKit, EventSourcedTestKit, InMemoryKeyring, InMemoryStorage,
     ReplicationMode, ScriptedErasures, with_config, with_erasures, with_keyring, with_storage,
 };
 
 /// Runs a future whose every answer is ready, as the unit kits run a handler.
-pub use crate::abi::block_on;
+pub use crate::host::block_on;
 
 use serde::de::DeserializeOwned;
 

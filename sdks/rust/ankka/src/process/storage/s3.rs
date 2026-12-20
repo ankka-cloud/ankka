@@ -372,7 +372,7 @@ impl Bucket<'_> {
         if let Some((_, _, content_type)) = &body {
             headers.push(("content-type", content_type));
         }
-        let now = Instant::from_epoch_millis(crate::abi::imports::now());
+        let now = Instant::from_epoch_millis(crate::host::now());
         let (stamp, authorization) = signing.sign(
             &headers,
             payload,
@@ -695,7 +695,7 @@ impl Bucket<'_> {
             path: &self.path(name),
             query: Vec::new(),
         };
-        let now = Instant::from_epoch_millis(crate::abi::imports::now());
+        let now = Instant::from_epoch_millis(crate::host::now());
         Ok(signing.presign(self.credentials()?, &self.target.region, seconds, now))
     }
 

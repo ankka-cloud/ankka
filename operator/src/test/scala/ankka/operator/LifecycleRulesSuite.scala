@@ -164,19 +164,6 @@ class LifecycleRulesSuite extends munit.FunSuite:
     assertEquals(observe(c = Some(stuck)).detail, Some("ImagePullBackOff: manifest unknown"))
   }
 
-  test("a module's image described as a process is said to look built as a module") {
-    val held = PodProblem("cart-abc", "CrashLoopBackOff", PodProblem.HoldsAModule)
-    assertEquals(
-      LifecycleRules
-        .observe(
-          spec.copy(hosting = "process"),
-          Some(snapshot(readyReplicas = 0, problems = Vector(held)))
-        )
-        .detail,
-      Some("the image tried to hand over a module: it looks built as a module")
-    )
-  }
-
   test("a process that ends at once and says nothing is reported by what can be seen") {
     val silent = PodProblem(
       "cart-abc",

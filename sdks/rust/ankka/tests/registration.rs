@@ -251,14 +251,13 @@ fn a_version_on_a_consumer_that_reads_an_entity_is_still_refused() {
 
 #[test]
 fn a_version_on_a_view_that_reads_an_entity_is_sent_and_needs_protocol_1_8() {
-    let spec = Service::new("test")
-        .register(VersionedOverEntity)
-        .discover(&ankka::proto::SidecarInfo {
-            protocol_version: "1.13".to_string(),
-            runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec");
+    let spec =
+        Service::new("test")
+            .register(VersionedOverEntity)
+            .discover(&ankka::proto::SidecarInfo {
+                protocol_version: "1.13".to_string(),
+                runtime_version: String::new(),
+            });
     let Some(ankka::proto::component::Detail::View(detail)) = &spec.components[0].detail else {
         panic!("a view");
     };
@@ -281,9 +280,7 @@ fn a_start_position_is_written_into_discovery() {
         .discover(&ankka::proto::SidecarInfo {
             protocol_version: "1.7".to_string(),
             runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec");
+        });
     let Some(ankka::proto::component::Detail::Consumer(detail)) = &spec.components[0].detail else {
         panic!("a consumer");
     };

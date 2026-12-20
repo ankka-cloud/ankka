@@ -1,5 +1,5 @@
-//! A replicated entity in Rust (protocol 1.19): the declaration, the effects, the contexts over the
-//! module's exports, a follower in the unit kit, and the refusal of a runtime from before
+//! A replicated entity in Rust (protocol 1.19): the declaration, the effects, the contexts as a
+//! served service gives them, a follower in the unit kit, and the refusal of a runtime from before
 //! replication.
 
 use ankka::codec::Codec;
@@ -136,13 +136,10 @@ impl Consumer for StepFeed {
 }
 
 fn discover(service: Service, protocol: &str) -> proto::Spec {
-    service
-        .discover(&proto::SidecarInfo {
-            protocol_version: protocol.to_string(),
-            runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec")
+    service.discover(&proto::SidecarInfo {
+        protocol_version: protocol.to_string(),
+        runtime_version: String::new(),
+    })
 }
 
 fn home() -> EventSourcedTestKit<VehicleEntity> {
@@ -324,7 +321,7 @@ fn an_entity_not_declared_replicated_cannot_ask_for_a_handover() {
 }
 
 #[test]
-fn over_the_exports_a_replayed_event_is_told_where_it_was_written() {
+fn a_replayed_event_is_told_where_it_was_written() {
     let service = Service::new("test").register(VehicleEntity);
     let event = VehicleEntity::event_codec()
         .payload(&VehicleEvent::StepAdded {
@@ -350,7 +347,7 @@ fn over_the_exports_a_replayed_event_is_told_where_it_was_written() {
 }
 
 #[test]
-fn over_the_exports_a_handover_is_sent_on_the_reply() {
+fn a_handover_is_sent_on_the_reply() {
     let service = Service::new("test").register(VehicleEntity);
     let reply = service.handle(proto::HandleRequest {
         kind: proto::Kind::EventSourcedEntity as i32,

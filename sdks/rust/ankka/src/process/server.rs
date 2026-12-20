@@ -1,7 +1,6 @@
 //! The process's side of the protocol: the server the platform's own program dials, and the
-//! conversations it holds. Each call is handed to a worker, which runs the same dispatch a module's
-//! exports do; what differs is that a conversation holds its instance's state from its opening to
-//! its end.
+//! conversations it holds. Each call is handed to a worker, which runs the dispatch the unit test
+//! kits run; a conversation holds its instance's state from its opening to its end.
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -14,9 +13,9 @@ use tonic::{Request, Response, Status, Streaming};
 
 use super::workers::{Fault, Workers, guard, guarded};
 use super::{Process, keyring, log, storage};
-use crate::abi::imports::Level;
 use crate::components::{HeldState, Registered, Running};
 use crate::effects::{CommandError, ErrorCode, HttpProblem};
+use crate::host::Level;
 use crate::live::{Conversed, LiveRoute, socket_ended};
 use crate::proto::{self, Kind, services};
 use crate::service::Service;

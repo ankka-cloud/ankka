@@ -46,7 +46,7 @@ impl StartFrom {
     }
 }
 
-/// The first protocol in which a module can declare a start position or a version.
+/// The first protocol in which a service can declare a start position or a version.
 pub(crate) const START_POSITION_PROTOCOL: (u32, u32) = (1, 7);
 
 /// Whether a host speaking `protocol_version` would ignore a start position and a version.
@@ -54,7 +54,7 @@ pub(crate) fn older_than_start_positions(protocol_version: &str) -> bool {
     older_than(protocol_version, START_POSITION_PROTOCOL)
 }
 
-/// The first protocol in which a module can declare a view's queries, a keyed view, or a version
+/// The first protocol in which a service can declare a view's queries, a keyed view, or a version
 /// on a view that reads an entity.
 pub(crate) const DECLARED_QUERY_PROTOCOL: (u32, u32) = (1, 13);
 
@@ -64,7 +64,7 @@ pub(crate) fn older_than_declared_queries(protocol_version: &str) -> bool {
     older_than(protocol_version, DECLARED_QUERY_PROTOCOL)
 }
 
-/// The first protocol in which a module can state a topic's contract, broker or parallel reading,
+/// The first protocol in which a service can state a topic's contract, broker or parallel reading,
 /// or a publication with a contract and a broker.
 pub(crate) const CONTRACT_PROTOCOL: (u32, u32) = (1, 14);
 

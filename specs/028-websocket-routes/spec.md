@@ -198,7 +198,7 @@ receive, close, refuse.
 - added `features/sockets/languages.feature`: a service made for a protocol version older than socket routes is hosted as it was
 - added `features/sockets/languages.feature`: a service that declares a socket route for a protocol version older than socket routes does not start
 - added `features/sockets/languages.feature`: a service does not declare a socket route to a platform older than socket routes
-- added `features/sockets/languages.feature`: a module that declares a socket route does not start
+*Superseded:* a module that declares a socket route does not start, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

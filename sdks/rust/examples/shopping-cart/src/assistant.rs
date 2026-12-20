@@ -1,5 +1,5 @@
 //! An agent that answers questions about a cart. It declares its instructions, one tool and one
-//! guardrail; the runtime runs the loop — the model, memory, compaction — and calls the module to
+//! guardrail; the runtime runs the loop — the model, memory, compaction — and calls the service to
 //! run the tool and check the guardrail. No model key lives here.
 
 use ankka::effects::agent;

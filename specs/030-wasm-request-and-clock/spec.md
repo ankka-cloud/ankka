@@ -115,13 +115,13 @@ consumer received. In the k3s suite, a module calls a Scala service whose route 
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/wasm/calling-services.feature`: a module's consumer is admitted by name by a route that admits only its service
-- added `features/wasm/calling-services.feature`: the answer of the service called reaches a module's handler as the service made it
-- added `features/wasm/calling-services.feature`: a refusal by the service called reaches a module's handler as that refusal
-- added `features/wasm/calling-services.feature`: a module's call to a service that cannot be found fails, naming the service, and is not sent
-- added `features/wasm/calling-services.feature`: a module calls another service from every handler that may wait
-- added `features/wasm/calling-services.feature`: a call made from a module's step is nested under the step in the trace
-- added `features/wasm/calling-services.feature`: a module's handler that waits for another service longer than the platform waits for the handler fails
+*Superseded:* a module's consumer is admitted by name by a route that admits only its service, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* the answer of the service called reaches a module's handler as the service made it, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a refusal by the service called reaches a module's handler as that refusal, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module's call to a service that cannot be found fails, naming the service, and is not sent, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module calls another service from every handler that may wait, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a call made from a module's step is nested under the step in the trace, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module's handler that waits for another service longer than the platform waits for the handler fails, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -141,11 +141,11 @@ the state is what the first commands left.
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/wasm/handlers-that-may-not-call.feature`: a command in a module that calls another service fails before anything is sent
-- added `features/wasm/handlers-that-may-not-call.feature`: an entity whose command failed by calling another service keeps its state
-- added `features/wasm/handlers-that-may-not-call.feature`: an event sourced entity in a module that calls another service while reading its events fails
-- added `features/wasm/handlers-that-may-not-call.feature`: a view in a module that calls another service fails the event it was reading
-- added `features/wasm/handlers-that-may-not-call.feature`: the platform stops a command's call whatever the module was built with
+*Superseded:* a command in a module that calls another service fails before anything is sent, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* an entity whose command failed by calling another service keeps its state, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* an event sourced entity in a module that calls another service while reading its events fails, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a view in a module that calls another service fails the event it was reading, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* the platform stops a command's call whatever the module was built with, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -164,11 +164,11 @@ runtime's clock, and that two `random` fills differ.
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/wasm/time-and-random-bytes.feature`: the time a module's step is told is the platform's, read while the step runs
-- added `features/wasm/time-and-random-bytes.feature`: a module reads the time from every handler
-- added `features/wasm/time-and-random-bytes.feature`: a module is given random bytes that differ each time it asks
-- added `features/wasm/time-and-random-bytes.feature`: a module built before a module could ask for the time still reads the time
-- changed `features/wasm/loading.feature`: a module the platform cannot load is refused, saying why
+*Superseded:* the time a module's step is told is the platform's, read while the step runs, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module reads the time from every handler, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module is given random bytes that differ each time it asks, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module built before a module could ask for the time still reads the time, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module the platform cannot load is refused, saying why, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -186,9 +186,9 @@ and is an included sample; `cargo test` in the workspace runs the native fallbac
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/documentation/modules.feature`: the documentation lists what a module may ask the platform for and which handlers may call another service
-- added `features/documentation/modules.feature`: the documentation of the Rust SDK says where a module's time comes from
-- added `features/documentation/modules.feature`: the documentation's limitations say a module cannot be interrupted and not that it cannot read the time
+*Superseded:* the documentation lists what a module may ask the platform for and which handlers may call another service, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* the documentation of the Rust SDK says where a module's time comes from, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* the documentation's limitations say a module cannot be interrupted and not that it cannot read the time, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

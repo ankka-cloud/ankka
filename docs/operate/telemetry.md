@@ -70,8 +70,7 @@ or into any log line.
 | The collector cannot be reached | Nothing: see [When the collector cannot be reached](#when-the-collector-cannot-be-reached) |
 
 A descriptor cannot set `ANKKA_OTLP_ENDPOINT` or `ANKKA_OTLP_HEADERS`; an apply that tries is refused,
-naming the variable. A process is not given them, and a WebAssembly module that asks for either is told
-it is not set. A web-hosted service exports nothing.
+naming the variable. A process is not given them. A web-hosted service exports nothing.
 
 The platform also ships `kustomization/components/otel-collector`, the least there is to send to: the
 core collector, printing what it receives to its own log and keeping nothing. No overlay lists it; an
@@ -81,8 +80,8 @@ installation that wants it lists it in place of a collector of its own.
 
 A service run with `sbt run` or `docker compose up` exports when `ANKKA_OTLP_ENDPOINT` is set in its
 environment, and not otherwise. A Scala service needs the exporter on its classpath, which a project
-made by `ankka init` already has; the Java and Kotlin SDKs carry it themselves, and a process or a
-module exports through the runtime beside it, which carries it too:
+made by `ankka init` already has; the Java and Kotlin SDKs carry it themselves, and a process
+exports through the runtime beside it, which carries it too:
 
 <!-- languages: scala; the line is an sbt setting, and no other language adds the exporter itself -->
 ```scala

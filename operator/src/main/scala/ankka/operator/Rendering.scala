@@ -66,9 +66,7 @@ import io.fabric8.kubernetes.api.model.{
   Quantity,
   ResourceRequirementsBuilder,
   Volume,
-  VolumeMount,
-  VolumeBuilder,
-  VolumeMountBuilder
+  VolumeMount
 }
 import ankka.crd.{AnkkaService, AnkkaServiceSpec, Buckets, EnvEntry, Hostnames}
 
@@ -115,13 +113,6 @@ object Rendering:
   val ProcessHosting: String = "process"
 
   /**
-   * `AnkkaServiceSpec.hosting`'s value for a WebAssembly module loaded into the runtime (feature
-   * 016): one container, the runtime's image, with the module delivered by running the service's
-   * own image once, as an init container that copies it into a volume the two share.
-   */
-  val WasmHosting: String = "wasm"
-
-  /**
    * `AnkkaServiceSpec.hosting`'s value for any program that serves HTTP, beside the platform's
    * proxy (feature 021): no database, no cluster, two containers.
    */
@@ -160,28 +151,10 @@ object Rendering:
     Map("cpu" -> new Quantity("250m"), "memory" -> new Quantity("192Mi")).asJava
 
   /** Every hosting the operator knows; the CRD's enum is held to exactly these. */
-  val Hostings: Set[String] = Set(EmbeddedHosting, ProcessHosting, WasmHosting, WebHosting)
-
-  /** The volume a module is copied into, where the init container writes and the runtime reads. */
-  val ModuleVolume: String = "ankka-module"
-
-  /** What ends the name of the init container that copies a module out of the service's image. */
-  val ModuleContainerSuffix: String = "-module"
+  val Hostings: Set[String] = Set(EmbeddedHosting, ProcessHosting, WebHosting)
 
   /** What ends the name of the container the service's own image runs in. */
   val AppContainerSuffix: String = "-app"
-  val ModuleMount: String        = "/ankka/module"
-
-  /** Where the runtime loads the module from: what the module image's one job is to write. */
-  val ModuleFile: String = s"$ModuleMount/service.wasm"
-
-  /** A module is a few megabytes; this is the ceiling the volume and the copy are held to. */
-  private val ModuleVolumeLimit = new Quantity("64Mi")
-
-  /** The module image copies one file and exits: small, and bounded, like schema-init. */
-  private val ModuleInitRequests =
-    Map("cpu" -> new Quantity("10m"), "memory" -> new Quantity("16Mi")).asJava
-  private val ModuleInitLimits = Map("memory" -> new Quantity("64Mi")).asJava
 
   /** Where the two containers of a process-hosted pod find each other, on the pod's loopback. */
   val ProcessPort: Int = 9010
@@ -260,8 +233,7 @@ object Rendering:
       Names.namespaceProblems(settings.namespacePrefix, spec.projectId) ++
         Names.serviceNameProblems(spec.serviceName) ++
         (if spec.image.isEmpty then Vector("image must not be empty") else Vector.empty) ++
-        (if (spec.hosting == ProcessHosting || spec.hosting == WasmHosting) &&
-           settings.sidecarImage.isEmpty
+        (if spec.hosting == ProcessHosting && settings.sidecarImage.isEmpty
          then Vector("operator has no sidecar image")
          else Vector.empty) ++
         (if spec.hosting == WebHosting && settings.proxyImage.isEmpty
@@ -423,9 +395,9 @@ object Rendering:
   /**
    * Where the platform's program of a workload sends its telemetry (feature 026): the collector's
    * address as a literal, and what to send with it by reference to the service's telemetry Secret.
-   * On the container the runtime runs in — the one container of an embedded or a module-hosted
-   * service, the sidecar of a process-hosted one — and never on a process or a web-hosted service's
-   * containers. Nothing at all when the installation names no collector.
+   * On the container the runtime runs in — the one container of an embedded service, the sidecar of
+   * a process-hosted one — and never on a process or a web-hosted service's containers. Nothing at
+   * all when the installation names no collector.
    */
   private def telemetryEnv(
       spec: AnkkaServiceSpec,
@@ -1652,9 +1624,7 @@ object Rendering:
         spec,
         spec.databaseCluster.getOrElse(CnpgRendering.projectClusterName)
       ) ++
-        moduleVolumes(spec) ++
         projectVolumes(spec)
-    val moduleInit = moduleInitContainers(spec)
 
     // The pull secret is *named*, never read. The Secret itself is the control plane's to write in
     // the project's namespace from the credential a member supplied, and the operator holds no
@@ -1686,7 +1656,7 @@ object Rendering:
           new PodSpecBuilder()
             .withServiceAccountName(Names.serviceAccount(spec.serviceName))
             .withInitContainers(
-              (moduleInit :+ SchemaInit.container(spec.serviceName, spec.databaseCluster))*
+              SchemaInit.container(spec.serviceName, spec.databaseCluster)
             )
             .withContainers(containers*)
             .withVolumes((SchemaInit.volume() +: tlsVolumes)*)
@@ -1702,7 +1672,6 @@ object Rendering:
         withPullSecret(
           new PodSpecBuilder()
             .withServiceAccountName(Names.serviceAccount(spec.serviceName))
-            .withInitContainers(moduleInit*)
             .withContainers(containers*)
             .withVolumes(tlsVolumes*)
         ).build()
@@ -1781,9 +1750,9 @@ object Rendering:
 
   /**
    * The bucket's variables go to the developer's program and to no program of the platform's: the
-   * one container of an embedded or a wasm service (whose module asks its `config` for them), and
-   * `<service>-app` beside a sidecar or a proxy, neither of which opens a bucket. Unlike a
-   * database's credential, which the sidecar holds because the sidecar opens the database.
+   * one container of an embedded service, and `<service>-app` beside a sidecar or a proxy, neither
+   * of which opens a bucket. Unlike a database's credential, which the sidecar holds because the
+   * sidecar opens the database.
    */
   private def withStorage(
       spec: AnkkaServiceSpec,
@@ -1816,54 +1785,10 @@ object Rendering:
     }
 
   /**
-   * A wasm service's module, copied by its own image into the pod's module volume before the
-   * runtime starts. The image's contract is exactly that: run with the volume mounted, write
-   * `service.wasm` there, exit 0. No command is set, so the image's own does the copy; a failure is
-   * the pod's init failing, which the service reports.
-   */
-  private def moduleInitContainers(spec: AnkkaServiceSpec): Vector[Container] =
-    if spec.hosting != WasmHosting then Vector.empty
-    else
-      Vector(
-        new ContainerBuilder()
-          .withName(Names.container(spec.serviceName) + ModuleContainerSuffix)
-          .withImage(spec.image)
-          .withImagePullPolicy("IfNotPresent")
-          .withVolumeMounts(
-            new VolumeMountBuilder().withName(ModuleVolume).withMountPath(ModuleMount).build()
-          )
-          .withResources(
-            new ResourceRequirementsBuilder()
-              .withRequests(ModuleInitRequests)
-              .withLimits(ModuleInitLimits)
-              .build()
-          )
-          .build()
-      )
-
-  private def moduleVolumes(spec: AnkkaServiceSpec): Vector[Volume] =
-    if spec.hosting != WasmHosting then Vector.empty
-    else
-      Vector(
-        new VolumeBuilder()
-          .withName(ModuleVolume)
-          .withEmptyDir(
-            new io.fabric8.kubernetes.api.model.EmptyDirVolumeSourceBuilder()
-              .withSizeLimit(ModuleVolumeLimit)
-              .build()
-          )
-          .build()
-      )
-
-  /**
    * `embedded`: one container, the image is the node. `process` (feature 009): the sidecar image is
    * the node — every port, probe, cluster variable and credential the single container carries
    * today — and the developer's image is a second container beside it, carrying its own variables
    * and how to find the sidecar, with no ports and no probe: its liveness is the sidecar's opinion.
-   * `wasm` (feature 016): one container again, the runtime's image, which is the node exactly as
-   * the sidecar is and loads the module from the volume the init container filled. The descriptor's
-   * variables are all on it, unsplit — the runtime keeps the reserved ones from the module when it
-   * reads them (the `config` import), since one container has one environment.
    */
   private def containersFor(
       spec: AnkkaServiceSpec,
@@ -1876,29 +1801,6 @@ object Rendering:
       httpsPort: Int,
       telemetry: Vector[EnvVar]
   ): Vector[Container] = spec.hosting match
-    case WasmHosting =>
-      val node = container(
-        spec.copy(image = sidecarImage),
-        identity,
-        withDatabaseEnv,
-        extraEnv = Vector(literal("ANKKA_WASM_MODULE", ModuleFile)) ++ telemetry,
-        namespacePrefix = namespacePrefix
-      )
-      Vector(
-        new ContainerBuilder(node)
-          // A module the runtime refuses — another ABI version, a missing export — is a process
-          // that logs every reason and exits 1. Its last log lines become the termination message,
-          // which the service's reported reason carries, so the refusal names itself.
-          .withTerminationMessagePolicy("FallbackToLogsOnError")
-          .addToVolumeMounts(
-            new VolumeMountBuilder()
-              .withName(ModuleVolume)
-              .withMountPath(ModuleMount)
-              .withReadOnly(true)
-              .build()
-          )
-          .build()
-      )
     case EmbeddedHosting =>
       Vector(
         container(
@@ -1913,7 +1815,7 @@ object Rendering:
       webContainers(spec, namespacePrefix, proxyImage, baseDomain, httpsPort)
     case ProcessHosting =>
       // A descriptor's variables are split by `PlatformVariables`, the one declaration the control
-      // plane and the module host read too: what is the platform's program's alone (a model's key,
+      // plane reads too: what is the platform's program's alone (a model's key,
       // a supplied database, the secret key, the issuers it accepts) goes to the sidecar, which runs
       // the agent loop, has the journal, holds the secret store and verifies tokens; everything else
       // is the process's; and the broker's are both's — the sidecar connects to it, and the process

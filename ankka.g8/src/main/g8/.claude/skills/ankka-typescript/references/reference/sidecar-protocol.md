@@ -244,7 +244,7 @@ reports as the runtime being too old to call another service; a process that dec
 and sends one all the same is refused, naming both versions. `1.9` added socket routes: `Route.socket`
 in discovery and `Http.HandleSocket`. A socket route is refused from both ends across that line: the
 sidecar refuses a `Spec` declaring one under an earlier minor, naming the route and both versions, and an
-SDK refuses to answer discovery with one to a runtime that states an earlier version. `1.10` changed no message: it added three imports for a WebAssembly module, `request`, `now` and `random`, which the [WebAssembly ABI](wasm-abi.md) describes. A process is the same at `1.9` and `1.10`. `1.11` added approvals, MCP servers and result
+SDK refuses to answer discovery with one to a runtime that states an earlier version. `1.10` changed no message: a process is the same at `1.9` and `1.10`. `1.11` added approvals, MCP servers and result
 guardrails to agents: a tool's `approval` and an agent's `mcp_servers` and `result_guardrails` in discovery,
 the `RESULT` stage of `CheckGuardrail` with the MCP tool it checks, the `approval` case of `InvokeReply` and
 `StreamToken` that answers a turn waiting for a person, and `Decide` on `Client`, which sends a person's
@@ -275,14 +275,13 @@ refuses a `Spec` declaring a watched query under an earlier minor.
 `1.18` added waiting for a
 workflow's end: `AwaitEnd` on `Client`, answered with the state the workflow ended with, or an `Error` whose
 code is `WORKFLOW_FAILED` with the step and the reason in `details`, or `TIMEOUT`; `AwaitEndStream`, the
-same wait as a stream of `heartbeat` tokens and one `ended` or `failed` token; the `WORKFLOW_FAILED` code
-and `Error.details`; and the `await_end` import for a module. An earlier runtime answers either call
-`UNIMPLEMENTED`, which each SDK reports as the runtime being too old to wait, and refuses a module that
-imports `await_end` when it loads.
+same wait as a stream of `heartbeat` tokens and one `ended` or `failed` token; and the `WORKFLOW_FAILED` code
+and `Error.details`. An earlier runtime answers either call
+`UNIMPLEMENTED`, which each SDK reports as the runtime being too old to wait.
 `1.19` added replicated entities: `EventSourcedDetail.replicated` and `ConsumerDetail.mirrored_changes` in
 discovery; `installation` on `Init` and `Event`, `installation` and `at_home` on `Command`, and
 `replication` on `Reply` in the event sourced conversation; the consumer's `ankka.installation` and
-`ankka.local` metadata; `installation` and `mirrored` on a module's `FoldRequest`; and the `NOT_HOME`
+`ankka.local` metadata; and the `NOT_HOME`
 code. A replicated entity is refused from both ends across that line: the sidecar refuses a `Spec`
 declaring one under an earlier minor, naming the entity and both versions, and an SDK refuses to answer
 discovery with one to a runtime that states an earlier version.
@@ -290,26 +289,21 @@ discovery with one to a runtime that states an earlier version.
 discovery, the `Mcp` service the process serves (`InvokeTool`: the sidecar has answered the MCP
 protocol, applied the ACL and checked the arguments, and the process runs the tool with the principal
 and the caller, never the credential), and the client key calls on `Client` (`IssueClientKey`,
-`ListClientKeys`, `RevokeClientKey`), with the `ankka1_mcp_tool` export and three imports of the same
-names for a module. The sidecar refuses an MCP endpoint from an SDK declaring an earlier minor, an SDK
+`ListClientKeys`, `RevokeClientKey`). The sidecar refuses an MCP endpoint from an SDK declaring an earlier minor, an SDK
 declaring one refuses discovery from a runtime that states an earlier one, and an earlier runtime
 answers the client key calls `UNIMPLEMENTED`.
-`1.21` added the service's object storage for a module: the `storage` import with `StorageRequest` and
-`StorageReply`. No call on `Client` carries it, since a process reaches its buckets over S3 itself; an
-earlier runtime refuses a module importing `storage` when it loads.
+`1.21` changed no message: a process reaches its buckets over S3 itself, and is the same at `1.20` and
+`1.21`.
 `1.22` added who acted and where a write came from: `attribution` and `forwarded_from` on an event
-sourced entity's `Command` and `Event`, and on a module's `FoldRequest`. Each is empty when there is
+sourced entity's `Command` and `Event`. Each is empty when there is
 nothing to say, so a process that ignores them reads `1.22` as `1.21`.
 `1.23` added personal data: `GetSubjectKey`, `SubjectNotices`, `AckSubjectNotice` and `AskErasure` on
-`Client`, `Spec.erasure_handler` and the `Erasure` service a process serves, and for a module the
-`keyring_seal` and `keyring_open` imports, the `erase` export and `storage`'s `erase` operation. An earlier
+`Client`, and `Spec.erasure_handler` and the `Erasure` service a process serves. An earlier
 runtime answers the four calls `UNIMPLEMENTED`.
 `1.24` added reading a workflow's standing and how a replicated entity's copy stands: `Lifecycle` and
-`Replication` on `Client`, with `WorkflowLifecycle`, `WorkflowStatus` and `ReplicationStatus`, and the
-`lifecycle` and `replication` imports for a module. Each answers the runtime's own read, which runs no
+`Replication` on `Client`, with `WorkflowLifecycle`, `WorkflowStatus` and `ReplicationStatus`. Each answers the runtime's own read, which runs no
 handler and journals nothing, and carries a refusal in the reply. An earlier runtime answers either call
-`UNIMPLEMENTED`, which each SDK reports as the runtime being too old, and refuses a module importing
-either when it loads.
+`UNIMPLEMENTED`, which each SDK reports as the runtime being too old.
 
 - Adding an optional field, a message, an RPC or a fixture is a minor change. A sidecar speaking a later minor
   accepts an SDK that declares an earlier one.
@@ -318,13 +312,6 @@ either when it loads.
 
 A process-hosted service declares its protocol in its descriptor's `protocol` field, and the platform checks
 it before starting anything: the same major as the platform's, and a minor no later than its own.
-
-## Without a process
-
-A service built to a WebAssembly module speaks these same messages without gRPC: the runtime loads the
-module into its own process and calls the functions it exports, with a few envelopes of the module mode's
-own in `wasm.proto` carrying the state the runtime holds for it. Discovery, the payload encoding, the
-fixtures and the conformance suite are the same. See [WebAssembly ABI](wasm-abi.md).
 
 ## Rules the messages do not state
 

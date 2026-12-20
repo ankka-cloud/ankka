@@ -1,6 +1,6 @@
 ---
 name: ankka
-description: Start here for any work on ankka, a serverless platform for agentic AI on the actor model (Scala 3 on Apache Pekko, with Java and Kotlin in the same JVM, Python, TypeScript, Go and Rust as processes beside a sidecar, and Rust also as a WebAssembly module). Use when a task mentions ankka and no narrower ankka skill fits — what ankka is, installing it, creating a first service from the template, the shape of a service, the Scala, Java, Kotlin, Python, TypeScript, Go and Rust SDK maps, and what ankka does not do. The narrower skills (ankka-design, ankka-inspect, ankka-port, ankka-entities, ankka-views-consumers, ankka-workflows, ankka-agents, ankka-endpoints, ankka-java, ankka-kotlin, ankka-python, ankka-typescript, ankka-go, ankka-rust, ankka-deploy, ankka-platform, ankka-docs) carry the rules for one kind of task each.
+description: Start here for any work on ankka, a serverless platform for agentic AI on the actor model (Scala 3 on Apache Pekko, with Java and Kotlin in the same JVM, Python, TypeScript, Go and Rust as processes beside a sidecar). Use when a task mentions ankka and no narrower ankka skill fits — what ankka is, installing it, creating a first service from the template, the shape of a service, the Scala, Java, Kotlin, Python, TypeScript, Go and Rust SDK maps, and what ankka does not do. The narrower skills (ankka-design, ankka-inspect, ankka-port, ankka-entities, ankka-views-consumers, ankka-workflows, ankka-agents, ankka-endpoints, ankka-java, ankka-kotlin, ankka-python, ankka-typescript, ankka-go, ankka-rust, ankka-deploy, ankka-platform, ankka-docs) carry the rules for one kind of task each.
 pages:
   - index.md
   - get-started/install.md
@@ -33,8 +33,8 @@ pages:
 
 ankka hosts services built from a fixed set of components. The developer writes the components; the
 runtime supplies sharding, persistence, replay, projections, durable orchestration, timers, HTTP and the
-agent loop. A service is written in Scala, Java or Kotlin (compiled into one JVM with the runtime), in Python, TypeScript or Go (a
-process beside a runtime sidecar), or in Rust (the same, or a WebAssembly module the runtime loads), and is deployed to a Kubernetes-based platform with the `ankka` CLI.
+agent loop. A service is written in Scala, Java or Kotlin (compiled into one JVM with the runtime), in Python, TypeScript, Go or Rust (a
+process beside a runtime sidecar), and is deployed to a Kubernetes-based platform with the `ankka` CLI.
 
 ## Rules that hold everywhere
 
@@ -81,7 +81,7 @@ This skill orients. The work itself has a skill each, and its rules are there, n
 | A service in Python beside the sidecar | `ankka-python` |
 | A service in TypeScript on Node.js beside the sidecar | `ankka-typescript` |
 | A service in Go beside the sidecar | `ankka-go` |
-| A service in Rust, as a process or as a WebAssembly module | `ankka-rust` |
+| A service in Rust | `ankka-rust` |
 | A service descriptor, the `ankka` CLI, images, deploying, exposing, logs, troubleshooting | `ankka-deploy` |
 | Installing or operating the platform itself, organizations, identity, databases, networking | `ankka-platform` |
 | Writing, changing or reviewing a repository's documentation, a page, its limitations or its skill; setting the documentation up | `ankka-docs` |

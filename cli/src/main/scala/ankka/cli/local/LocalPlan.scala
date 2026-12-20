@@ -130,7 +130,7 @@ object LocalPlan:
         case Selection.ForRun(name) =>
           // What the service needs and nothing else (research R12): its database, the topics and
           // its companions. What of the service is the platform's runs as a container still: a
-          // process's sidecar, a module's runtime; the developer's own code runs on the host.
+          // process's sidecar; the developer's own code runs on the host.
           build(project, selected, Vector.empty, state, machine).map(plan =>
             forRun(project, name, state, machine, plan)
           )
@@ -244,18 +244,6 @@ object LocalPlan:
   /** The key of a process service's sidecar's host port in `state.json`'s process ports. */
   def sidecarKey(name: String): String = s"$name-sidecar"
 
-  /** Where `cargo module` writes a Rust service's module, as the Rust template's build says. */
-  def builtModule(project: LocalProject, name: String): java.nio.file.Path =
-    val dir   = project.root.resolve("services").resolve(name)
-    val crate = scala.util
-      .Try(
-        java.nio.file.Files.readAllLines(dir.resolve("Cargo.toml")).toArray.toVector.map(_.toString)
-      )
-      .toOption
-      .flatMap(_.collectFirst { case s"name = \"$n\"" => n })
-      .getOrElse(name)
-    dir.resolve(s"target/wasm32-unknown-unknown/release/${crate.replace('-', '_')}.wasm")
-
   /** The names the command line gives its own containers. */
   val Reserved: Set[String] = Set(Postgres, Kafka)
 
@@ -309,12 +297,7 @@ object LocalPlan:
         Postgres -> postgres(machine, state),
         Kafka    -> kafka(machine, state)
       ) ++ companionServices ++ services,
-      ListMap("pgdata" -> Compose.Volume(), "kafkadata" -> Compose.Volume()) ++
-        ListMap.from(
-          project.services
-            .filter(n => project.descriptor(n).service.hosting == ServiceSpec.Wasm)
-            .map(n => moduleVolume(n) -> Compose.Volume())
-        )
+      ListMap("pgdata" -> Compose.Volume(), "kafkadata" -> Compose.Volume())
     )
     val databases = selected.collect {
       case name if hasDatabase(project.descriptor(name)) =>
@@ -375,20 +358,6 @@ object LocalPlan:
           compose = plan.compose.copy(services = plan.compose.services + (key -> running)),
           services = Vector(name),
           containers = Map(name -> Vector(key)),
-          entries = plan.entries.filter(_.name == name)
-        )
-      case ServiceSpec.Wasm =>
-        // The module `cargo module` built, bound read-only where the runtime loads one from.
-        val runtime = plan.compose.services(name)
-        val loaded  = runtime.copy(
-          volumes = Vector(s"${builtModule(project, name).toAbsolutePath}:$ModuleFile:ro"),
-          dependsOn = runtime.dependsOn - s"$name-module"
-        )
-        none.copy(
-          compose = plan.compose.copy(services = plan.compose.services + (name -> loaded)),
-          services = Vector(name),
-          containers = Map(name -> Vector(name)),
-          ready = companion ++ plan.ready.get(name).map(name -> _),
           entries = plan.entries.filter(_.name == name)
         )
       case _ => none
@@ -479,18 +448,11 @@ object LocalPlan:
     val name = descriptor.name
     descriptor.service.hosting match
       case ServiceSpec.Process | ServiceSpec.Web => Vector(name, s"$name-app")
-      case ServiceSpec.Wasm                      => Vector(s"$name-module", name)
       case _                                     => Vector(name)
-
-  private def moduleVolume(name: String): String = s"$name-module"
 
   /** The pod's loopback ports between a sidecar and its process, the operator's. */
   val ProcessPort: Int = 9010
   val SidecarPort: Int = 9011
-
-  /** Where a module is written by its image and loaded from by the runtime, the operator's. */
-  val ModuleMount: String = "/ankka/module"
-  val ModuleFile: String  = s"$ModuleMount/service.wasm"
 
   /** The proxy's local listener for its program's calls, the operator's calling port. */
   val CallingPort: Int = 7630
@@ -549,22 +511,6 @@ object LocalPlan:
                 .map(p => composeMemory(p.memory))
                 .getOrElse(DefaultProcessMemory)
             )
-          )
-        )
-      case ServiceSpec.Wasm =>
-        // The module's image has one job, to write the module and exit; the runtime starts after.
-        Vector(
-          s"$name-module" -> Compose.Service(
-            image = spec.image,
-            volumes = Vector(s"${moduleVolume(name)}:$ModuleMount"),
-            restart = Some("no")
-          ),
-          name -> runtime.copy(
-            image = sidecar,
-            environment = environment + ("ANKKA_WASM_MODULE" -> ModuleFile),
-            volumes = Vector(s"${moduleVolume(name)}:$ModuleMount:ro"),
-            dependsOn = runtime.dependsOn +
-              (s"$name-module" -> Compose.Dependency(Compose.CompletedSuccessfully))
           )
         )
       case ServiceSpec.Web =>

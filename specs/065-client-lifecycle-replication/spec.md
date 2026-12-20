@@ -147,9 +147,9 @@ error names protocol 1.24.
 **Acceptance Scenarios**:
 
 - added `features/polyglot/standing.feature`: a runtime from before the read refuses a workflow's standing, naming the protocol version
-- added `features/polyglot/standing.feature`: a runtime from before the read refuses a module that reads a workflow's standing
+*Superseded:* a runtime from before the read refuses a module that reads a workflow's standing, by the platform hosting no module: a service outside the JVM is a process
 - added `features/replication/status.feature`: a runtime from before the read refuses how a copy stands, naming the protocol version
-- added `features/replication/status.feature`: a runtime from before the read refuses a module that reads how a copy stands
+*Superseded:* a runtime from before the read refuses a module that reads how a copy stands, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

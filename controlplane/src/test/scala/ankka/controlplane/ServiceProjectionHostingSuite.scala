@@ -27,11 +27,9 @@ class ServiceProjectionHostingSuite extends munit.FunSuite with LogCapturing:
     assertEquals(spec.image, "cart:1.0")
   }
 
-  test("a wasm service projects with its hosting on the resource, and its protocol checked") {
-    val Right(spec) = ServiceProjection.project(service("wasm", Some("1.0")), config): @unchecked
-    assertEquals(spec.hosting, "wasm")
-    assertEquals(spec.image, "cart:1.0")
-    assert(ServiceProjection.project(service("wasm", Some("2.0")), config).isLeft)
+  test("a service recorded as a wasm module is not projected, and says what to declare") {
+    val Left(problems) = ServiceProjection.project(service("wasm", Some("1.0")), config): @unchecked
+    assert(problems.toString.contains(ServiceSpec.WasmRefusal), problems.toString)
   }
 
   test("an embedded service projects as before, with no hosting change") {

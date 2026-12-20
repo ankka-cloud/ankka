@@ -1,5 +1,5 @@
 //! The service's secret store: named text values the runtime keeps in the service's own database,
-//! encrypted with a key a module never sees. A value kept here is in no journal, snapshot or view.
+//! encrypted with a key a service never sees. A value kept here is in no journal, snapshot or view.
 //!
 //! It is offered to endpoints, workflow steps, consumers, timed actions and agents, and not to an
 //! entity, a view or a workflow's command handler: [`Context::secrets`](crate::Context::secrets)
@@ -11,12 +11,11 @@
 //! let credential = secrets.get("provider/acme")?;
 //! ```
 //!
-//! Every call blocks the handler until the runtime answers. A module that never calls the store
-//! imports none of its functions, and so runs on a runtime that predates it.
+//! Every call is awaited until the runtime answers.
 
-use crate::abi::imports::Import;
 use crate::effects::{CommandError, ErrorCode};
 use crate::host;
+use crate::host::Import;
 use crate::proto;
 
 /// The longest name a secret may have.

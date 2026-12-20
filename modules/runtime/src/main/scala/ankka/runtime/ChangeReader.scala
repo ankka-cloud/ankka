@@ -73,8 +73,8 @@ private[ankka] object ChangeReader:
     )
 
   /**
-   * A process's or a module's workflow: the engine journals the process's state with its manifest
-   * and content type packed in front, because the process, not the descriptor, knows them.
+   * A process's workflow: the engine journals the process's state with its manifest and content
+   * type packed in front, because the process, not the descriptor, knows them.
    */
   val remoteWorkflow: ChangeReader[WorkflowRecord] = record =>
     WorkflowChanges.read(record, RemoteWorkflowHost.unpack)

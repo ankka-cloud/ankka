@@ -1,4 +1,4 @@
-//! A workflow's standing and how a copy stands, as a module asks the runtime for them (protocol
+//! A workflow's standing and how a copy stands, as a service asks the runtime for them (protocol
 //! 1.24), against a native host answering the imports' bytes: each standing the platform records
 //! decoded, a copy's fields, and a refusal carried in the reply.
 
@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use ankka::Client;
-use ankka::abi::imports::{Import, NativeHost, with_native_host};
 use ankka::effects::ErrorCode;
+use ankka::host::{Import, NativeHost, with_native_host};
 use ankka::proto;
 use ankka::{Lifecycle, ReplicationStatus, WorkflowStatus};
 use prost::Message;

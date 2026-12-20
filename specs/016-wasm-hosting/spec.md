@@ -87,7 +87,7 @@ suite's discovery and event sourced behaviours against the module.
 - added `features/polyglot/encoding.feature`: every fixture is read and written again exactly by an SDK
 - added `features/polyglot/entities.feature`: a service written in one language recovers what a service written in another recorded
 - added `features/polyglot/entities.feature`: a handler that fails records nothing and the service goes on serving
-- added `features/wasm/loading.feature`: a module the platform cannot load is refused, saying why
+*Superseded:* a module the platform cannot load is refused, saying why, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -150,17 +150,17 @@ one behaviour deliberately and the suite names it.
 - added `features/polyglot/components.feature`: a step that fails is retried and then failed over as the workflow declared
 - added `features/polyglot/components.feature`: a command to a workflow during a step is answered from the state before the step
 - added `features/polyglot/components.feature`: a call through the SDK's client reaches its component wherever it runs
-- added `features/wasm/guest-shapes.feature`: a workflow step waiting on a call delays no command
+*Superseded:* a workflow step waiting on a call delays no command, by the platform hosting no module: a service outside the JVM is a process
 - added `features/polyglot/agents.feature`: a tool runs in the developer's code with the model's arguments
 - added `features/polyglot/agents.feature`: a guardrail is consulted in the developer's code
 - added `features/polyglot/agents.feature`: a session survives a restart of the developer's code
-- added `features/wasm/guest-shapes.feature`: a stateful component is handed its state once per load
-- added `features/wasm/guest-shapes.feature`: a stateful component whose module fails mid-command is recovered from the state the platform holds
+*Superseded:* a stateful component is handed its state once per load, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a stateful component whose module fails mid-command is recovered from the state the platform holds, by the platform hosting no module: a service outside the JVM is a process
 - added `features/polyglot/conformance.feature`: the conformance suite passes against the reference service in every language
 - added `features/polyglot/conformance.feature`: a behaviour broken in an SDK is named and no other
 - added `features/polyglot/starting.feature`: a service whose code declares what the platform cannot host does not start
 - added `features/polyglot/starting.feature`: a service whose code declares several problems is told every one at once
-- added `features/wasm/loading.feature`: a module that declares a route answered as a stream is refused
+*Superseded:* a module that declares a route answered as a stream is refused, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 
@@ -185,18 +185,18 @@ service reports.
 
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
-- added `features/wasm/deploying.feature`: a module is deployed as one program, the platform's own
+*Superseded:* a module is deployed as one program, the platform's own, by the platform hosting no module: a service outside the JVM is a process
 - added `features/polyglot/deploying.feature`: a deployed service says which SDK its code was built with
 - added `features/polyglot/deploying.feature`: a service written in another language scales into one cluster without replacing an instance
 - added `features/polyglot/deploying.feature`: a service written in another language is restarted one instance at a time and refuses no request
 - added `features/polyglot/deploying.feature`: a service written in another language is exposed, paused and resumed like any other service
 - `features/secrets/platform-settings.feature`: a descriptor may not give a variable the platform alone sets, however it gives it
 - added `features/polyglot/deploying.feature`: a deployed service runs the platform's own program at the installation's version
-- added `features/wasm/deploying.feature`: a descriptor for a module is refused for what does not apply to it
+*Superseded:* a descriptor for a module is refused for what does not apply to it, by the platform hosting no module: a service outside the JVM is a process
 *Superseded:* a descriptor opening a port for the module is refused, by the module having no port at all: the platform's own program serves its routes, and a descriptor saying it serves no HTTP is refused
-- `features/secrets/platform-settings.feature`: a module that asks for a platform setting is told that it is not set
-- added `features/wasm/deploying.feature`: an image that does not hand over its module is named in the report of its service
-- added `features/wasm/deploying.feature`: a module that fails as it declares its components is reported failed until a fixed image is applied
+*Superseded:* a module that asks for a platform setting is told that it is not set, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* an image that does not hand over its module is named in the report of its service, by the platform hosting no module: a service outside the JVM is a process
+*Superseded:* a module that fails as it declares its components is reported failed until a fixed image is applied, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

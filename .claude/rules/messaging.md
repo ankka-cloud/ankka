@@ -160,7 +160,7 @@ view's registry; the evaluator re-runs the watched statement for each written ke
   does). `MessagePublisher`'s keyed `publish` fails by default, on purpose: a publisher that keyed a
   named-key message by its subject would hand a reader a different record and say nothing.
 - **`ProjectionSupport.publishAll` is the one place several messages are published**, for a
-  consumer in process, behind a sidecar or in a module, and the Scala `ConsumerTestKit` applies an
+  consumer in process or behind a sidecar, and the Scala `ConsumerTestKit` applies an
   effect with `applyConsumer` too. A rule about keys, the subject default, the 4 MiB bound or
   redelivery belongs there or nowhere.
 - **A consumer that must fail forever cannot be tested in a running service.** A change that

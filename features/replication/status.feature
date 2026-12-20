@@ -18,7 +18,6 @@ Feature: Reading how a copy stands in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -45,7 +44,6 @@ Feature: Reading how a copy stands in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario: an installation outside the replication set answers with the copy it last held
@@ -99,14 +97,8 @@ Feature: Reading how a copy stands in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
-  Scenario: a runtime from before the read refuses a module that reads how a copy stands
-    Given a service "fleet" written in "Rust WASM" whose handler reads how a copy stands
-    When "fleet" is started beside a runtime at a protocol version before the copy read
-    Then "fleet" does not start
-    And the developer is told the module imports the copy read, which the runtime does not provide
 
   Scenario: a runtime from before the read refuses how a copy stands, naming the protocol version
     Given a service "fleet" written in "Python" whose handler reads how a copy stands

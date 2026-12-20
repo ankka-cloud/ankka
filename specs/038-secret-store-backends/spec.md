@@ -285,7 +285,7 @@ Data Access entries in Cloud Audit Logs for the same reads.
 - added `features/secrets/read-record.feature`: an installation whose access log is off is told what to turn on
 - added `features/secrets/read-record.feature`: an owner is answered from the read record which services read a secret on the Postgres backend
 - added `features/secrets/read-record.feature`: the read record outlives a restore of the service's database
-- added `features/secrets/read-record.feature`: a read through a process or a module is recorded without a component
+- added `features/secrets/read-record.feature`: a read through a process is recorded without a component
 - added `features/secrets/read-record.feature`: a read record whose retention has passed is removed
 
 ---

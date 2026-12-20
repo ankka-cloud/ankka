@@ -1,17 +1,16 @@
-//! Personal fields and the erasure handler as a Rust module sees them (feature 042): the data
+//! Personal fields and the erasure handler as a Rust service sees them (feature 042): the data
 //! subject's rule, held to the fixture every SDK reads; the edge form, held to `edge.json`, as an
 //! endpoint's reply and body; a field inside a record sealed and opened by the host under the
-//! record's manifest, through the native stand-in for `keyring_seal` and `keyring_open` (the
+//! record's manifest, through a unit test's stand-in for the keyring (the
 //! envelope's bytes are the runtime's, held by its own suites); the refusals of the SDK contract;
-//! and `ankka1_erase`.
+//! and the erasure handler's run.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ankka::abi::exports::Export;
-use ankka::abi::imports::{Import, NativeHost, with_native_keyring};
 use ankka::codec::{Auto, Codec};
+use ankka::host::{Import, NativeHost, with_native_keyring};
 use ankka::personal::{CORRUPT, ERASED, ERROR_KEY, SUBJECT_RULE, UNAVAILABLE, take_refusal};
 use ankka::prelude::*;
 use ankka::proto;
@@ -576,18 +575,14 @@ fn erase_call(service: &Service, subject: &str) -> proto::ErasureReply {
         rerun: false,
         metadata: None,
     };
-    let reply = service.call(Export::Erase, &call.encode_to_vec());
-    proto::ErasureReply::decode(reply.as_slice()).unwrap()
+    ankka::host::block_on(service.erase(call))
 }
 
 fn discovered(service: &Service) -> proto::Spec {
-    service
-        .discover(&proto::SidecarInfo {
-            protocol_version: "1.23".into(),
-            ..Default::default()
-        })
-        .spec
-        .unwrap()
+    service.discover(&proto::SidecarInfo {
+        protocol_version: "1.23".into(),
+        ..Default::default()
+    })
 }
 
 fn kyc() -> Service {
@@ -602,7 +597,7 @@ fn kyc() -> Service {
 }
 
 #[test]
-fn ankka1_erase_runs_the_handler_and_answers_its_count_and_finality() {
+fn an_erasure_runs_the_handler_and_answers_its_count_and_finality() {
     let service = kyc();
     assert!(discovered(&service).erasure_handler);
     let store = InMemoryStorage::new().declare("kyc", ankka::BucketExposure::Private);

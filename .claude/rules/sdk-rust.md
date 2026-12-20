@@ -2,61 +2,59 @@
 paths:
   - "sdks/rust/**"
   - "cli/src/main/templates/rust/**"
-  - "cli/src/main/templates/rust-wasm/**"
 ---
 
 # The Rust SDK
 
-One crate, `ankka`, and two hostings: a service is a **process** beside the sidecar (the default,
-feature 072) or a **WebAssembly module** the runtime loads. The components, effects, codec and unit
-kits are one; what differs is what sits beneath `Service`. The module's host, its ABI and its traps
-are in `wasm.md`; the process protocol is in `sidecar.md`.
+One crate, `ankka`, and one hosting: a service is a **process** beside the sidecar. The process
+protocol is in `sidecar.md`.
 
-## The features, and what each may depend on
+## The crate, and its one feature
 
-`process` (default) is `src/process/` and `src/live/`: a tonic server and client, tokio, rustls. It
-is compiled under `all(feature = "process", not(target_arch = "wasm32"))`, never `feature` alone, so
-a wasm build with the defaults left on fails with one message and not five hundred. `module` is the
-`ankka1_` exports and imports; **a module's dependency list may not gain tonic, tokio or rustls**
-(`scripts/pack-smoke.sh` checks the packed crate). `testkit` is the Docker kit, for both.
+`src/process/` and `src/live/` are a tonic server and client, tokio and rustls, and are always
+built. `testkit` is the crate's only feature: the Docker kit, so a service's own dependencies hold no
+Docker tooling.
 
-**A handler that may call something is `async`; the rest are not.** Both hostings poll it: a module's
-import answers before it returns, so a module polls a handler once and it is ready; a process parks
-it on its worker. Handlers are not `Send`: each of a process's worker threads owns a `Service` of its
+**A handler that may call something is `async`; the rest are not.** A process parks a waiting handler
+on its worker. Handlers are not `Send`: each of a process's worker threads owns a `Service` of its
 own, so state a service keeps in a thread-local or an `Rc` is per worker. Only the IO runtime crosses
 threads.
 
-`src/live/` is what only a process has (streams, sockets, watches, notifications, approvals, MCP
-servers, `put_stream`). Its types do not exist in a module, which is how "does not build as a module"
-is held: `tests/process_only/*.rs` pass as a process and fail as a module with the message in
-`.stderr`.
+`src/live/` holds the streams, sockets, watches, notifications, approvals, MCP servers and
+`put_stream`.
 
 ```bash
 cd sdks/rust
-cargo test --workspace                                     # fast, offline, as a process
-cargo test -p ankka --no-default-features --features module    # the same crate as a module's
-cargo test -p shopping-cart --features slow,conformance    # Docker: the kit with each hosting
-./conformance.sh [stateless|stateful|process]              # the suite three ways from one reference
+cargo test --workspace                                     # fast, offline
+cargo test -p shopping-cart --features slow,conformance    # Docker: the kit beside the real sidecar
+./conformance.sh                                           # the platform's suite against the reference
 ./conformance-broken.sh                                    # a broken refusal: named, and nothing else
-scripts/pack-smoke.sh                                      # the packed crate builds both hostings
-ANKKA_BENCHMARKS=on ./conformance.sh process               # bench.request-latency as well
-sbt -Dankka.template.tests=rust,rust-wasm 'cli/testOnly *RustTemplateSuite *RustWasmTemplateSuite'
+scripts/pack-smoke.sh                                      # the packed crate builds alone
+ANKKA_BENCHMARKS=on ./conformance.sh                       # bench.request-latency as well
+sbt -Dankka.template.tests=rust 'cli/testOnly *RustTemplateSuite'
 ```
 
-There are two templates, `rust` (the process) and `rust-wasm`; `Language.hostings` says which a
-language has and `Scaffold.template` picks the directory. Both are held to `cargo fmt` by their suites.
+There is one template, `rust`; `Language.hostings` says which hostings a language has and
+`Scaffold.template` picks the directory. It is held to `cargo fmt` by its suite.
 
 ## Traps
 
-- **One large function costs a module its compiler, in silence** (2026-12-19). With the async handlers
-  inlined into it, `Service::call` passed the JVM's bound on a method, and Chicory ran it in its
-  interpreter: every case passed, slower. Each export's work is a function of its own
-  (`#[inline(never)]`), and `WasmHostSuite`'s "the Rust modules compile whole" refuses the fallback.
-- **A panic must unwind in a process** (2026-12-19). It is caught per handler and answered with its words.
+- **A panic must unwind** (2026-12-19). It is caught per handler and answered with its words.
   `panic = "abort"` in a release profile turns one bad request into a container restart, so no profile
-  sets it, a module's included: `wasm32-unknown-unknown` aborts by itself. The words come from the
-  caught payload, a `String` or a `&str` (`words` in `process/workers.rs`); a module's come from the
-  panic hook `service!` installs.
+  sets it. The words come from the caught payload, a `String` or a `&str` (`words` in
+  `process/workers.rs`).
+- **The crate's toolchain is pinned, because its compile-fail tests read rustc's words** (2026-11-09,
+  #235). `tests/compile_fail/*.stderr` hold rustc's exact output, which changes between releases
+  (1.99 prints `ankka::Storage` where 1.98 printed `Storage`), so `channel = "stable"` failed on
+  whichever machine was a release behind. `sdks/rust/rust-toolchain.toml` and the three
+  `dtolnay/rust-toolchain@<version>` steps move together; regenerate the `.stderr` files with
+  `TRYBUILD=overwrite cargo test -p ankka --test compile_fail` on the new toolchain in the same commit.
+- **The conformance reference declares an erasure handler, and a runtime that reaches no keyring
+  refuses it at start** (2026-11-05, feature 042). Every reference declares one because the
+  conformance suite compares them; a runtime in a cluster reaches a keyring only through
+  `ANKKA_KEYRING_ADDRESS`, which the operator gives only where erasure is on, and a pod refused there
+  crash-loops and holds the node's CPU from later cases. With `ANKKA_CONFORMANCE_ERASURE=off` the Rust
+  reference leaves the handler out (the example's `tests/reads.rs` sets it).
 - **A tokio runtime may not be dropped inside another** (2026-12-19). `Serving` dropped from an async test
   panicked in the drop; its shutdown runs on a scoped thread.
 - **Two architectures built at once share a cache mount** (2026-12-19). `target/` in one
@@ -82,15 +80,11 @@ language has and `Scaffold.template` picks the directory. Both are held to `carg
 - **A crate vendored out of the workspace keeps its `[lints] workspace = true`** (2026-12-19), and cargo
   then refuses to build it in a template's image. RustTemplateSuite strips it; the published crate has
   it resolved by `cargo package`.
-- **A `///` above `ankka::service!(..)` is an unused doc comment** (2026-12-19), a warning that `-D
-  warnings` refuses. Use `//`.
 
 ## What backs each Rust row of the living features
 
-`Rust` is the process and `Rust WASM` the module. Every `Rust WASM` row is backed by what backed
-`Rust` before feature 072 (the module conformance runs, the crate's tests, the module cases of
-SidecarClusterSuite). The table is the `Rust` rows. `conformance <id>` is a case of
-`ConformanceSuite`, run by `conformance.sh process`; a test named alone is in `sdks/rust/ankka/tests`;
+The table is the `Rust` rows. `conformance <id>` is a case of
+`ConformanceSuite`, run by `conformance.sh`; a test named alone is in `sdks/rust/ankka/tests`;
 `cart.rs`, `orders.rs` and "the example's" are in `sdks/rust/examples/shopping-cart/tests`; (slow)
 needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 
@@ -107,11 +101,9 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | awaiting-workflows/languages.feature | a handler sends a command and is answered with the state in every language | conformance wf.start-and-await; the feature's runner `LanguagesFeatures` (AwaitSteps) assumes the row away naming `sdks/go/examples` |
 | awaiting-workflows/languages.feature | a handler that waits for a workflow that fails is answered with the failure in every language | conformance wf.await-failed; `LanguagesFeatures` (AwaitSteps) assumes the row away naming `sdks/go/examples` |
 | documentation/hosting.feature | the documentation says which hostings each language has | HostingDocumentationSuite (`cli`), the test of the scenario's name |
-| documentation/hosting.feature | the documentation says which languages can be hosted as a module today | HostingDocumentationSuite (`cli`), the test of the scenario's name |
-| documentation/hosting.feature | the documentation of the Rust SDK shows a service hosted as a process and as a module | HostingDocumentationSuite (`cli`), the test of the scenario's name |
+| documentation/hosting.feature | the documentation of the Rust SDK shows a service hosted as a process | HostingDocumentationSuite (`cli`), the test of the scenario's name |
 | documentation/hosting.feature | the documentation's limitations name a hosting where the hosting is the cause | HostingDocumentationSuite (`cli`), the test of the scenario's name |
-| documentation/hosting.feature | a coding agent asked for a Rust service writes a process unless a module is asked for | HostingDocumentationSuite (`cli`), the test of the scenario's name |
-| documentation/modules.feature | the documentation of the Rust SDK says where a module's time comes from | `docs check` (`docs/reference/rust-sdk.md`, "The time and random bytes", its sample from tested code) |
+| documentation/hosting.feature | a coding agent asked for a Rust service writes a process | HostingDocumentationSuite (`cli`), the test of the scenario's name |
 | endpoint-acls/route-acls.feature | a route that states no ACL answers to its endpoint's, in every language | conformance http.caller-service |
 | endpoint-acls/route-acls.feature | a route's own ACL applies to that route alone, in every language | conformance http.route-acl-overrides-the-endpoint |
 | endpoint-acls/stating-an-acl.feature | an endpoint that states no ACL is refused at registration | `compile_fail.rs` (`endpoint_without_acl.rs` does not compile) |
@@ -137,7 +129,7 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | polyglot/components.feature | a command to a workflow during a step is answered from the state before the step | `process_conversations.rs` `a_workflow_answers_a_command_while_its_step_runs_and_runs_one_step_at_a_time` |
 | polyglot/components.feature | a call through the SDK's client reaches its component wherever it runs | conformance wf.step-calls-client; `process_client.rs` `a_call_is_made_and_answered_and_one_made_while_the_program_is_away_waits_for_it`; SidecarClusterSuite (k3s, `cluster` workflow) "... restarted one instance at a time (Rust)" |
 | polyglot/components.feature | a call made by a handler is nested under that handler in the trace | conformance topology.call-attributed, client.trace-propagates; SidecarClusterSuite (k3s, `cluster` workflow) "the trace ... (Rust)" |
-| polyglot/conformance.feature | the conformance suite passes against the reference service in every language | `sdks/rust/conformance.sh process` (188 passed, 6 skipped; the six are skipped for every target) |
+| polyglot/conformance.feature | the conformance suite passes against the reference service in every language | `sdks/rust/conformance.sh` (188 passed, 6 skipped; the six are skipped for every target) |
 | polyglot/conformance.feature | an SDK's MCP endpoint answers as the Scala reference does | conformance mcp-endpoint.* (lists-tools, call-reaches-handler, handler-error-is-tool-error, unknown-tool-is-protocol-error, bad-argument-is-protocol-error, client-key-*, token-admits-subject, metadata-names-issuer, reference-tool) |
 | polyglot/conformance.feature | a behaviour broken in an SDK is named and no other | `sdks/rust/conformance-broken.sh`, run by CI `sdk-rust` |
 | polyglot/deploying.feature | a service hosted as a process runs beside the platform's own program and is ready only when both are | SidecarClusterSuite (k3s, `cluster` workflow) "... ready only when both are (Rust)" |
@@ -159,10 +151,9 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | polyglot/entities.feature | a snapshot is the developer's code's own, and recovery reads only the events after it | conformance es.snapshot-on-request; `process_conversations.rs` `an_entity_recovers_folds_answers_refuses_and_holds_its_state` |
 | polyglot/entities.feature | a service written in one language recovers what a service written in another recorded | `cart.rs` `journal_portable_to_a_process` (slow); conformance es.journal-portable |
 | polyglot/entities.feature | a query that would record an event is refused before the service is built | `compile_fail.rs` (`persisting_query.rs` does not compile) |
-| polyglot/hosting.feature | one service's code built as a process and as a module answers a caller the same | `sdks/rust/conformance.sh`, one reference built three ways; `cart.rs` and `reads.rs`, one body run for each hosting (slow) |
 | polyglot/hosting.feature | a Rust process whose handler fails says what the failure said | `process_conversations.rs` `a_handler_that_panics_fails_its_command_with_its_words_and_nothing_else`; `process_client.rs` `a_route_that_panics_fails_its_request_with_its_words_and_the_next_is_answered` |
-| polyglot/hosting.feature | code that declares what only a process can do does not build as a module | `compile_fail.rs` `what_only_a_process_can_do_builds_as_a_process_alone` (`tests/process_only`, both hostings) |
-| polyglot/hosting.feature | a handler that waits is written once and runs in a process and in a module | `process_client.rs` `a_thousand_handlers_that_wait_hold_no_thread`; `service_calls.rs` in both hostings; `conformance.sh` |
+| polyglot/hosting.feature | the Rust SDK added from the package registry builds a process | `scripts/pack-smoke.sh` (the packed crate) |
+| polyglot/hosting.feature | a Rust process's image holds its one executable and no language runtime | RustTemplateSuite "its image for linux/amd64 ..." and "... linux/arm64 ..." |
 | polyglot/releasing.feature | a release publishes an SDK at its version after the platform's own | `.github/workflows/release.yml` `sdk-rust` (after `publish`, trusted publishing) |
 | polyglot/releasing.feature | a change to the protocol that an SDK's copy does not have fails the build | CI `sdk-rust`: `diff -r` of the protocol and the fixtures against the crate's copies |
 | polyglot/standing.feature | a handler reads a running workflow's standing in every language | conformance wf.lifecycle-running |
@@ -180,7 +171,6 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | polyglot/template.feature | a service started from the template passes its tests with none left out | RustTemplateSuite "the project's own tests ... pass against this commit's SDK", the slow one included (CI `sdk-rust`) |
 | polyglot/template.feature | a service started from the template runs beside the platform's own program of the template's version | RustTemplateSuite (the slow test starts the sidecar the template names); PolyglotTemplateSuite's cases, inherited |
 | polyglot/template.feature | a service started in Rust with no hosting named is hosted as a process | InitSuite; RustTemplateSuite |
-| polyglot/template.feature | a service started in Rust as a module is hosted as a module | InitSuite; RustWasmTemplateSuite |
 | polyglot/template.feature | starting a service with a hosting its language does not have is refused, naming the hostings it has | InitSuite |
 | polyglot/testing.feature | the component test kit shows a command's effect as values | `unit_testkit.rs` `a_command_persists_events_folds_them_and_replies_from_the_state_after` |
 | polyglot/testing.feature | a value the encoding cannot write fails in the component test kit | `unit_testkit.rs` `an_input_that_does_not_decode_is_a_fault_the_test_sees`; `encoding.rs`'s refusals |
@@ -198,9 +188,9 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | secrets/languages.feature | the database holds a service secret only encrypted in every language | conformance secret.stored-encrypted |
 | secrets/languages.feature | a service secret that was never kept is read as none in every language | conformance secret.absent |
 | secrets/languages.feature | keeping a service secret again replaces its value in every language | conformance secret.overwrite |
-| secrets/read-record.feature | a read through a process or a module is recorded without a component | conformance secret.put-then-get (asserts the record's hosting and no component for a process target) |
+| secrets/read-record.feature | a read through a process is recorded without a component | conformance secret.put-then-get (asserts the record's hosting and no component for a process target) |
 | secrets/secret-key.feature | the process of a deployed service is not given the secret key | SidecarClusterSuite (k3s, `cluster` workflow) "... not given the secret key (Rust)" |
-| secrets/secret-manager.feature | a service in every language passes every behaviour of the secret store on the Secret Manager backend | conformance secret.* with `ANKKA_CONFORMANCE_SECRETS=secret-manager ./conformance.sh process` (2026-12-19: 188 passed, 6 skipped) |
+| secrets/secret-manager.feature | a service in every language passes every behaviour of the secret store on the Secret Manager backend | conformance secret.* with `ANKKA_CONFORMANCE_SECRETS=secret-manager ./conformance.sh` (2026-12-19: 188 passed, 6 skipped) |
 | service-calls/calling.feature | a service in every language is admitted by name by a route that admits only it | SidecarClusterSuite (k3s, `cluster` workflow) "... admitted by name (Rust)"; conformance service.request-reaches-target |
 | service-calls/calling.feature | a refusal by the service called reaches the calling handler as that refusal | conformance service.refusal-is-the-answer |
 | service-calls/calling.feature | a call to a service that cannot be found fails, naming the service, and is not sent | conformance service.unresolvable; `services.rs` `each_way_a_call_gets_no_answer_is_the_error_of_its_name` |
@@ -219,7 +209,7 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | sockets/languages.feature | a service does not declare a socket route to a platform older than socket routes | `process_live.rs` `discovery_declares_them_and_refuses_a_runtime_too_old_for_them` |
 | storage-client/languages.feature | an object is kept and read through the storage client in every language | conformance "storage.round-trip: an object kept is read back with its content type and length" |
 | storage-client/languages.feature | the storage client lists, tells what an object is and deletes in every language | conformance "storage.list: ...", "storage.stat: ...", "storage.delete-twice: ..." |
-| storage-client/languages.feature | no object passes through the platform's own program | conformance "storage.large: an object above the import's bound is kept by a process, refused to a module" |
+| storage-client/languages.feature | no object passes through the platform's own program | conformance "storage.large: an object larger than one message of the protocol is kept by a process" |
 | storage-client/languages.feature | every SDK refuses the same object names for the same reasons | conformance storage.rules; `storage.rs` `every_name_prefix_and_bucket_name_in_the_fixture_gets_its_verdict_and_its_words` |
 | storage-client/languages.feature | the storage client in every language keeps its objects in a directory on a developer's machine | `process_storage.rs` `every_store_of_a_process_keeps_the_contract`; the example's `process_only.rs` (slow) |
 | timers/languages.feature | a recurring timer fires once for each period in every language | conformance timer.recurring.cadence |
@@ -235,10 +225,6 @@ needs `--features slow`. PARTIAL means a Then is not asserted for Rust.
 | views/languages.feature | a view of several sources reads every one of them in every language | conformance "a view of several sources reads every one of them in every language"; `views.rs` `a_keyed_view_is_discovered_with_its_sources_and_no_single_source` |
 | views/languages.feature | a view finds the rows an event is about by asking a query of its own in every language | conformance "a view finds the rows an event is about by asking a query of its own in every language" |
 | views/languages.feature | the topology shows a view connected to each of its sources in every language | conformance "the topology shows a view connected to each of its sources in every language" |
-| wasm/installing.feature | the Rust SDK added from the package registry builds a process | `scripts/pack-smoke.sh` (the packed crate, default features) |
-| wasm/installing.feature | the Rust SDK builds a module when a module is asked for | `scripts/pack-smoke.sh` (the packed crate, `module` alone, for wasm32) |
-| wasm/installing.feature | a module built with the SDK asks the platform for nothing a process needs | `scripts/pack-smoke.sh` (the module's dependencies hold no tonic, tokio or rustls); WasmHostSuite's import cases |
-| wasm/installing.feature | a Rust process's image holds its one executable and no language runtime | RustTemplateSuite "its image for linux/amd64 ..." and "... linux/arm64 ..." |
 | workflow-sources/languages.feature | a view reads a workflow in every language | conformance "view.workflow-completed: a view reads a workflow in every language" |
 | workflow-sources/languages.feature | a consumer is handed a failed workflow's standing in every language | conformance "consumer.workflow-end-once: a consumer is handed a failed workflow's standing", "view.workflow-failure-recorded: a failed workflow's standing in every language" |
 | workflow-sources/languages.feature | the topology shows a view connected to the workflow it reads in every language | conformance "topology.declared-sources: ..." (asserts `checkout -> checkout-rows` and `checkout -> checkout-ends` of kind `workflow`) |

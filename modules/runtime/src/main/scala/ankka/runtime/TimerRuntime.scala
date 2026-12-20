@@ -100,8 +100,7 @@ object TimerRuntime:
 
   /**
    * The workflows among `components`, whose pauses this runtime's sweeper wakes: those written in
-   * Scala and those a process or a module hosts, which run on the same engine and pause the same
-   * way.
+   * Scala and those a process hosts, which run on the same engine and pause the same way.
    */
   private[ankka] def workflowsOf(components: Seq[ComponentDescriptor]): Set[ComponentId] =
     components.collect {

@@ -14,7 +14,6 @@ Feature: The documentation of each language
       | language   | tools                           |
       | TypeScript | Node and Docker                 |
       | Rust       | the Rust toolchain and Docker   |
-      | Rust WASM  | the Rust toolchain and Docker   |
       | Go         | the Go toolchain and Docker     |
 
   Scenario Outline: the documentation of a language states every kind of component with a tested sample

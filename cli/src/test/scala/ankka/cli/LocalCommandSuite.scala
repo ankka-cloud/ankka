@@ -783,25 +783,6 @@ class LocalCommandSuite extends munit.FunSuite:
       Files.isExecutable(Path.of(dir, "cargo"))
     }
 
-  test("a module run from its source is built, then loaded by its runtime read-only") {
-    val root               = hostedBilling(""","hosting":"wasm","protocol":"1.0"""")
-    val module             = "target/wasm32-unknown-unknown/release/billing.wasm"
-    val (refused, _, said) = localRun(root, "billing", "--", "true")
-    assertEquals(refused, 1)
-    assertEquals(
-      said.trim,
-      s"\"billing\" has no module at services/billing/$module; its command did not build one"
-    )
-    assert(!ups.exists(_.contains("billing")), ups)
-    val build            = s"mkdir -p ${module.split('/').init.mkString("/")} && touch $module"
-    val (code, out, err) = localRun(root, "billing", "--", "sh", "-c", build)
-    assertEquals(code, 0, out + err)
-    assertEquals(ups.last, "up ankka-shop billing --remove-orphans")
-    val built = root.resolve(s"services/billing/$module").toAbsolutePath
-    assert(composed(root).contains(s"$built:${LocalPlan.ModuleFile}:ro"), composed(root))
-    assert(calls.contains("logs ankka-shop billing --follow"), calls)
-  }
-
   test("logs shows both containers of a service that is two") {
     val root = hostedBilling(""","hosting":"process","protocol":"1.0"""")
     assertEquals(up(root)._1, 0)
@@ -999,17 +980,6 @@ class LocalCommandSuite extends munit.FunSuite:
     assertEquals(billing, Some("billing ready http://127.0.0.1:9001 started by ankka local up"))
     // It has no observability endpoint, so the console is given no entry for it.
     assert(!Files.exists(running.resolve("shop.billing.json")), running.toFile.list().toVector)
-  }
-
-  test("logs --follow of a module service follows its runtime, not the run that gave the module") {
-    val root = hostedBilling(""","hosting":"wasm","protocol":"1.0"""")
-    assertEquals(up(root)._1, 0)
-    val (code, _, err) = run("local", "logs", "billing", "--follow", "--dir", root.toString)
-    assertEquals(code, 0, err)
-    assertEquals(
-      calls.filter(_.startsWith("logs")),
-      Vector("logs ankka-shop billing-module", "logs ankka-shop billing --follow")
-    )
   }
 
   test("status of a directory that holds no project is refused") {

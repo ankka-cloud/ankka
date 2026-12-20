@@ -1,5 +1,5 @@
-//! The shopping cart as a process: what its container runs, beside the platform's own program. Built
-//! with the `conformance` feature, it is the conformance reference, as the module is.
+//! The shopping cart's executable: what its container runs, beside the platform's own program. Built
+//! with the `conformance` feature, it is the conformance reference.
 
 // docs:start process-main
 #[cfg(not(feature = "conformance"))]

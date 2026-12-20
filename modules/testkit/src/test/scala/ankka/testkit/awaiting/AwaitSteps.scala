@@ -727,8 +727,7 @@ abstract class AwaitSteps(features: String) extends GherkinSuite(features) with 
     "TypeScript" -> "sdks/typescript",
     "Kotlin"     -> "sdks/kotlin",
     "Go"         -> "sdks/go",
-    "Rust"       -> "sdks/rust",
-    "Rust WASM"  -> "sdks/rust"
+    "Rust"       -> "sdks/rust"
   )
 
   private def languageRow(language: String): Unit =

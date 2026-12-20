@@ -22,9 +22,8 @@ a projection reads, so no journal, snapshot or view row ever holds a value. It i
 (`EndpointClients.secrets`), workflow steps, consumers, timed actions and agents — on their contexts —
 and **not** to `EntityContext` or `ViewComponentContext`, so `context.secrets` in an entity does not
 compile. A workflow's commands and steps share one context, so `StepScope` (a thread-local the engine
-sets around a step's body) is what refuses a command handler. A process or a module reaches the store
-through `GetSecret`/`PutSecret`/`DeleteSecret` on the protocol's `Client` service (1.6) and the module
-imports of the same names, all behind `ClientLogic`; the sidecar cannot tell which component called, so
+sets around a step's body) is what refuses a command handler. A process reaches the store
+through `GetSecret`/`PutSecret`/`DeleteSecret` on the protocol's `Client` service (1.6), behind `ClientLogic`; the sidecar cannot tell which component called, so
 "not in an entity" is each SDK's rule, enforced by its own types and contexts.
 
 The key is `ANKKA_SECRET_KEY` (`ankka.secrets.key`), base64 of 32 bytes. Unset: the service runs and
@@ -33,7 +32,7 @@ the operator renders `Action.EnsureSecretKey`, which **carries no key** (actions
 `Fabric8Executor` makes the bytes when it **creates** `<service>-secret-key` — a 409 is success, the
 Secret is never read, and it has no owner reference, so a service deleted and re-applied reads what it
 kept. A descriptor that sets the variable gets no rendered key, as `ANKKA_DB_*` gets no database. The
-variable reaches only the platform's container; a module's `config` answers it absent.
+variable reaches only the platform's container.
 
 A **project secret** is a Kubernetes Secret a member sets through the control plane (`PUT
 /projects/{id}/secrets/{name}`, `ankka projects secrets set|unset|list`), entry by entry, which a

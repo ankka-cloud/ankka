@@ -3272,7 +3272,7 @@ Options and flags:
     --language <string>, -l <string>
         scala (the default), java, kotlin, python, typescript, rust or go; or web, for a user interface.
     --hosting <string>
-        How the platform runs the service: a rust service is hosted as process (the default) or wasm, a WebAssembly module. Every other language has one hosting.
+        How the platform runs the service. Every language has one hosting, which is the default.
     --template <string>
         Scala only: a Giter8 template, e.g. file:///path/to/ankka.g8.
     --package <string>

@@ -1,5 +1,5 @@
 //! The HTTP endpoints page's examples: an endpoint that serves a website rather than an API, and
-//! one that reads query parameters and headers. Not in the module's service.
+//! one that reads query parameters and headers. Not in the cart's service.
 
 use ankka::prelude::*;
 

@@ -1,4 +1,4 @@
-//! The secret store as a Rust module sees it: who is given one, the rules, and the store a unit test
+//! The secret store as a Rust service sees it: who is given one, the rules, and the store a unit test
 //! talks to. The runtime's store is held by the conformance suite's `secret.*` cases.
 
 use std::cell::Cell;

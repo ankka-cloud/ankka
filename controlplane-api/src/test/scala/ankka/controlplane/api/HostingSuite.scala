@@ -42,7 +42,7 @@ class HostingSuite extends munit.FunSuite:
   test("a protocol on an embedded service is refused") {
     assert(
       spec(protocol = Some("1.0")).problems
-        .exists(_.contains("meaningful only for process or wasm hosting"))
+        .exists(_.contains("meaningful only for process hosting"))
     )
   }
 
@@ -50,7 +50,7 @@ class HostingSuite extends munit.FunSuite:
     val p = spec("sidecar").problems
     assert(
       p.exists(m =>
-        m.contains("embedded") && m.contains("process") && m.contains("wasm") && m.contains(
+        m.contains("embedded") && m.contains("process") && m.contains("web") && m.contains(
           "sidecar"
         )
       ),
@@ -58,26 +58,16 @@ class HostingSuite extends munit.FunSuite:
     )
   }
 
-  test("wasm hosting needs a protocol, and is neither embedded nor a process") {
-    assert(spec("wasm").problems.exists(_.contains("protocol must be declared for wasm hosting")))
-    assertEquals(spec("wasm", Some("1.1")).problems, Vector.empty)
-    val wasm = spec("wasm", Some("1.1")).service
-    assert(wasm.isModuleHosted && wasm.isPolyglot && !wasm.isProcessHosted)
-  }
-
-  test("a wasm service serves HTTP: the runtime it is loaded into is the platform's") {
-    val p = spec("wasm", Some("1.1"), http = false).problems
-    assert(p.exists(_.contains("a wasm service's runtime serves HTTP")), p)
-    assertEquals(spec("process", Some("1.1"), http = false).problems, Vector.empty)
-  }
-
-  test("the module's variables are the runtime's and cannot be declared, whatever the hosting") {
-    for
-      hosting <- Seq("embedded" -> None, "process" -> Some("1.1"), "wasm" -> Some("1.1"))
-      name    <- Seq("ANKKA_WASM_MODULE", "ANKKA_WASM_INSTANCES", "ANKKA_WASM_MAX_MEMORY_PAGES")
-    do
-      val p = spec(hosting._1, hosting._2, Vector(EnvVar(name, Some("x")))).problems
-      assert(p.exists(_.contains(s"'$name' is set by the platform")), s"$hosting $name: $p")
+  test("wasm hosting is refused, saying what to declare instead") {
+    for protocol <- Seq(None, Some("1.1")) do
+      assertEquals(
+        spec("wasm", protocol).problems,
+        Vector(
+          "hosting \"wasm\" is not supported: build the service as a process and declare " +
+            "\"hosting\": \"process\""
+        )
+      )
+    assert(!spec("wasm", Some("1.1")).service.isProcessHosted)
   }
 
   test("a malformed protocol is refused") {

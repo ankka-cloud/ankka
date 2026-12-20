@@ -6,8 +6,8 @@ use crate::proto;
 
 /// Key/value pairs that travel with a call. Opaque to a handler: the runtime puts the trace in
 /// here, and a nested call carries it on, which is what makes it a child span. (It also states its
-/// clock when it made the call, `ankka.now`, for a module built before the time could be asked
-/// for; [`Context::now`] does not read it.) Keys compare without regard to case.
+/// clock when it made the call, `ankka.now`; [`Context::now`] does not read it.) Keys compare
+/// without regard to case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     entries: Vec<(String, String)>,
@@ -396,21 +396,20 @@ impl Context {
         &self.metadata
     }
 
-    /// The runtime's clock, read now. A module has no clock of its own: this is the one to read,
-    /// from any handler. It is the time it is called, so two reads in one handler may differ, and
-    /// a handler that needs one time reads it once. An event's time belongs in the event: when the
-    /// event is read again, this is still the present. Natively, with no runtime, the machine's
-    /// clock, or the time a test fixed with the testkit's `with_clock`.
+    /// The clock, read now: the one to read, from any handler, since a test can fix it with the
+    /// testkit's `with_clock`. It is the time it is called, so two reads in one handler may
+    /// differ, and a handler that needs one time reads it once. An event's time belongs in the
+    /// event: when the event is read again, this is still the present.
     pub fn now(&self) -> Instant {
-        Instant::from_epoch_millis(crate::abi::imports::now())
+        Instant::from_epoch_millis(crate::host::now())
     }
 
-    /// Fills `buf` with random bytes from the runtime's secure source, from any handler. An id
-    /// made from them in a command belongs in the event the command persists: read again, the
-    /// command is not run again, and a second fill would be other bytes. Natively, the system's
-    /// source, or the bytes a test fixed with the testkit's `with_random`.
+    /// Fills `buf` with random bytes from the system's secure source, from any handler, or with
+    /// the bytes a test fixed with the testkit's `with_random`. An id made from them in a command
+    /// belongs in the event the command persists: read again, the command is not run again, and
+    /// a second fill would be other bytes.
     pub fn random(&self, buf: &mut [u8]) {
-        crate::abi::imports::random(buf)
+        crate::host::random(buf)
     }
 
     /// The due time this timer is run for (`ankka.due`): the same on every retry of one due time,

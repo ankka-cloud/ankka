@@ -1,4 +1,4 @@
-//! A watch on a view: a module is handed a query's rows whole, and is told of no change.
+//! A watch on a view.
 use ankka::prelude::*;
 
 #[derive(Serialize, Deserialize)]

@@ -1,9 +1,9 @@
 ---
 title: Services in other languages
-description: How a service in Java, Kotlin, Python, TypeScript, Go or Rust works with the ankka runtime — in its JVM, as a process beside a sidecar, or as a WebAssembly module — with the runtime owning everything durable.
+description: How a service in Java, Kotlin, Python, TypeScript, Go or Rust works with the ankka runtime — in its JVM, or as a process beside a sidecar — with the runtime owning everything durable.
 kind: concept
 languages: [java, kotlin, python, typescript, go, rust]
-related: [concepts/hosting.md, get-started/first-service-java.md, get-started/first-service-kotlin.md, get-started/first-service-python.md, get-started/first-service-typescript.md, get-started/first-service-go.md, get-started/first-service-rust.md, reference/java-sdk.md, reference/kotlin-sdk.md, reference/python-sdk.md, reference/typescript-sdk.md, reference/go-sdk.md, reference/rust-sdk.md, reference/sidecar-protocol.md, reference/wasm-abi.md, contributing/language-sdks.md]
+related: [concepts/hosting.md, get-started/first-service-java.md, get-started/first-service-kotlin.md, get-started/first-service-python.md, get-started/first-service-typescript.md, get-started/first-service-go.md, get-started/first-service-rust.md, reference/java-sdk.md, reference/kotlin-sdk.md, reference/python-sdk.md, reference/typescript-sdk.md, reference/go-sdk.md, reference/rust-sdk.md, reference/sidecar-protocol.md, contributing/language-sdks.md]
 ---
 
 # Services in other languages
@@ -12,12 +12,10 @@ A service written in any of ankka's languages is hosted by the same runtime as o
 the same components, journal, cluster, deployment and console. What differs is where the code runs. A Scala
 service compiles into one JVM with the runtime. A Python, TypeScript, Rust or Go service runs as its own
 **process**, and the ankka runtime runs beside it as a **sidecar**, booted from a conversation with that
-process instead of from a Scala builder. A Rust service can be built to a **WebAssembly module** instead,
-which the same runtime loads into its own process; see
-[Services as WebAssembly modules](#services-as-webassembly-modules). A Java or Kotlin service needs neither:
+process instead of from a Scala builder. A Java or Kotlin service needs neither:
 it runs in the runtime's own JVM, as a Scala service does; see
 [Services in Java and Kotlin](#services-in-java-and-kotlin). [How a service is hosted](hosting.md) compares
-the three, and says what each cannot do.
+the two, and says what a process cannot do.
 
 ## Who owns what
 
@@ -34,7 +32,7 @@ the runtime makes it happen.
 | HTTP: binding the port, ACLs, routing | what each route does |
 | cluster formation, readiness and observability | nothing |
 
-![Where an agent runs. In Scala, the agent and the ankka runtime share one JVM in one container: the handler returns an effect describing the request, and the runtime runs the loop, running the agent's tool and guardrail as ordinary method calls. As a process, the pod has two containers: your process, listening on loopback port 9010, and the runtime as a sidecar, listening on 9011. They speak protobuf over gRPC on loopback: the sidecar asks the process to Plan a request, InvokeTool and CheckGuardrail, and the tool's call to the cart entity goes back through the sidecar's Client Invoke. As a module, the pod has one container: the runtime, with your service's WebAssembly module loaded into its JVM. They speak the same protobuf messages across the module's memory, with no network: the runtime calls the module's exports ankka1_plan, ankka1_invoke_tool and ankka1_check_guardrail, and the tool's call to the cart entity goes through the ankka1 invoke import. In all three, only the runtime calls the model provider and writes to the service's Postgres.](../assets/diagrams/agent-hosting.svg)
+![Where an agent runs. In Scala, the agent and the ankka runtime share one JVM in one container: the handler returns an effect describing the request, and the runtime runs the loop, running the agent's tool and guardrail as ordinary method calls. As a process, the pod has two containers: your process, listening on loopback port 9010, and the runtime as a sidecar, listening on 9011. They speak protobuf over gRPC on loopback: the sidecar asks the process to Plan a request, InvokeTool and CheckGuardrail, and the tool's call to the cart entity goes back through the sidecar's Client Invoke. In both, only the runtime calls the model provider and writes to the service's Postgres.](../assets/diagrams/agent-hosting.svg)
 
 Because the process holds no durable state, it can be restarted, redeployed or crash without losing
 anything. An entity whose process is briefly unavailable is re-opened when the process returns; callers
@@ -109,53 +107,12 @@ sidecar, no protocol and no discovery, so a call to a handler is a method call a
 `hosting`. Agents are not offered in Java or Kotlin yet; see [Limitations](../reference/limitations.md).
 See [Java SDK](../reference/java-sdk.md) and [Kotlin SDK](../reference/kotlin-sdk.md).
 
-## Services as WebAssembly modules
-
-A service can instead be built to a WebAssembly module, which the runtime loads into its own process.
-The division of work is the same as with a process — the module decides, the runtime does everything
-durable and distributed — and so is the conversation: the same messages, carried across the module's
-linear memory through the functions it exports and the ones the runtime lends it, instead of over gRPC.
-A Rust service can be built this way. See [WebAssembly ABI](../reference/wasm-abi.md).
-
-- **Deployed, it is one container.** The descriptor says `"hosting": "wasm"`, and the image holds only
-  the module. The platform runs the service's image once, as an init container that copies the module
-  into a volume the pod shares, and then runs its own runtime image with the module loaded. The
-  service's outward face — ports, probe, credential, cluster membership — is the runtime's, as for a
-  Scala service.
-
-  ```json title="service.json"
-  { "name": "cart", "service": { "image": "my-cart-module:1.0.0", "hosting": "wasm", "protocol": "1.1" } }
-  ```
-
-- **A module reaches nothing but the runtime.** It has no network, no file system and no clock of its
-  own: it calls other components, queries views and sets timers through the runtime, calls other services
-  through it from the handlers that may wait, asks it for the time and for random bytes, and reads its
-  configuration through a `config` call that answers the descriptor's
-  variables and withholds the platform's own — a model key, the database's credentials, the cluster's
-  settings. Because one container has one environment, that withholding happens when the module asks,
-  not when the pod is rendered.
-- **Two shapes of guest, chosen per component.** A *stateless* component is handed its state on every
-  call and keeps nothing between calls. A *stateful* one is handed its state once, when its instance is
-  loaded, and keeps it until the runtime unloads it, which saves decoding the state on every command.
-  Either way the runtime holds the encoded state too, so a module that faults loses nothing: the call
-  that faulted fails, and the next one starts from the state the runtime holds.
-- **A module learns which protocol its runtime speaks.** Discovery hands it the runtime's protocol
-  version, and a module that declares something an older runtime would ignore — where a topic source
-  starts, or its version — refuses to start there rather than be hosted wrong. Run a runtime image that
-  speaks at least the protocol the crate does.
-- **What it costs, and what it saves.** A command handled by a module skips the round trip to a process
-  entirely, and there is no second container to size or restart. In exchange a module does less:
-  [How a service is hosted](hosting.md#what-a-module-is-and-what-it-cannot-do) has the list. The module
-  format is WebAssembly's core modules with nothing but ankka's own imports, so a language needs a guest
-  library that targets that, as the Rust SDK does.
-
 ## What makes an SDK compatible
 
 A second language is compatible when it behaves the same, not when it looks the same. ankka defines that
 with a conformance suite: one case per behaviour, from "a deleted entity written to again starts empty"
 to "a query answered while a workflow step runs", run against the Scala reference in-process and against
-any process through the real sidecar, against any module loaded by the real runtime, in both guest
-shapes (the Rust SDK is held to it as a process and as a module), and against a Java or Kotlin reference hosted in-process. The Python, TypeScript, Go and Rust SDKs pass
+any process through the real sidecar, and against a Java or Kotlin reference hosted in-process. The Python, TypeScript, Go and Rust SDKs pass
 it, and so do the Java and Kotlin SDKs apart from the cases that drive an agent. A further language arrives by passing it with its
 own reference service, plus the encoding fixtures. The platform needs no change to host it.
 See [Adding a language SDK](../contributing/language-sdks.md).

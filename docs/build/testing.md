@@ -835,8 +835,8 @@ when the script runs out. A kit given no client hands its handler `noClient()`, 
 
 ### What a Rust kit gives you
 
-`ankka::testkit` holds a kit for each kind. They run natively, with `cargo test`, through the
-same dispatch a running process or module uses:
+`ankka::testkit` holds a kit for each kind. They run with `cargo test`, through the
+same dispatch a running process uses:
 
 | Kit | Drives |
 |---|---|
@@ -1627,7 +1627,7 @@ shared Postgres and returns a group; `start(name, descriptors)` starts one insta
 which knows every other installation's journal from its first start and replicates through the
 runtime's own replication transport. `stopAll()` stops every installation and gives back the databases.
 
-<!-- languages: scala, java, kotlin; `AnkkaTestKit.installations` is the JVM kits'; the integration kit of a process or a module starts one installation -->
+<!-- languages: scala, java, kotlin; `AnkkaTestKit.installations` is the JVM kits'; the integration kit of a process starts one installation -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/replication/ReplicationSmokeSuite.scala#several-installations -->

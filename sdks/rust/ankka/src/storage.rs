@@ -11,10 +11,9 @@
 //! let front = storage.bucket("photos").url("listings/42/front.jpg").await?;
 //! ```
 //!
-//! Each call is awaited. In a module it is one `storage` import, answered by the runtime's own client. A module has no socket, so every object goes through the runtime
-//! whole: a body, in or out, is at most [`MAX_BODY_BYTES`], and a larger one is
-//! [`StorageError::TooLarge`]. A module that never reaches a bucket does not import the function,
-//! and so runs on a runtime that predates it (protocol 1.21).
+//! Each call is awaited, and the service speaks to its store itself, so an object of any size is
+//! kept and read. A unit test's store holds a body, in or out, to [`MAX_BODY_BYTES`], and a larger
+//! one is [`StorageError::TooLarge`]: an object that large is better kept and read a part at a time.
 
 use std::fmt;
 
@@ -23,7 +22,7 @@ use crate::effects::{CommandError, ErrorCode, HttpProblem};
 use crate::proto;
 use crate::proto::storage_reply::Reply;
 
-/// The largest body a `put` sends or a `get` answers through the `storage` import, in bytes.
+/// The largest body a `put` sends or a `get` answers in a unit test's store, in bytes.
 pub const MAX_BODY_BYTES: usize = 4_000_000;
 /// The longest object name, in bytes as UTF-8.
 pub const MAX_NAME_BYTES: usize = 1024;
@@ -37,8 +36,8 @@ pub const DEFAULT_SIGNED_URL_SECONDS: i64 = 900;
 /// The rule a bucket's name keeps, in the descriptor's words.
 pub const BUCKET_NAME_RULE: &str = "lower-case letters, digits and '-', 1 to 32 characters";
 
-/// What the runtime says, and this crate says before it, when a body is above the bound.
-const TOO_LARGE: &str = "through the storage import is at most";
+/// What a unit test's store says, and this crate says before it, when a body is above the bound.
+const TOO_LARGE: &str = "whole in a unit test's store is at most";
 
 // ── the rules ────────────────────────────────────────────────────────────────
 
@@ -131,8 +130,7 @@ fn shown(text: &str) -> String {
 }
 
 /// `text` percent-encoded as an S3 path is: every byte but a letter, a digit, `-`, `_`, `.`, `~`
-/// and, unless `slash`, `/`. Used by the testkits, which a module does not build.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+/// and, unless `slash`, `/`. Used by the testkits.
 pub(crate) fn percent_encode(text: &str, slash: bool) -> String {
     let mut out = String::with_capacity(text.len());
     for b in text.bytes() {
@@ -148,7 +146,6 @@ pub(crate) fn percent_encode(text: &str, slash: bool) -> String {
 
 /// The refusals, in the runtime's words, said once so the unit test's store says what the runtime
 /// does. Only `too_large` is the client's; the rest are the unit test store's.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) mod refusals {
     use super::{BucketExposure, MAX_BODY_BYTES, TOO_LARGE};
 
@@ -271,8 +268,8 @@ pub struct ObjectEntry {
 /// Why a storage call was refused or failed, with the runtime's words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageError {
-    /// A body above [`MAX_BODY_BYTES`]: a `put` refused before the call, or a `get` of a larger
-    /// object, refused by the runtime before any of it was read. The message names the bound.
+    /// A body above [`MAX_BODY_BYTES`] in a unit test's store: a `put` refused before the call, or
+    /// a `get` of a larger object. The message names the bound.
     TooLarge(String),
     /// A name, a prefix or a span that breaks its rule, or a signed URL or an address the bucket's
     /// exposure does not allow.
@@ -323,7 +320,6 @@ impl fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
-#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
 impl From<CommandError> for StorageError {
     fn from(error: CommandError) -> StorageError {
         StorageError::from_proto(error.to_proto())
@@ -433,8 +429,8 @@ impl Bucket {
         }
     }
 
-    /// Keeps `body` under `name` with `content_type`, replacing what was there. A body above
-    /// [`MAX_BODY_BYTES`] is [`StorageError::TooLarge`], and nothing is sent.
+    /// Keeps `body` under `name` with `content_type`, replacing what was there. In a unit test a
+    /// body above [`MAX_BODY_BYTES`] is [`StorageError::TooLarge`], and nothing is sent.
     pub async fn put(
         &self,
         name: &str,
@@ -456,9 +452,8 @@ impl Bucket {
         }
     }
 
-    /// The object kept under `name`, read whole, or `None` when there is none. An object above
-    /// [`MAX_BODY_BYTES`] is [`StorageError::TooLarge`]: the runtime refuses it before reading any
-    /// of it.
+    /// The object kept under `name`, read whole, or `None` when there is none. In a unit test an
+    /// object above [`MAX_BODY_BYTES`] is [`StorageError::TooLarge`].
     pub async fn get(&self, name: &str) -> Result<Option<StoredObject>, StorageError> {
         match ask(self.request(proto::storage_request::Op::Get, name)).await? {
             Reply::Done(_) => Ok(None),

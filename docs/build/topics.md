@@ -951,8 +951,7 @@ instead; see [A topic on another broker](#a-topic-on-another-broker).
 A service behind a sidecar reaches the broker through its sidecar. The platform gives
 `ANKKA_KAFKA_BOOTSTRAP_SERVERS` to the sidecar and to the process as well, whichever broker it names, so
 a service can register a component that publishes only where there is a broker to publish to. Without it
-the sidecar refuses to start a service that has such a component, naming it. A service hosted as a
-WebAssembly module reads the same variable through its configuration.
+the sidecar refuses to start a service that has such a component, naming it.
 
 ## Contracts
 

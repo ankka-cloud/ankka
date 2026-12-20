@@ -69,7 +69,6 @@ class ServiceLogsSuite extends munit.FunSuite with LogCapturing:
     for (name, service) <- Vector(
         "cart" -> """{"image":"cart:1"}""",
         "py"   -> """{"image":"py:1","hosting":"process","protocol":"1.0"}""",
-        "mod"  -> """{"image":"mod:1","hosting":"wasm","protocol":"1.0"}""",
         "web"  -> """{"image":"web:1","hosting":"web"}"""
       )
     do
@@ -105,7 +104,6 @@ class ServiceLogsSuite extends munit.FunSuite with LogCapturing:
     for (name, container) <- Vector(
         "cart" -> "cart",
         "py"   -> "py-app",
-        "mod"  -> "mod",
         "web"  -> "web-app"
       )
     do
@@ -125,7 +123,7 @@ class ServiceLogsSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("platform=true is refused for a service whose pod has one container, and nothing is read") {
-    for name <- Vector("cart", "mod") do
+    for name <- Vector("cart") do
       val (status, body) = logs(name, "?platform=true")
       assertEquals(status, 400, s"$name: $body")
       assert(body.contains("--platform applies to a service with process or web hosting"), body)

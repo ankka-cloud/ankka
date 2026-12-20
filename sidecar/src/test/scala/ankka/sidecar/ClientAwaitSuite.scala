@@ -5,7 +5,6 @@ import ankka.protocol.v1.payload as pb
 import ankka.core.*
 import ankka.core.Serializers.given
 import ankka.sdk.*
-import ankka.sidecar.wasm.HostImports
 import ankka.testkit.{AnkkaTestKit, LogCapturing}
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko.actor.typed.ActorSystem
@@ -49,10 +48,9 @@ object BrewWorkflow
   val start                            = command("start")(_.start)
 
 /**
- * A wait for a workflow's end as a process and a module make one: `ClientLogic.awaitEnd` and
- * `awaitEndStream`, which the gRPC service and the module's import delegate to, against a real
- * workflow. What crosses is the protocol's: the state as a payload, a failure as an `Error` with
- * details, a stream of heartbeats and one end.
+ * A wait for a workflow's end as a process makes one: `ClientLogic.awaitEnd` and `awaitEndStream`,
+ * which the gRPC service delegates to, against a real workflow. What crosses is the protocol's: the
+ * state as a payload, a failure as an `Error` with details, a stream of heartbeats and one end.
  */
 class ClientAwaitSuite extends munit.FunSuite with LogCapturing:
 
@@ -155,12 +153,4 @@ class ClientAwaitSuite extends munit.FunSuite with LogCapturing:
     val failed = tokens.asScala.last.getFailed
     assertEquals(failed.code, pb.ErrorCode.WORKFLOW_FAILED)
     assertEquals(failed.details.get("step"), Some("boil"))
-  }
-
-  test("a module waits through its import and is answered as a process is") {
-    start("b3")
-    val host = HostImports(5.seconds, 5.seconds, _ => None)
-    host.bind(logic)
-    val reply = InvokeReply.parseFrom(host.awaitEnd(wait("b3").toByteArray))
-    assertEquals(reply.result.reply.flatMap(_.payload).map(_.manifest), Some("brew"))
   }

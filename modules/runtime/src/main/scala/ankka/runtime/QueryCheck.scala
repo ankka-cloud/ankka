@@ -41,7 +41,7 @@ private[ankka] final case class CheckedQuery(
 
 /**
  * What a view's declared statement may be, checked once when the service starts, for a view written
- * in Scala and one discovered from a process or a module alike: `contracts/declared-queries.md`.
+ * in Scala and one discovered from a process alike: `contracts/declared-queries.md`.
  *
  * The check reads the parsed statement, never the text, so a table named in a comment or a string
  * is not a table. It holds the developer's statement to one read of the view's own table; the

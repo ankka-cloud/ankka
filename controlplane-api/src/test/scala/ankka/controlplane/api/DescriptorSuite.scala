@@ -552,8 +552,7 @@ class DescriptorSuite extends munit.FunSuite:
   }
 
   test("a descriptor that declares gRPC for a service that is not embedded is refused") {
-    // Hosted as a process, or as a module.
-    for hosting <- Vector("process", "wasm") do
+    for hosting <- Vector("process") do
       assertEquals(
         ServiceSpec("i:1", hosting = hosting, protocol = Some("1.0"), grpc = true).problems,
         Vector("only an embedded service serves gRPC; remove \"grpc\" or use embedded hosting"),

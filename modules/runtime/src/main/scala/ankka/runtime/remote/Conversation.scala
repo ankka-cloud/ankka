@@ -348,13 +348,12 @@ object Conversation:
   /** A service whose components run in the runtime's own JVM: no conversation at all. */
   val Embedded: String = "embedded"
   val Process: String  = "process"
-  val Module: String   = "module"
 
 trait Conversation:
 
   /**
    * How the developer's program is hosted, as the record of a secret's read names it: `process` for
-   * a process beside the sidecar, `module` for a WebAssembly module the runtime loaded.
+   * a process beside the sidecar.
    */
   def hosting: String = Conversation.Process
 
@@ -408,15 +407,15 @@ trait Conversation:
 
   /**
    * A stream route's parts as the process sends them: text, or (protocol 1.11) a named event whose
-   * data is JSON. A conversation whose process sends only text — a module's — need not override it.
+   * data is JSON. A conversation whose process sends only text need not override it.
    */
   def handleHttpEvents(request: HttpForward): Source[StreamPart, NotUsed] =
     handleHttpStream(request).map(StreamPart.Text(_))
 
   /**
    * Opens a socket route's socket in the process: `request` is the request that opened it, with no
-   * body. A conversation that cannot hold a socket — a module's — refuses, and discovery has
-   * already refused the route; this is the backstop.
+   * body. A conversation that cannot hold a socket refuses, and discovery has already refused the
+   * route; this is the backstop.
    */
   def openSocket(request: HttpForward): SocketLink =
     throw UnsupportedOperationException("this conversation cannot hold a socket")

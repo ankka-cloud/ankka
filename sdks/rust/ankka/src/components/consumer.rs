@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use serde::de::DeserializeOwned;
 
 use super::view::{Source, change_context};
-use super::{ComponentOf, Registered, Running, Shape, kinds};
+use super::{ComponentOf, Registered, Running, kinds};
 use crate::codec::Auto;
 use crate::context::Context;
 use crate::context::Metadata;
@@ -153,10 +153,6 @@ impl<C: Consumer> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::Consumer
-    }
-
-    fn shape(&self) -> Shape {
-        Shape::Stateless
     }
 
     fn to_component(&self) -> proto::Component {

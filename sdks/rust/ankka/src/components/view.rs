@@ -19,7 +19,7 @@ use std::marker::PhantomData;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{ComponentOf, Registered, Running, Shape, kinds};
+use super::{ComponentOf, Registered, Running, kinds};
 use crate::codec::Auto;
 use crate::context::{Context, Metadata};
 use crate::contract::Contract;
@@ -147,7 +147,6 @@ pub struct DeclaredQuery {
     pub(crate) watched: bool,
 }
 
-#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
 impl DeclaredQuery {
     /// This query, which [`Client::watch`](crate::Client::watch) may follow. Its statement selects
     /// `row_key` beside `payload`, and has no limit and no aggregate. Needs a runtime speaking
@@ -270,10 +269,6 @@ impl<C: View> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::View
-    }
-
-    fn shape(&self) -> Shape {
-        Shape::Stateless
     }
 
     fn to_component(&self) -> proto::Component {

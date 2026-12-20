@@ -2,7 +2,7 @@
 title: Adding a language SDK
 description: What an SDK for a new language must do to host services on ankka, and how the encoding fixtures and the conformance suite prove it compatible without the platform knowing the language exists.
 kind: contributing
-related: [reference/sidecar-protocol.md, reference/wasm-abi.md, reference/java-sdk.md, reference/kotlin-sdk.md, reference/python-sdk.md, reference/typescript-sdk.md, reference/go-sdk.md, reference/rust-sdk.md, concepts/hosting.md, concepts/polyglot.md]
+related: [reference/sidecar-protocol.md, reference/java-sdk.md, reference/kotlin-sdk.md, reference/python-sdk.md, reference/typescript-sdk.md, reference/go-sdk.md, reference/rust-sdk.md, concepts/hosting.md, concepts/polyglot.md]
 ---
 
 # Adding a language SDK
@@ -12,22 +12,15 @@ service's process and speaks a gRPC protocol to it. The platform never learns wh
 end. A new language therefore needs no change to the platform, only an SDK, and an SDK is compatible when it
 passes two things: the encoding fixtures and the conformance suite. The Python SDK in
 [`sdks/python`](https://github.com/ankka-cloud/ankka/blob/main/sdks/python), the TypeScript SDK in
-[`sdks/typescript`](https://github.com/ankka-cloud/ankka/blob/main/sdks/typescript) and the Go SDK in
-[`sdks/go`](https://github.com/ankka-cloud/ankka/blob/main/sdks/go) are the working examples, and the Rust
-crate in [`sdks/rust`](https://github.com/ankka-cloud/ankka/blob/main/sdks/rust) is one that is also a guest
-library; the Go SDK, a compiled language with no code generation at build time, is described in
+[`sdks/typescript`](https://github.com/ankka-cloud/ankka/blob/main/sdks/typescript), the Go SDK in
+[`sdks/go`](https://github.com/ankka-cloud/ankka/blob/main/sdks/go) and the Rust
+crate in [`sdks/rust`](https://github.com/ankka-cloud/ankka/blob/main/sdks/rust) are the working
+examples; the Go SDK, a compiled language with no code generation at build time, is described in
 [The Go SDK as an example](#the-go-sdk-as-an-example).
 
-There is a second route for a language that compiles to WebAssembly: a **guest library**, which builds a
-service to a module the runtime loads into its own process instead of running a process beside it. It
-answers the same discovery and the same messages, across the module's linear memory rather than over gRPC,
-and passes the same fixtures and the same suite. The Rust crate is the working example; see
-[A guest library](#a-guest-library). It is a second hosting for a language that has an SDK, not a substitute
-for one: [How a service is hosted](../concepts/hosting.md) says what a module cannot do.
-
-There is a third route for a language that runs on the JVM: an **embedded SDK**, a facade over the Scala SDK
-that the runtime hosts in its own process, as it hosts a Scala service. There is no sidecar, no protocol and
-no module: the facade reads the developer's classes when the service starts and hands the runtime the same
+There is a second route for a language that runs on the JVM: an **embedded SDK**, a facade over the Scala SDK
+that the runtime hosts in its own process, as it hosts a Scala service. There is no sidecar and no
+protocol: the facade reads the developer's classes when the service starts and hands the runtime the same
 descriptors a Scala service registers. The Java SDK in
 [`modules/sdk-java`](https://github.com/ankka-cloud/ankka/blob/main/modules/sdk-java) and the Kotlin
 SDK over it in [`sdks/kotlin`](https://github.com/ankka-cloud/ankka/blob/main/sdks/kotlin) are the
@@ -149,33 +142,6 @@ compiled, statically typed and fetched as source. The choices it makes are the o
   `Start` refuses with all of them, before the process answers discovery.
 - **Slow tests are opt in.** The unit test kits run in `go test ./...` with no Docker; the integration kit,
   which starts Postgres and the sidecar image, runs only under `ANKKA_SLOW=1`.
-
-## A guest library
-
-A guest library does what an SDK does, with the ABI in place of the gRPC services. Where an SDK serves the
-protocol on a port, a guest library exports the `ankka1_` functions and calls the `ankka1` imports that
-[WebAssembly ABI](../reference/wasm-abi.md) lists, and the language must compile to a WebAssembly core
-module with no imports but those — no WASI. The rest is the same list: discovery (returned as a `WasmSpec`),
-the component model in the language's idiom, the encoding, and testkits. The differences to design for:
-
-- **The protocol artifact includes `WASM-ABI.md` and `wasm.proto`.** Copy them with the rest; the Rust
-  crate's `scripts/proto.sh` does, and continuous integration diffs its copy as it does the SDKs'.
-- **Both guest shapes.** A component is stateless unless the module lists it as stateful in `WasmSpec`;
-  a stateful component keeps its decoded state between calls until `ankka1_close`. The reference service
-  reads its shape from the `ANKKA_CONFORMANCE_SHAPE` variable through the `config` import, so the suite runs
-  it in each.
-- **No streaming.** A module answers every call whole, so the library offers no streaming handler or route.
-- **Faults are traps.** A panic or an exception in a handler should be logged through the `log` import and
-  then trap; the runtime discards the instance and answers the caller with a fault.
-
-The suite runs against a module with a `wasm:` target, in either shape:
-
-```bash
-sbt 'sidecar/testOnly *ConformanceSuite' -Dankka.conformance.target=wasm:/path/to/service.wasm
-sbt 'sidecar/testOnly *ConformanceSuite' -Dankka.conformance.target=wasm:/path/to/service.wasm -Dankka.conformance.shape=stateful
-```
-
-The Rust crate's `conformance.sh` runs both, and then the same reference as a process.
 
 ## An embedded SDK
 

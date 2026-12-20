@@ -1,7 +1,6 @@
 Feature: Deploying a service written in another language
   A service hosted as a process is deployed from an image holding only the developer's process, and
-  the platform runs its own program beside it. A service hosted as a module is deployed from an
-  image holding only its module, which the platform's own program loads. Either way the
+  the platform runs its own program beside it. The
   service is deployed, scaled, restarted, paused, exposed and read exactly as a service written in
   Scala is, with the same words for what it is doing, and its descriptor chooses nothing of the
   platform's own program.
@@ -31,7 +30,6 @@ Feature: Deploying a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a deployed service runs the platform's own program at the installation's version
@@ -44,7 +42,6 @@ Feature: Deploying a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario: a descriptor that names an image for the platform's own program is refused
@@ -64,7 +61,6 @@ Feature: Deploying a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a service written in another language is restarted one instance at a time and refuses no request
@@ -79,7 +75,6 @@ Feature: Deploying a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a service written in another language is exposed, paused and resumed like any other service
@@ -92,15 +87,12 @@ Feature: Deploying a service written in another language
       | Python     | not exposed     | exposes "shop"  | "shop" answers a request sent to its hostname                |
       | TypeScript | not exposed     | exposes "shop"  | "shop" answers a request sent to its hostname                |
       | Rust       | not exposed     | exposes "shop"  | "shop" answers a request sent to its hostname                |
-      | Rust WASM  | not exposed     | exposes "shop"  | "shop" answers a request sent to its hostname                |
       | Python     | with 1 instance | pauses "shop"   | the lifecycle of "shop" is "Paused" and "shop" has no instances |
       | TypeScript | with 1 instance | pauses "shop"   | the lifecycle of "shop" is "Paused" and "shop" has no instances |
       | Rust       | with 1 instance | pauses "shop"   | the lifecycle of "shop" is "Paused" and "shop" has no instances |
-      | Rust WASM  | with 1 instance | pauses "shop"   | the lifecycle of "shop" is "Paused" and "shop" has no instances |
       | Python     | paused          | resumes "shop"  | "shop" is ready with 1 instance                              |
       | TypeScript | paused          | resumes "shop"  | "shop" is ready with 1 instance                              |
       | Rust       | paused          | resumes "shop"  | "shop" is ready with 1 instance                              |
-      | Rust WASM  | paused          | resumes "shop"  | "shop" is ready with 1 instance                              |
       | Go         | not exposed     | exposes "shop"  | "shop" answers a request sent to its hostname                |
       | Go         | with 1 instance | pauses "shop"   | the lifecycle of "shop" is "Paused" and "shop" has no instances |
       | Go         | paused          | resumes "shop"  | "shop" is ready with 1 instance                              |
@@ -115,7 +107,6 @@ Feature: Deploying a service written in another language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Go         |
 
   Scenario Outline: a process that stops is started again while its instance stays in the cluster

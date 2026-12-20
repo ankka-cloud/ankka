@@ -798,7 +798,7 @@ holds it with `scheduled(name)`, and it keeps its record across `restartService(
 reads due times from the probe rather than from when its handler was called, since a run starts up to a
 poll interval after its due time:
 
-<!-- languages: scala, java, kotlin; `TimerProbe` and `MovableClock` are the JVM kits'; a handler in a process or a module is proved with `TimedActionTestKit`, told its due time as metadata, and the runtime's timers through the integration kit -->
+<!-- languages: scala, java, kotlin; `TimerProbe` and `MovableClock` are the JVM kits'; a handler in a process is proved with `TimedActionTestKit`, told its due time as metadata, and the runtime's timers through the integration kit -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/TimerSuite.scala#due-times -->

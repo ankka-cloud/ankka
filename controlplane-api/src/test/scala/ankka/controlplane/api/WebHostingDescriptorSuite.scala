@@ -44,7 +44,7 @@ class WebHostingDescriptorSuite extends munit.FunSuite:
   test("an unknown hosting is refused, naming all four") {
     refused(
       web.copy(hosting = "static"),
-      "hosting must be \"embedded\", \"process\", \"wasm\" or \"web\", not \"static\""
+      "hosting must be \"embedded\", \"process\" or \"web\", not \"static\""
     )
   }
 
@@ -65,7 +65,7 @@ class WebHostingDescriptorSuite extends munit.FunSuite:
   test("a web-hosted service declares no protocol and no runtime") {
     refused(
       web.copy(protocol = Some("1.0")),
-      "protocol is meaningful only for process or wasm hosting"
+      "protocol is meaningful only for process hosting"
     )
     refused(
       web.copy(runtime = Some("0.9.0")),

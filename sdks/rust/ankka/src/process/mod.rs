@@ -1,4 +1,4 @@
-//! A service hosted as a process: the program the platform runs in a container of its own, beside
+//! The service as a process: the program the platform runs in a container of its own, beside
 //! its own program, and talks to over loopback.
 //!
 //! ```ignore
@@ -8,7 +8,7 @@
 //! ```
 //!
 //! [`run`] serves the platform's protocol until it is told to stop. A few worker threads each call
-//! `build` once and own the service it answers, as each instance of a module owns its copy, and
+//! `build` once and own the service it answers, and
 //! every handler runs on one of them from its start to its end. That is why a handler need not be
 //! `Send`. A handler that waits holds no thread: its worker runs others until the answer comes. One
 //! that blocks, for a long computation or a library that waits by itself, holds its worker, so such
@@ -150,7 +150,7 @@ pub fn refusals() -> Vec<String> {
 }
 
 /// A line in the process's log, which is its standard error.
-pub(crate) fn log(level: crate::abi::imports::Level, text: &str) {
+pub(crate) fn log(level: crate::host::Level, text: &str) {
     eprintln!("[ankka {level:?}] {text}");
 }
 
@@ -171,7 +171,7 @@ pub fn run(build: impl Fn() -> Service + Send + Sync + 'static) {
 /// Any other address is logged and the process exits with a status of 1: whoever reaches the
 /// process may call every handler of it, and only the platform's own program should.
 pub fn run_on(host: &str, build: impl Fn() -> Service + Send + Sync + 'static) {
-    use crate::abi::imports::Level;
+    use crate::host::Level;
     let refused = |problems: Vec<String>| -> ! {
         for problem in &problems {
             log(Level::Error, problem);
@@ -299,7 +299,7 @@ impl Serving {
             if ended.is_err() {
                 abort.abort();
                 log(
-                    crate::abi::imports::Level::Warn,
+                    crate::host::Level::Warn,
                     &format!("stopping with handlers still running after {grace:?}"),
                 );
             }

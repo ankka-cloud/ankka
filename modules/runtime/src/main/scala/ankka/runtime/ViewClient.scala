@@ -477,8 +477,8 @@ final class ViewQueries[Row] private[ankka] (
     ComponentClient.await(askAsync(query, limit, values*), askTimeout)
 
   /**
-   * A declared query by its name, as a process or a module asks one. Refused before anything is
-   * sent when the view declares no such query, or the values are not exactly the ones it takes.
+   * A declared query by its name, as a process asks one. Refused before anything is sent when the
+   * view declares no such query, or the values are not exactly the ones it takes.
    */
   private[ankka] def askNamed(
       name: String,

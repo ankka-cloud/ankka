@@ -1,5 +1,5 @@
 //! The object storage page's examples: an entity that records a photo's name, never its bytes, and
-//! an endpoint over the service's buckets. Not in the module's service; `build` assembles them for
+//! an endpoint over the service's buckets. Not in the cart's service; `build` assembles them for
 //! the tests.
 
 use ankka::prelude::*;

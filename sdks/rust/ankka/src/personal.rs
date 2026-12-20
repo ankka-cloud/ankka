@@ -8,11 +8,10 @@
 //! PlayerRegistered { player_id: "8c1f".into(), email: Personal::present(subject, "ada@example.com".into()) }
 //! ```
 //!
-//! A module never seals or opens a field itself and never sees a key. While one of the crate's
+//! A handler never seals or opens a field itself and never sees a key. While one of the crate's
 //! codecs encodes or decodes a record — an event, a state, a row, a command and its reply — the
-//! record's manifest is in scope, and a `Personal` field crosses the `keyring_seal` and
-//! `keyring_open` imports: the runtime seals the field's own JSON under the data subject's key and
-//! that manifest, and opens it again. Read back after the subject is erased, the field is
+//! record's manifest is in scope, and a `Personal` field is sealed and opened by the keyring: the
+//! field's own JSON, under the data subject's key and that manifest. Read back after the subject is erased, the field is
 //! [`Personal::Erased`]; decoding never fails for an erased subject.
 //!
 //! Outside such a scope — an endpoint's request body or reply, a call to another service — the
@@ -435,8 +434,8 @@ fn sealed(subject: &DataSubject, answered: Vec<u8>) -> Result<Envelope, String> 
     }
 }
 
-/// An erased field, written by the runtime as it writes every envelope: under the project it holds,
-/// which a module is never told, or under the project of the envelope it was read from.
+/// An erased field, written by the keyring as it writes every envelope: under the project it
+/// holds, or under the project of the envelope it was read from.
 fn erased_envelope(subject: &DataSubject, manifest: &str) -> Result<Envelope, String> {
     let request = proto::KeyringSealRequest {
         subject: subject.as_str().to_string(),

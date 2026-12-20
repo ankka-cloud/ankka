@@ -69,7 +69,7 @@ impl Bucket {
         B: AsRef<[u8]> + Send + 'static,
     {
         let body: Body = Box::pin(Parts(Box::pin(body)));
-        let Some(process) = crate::host::process(crate::abi::imports::Import::Storage) else {
+        let Some(process) = crate::host::process(crate::host::Import::Storage) else {
             // A unit test's store, which keeps what it is given whole.
             let bytes = read(body).await;
             let bytes = bytes.map_err(|e| StorageError::BadRequest(e.to_string()))?;
@@ -89,7 +89,7 @@ impl Bucket {
 
     /// The object kept under `name`, its bytes read as they are taken, or `None` when there is none.
     pub async fn get_stream(&self, name: &str) -> Result<Option<ObjectStream>, StorageError> {
-        let Some(process) = crate::host::process(crate::abi::imports::Import::Storage) else {
+        let Some(process) = crate::host::process(crate::host::Import::Storage) else {
             let object = self.get(name).await?;
             return Ok(object.map(|o| ObjectStream {
                 content_type: o.content_type,

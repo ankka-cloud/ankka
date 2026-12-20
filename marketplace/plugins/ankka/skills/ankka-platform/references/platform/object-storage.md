@@ -45,8 +45,7 @@ The service's program is given five variables:
 
 Which program receives them depends on the service's hosting. An embedded service's one container has
 them. A process-hosted or web-hosted service's own program has them and the platform's program beside it —
-the sidecar or the proxy — has none, because nothing of the platform's opens a bucket. A module asks its
-`config` import for them and is told each one.
+the sidecar or the proxy — has none, because nothing of the platform's opens a bucket.
 
 A service with a bucket does not start until its credential exists: an instance is created only once the
 Secret it reads is there.

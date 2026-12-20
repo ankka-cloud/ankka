@@ -121,11 +121,10 @@ final case class AnkkaServiceSpec(
     exposed: Boolean = false,
     /**
      * `embedded` (one container, the image is the node), `process` (feature 009: the image is a
-     * developer's process in another language and the operator runs the sidecar beside it), `wasm`
-     * (feature 016: the image carries a WebAssembly module, which an init container copies into a
-     * shared volume for the runtime to load) or `web` (feature 021: the image is any program that
-     * serves HTTP, and the operator runs the platform's proxy beside it). The runtime's and the
-     * proxy's images are the operator's, never the resource's.
+     * developer's process in another language and the operator runs the sidecar beside it) or `web`
+     * (feature 021: the image is any program that serves HTTP, and the operator runs the platform's
+     * proxy beside it). The runtime's and the proxy's images are the operator's, never the
+     * resource's.
      */
     hosting: String = "embedded",
     /**

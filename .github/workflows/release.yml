@@ -863,8 +863,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.99.1  # as sdks/rust/rust-toolchain.toml pins it
-        with:
-          targets: wasm32-unknown-unknown
       - name: Write the version, and check the protocol copy is this commit's
         working-directory: sdks/rust
         run: |
@@ -875,8 +873,7 @@ jobs:
           diff -r ../../protocol/src/main/protobuf ankka/protocol/src/main/protobuf
           diff -r ../../protocol/fixtures ankka/protocol/fixtures
           diff ../../protocol/ENCODING.md ankka/protocol/ENCODING.md
-          diff ../../protocol/WASM-ABI.md ankka/protocol/WASM-ABI.md
-      - name: Test, package, and build the package alone as a process and as a module
+      - name: Test, package, and build the package alone
         working-directory: sdks/rust
         run: |
           set -euo pipefail

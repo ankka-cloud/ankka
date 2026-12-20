@@ -1,7 +1,6 @@
 //! A process's buckets: one contract, run by a handler over each store a process may have, with
-//! objects larger than a module may carry; what an S3 store is asked; and the URLs of the directory
+//! objects larger than a unit test's store holds whole; what an S3 store is asked; and the URLs of the directory
 //! store, answered by the service itself.
-#![cfg(feature = "process")]
 
 mod served;
 
@@ -15,7 +14,7 @@ use ankka::testkit::InMemoryStorage;
 use served::s3::Store;
 use served::{NOWHERE, ask, channel, platform, responded, serve_in};
 
-/// Above what one storage call of a module carries.
+/// Above what a unit test's store holds whole.
 const LARGE: usize = 6_000_000;
 
 struct Api;
@@ -82,7 +81,7 @@ async fn contract(storage: Storage) {
     bucket.delete(name).await.unwrap();
     assert!(bucket.get(name).await.unwrap().is_none());
     assert!(bucket.stat(name).await.unwrap().is_none());
-    // One larger than a module may carry.
+    // One larger than a unit test's store holds whole.
     let large: Vec<u8> = (0..LARGE).map(|i| (i % 251) as u8).collect();
     bucket.put("large", &large, "x/y").await.unwrap();
     assert!(bucket.get("large").await.unwrap().unwrap().body == large);
@@ -422,9 +421,9 @@ fn a_directory_stores_urls_are_answered_by_the_service_and_open_only_what_they_s
     });
 }
 
-/// The store of a unit test refuses what a module's runtime refuses, whatever hosts the service.
+/// The store of a unit test refuses a body above its bound.
 #[test]
-fn a_unit_tests_store_keeps_the_bound_of_a_module() {
+fn a_unit_tests_store_keeps_its_bound() {
     let store = InMemoryStorage::new().declare("photos", BucketExposure::Public);
     let put = proto::StorageRequest {
         op: proto::storage_request::Op::Put as i32,

@@ -179,8 +179,6 @@ jobs:
               - 'samples/shopping-cart/openapi.json'
               - 'cli/src/main/templates/typescript/**'
               - 'cli/src/test/scala/**/cli/TypeScriptTemplateSuite.scala'
-            # The host is in `sidecar/`, which `scala-build` covers, so a change to it runs this job
-            # as well as the Scala one: the module mode is proved against the crate that targets it.
             # The web template and the shopping cart's interface (feature 021): Node projects whose
             # own checks run, and the template's suite, which renders it through the CLI and runs it
             # behind `ankka local web`.
@@ -197,9 +195,7 @@ jobs:
               - *templates
               - 'sdks/rust/**'
               - 'cli/src/main/templates/rust/**'
-              - 'cli/src/main/templates/rust-wasm/**'
               - 'cli/src/test/scala/**/cli/RustTemplateSuite.scala'
-              - 'cli/src/test/scala/**/cli/RustWasmTemplateSuite.scala'
             # The Kotlin SDK's Gradle build over this commit's Java SDK, the conformance suite against
             # its reference (hosted in the suite's process), and `ankka init --language kotlin`.
             sdk-kotlin:
@@ -926,15 +922,12 @@ jobs:
       # Named, so a missing node or npm fails the suite rather than skipping it.
       - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=web 'cli/testOnly *WebTemplateSuite'
 
-  # The Rust crate for the WebAssembly hosting mode: its own tests (the unit testkit, the encoding
-  # fixtures both ways), the example built to a module and run through the runtime image of this
-  # commit, the conformance suite against that module in both guest shapes, the crate as crates.io
-  # would receive it, the template, and the host's own suite where cargo is present to build the
-  # example it drives end to end.
+  # The Rust crate: its own tests (the unit testkit, the encoding fixtures both ways), the example
+  # run as a process beside the sidecar image of this commit, the conformance suite against that
+  # process, the crate as crates.io would receive it, and the template.
   #
-  # Split across runners, as `build` is, because in a row these are over forty minutes: the conformance
-  # suite is three minutes a run and runs five times, and a template's project compiles the crate
-  # afresh. A step with no `if` runs in every part; every other names its part, and a part no step
+  # Split across runners, as `build` is: the conformance suite is minutes a run, and a template's
+  # project compiles the crate afresh. A step with no `if` runs in every part; every other names its part, and a part no step
   # names would pass having run nothing.
   sdk-rust:
     needs: changes
@@ -961,7 +954,6 @@ jobs:
       - uses: ./.github/actions/maven-central-mirror
       - uses: dtolnay/rust-toolchain@1.99.1  # as sdks/rust/rust-toolchain.toml pins it
         with:
-          targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
@@ -977,54 +969,37 @@ jobs:
           diff -r ../../protocol/src/main/protobuf ankka/protocol/src/main/protobuf
           diff -r ../../protocol/fixtures ankka/protocol/fixtures
           diff ../../protocol/ENCODING.md ankka/protocol/ENCODING.md
-          diff ../../protocol/WASM-ABI.md ankka/protocol/WASM-ABI.md
       - if: matrix.part == 'crate'
         run: cargo fmt --all --check
-      # Each hosting on its own: a process, and the tests of both; then what a module is built from.
       - if: matrix.part == 'crate'
         run: cargo clippy --workspace --all-targets --features ankka/testkit,shopping-cart/slow,shopping-cart/conformance -- -D warnings
       - if: matrix.part == 'crate'
-        run: cargo clippy -p shopping-cart --no-default-features --features module --target wasm32-unknown-unknown -- -D warnings
-      - if: matrix.part == 'crate'
         run: cargo test -p ankka
-      - if: matrix.part == 'crate'
-        run: cargo test -p ankka --no-default-features --features module
-      - if: matrix.part == 'crate'
-        run: cargo test -p shopping-cart --no-default-features --features module
       # What docs.rs will build for the published crate, held to no warnings.
       - if: matrix.part == 'crate'
         run: cargo doc -p ankka --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
-      # The runtime image the integration tests run the module in, and the Scala cart the journal
+      # The sidecar image the integration tests run the process beside, and the Scala cart the journal
       # portability test shares a database with, both from this commit.
       - if: matrix.part == 'crate' || matrix.part == 'templates'
         run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off sidecar/docker:publishLocal shoppingCart/docker:publishLocal
         working-directory: .
       - if: matrix.part == 'crate'
-        run: cargo module -p shopping-cart
-      - if: matrix.part == 'crate'
         run: cargo test -p shopping-cart --features slow,conformance
-      # One reference, three runs: the module in both guest shapes, and the process. Then with one
+      # The reference as a process. Then with one
       # behaviour broken, which the suite must name, and nothing else.
       - if: matrix.part == 'conformance'
         run: ./conformance.sh
       - if: matrix.part == 'conformance-broken'
         run: ./conformance-broken.sh
-      # The crate as crates.io would receive it, built alone both ways a project may ask for it, and
-      # refused when a project builds for WebAssembly without asking for a module.
+      # The crate as crates.io would receive it, built alone.
       - if: matrix.part == 'crate'
         run: scripts/pack-smoke.sh
-      # `ankka init --language rust`, as a process and with `--hosting wasm`: rendered and made to pass
-      # its own checks against this crate and the runtime image above, and the process's image built
-      # for both architectures. No emulator is set up, so a Dockerfile that needed one would fail here.
+      # `ankka init --language rust`: rendered and made to pass its own checks against this crate and
+      # the sidecar image above, and its image built for both architectures. No emulator is set up, so a Dockerfile that needed one would fail here.
       - if: matrix.part == 'templates'
-        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=rust,rust-wasm 'cli/testOnly *RustTemplateSuite *RustWasmTemplateSuite'
-        working-directory: .
-      # The host's own suite, whose end-to-end case builds the example with cargo — skipped, and
-      # saying so, in the Scala job, which has no Rust toolchain.
-      - if: matrix.part == 'crate'
-        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=off 'sidecar/testOnly *WasmHostSuite'
+        run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=rust 'cli/testOnly *RustTemplateSuite'
         working-directory: .
 
   # One check for the whole of the Rust job, for the reason `build` has one.

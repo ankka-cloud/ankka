@@ -150,12 +150,6 @@ class BrokerRenderingSuite extends munit.FunSuite:
       )
   }
 
-  test("a module is told where the installation's broker is, in its one container") {
-    val cs = containers(actions(declaring.copy(hosting = "wasm")))
-    assertEquals(cs.size, 1)
-    assertEquals(env(cs.head).filter((k, _) => k.startsWith("ANKKA_KAFKA_")), brokerVariables)
-  }
-
   test("a service proves which service it is to the broker with its certificate") {
     val as = actions(declaring)
     assertEquals(commonName(as), Some("money.wallet"))

@@ -1,16 +1,16 @@
-//! What the platform's own suites drive to see a module call another service, read the time and
+//! What the platform's own suites drive to see a service call another service, read the time and
 //! ask for random bytes: an entity that records what was asked and what was answered, a consumer
 //! that makes the call, a workflow whose step makes one, and the routes that reach them.
 //!
-//! They are part of the conformance reference only when the module is told so, through the
+//! They are part of the conformance reference only when the service is told so, through the
 //! variable `ANKKA_CONFORMANCE_CALLS`: every SDK's reference declares the same components, and
 //! these are Rust's alone. Nothing but a suite writes to the entity, so the consumer calls nobody
-//! in a module that was not asked to.
+//! in a service that was not asked to.
 
 use ankka::effects::{consumer, workflow};
 use ankka::prelude::*;
 
-/// A call a suite asks the module to make.
+/// A call a suite asks the service to make.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
     pub service: String,
@@ -87,15 +87,14 @@ impl ServiceAsks {
 
     /// A command that calls another service, which a command may not: its context offers no
     /// client and it is not asynchronous, so it builds one for itself and runs the call by hand.
-    /// Nothing in the crate stops that. In a module the runtime does: the call does not return, and
-    /// the command is answered with a fault.
+    /// Nothing in the crate stops that.
     fn ask_in_command(_: &Asks, ask: Ask, ctx: &Context) -> Effect<AskEvent, Done> {
         assert!(
             ctx.services().is_none(),
             "a command is offered no client for other services"
         );
         let round_the_context = ankka::Services::with_metadata(ctx.metadata().clone());
-        let answer = ankka::abi::block_on(call(round_the_context, &ask.service, &ask.path));
+        let answer = ankka::host::block_on(call(round_the_context, &ask.service, &ask.path));
         effects::persist_all([
             asked(ask),
             AskEvent::Answered {

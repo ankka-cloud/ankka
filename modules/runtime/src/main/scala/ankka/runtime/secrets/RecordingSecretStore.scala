@@ -18,8 +18,8 @@ import java.time.Clock
  * A call the rules refuse never reaches the backend and is not recorded: nothing was read.
  *
  * What the record says of the caller comes from the handler's own thread — its trace, its span, its
- * component — so it is known exactly where the runtime ran the handler, and through a process or a
- * module, where the sidecar cannot tell which component asked, it is left out rather than guessed.
+ * component — so it is known exactly where the runtime ran the handler, and through a process,
+ * where the sidecar cannot tell which component asked, it is left out rather than guessed.
  */
 private[ankka] final class RecordingSecretStore(
     underlying: SecretStore,

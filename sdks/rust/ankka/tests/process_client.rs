@@ -1,7 +1,6 @@
 //! A process's calls back to the platform's own program, against a stand-in for it: what each call
 //! carries, a program that is away when the call is made, one too old to know the call, and a
 //! thousand handlers waiting at once.
-#![cfg(feature = "process")]
 
 mod served;
 

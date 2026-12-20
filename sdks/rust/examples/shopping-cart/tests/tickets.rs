@@ -1,6 +1,5 @@
 //! The agent with MCP servers, with no server: what it declares is whole and it answers. The
 //! conformance suite runs one against real servers, its result guardrail among what it checks.
-#![cfg(feature = "process")]
 
 use ankka::testkit::{AgentTestKit, ScriptedModel};
 use shopping_cart::process_samples::TicketAgent;

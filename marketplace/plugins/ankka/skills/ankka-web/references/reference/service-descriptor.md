@@ -57,12 +57,6 @@ and the sidecar protocol its SDK speaks:
 { "name": "cart", "service": { "image": "registry.example.com/acme/cart-py:1.0.0", "hosting": "process", "protocol": "1.0" } }
 ```
 
-A service built to a WebAssembly module, as a Rust service can be, declares wasm hosting:
-
-```json title="service.json"
-{ "name": "cart", "service": { "image": "registry.example.com/acme/cart-module:1.0.0", "hosting": "wasm", "protocol": "1.1" } }
-```
-
 ## Top level
 
 | Field | Type | Required | Meaning |
@@ -90,8 +84,8 @@ than ignored. A field a newer release of ankka knows needs the installation upgr
 |---|---|---|---|
 | `image` | string | required | The container image to run. |
 | `runtime` | string | none | The ankka version the image was built against, `MAJOR.MINOR.PATCH`. |
-| `hosting` | string | `"embedded"` | `embedded` for a Scala service; `process` for a service in another language, run beside the ankka sidecar; `wasm` for a service built to a WebAssembly module, loaded into the ankka runtime; `web` for any program that serves HTTP, run beside the platform's proxy. |
-| `protocol` | string | none | The protocol version the image's SDK speaks, `MAJOR.MINOR`. Required with `process` or `wasm` hosting. |
+| `hosting` | string | `"embedded"` | `embedded` for a Scala service; `process` for a service in another language, run beside the ankka sidecar; `web` for any program that serves HTTP, run beside the platform's proxy. |
+| `protocol` | string | none | The protocol version the image's SDK speaks, `MAJOR.MINOR`. Required with `process` hosting. |
 | `env` | array of [environment variables](#environment-variables) | `[]` | Environment for the service's containers. |
 | `labels` | object of strings | `{}` | Extra labels on the service's Kubernetes objects. |
 | `annotations` | object of strings | `{}` | Extra annotations on the service's Kubernetes objects. |
@@ -133,27 +127,22 @@ reports.
 
 ### hosting and protocol
 
-`hosting` is `embedded`, `process`, `wasm` or `web`; anything else is refused with
-`hosting must be "embedded", "process", "wasm" or "web", not "<value>"`.
+`hosting` is `embedded`, `process` or `web`; anything else is refused with
+`hosting must be "embedded", "process" or "web", not "<value>"`, and `wasm` with
+`hosting "wasm" is not supported: build the service as a process and declare "hosting": "process"`.
 
 - `embedded`: the image is an ankka service, and the JVM in it is a cluster node.
 - `process`: the image is a process in another language. The platform runs ankka's sidecar in the same
   pod, and the two talk over loopback. The descriptor never names the sidecar's image or version; those
   belong to the platform.
-- `wasm`: the image carries a WebAssembly module. The platform runs the image once, as an init
-  container, to copy the module into a volume the pod shares, and then runs its own runtime image with
-  the module loaded into it — one container. The image's contract is exactly that: run with
-  `/ankka/module` mounted, write `service.wasm` there, and exit 0; any other exit fails the pod's start,
-  and the service reports it. A wasm service always serves HTTP, since the runtime serves the module's
-  routes, so `"http": false` is refused with `a wasm service's runtime serves HTTP`.
 - `web`: the image is any program that serves HTTP, such as a user interface. The platform runs its
   proxy beside it in the same pod; the program needs no certificate and no ankka library, and is given
   no database. Its own rules are in [web hosting](#web-hosting), and what the program is told is in
   [the web hosting reference](web-hosting.md).
 
-`protocol` is the protocol version, `MAJOR.MINOR`. It is required with `process` or `wasm` hosting
-(`protocol must be declared for process hosting`, and the same for `wasm`) and refused with `embedded`
-hosting (`protocol is meaningful only for process or wasm hosting`). The platform accepts a declaration with the same
+`protocol` is the protocol version, `MAJOR.MINOR`. It is required with `process` hosting
+(`protocol must be declared for process hosting`) and refused with `embedded`
+hosting (`protocol is meaningful only for process hosting`). The platform accepts a declaration with the same
 major as its own and a minor no later than its own. It currently speaks protocol `1.4`.
 
 ### http and port
@@ -183,7 +172,7 @@ are refused when the descriptor is applied, each naming the reason:
 |---|---|
 | `grpcPort` outside 1 to 65535, whether or not `grpc` is `true` | `service grpcPort <n> is outside the range 1-65535` |
 | `grpc` and `http`, with `grpcPort` equal to `port` | `grpcPort <n> is also the service port; gRPC and HTTP are served on different ports` |
-| `grpc` with `process` or `wasm` hosting | `only an embedded service serves gRPC; remove "grpc" or use embedded hosting` |
+| `grpc` with `process` hosting | `only an embedded service serves gRPC; remove "grpc" or use embedded hosting` |
 | `grpc`, and a name longer than 52 characters | `service name '<name>' is <n> characters; a service that serves gRPC has a name of at most 52` |
 | `grpc`, and a declared `runtime` older than the first that serves gRPC | `runtime <version> does not serve gRPC; it is served from <version>` |
 
@@ -231,7 +220,7 @@ reported at once.
 | Problem | Message |
 |---|---|
 | `"http": false` | `a web-hosted service's proxy serves HTTP; remove "http": false` |
-| `protocol` declared | `protocol is meaningful only for process or wasm hosting` |
+| `protocol` declared | `protocol is meaningful only for process hosting` |
 | `runtime` declared | `runtime is meaningful only for a service built on ankka; a web-hosted service declares none` |
 | `PORT` or `ANKKA_SERVICES_URL` in `env` | `env var '<name>' is set by the platform and cannot be declared` |
 | a variable starting `ANKKA_DB_` | `env var '<name>' supplies a database, and a web-hosted service has none` |
@@ -296,7 +285,6 @@ one fact is how an address ends up pointing at a port nothing listens on.
 | `ANKKA_CLUSTER_CONTACT_POINTS` | How many peers must be found before a new cluster forms. |
 | `ANKKA_PROCESS_PORT`, `ANKKA_PROCESS_ADDRESS` | Where the sidecar finds a process-hosted service. |
 | `ANKKA_SIDECAR_PORT`, `ANKKA_SIDECAR_ADDRESS`, `ANKKA_SIDECAR_BIND` | Where a process-hosted service finds its sidecar. |
-| `ANKKA_WASM_MODULE`, `ANKKA_WASM_INSTANCES`, `ANKKA_WASM_MAX_MEMORY_PAGES` | Where the runtime finds a wasm service's module, and how it sizes the instances that run it. |
 | `PORT`, `ANKKA_SERVICES_URL` | With web hosting only: where the process listens, and where it calls services. |
 | `ANKKA_OTLP_ENDPOINT`, `ANKKA_OTLP_HEADERS` | Where the installation's telemetry goes and what is sent with it: the installation's to say, once. See [Telemetry](../operate/telemetry.md). |
 | `ANKKA_KEYRING_ADDRESS` | Where the installation's keyring is, which holds the keys of a service's personal fields. See [Erasure on the platform](../platform/erasure.md). |
@@ -409,13 +397,6 @@ name:
 | `ANKKA_MODEL_` | the sidecar | Model providers by name, their keys, the default, and a scripted model for tests. |
 | `ANKKA_DB_` | the sidecar | The sidecar owns the journal; the process never sees the database. |
 | anything else | the process | Your own configuration. |
-
-### Variables in a wasm-hosted service
-
-With `"hosting": "wasm"` the pod has one container, so every variable in `env` is in the runtime's
-environment. The module reads them through the runtime, which answers a name that starts `ANTHROPIC_`,
-`OPENAI_`, `ANKKA_MODEL_` or `ANKKA_DB_` — or is one of the platform's own — as unset. A model key supplied in the
-descriptor therefore reaches the runtime, which runs the agent loop, and never the module.
 
 ## Resources
 

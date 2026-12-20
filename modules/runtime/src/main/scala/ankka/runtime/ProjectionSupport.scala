@@ -107,8 +107,8 @@ private[ankka] object ProjectionSupport:
   /**
    * A message's metadata as it is published: with the trace context of the span of the handler that
    * produced it, replacing any the handler set itself. The one place this is done, for a single
-   * message and for several, in process, behind a sidecar or in a module, so that a reader of the
-   * topic continues the publisher's trace whatever published it.
+   * message and for several, in process or behind a sidecar, so that a reader of the topic
+   * continues the publisher's trace whatever published it.
    */
   def stamped(metadata: Metadata, context: Option[TraceContext]): Metadata =
     context.fold(metadata)(c => metadata.set(Traceparent.Name, Traceparent.render(c)))
@@ -198,13 +198,13 @@ private[ankka] object ProjectionSupport:
   /**
    * Publishes the several messages a consumer produced for one change.
    *
-   * The one place this is done, for a consumer in process, behind a sidecar or in a module. Each
-   * message's `ce-subject` defaults to the source's id, as a single message's does, and its record
-   * key is the one it names, else that subject. The messages are handed to the publisher in the
-   * order given — so records under one key keep their order — and the result completes when the
-   * broker has accepted all of them. If any is refused the result fails, the change is not recorded
-   * as handled, and it comes again with all its messages. Nothing is published when the result is
-   * over the limit or a key is empty.
+   * The one place this is done, for a consumer in process or behind a sidecar. Each message's
+   * `ce-subject` defaults to the source's id, as a single message's does, and its record key is the
+   * one it names, else that subject. The messages are handed to the publisher in the order given —
+   * so records under one key keep their order — and the result completes when the broker has
+   * accepted all of them. If any is refused the result fails, the change is not recorded as
+   * handled, and it comes again with all its messages. Nothing is published when the result is over
+   * the limit or a key is empty.
    */
   def publishAll(
       componentId: ComponentId,

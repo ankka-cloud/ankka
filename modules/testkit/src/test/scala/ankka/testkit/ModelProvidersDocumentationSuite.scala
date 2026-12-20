@@ -82,7 +82,7 @@ class ModelProvidersDocumentationSuite extends munit.FunSuite:
     says(
       "reference/model-providers.md",
       "Every one of these variables is a platform setting",
-      "a process is never given it, and a module's `config` answers it absent"
+      "it reaches the sidecar's container only"
     )
     says("reference/service-descriptor.md", "| `OPENAI_` | the sidecar |")
     says("reference/configuration.md", "`ANTHROPIC_`, `OPENAI_` or `ANKKA_MODEL_`")

@@ -1,5 +1,4 @@
-# The image for a service hosted as a process: one static executable, which the platform runs beside its
-# sidecar. Built from sdks/rust, where the crate is: docker build -f examples/shopping-cart/Dockerfile .
+# The service's image: one static executable, which the platform runs beside its sidecar. Built from sdks/rust, where the crate is: docker build -f examples/shopping-cart/Dockerfile .
 FROM rust:1.99.1-alpine AS build
 WORKDIR /src
 COPY . .

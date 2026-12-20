@@ -1,6 +1,5 @@
 //! The process's side of the protocol, driven as the platform drives it: each kind's conversation,
 //! what a handler that panics does to it, and a workflow's command answered while its step runs.
-#![cfg(feature = "process")]
 
 mod served;
 

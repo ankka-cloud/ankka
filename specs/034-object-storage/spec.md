@@ -141,7 +141,7 @@ object round-trips. Assert the status reports the storage phase as `Provisioned`
 - added `features/object-storage/provisioning.feature`: the status of a service names its bucket
 - added `features/object-storage/provisioning.feature`: a service that asks for no bucket is given none
 - added `features/object-storage/hostings.feature`: the variables of a bucket are given to the process and not to the platform's own program
-- added `features/object-storage/hostings.feature`: a module that asks for a variable of its bucket is told its value
+*Superseded:* a module that asks for a variable of its bucket is told its value, by the platform hosting no module: a service outside the JVM is a process
 - added `features/web-hosting/object-storage.feature`: the variables of a bucket are given to the process of a web-hosted service and not to its proxy
 - added `features/web-hosting/object-storage.feature`: a web-hosted service keeps an object in its bucket and reads it back
 - added `features/object-storage/console.feature`: the console shows what a service has for object storage beside its database

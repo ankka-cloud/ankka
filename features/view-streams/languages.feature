@@ -1,9 +1,7 @@
 Feature: View streams in every language that can read one
   A Python or TypeScript service asks a declared query as a stream and watches one, reading the
   rows one at a time; a runtime from before view streams refuses a program that asks for one,
-  naming the protocol version it needs. A module answers every call whole, so a module that
-  declares anything that would stream a view is refused when it is started, and reads a view
-  whole.
+  naming the protocol version it needs.
 
   Scenario Outline: every row is given as a stream in every language that can read one
     Given a service "shop" written in "<language>" with a view "orders" holding "5000" rows
@@ -36,9 +34,3 @@ Feature: View streams in every language that can read one
     When "shop" is started beside a runtime at a protocol version before view streams
     Then "shop" does not start
     And the developer is told which protocol version a view stream needs
-
-  Scenario: a module that would stream a view is refused when it is started
-    Given a module "shop" whose view "carts" declares the query "open-carts" as one that can be watched
-    When "shop" is started
-    Then "shop" does not start
-    And the developer is told that a module reads a view whole

@@ -1,7 +1,7 @@
 //! The encoding's time types, formatted by the library: `Instant` as ISO-8601 in UTC with a `Z`
 //! suffix, `Duration` as an ISO-8601 duration the way `java.time.Duration` writes one, and two
-//! calendar types kept as the validated text they are. No clock: a module has none of its own, and
-//! asks the runtime for the time through its `Context`.
+//! calendar types kept as the validated text they are. No clock: a handler reads the time through
+//! its `Context`, where a test can fix it.
 
 use std::fmt;
 use std::str::FromStr;

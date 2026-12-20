@@ -13,7 +13,7 @@ enum Language(val id: String, val hostings: Vector[String]):
   case Scala      extends Language("scala", Vector(ServiceSpec.Embedded))
   case Python     extends Language("python", Vector(ServiceSpec.Process))
   case TypeScript extends Language("typescript", Vector(ServiceSpec.Process))
-  case Rust       extends Language("rust", Vector(ServiceSpec.Process, ServiceSpec.Wasm))
+  case Rust       extends Language("rust", Vector(ServiceSpec.Process))
   case Java       extends Language("java", Vector(ServiceSpec.Embedded))
   case Kotlin     extends Language("kotlin", Vector(ServiceSpec.Embedded))
   case Go         extends Language("go", Vector(ServiceSpec.Process))

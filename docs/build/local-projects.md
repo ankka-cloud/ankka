@@ -149,20 +149,17 @@ the service's entry under `run` in `local.json`, or the language's own:
 | Python | `uv run python -m <package>.main` | `services/<service>` |
 | TypeScript | `npm start` | `services/<service>` |
 | Go | `go run .` | `services/<service>` |
-| Rust, hosted as a process | `cargo run --release` | `services/<service>` |
-| Rust, hosted as a module | `cargo module`, then its runtime loads the module | `services/<service>` |
+| Rust | `cargo run --release` | `services/<service>` |
 | Web | `npm run dev`, behind the platform's proxy on this machine | `services/<service>` |
 
 The sidecar of a service hosted as a process runs as a container the command starts, and dials the
-process on the machine. A module is built, and the runtime that loads it is a container; a module
-that was not built is refused, naming the file.
+process on the machine.
 
 ## Each hosting as a container
 
 A service is started from its image as its hosting says. An embedded service is one container. A
 process-hosted service is its sidecar and its process, sharing one network, the platform's own
-variables given to the sidecar and the service's own to the process. A module-hosted service is
-its image, run once to give up its module, and the runtime that loads it. A web-hosted service is
+variables given to the sidecar and the service's own to the process. A web-hosted service is
 the platform's proxy and its program behind it, the proxy's mounts and the program's calls reaching
 the project's services by name. A web-hosted service has no database and is not listed in the local
 console. `ANKKA_SIDECAR_IMAGE` and `ANKKA_PROXY_IMAGE` name other platform images than the CLI's own

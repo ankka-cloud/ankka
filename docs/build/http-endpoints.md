@@ -1348,9 +1348,7 @@ impl Endpoint for PrivateEndpoint {
                 })
                 .to_string())
             });
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::private(routes);
-        routes
+        crate::process_only::private(routes)
     }
 }
 ```
@@ -1538,9 +1536,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 ```
@@ -1672,9 +1668,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 ```
@@ -1916,9 +1910,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 ```
@@ -2189,9 +2181,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 ```
@@ -2677,9 +2667,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 ```
@@ -2868,9 +2856,7 @@ impl Endpoint for CallersEndpoint {
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
             .get("/granted", async |_: &Request| Ok("granted".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
-        #[cfg(feature = "process")]
-        let routes = crate::process_only::callers(routes);
-        routes
+        crate::process_only::callers(routes)
     }
 }
 ```

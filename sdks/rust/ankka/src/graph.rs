@@ -41,7 +41,7 @@ use std::future::Future;
 
 use crate::components::consumer::to_proto;
 use crate::components::view::{Source, change_context};
-use crate::components::{ComponentOf, Registered, Running, Shape, kinds};
+use crate::components::{ComponentOf, Registered, Running, kinds};
 use crate::context::{Context, Metadata};
 use crate::effects::consumer::{ConsumerEffect, Outgoing};
 use crate::proto::{self, Kind, Payload};
@@ -888,10 +888,6 @@ impl<G: GraphConsumer> Registered for Registration<G> {
 
     fn kind(&self) -> Kind {
         Kind::Consumer
-    }
-
-    fn shape(&self) -> Shape {
-        Shape::Stateless
     }
 
     fn to_component(&self) -> proto::Component {

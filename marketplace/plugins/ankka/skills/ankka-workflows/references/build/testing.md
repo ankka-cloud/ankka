@@ -724,8 +724,8 @@ when the script runs out. A kit given no client hands its handler `noClient()`, 
 
 ### What a Rust kit gives you
 
-`ankka::testkit` holds a kit for each kind. They run natively, with `cargo test`, through the
-same dispatch a running process or module uses:
+`ankka::testkit` holds a kit for each kind. They run with `cargo test`, through the
+same dispatch a running process uses:
 
 | Kit | Drives |
 |---|---|

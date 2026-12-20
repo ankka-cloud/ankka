@@ -1,4 +1,4 @@
-//! A route that streams: a module answers a route whole.
+//! A route that streams.
 use ankka::prelude::*;
 
 struct Api;

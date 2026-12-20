@@ -28,7 +28,7 @@ use std::marker::PhantomData;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{ComponentOf, HeldState, Lent, Registered, Shape, kinds};
+use super::{ComponentOf, HeldState, Lent, Registered, kinds};
 use crate::codec::{Auto, Codec, EncodingError, decode_payload, encode_payload};
 use crate::context::{Context, EventContext, Metadata};
 use crate::effects::common::Outcome;
@@ -48,9 +48,6 @@ pub trait EventSourcedEntity: Sized + 'static {
 
     /// The component's id: what the runtime shards it under and callers name it by.
     const COMPONENT_ID: &'static str;
-
-    /// Whether its instances keep their state between calls; stateless unless said otherwise.
-    const SHAPE: Shape = Shape::Stateless;
 
     /// The manifest its state is stored under; the state type's simple name unless set. Set it to
     /// what another language's service writes, to share a journal with it.
@@ -216,7 +213,6 @@ impl<C: EventSourcedEntity> Handlers<C> {
 /// An event sourced entity as the registry holds it.
 pub(crate) struct Registration<C: EventSourcedEntity> {
     pub(crate) handlers: Handlers<C>,
-    pub(crate) shape: Shape,
 }
 
 impl<C: EventSourcedEntity> ComponentOf<kinds::EventSourced> for C {
@@ -231,7 +227,6 @@ impl<C: EventSourcedEntity> ComponentOf<kinds::EventSourced> for C {
     fn registration() -> Box<dyn Registered> {
         Box::new(Registration::<C> {
             handlers: C::handlers(),
-            shape: C::SHAPE,
         })
     }
 }
@@ -243,14 +238,6 @@ impl<C: EventSourcedEntity> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::EventSourcedEntity
-    }
-
-    fn shape(&self) -> Shape {
-        self.shape
-    }
-
-    fn set_shape(&mut self, shape: Shape) {
-        self.shape = shape;
     }
 
     fn to_component(&self) -> proto::Component {
@@ -287,21 +274,11 @@ impl<C: EventSourcedEntity> Registered for Registration<C> {
     }
 
     fn handle(&self, request: proto::HandleRequest, held: &mut HeldState) -> proto::HandleReply {
-        let entity_id = request.entity_id.clone();
-        let reply = self.handle_command(request, held);
-        if reply.failure.is_some() {
-            restore::<C>(self.shape, &entity_id, held);
-        }
-        reply
+        self.handle_command(request, held)
     }
 
     fn fold(&self, request: proto::FoldRequest, held: &mut HeldState) -> proto::FoldReply {
-        let entity_id = request.entity_id.clone();
-        let reply = self.fold_event(request, held);
-        if reply.failure.is_some() {
-            restore::<C>(self.shape, &entity_id, held);
-        }
-        reply
+        self.fold_event(request, held)
     }
 }
 
@@ -319,7 +296,7 @@ impl<C: EventSourcedEntity> Registration<C> {
             );
             return fault(request.state, 0, ErrorCode::BadRequest, message);
         };
-        let state = match current_state::<C>(self.shape, request.state.as_ref(), &entity_id, held) {
+        let state = match current_state::<C>(request.state.as_ref(), &entity_id, held) {
             Ok(state) => state,
             Err(message) => return fault(request.state, command.id, ErrorCode::Internal, message),
         };
@@ -347,7 +324,7 @@ impl<C: EventSourcedEntity> Registration<C> {
                 outcome: Some(outcome),
                 ..Default::default()
             };
-            return reply_with::<C>(self.shape, reply, state, &entity_id, held);
+            return reply_with::<C>(reply, state, &entity_id, held);
         };
         let lent = Lent::new(held, &entity_id, state);
         let effect = match (entry.run)(lent.state(), &command.payload.unwrap_or_default(), &ctx) {
@@ -392,7 +369,7 @@ impl<C: EventSourcedEntity> Registration<C> {
                     ..Default::default()
                 };
                 let state = lent.take();
-                return reply_with::<C>(self.shape, reply, state, &entity_id, held);
+                return reply_with::<C>(reply, state, &entity_id, held);
             }
         };
         let mut applied = sequence;
@@ -449,7 +426,7 @@ impl<C: EventSourcedEntity> Registration<C> {
             snapshot,
             replication: m.replication.as_ref().map(|r| r.to_proto()),
         };
-        reply_with::<C>(self.shape, reply, m.new_state, &entity_id, held)
+        reply_with::<C>(reply, m.new_state, &entity_id, held)
     }
 
     fn fold_event(&self, request: proto::FoldRequest, held: &mut HeldState) -> proto::FoldReply {
@@ -460,12 +437,7 @@ impl<C: EventSourcedEntity> Registration<C> {
                 error: Some(CommandError::new(ErrorCode::Internal, message).to_proto()),
             }),
         };
-        let state = match current_state::<C>(
-            self.shape,
-            request.state.as_ref(),
-            &request.entity_id,
-            held,
-        ) {
+        let state = match current_state::<C>(request.state.as_ref(), &request.entity_id, held) {
             Ok(state) => state,
             Err(message) => return failed(request.state, message),
         };
@@ -488,25 +460,18 @@ impl<C: EventSourcedEntity> Registration<C> {
             return proto::FoldReply::default();
         }
         match C::state_codec().to_payload(&new_state) {
-            Ok(payload) => {
-                if self.shape == Shape::Stateful {
-                    held.put(&request.entity_id, new_state);
-                    held.put_encoded(&request.entity_id, payload.clone());
-                }
-                proto::FoldReply {
-                    state: Some(payload),
-                    failure: None,
-                }
-            }
+            Ok(payload) => proto::FoldReply {
+                state: Some(payload),
+                failure: None,
+            },
             Err(e) => failed(request.state, format!("the state does not encode: {e}")),
         }
     }
 }
 
-/// The state a call starts from: the one the runtime sent, else — for a stateful entity — the one
-/// kept since the runtime last sent it, else the empty state.
+/// The state a call starts from: the one its caller sent, else the one a conversation holds, else
+/// the empty state.
 fn current_state<C: EventSourcedEntity>(
-    shape: Shape,
     sent: Option<&Payload>,
     entity_id: &str,
     held: &mut HeldState,
@@ -515,31 +480,15 @@ fn current_state<C: EventSourcedEntity>(
         Some(payload) => C::state_codec()
             .decode_value(&payload.data)
             .map_err(|e| format!("the state does not decode: {e}")),
-        None if shape == Shape::Stateful || held.is_conversation() => Ok(held
+        None if held.is_conversation() => Ok(held
             .take::<C::State>(entity_id)
             .unwrap_or_else(|| C::empty_state(entity_id))),
         None => Ok(C::empty_state(entity_id)),
     }
 }
 
-/// After a fault nothing applies, so a stateful entity goes on from the state it kept before the
-/// call — which the call took to work on, and is decoded again from its encoded copy. The runtime
-/// does not send the state again after a fault it was answered, so losing it here would start the
-/// next command from the empty state.
-fn restore<C: EventSourcedEntity>(shape: Shape, entity_id: &str, held: &mut HeldState) {
-    if shape != Shape::Stateful || held.get::<C::State>(entity_id).is_some() {
-        return;
-    }
-    if let Some(encoded) = held.encoded(entity_id)
-        && let Ok(state) = C::state_codec().decode_value(&encoded.data)
-    {
-        held.put(entity_id, state);
-    }
-}
-
-/// A reply carrying the state after it, which a stateful entity also keeps.
+/// A reply and the state after it: kept by a conversation, and encoded into the reply otherwise.
 fn reply_with<C: EventSourcedEntity>(
-    shape: Shape,
     reply: proto::event_sourced_out::Reply,
     state: C::State,
     entity_id: &str,
@@ -554,17 +503,11 @@ fn reply_with<C: EventSourcedEntity>(
         };
     }
     match C::state_codec().to_payload(&state) {
-        Ok(encoded) => {
-            if shape == Shape::Stateful {
-                held.put(entity_id, state);
-                held.put_encoded(entity_id, encoded.clone());
-            }
-            proto::HandleReply {
-                reply: Some(proto::handle_reply::Reply::EventSourced(reply)),
-                state: Some(encoded),
-                failure: None,
-            }
-        }
+        Ok(encoded) => proto::HandleReply {
+            reply: Some(proto::handle_reply::Reply::EventSourced(reply)),
+            state: Some(encoded),
+            failure: None,
+        },
         Err(e) => fault(
             None,
             reply.command_id,

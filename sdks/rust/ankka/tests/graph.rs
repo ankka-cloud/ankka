@@ -503,10 +503,7 @@ fn a_graph_consumer_is_discovered_as_a_consumer_that_produces_to_its_topic() {
         .register(Rows)
         .build()
         .expect("no problems");
-    let spec = service
-        .discover(&proto::SidecarInfo::default())
-        .spec
-        .unwrap();
+    let spec = service.discover(&proto::SidecarInfo::default());
     assert_eq!(spec.components.len(), 1);
     let component = &spec.components[0];
     assert_eq!(component.id, "rows");

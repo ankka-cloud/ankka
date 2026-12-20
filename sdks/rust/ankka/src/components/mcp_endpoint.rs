@@ -1,6 +1,6 @@
 //! MCP endpoints: a service's own tools, served to MCP clients at a path of its own (protocol
 //! 1.20). The runtime speaks the protocol — the session, `tools/list`, the arguments checked
-//! against each schema, the ACL, a client key's scope — and asks the module only to run a tool,
+//! against each schema, the ACL, a client key's scope — and asks the service only to run a tool,
 //! with the checked arguments, the principal and the caller. The credential never reaches it.
 //!
 //! ```ignore

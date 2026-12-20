@@ -186,10 +186,10 @@ private[ankka] final class RemoteView(
       .map(_.headOption)
 
 /**
- * A keyed view in another process or a module: each change is sent with the component it came from,
- * and no row, and answered with the rows to write and delete by key. Hosted by the same
- * `KeyedViewEventHandler` and `KeyedViewStateHandler` a Scala keyed view is, so the lock, the
- * one-change-at-a-time rule and the all-or-nothing write are one implementation.
+ * A keyed view in another process: each change is sent with the component it came from, and no row,
+ * and answered with the rows to write and delete by key. Hosted by the same `KeyedViewEventHandler`
+ * and `KeyedViewStateHandler` a Scala keyed view is, so the lock, the one-change-at-a-time rule and
+ * the all-or-nothing write are one implementation.
  */
 private[ankka] final class RemoteKeyedView(
     val descriptor: RemoteKeyedViewDescriptor,

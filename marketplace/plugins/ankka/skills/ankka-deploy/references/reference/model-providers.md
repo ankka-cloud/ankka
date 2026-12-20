@@ -84,7 +84,7 @@ the family for the same name overrides what the shorthand set: `ANKKA_MODEL_OPEN
 `ANKKA_MODEL_ANTHROPIC_MODEL` are one setting. An empty key is no key.
 
 Every one of these variables is a platform setting: it reaches the sidecar's container only, a process
-is never given it, and a module's `config` answers it absent. A handler names a provider with
+is never given it. A handler names a provider with
 `with_model("fast")` in Python, `withModel("fast")` in TypeScript and `.model("fast")` in Rust.
 
 ```json title="service.json"

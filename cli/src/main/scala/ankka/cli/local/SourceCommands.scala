@@ -1,7 +1,5 @@
 package ankka.cli.local
 
-import ankka.controlplane.api.ServiceSpec
-
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
@@ -39,15 +37,9 @@ object SourceCommands:
   private val ProjectName = """(?m)^name\s*=\s*"([^"]+)"""".r
 
   /**
-   * The language's default command for `service` of the project at `root`, whose descriptor says it
-   * is hosted as `hosting`.
+   * The language's default command for `service` of the project at `root`.
    */
-  def default(
-      root: Path,
-      service: String,
-      language: Language,
-      hosting: String
-  ): Option[RunCommand] =
+  def default(root: Path, service: String, language: Language): Option[RunCommand] =
     val dir = root.resolve("services").resolve(service)
     language match
       case Language.Scala      => Some(RunCommand(Vector("sbt", s"$service/run"), root))
@@ -57,9 +49,6 @@ object SourceCommands:
       case Language.Java       => Some(RunCommand(Vector("./mvnw", "-q", "exec:java"), dir))
       case Language.Kotlin     =>
         Some(RunCommand(Vector("./gradlew", "--no-daemon", "-q", "run"), dir))
-      // A module is built; the runtime that loads it is a container the command starts.
-      case Language.Rust if hosting == ServiceSpec.Wasm =>
-        Some(RunCommand(Vector("cargo", "module"), dir))
       case Language.Rust   => Some(RunCommand(Vector("cargo", "run", "--release"), dir))
       case Language.Python =>
         ProjectName

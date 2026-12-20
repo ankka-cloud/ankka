@@ -157,7 +157,7 @@ fn work(
 ) {
     super::enter(process);
     let service = match build().build() {
-        Ok(service) => Rc::new(service.for_process()),
+        Ok(service) => Rc::new(service),
         Err(problems) => {
             let _ = built.send(Err(problems.into_iter().map(|p| p.message).collect()));
             return;

@@ -1,7 +1,7 @@
-//! Unit testkits: one component, run natively, with nothing else running.
+//! Unit testkits: one component, run in memory, with nothing else running.
 //!
 //! Effects are values, so a handler can be run against an in-memory state and what it decided
-//! inspected. The kits drive a component through the dispatch its module's exports use, so inputs,
+//! inspected. The kits drive a component through the dispatch a served service uses, so inputs,
 //! events, state and replies all cross the component's own codecs: a type the codec cannot encode
 //! fails here rather than on first deployment.
 //!
@@ -22,14 +22,14 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::TestResponse;
-use crate::abi::block_on;
-use crate::abi::imports::{Import, NativeHost, with_native_host};
 use crate::codec::time::Duration;
 use crate::codec::{Codec, decode_payload, encode_payload};
 use crate::components::endpoint::{EndpointRegistration, RegisteredEndpoint};
 use crate::components::{ComponentOf, Endpoint, EventSourcedEntity, HeldState, Registered, kinds};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode, ReplicationChange, Retention};
+use crate::host::block_on;
+use crate::host::{Import, NativeHost, with_native_host};
 use crate::proto::{self, Kind, Payload};
 use crate::reads::{Lifecycle, ReplicationStatus};
 use crate::service::Service;
@@ -241,7 +241,7 @@ impl<C: EventSourcedEntity> EventSourcedTestKit<C> {
                     // The unit kit's calls are made by nobody and forwarded from nowhere.
                     attribution: String::new(),
                     forwarded_from: String::new(),
-                    // The host's to know; a module is not told it (FR-032).
+                    // The host's to know; a handler is not told it (FR-032).
                     home: String::new(),
                 },
             )),
@@ -327,7 +327,7 @@ impl<C: EventSourcedEntity> EventSourcedTestKit<C> {
 
     /// A refusal the kit answers itself, as the runtime would: nothing persisted, nothing changed.
     fn refused(&mut self, error: CommandError) -> CommandOutcome<C> {
-        // A stateful entity may have kept what the refused call computed; the stored state stands.
+        // The entity may have kept what the refused call computed; the stored state stands.
         self.held = HeldState::default();
         let new_state = match &self.stored {
             Some(p) => C::state_codec()
@@ -934,7 +934,6 @@ impl InMemoryStorage {
 
     /// The store of a process told to keep its objects in memory: bodies of any size, and no
     /// unnamed bucket when `unnamed` says so.
-    #[cfg(feature = "process")]
     pub(crate) fn for_process(unnamed: bool) -> InMemoryStorage {
         let store = InMemoryStorage::new();
         let mut buckets = store.lock();
@@ -966,7 +965,7 @@ impl InMemoryStorage {
         let kept = Kept {
             content_type: content_type.to_string(),
             body: body.to_vec(),
-            last_kept: crate::codec::time::Instant::from_epoch_millis(crate::abi::imports::now()),
+            last_kept: crate::codec::time::Instant::from_epoch_millis(crate::host::now()),
         };
         self.lock().objects.insert(
             (bucket.unwrap_or_default().to_string(), name.to_string()),
@@ -1139,7 +1138,7 @@ impl InMemoryStorage {
                 if let Some(problem) = span_problem(span) {
                     return Err(bad(problem));
                 }
-                let expires = crate::abi::imports::now() / 1000 + span;
+                let expires = crate::host::now() / 1000 + span;
                 let access = if r.access == Access::Keep as i32 {
                     "keep"
                 } else {
@@ -1201,7 +1200,7 @@ impl NativeHost for InMemoryStorage {
 /// assert_eq!(store.get(Some("photos"), "front.jpg").unwrap().0, "image/jpeg");
 /// ```
 pub fn with_storage<T>(store: &InMemoryStorage, f: impl FnOnce() -> T) -> T {
-    crate::abi::imports::with_native_storage(store.clone(), f)
+    crate::host::with_native_storage(store.clone(), f)
 }
 
 // ── The keyring ──────────────────────────────────────────────────────────────
@@ -1210,7 +1209,7 @@ pub fn with_storage<T>(store: &InMemoryStorage, f: impl FnOnce() -> T) -> T {
 /// no cryptography. An envelope is the runtime's shape, under project `test`, and its `c` holds the
 /// manifest and the field's JSON in base64, so an envelope read under another manifest is refused
 /// as corrupt, as the runtime refuses it. It conceals nothing: it stands in for the runtime's
-/// keyring, which a module never sees.
+/// keyring, which a handler never sees.
 ///
 /// A handler reaches it through [`with_keyring`]; with none given, a test's handlers reach one of
 /// this kind that belongs to the test's thread. Clones share what they hold.
@@ -1403,7 +1402,7 @@ impl NativeHost for InMemoryKeyring {
 /// with_keyring(&keyring, || kit.command("register", player));
 /// ```
 pub fn with_keyring<T>(keyring: &InMemoryKeyring, f: impl FnOnce() -> T) -> T {
-    crate::abi::imports::with_native_keyring(keyring.clone(), f)
+    crate::host::with_native_keyring(keyring.clone(), f)
 }
 
 // ── Erasure requests ─────────────────────────────────────────────────────────
@@ -1496,5 +1495,5 @@ impl NativeHost for ScriptedErasures {
 /// assert_eq!(erasures.asked()[0].subject, "player/8c1f");
 /// ```
 pub fn with_erasures<T>(erasures: &ScriptedErasures, f: impl FnOnce() -> T) -> T {
-    crate::abi::imports::with_native_erasures(erasures.clone(), f)
+    crate::host::with_native_erasures(erasures.clone(), f)
 }

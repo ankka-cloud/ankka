@@ -1,6 +1,5 @@
 //! Personal fields as a process keeps them: sealed and opened by the process itself, with the keys
 //! the platform's own program gives it, held until a notice says their subject is erased.
-#![cfg(feature = "process")]
 
 mod served;
 

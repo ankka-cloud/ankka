@@ -1,4 +1,4 @@
-//! An MCP endpoint as a Rust module declares and runs it (protocol 1.20): what discovery says, a
+//! An MCP endpoint as a Rust service declares and runs it (protocol 1.20): what discovery says, a
 //! tool's answers, references resolved into tools, the refusal of a runtime too old, and the client
 //! keys a unit test talks to. The runtime's half is held by the conformance suite's `mcp-endpoint.*`.
 
@@ -6,7 +6,7 @@ use ankka::testkit::block_on;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ankka::abi::imports::{Import, NativeHost, with_native_host};
+use ankka::host::{Import, NativeHost, with_native_host};
 use ankka::prelude::*;
 use ankka::proto;
 use prost::Message;
@@ -158,13 +158,10 @@ fn service() -> Service {
 }
 
 fn discover(service: &Service, protocol: &str) -> proto::Spec {
-    service
-        .discover(&proto::SidecarInfo {
-            protocol_version: protocol.to_string(),
-            runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec")
+    service.discover(&proto::SidecarInfo {
+        protocol_version: protocol.to_string(),
+        runtime_version: String::new(),
+    })
 }
 
 fn call(service: &Service, tool: &str, arguments: &str) -> proto::mcp_tool_reply::Reply {

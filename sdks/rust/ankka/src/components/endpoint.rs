@@ -1,5 +1,5 @@
 //! HTTP endpoints: routes declared here and served by the runtime. The runtime's router matches a
-//! request to a declared route, applies the ACL and forwards it; the module only runs the handler.
+//! request to a declared route, applies the ACL and forwards it; the service only runs the handler.
 //!
 //! ```ignore
 //! pub struct CartApi;
@@ -22,7 +22,7 @@
 //! A handler is an `async fn` that answers `Result<R, HttpProblem>`, where `R` is a [`Response`] or any value its
 //! default codec encodes. A `post`, `put` or `patch` handler takes the request's body, decoded
 //! as its second parameter's type; `()` there means the route takes no body. These routes
-//! answer whole. A service hosted as a process declares others that stream, or that open a socket:
+//! answer whole. Others stream, or open a socket:
 //! `Routes::stream`, `Routes::sse` and `Routes::socket`.
 
 use std::marker::PhantomData;
@@ -345,7 +345,6 @@ type Whole = Box<dyn for<'a> Fn(&'a Request) -> Running<'a, Result<Response, Htt
 /// How a route answers.
 enum RouteHandler {
     Whole(Whole),
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     Live(crate::live::LiveRoute),
 }
 
@@ -364,7 +363,6 @@ impl RouteEntry {
     }
 
     fn streaming(&self) -> bool {
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         if let RouteHandler::Live(crate::live::LiveRoute::Stream(_)) = self.handler {
             return true;
         }
@@ -372,7 +370,6 @@ impl RouteEntry {
     }
 
     fn socket(&self) -> bool {
-        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
         if let RouteHandler::Live(crate::live::LiveRoute::Socket(_)) = self.handler {
             return true;
         }
@@ -526,7 +523,6 @@ impl<E: Endpoint> Routes<E> {
     }
 
     /// A `GET` route a process alone can answer.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     pub(crate) fn live(self, template: &str, route: crate::live::LiveRoute) -> Routes<E> {
         self.add("GET", template, false, RouteHandler::Live(route))
     }
@@ -627,7 +623,6 @@ pub trait RegisteredEndpoint {
 
     /// The route a request was matched to and the request it is given, when it answers as a stream
     /// or a socket.
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     fn live(&self, request: proto::HttpRequest) -> Option<(&crate::live::LiveRoute, Request)>;
 }
 
@@ -643,7 +638,6 @@ impl<E: Endpoint> EndpointRegistration<E> {
     }
 
     /// Every route as `(method, template, id)`: what the unit testkit matches a path against.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn route_table(&self) -> Vec<(String, String, String)> {
         self.routes
             .entries
@@ -726,7 +720,6 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
         Box::pin(self.answer(request))
     }
 
-    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
     fn live(&self, request: proto::HttpRequest) -> Option<(&crate::live::LiveRoute, Request)> {
         let mut routes = self.routes.entries.iter();
         let route = routes.find(|r| r.id() == request.route_id)?;
@@ -759,7 +752,6 @@ impl<E: Endpoint> EndpointRegistration<E> {
         let forwarded = route.request(E::ENDPOINT_ID, request);
         let answered = match &route.handler {
             RouteHandler::Whole(handler) => handler(&forwarded).await,
-            #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
             RouteHandler::Live(_) => Err(HttpProblem::new(
                 500,
                 format!("{} does not answer whole", route.id()),
@@ -854,7 +846,7 @@ mod tests {
 
     fn call(method: &str, template: &str, args: &[&str], body: &[u8]) -> proto::HttpResponse {
         let endpoint = EndpointRegistration::<Api>::new();
-        let reply = crate::abi::block_on(endpoint.handle(proto::HttpRequest {
+        let reply = crate::host::block_on(endpoint.handle(proto::HttpRequest {
             endpoint_id: "Api".into(),
             route_id: format!("{method} {template}"),
             path_args: args.iter().map(|a| a.to_string()).collect(),

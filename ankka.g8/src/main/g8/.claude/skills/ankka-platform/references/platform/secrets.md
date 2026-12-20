@@ -26,8 +26,7 @@ given it as `ANKKA_SECRET_KEY`, by reference to that Secret.
 
 Only the platform's own program receives it. For a service written in another language, the key is on
 the container the platform runs beside your process, not on your process's container; your process asks
-the runtime to keep and read secrets, and never holds the key. A WebAssembly module asking for
-`ANKKA_SECRET_KEY` is told it is not set.
+the runtime to keep and read secrets, and never holds the key.
 
 The key has no owner reference, as a service's database has none. Deleting a service keeps its key;
 deploying a service of the same name again names the same key, and reads the secrets it kept before.

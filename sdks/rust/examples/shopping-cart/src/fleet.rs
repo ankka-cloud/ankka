@@ -1,6 +1,6 @@
 //! The consumers page's mirrored-change example: a consumer over a replicated entity that is given
 //! changes written at other installations too, and reads where each was written. Not in the
-//! module's service.
+//! cart's service.
 
 use ankka::effects::consumer;
 use ankka::prelude::*;

@@ -67,9 +67,7 @@ class AwaitingWorkflowsDocumentationSuite extends munit.FunSuite:
     says(
       "reference/limitations.md",
       "**The gateway bounds an HTTP response at fifteen seconds.**",
-      "**A module waits whole.**",
       "**A wait needs both halves at the same release.**"
     )
     says("reference/sidecar-protocol.md", "`AwaitEnd`", "`AwaitEndStream`", "`1.18`")
-    says("reference/wasm-abi.md", "`await_end`")
   }

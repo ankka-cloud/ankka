@@ -3,48 +3,17 @@
 //! features/polyglot/standing.feature and features/replication/status.feature. The kit reads through a
 //! service's own handlers, so the test reads through the conformance reference's routes, as the
 //! installation `kit` beside one, `elsewhere`, it never reaches, so the replicated vehicle has a home.
-//! The module with `--features slow`; the process with `--features slow,conformance`, which builds the
-//! reference into this test.
+//! Needs Docker and the runtime image (`--features slow`).
 
 #[cfg(feature = "slow")]
 mod slow {
-    use std::path::PathBuf;
-    use std::process::Command;
-
     use ankka::serde_json::{Value, json};
-    #[cfg(feature = "conformance")]
-    use ankka::testkit::Process;
-    use ankka::testkit::{AnkkaTestKit, Hosted, Module};
-
-    /// The conformance reference's module, copied out: every build of the example writes one file.
-    fn reference() -> Module {
-        let dir = env!("CARGO_MANIFEST_DIR");
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let status = Command::new(cargo)
-            .current_dir(dir)
-            .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
-            .args(["-p", "shopping-cart", "--no-default-features"])
-            .args(["--features", "module,conformance"])
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "the conformance reference did not build");
-        let built = PathBuf::from(dir)
-            .join("../../target/wasm32-unknown-unknown/release/shopping_cart.wasm");
-        let copy = std::env::temp_dir().join(format!("reads-{}.wasm", std::process::id()));
-        std::fs::copy(&built, &copy).expect("the module is copied out");
-        Module::at(copy).unwrap()
-    }
+    use ankka::testkit::{AnkkaTestKit, Process};
 
     fn json_of(text: &str) -> Value {
         ankka::serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))
     }
 
-    #[test]
-    fn the_test_kit_reads_a_standing_and_a_copy_from_the_running_module() {
-        reads_a_standing_and_a_copy(reference().into());
-    }
-
-    #[cfg(feature = "conformance")]
     #[test]
     fn the_test_kit_reads_a_standing_and_a_copy_from_the_running_process() {
         use shopping_cart::conformance::{
@@ -59,10 +28,10 @@ mod slow {
                 .endpoint(ConformanceEndpoint)
                 .endpoint(VehiclesEndpoint)
         };
-        reads_a_standing_and_a_copy(Process::of(build).into());
+        reads_a_standing_and_a_copy(Process::of(build));
     }
 
-    fn reads_a_standing_and_a_copy(service: Hosted) {
+    fn reads_a_standing_and_a_copy(service: Process) {
         let env = vec![
             ("ANKKA_INSTALLATION".to_string(), "kit".to_string()),
             (

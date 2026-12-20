@@ -1,16 +1,13 @@
 ---
 name: ankka-rust
-description: Write, run, test or deploy an ankka service in Rust, hosted as a process beside the ankka sidecar (the default) or built to a WebAssembly module the runtime loads when one is asked for — components as unit structs implementing kind traits (associated types and constants, handler tables with wire names), serde-derived types in the shared encoding, ReadOnlyEffect for queries, which handlers are async, what only a process can do (streaming routes, sockets, approvals, watches), the crate's testkits, and the descriptor of each hosting. Use when the task involves Rust, cargo, crates.io, WebAssembly, wasm32, or the ankka crate.
+description: Write, run, test or deploy an ankka service in Rust, hosted as a process beside the ankka sidecar — components as unit structs implementing kind traits (associated types and constants, handler tables with wire names), serde-derived types in the shared encoding, ReadOnlyEffect for queries, which handlers are async, streaming routes, sockets, approvals and watches, the crate's testkits, and the descriptor. Use when the task involves Rust, cargo, crates.io, or the ankka crate.
 ---
 
 # ankka in Rust
 
-**Write a process unless a module is asked for.** A Rust service is hosted as a process, a program the ankka
-runtime runs beside, and that is what `ankka init --language rust` starts. It can be built to a WebAssembly
-module the runtime loads instead (`--hosting wasm`), which does less: no sockets, no streaming routes or
-replies, no notifications, view streams or watches, no approvals or MCP servers in an agent, one call at a
-time, no object over 4,000,000 bytes, and no network, files or threads of its own
-(`references/concepts/hosting.md`). Either way the runtime owns everything durable and distributed (sharding,
+**A Rust service is hosted as a process**, a program the ankka
+runtime runs beside, and that is what `ankka init --language rust` starts
+(`references/concepts/hosting.md`). The runtime owns everything durable and distributed (sharding,
 the journal, projections, timers, the workflow engine, the agent loop and the model's key, HTTP binding and
 ACLs, cluster membership) and your code owns the decisions, in the same components. Every component guide in
 the other ankka skills applies; this skill holds what differs.
@@ -30,8 +27,7 @@ the other ankka skills applies; this skill holds what differs.
    .query("get-cart", Self::get_cart)`. `query` accepts only a handler returning `ReadOnlyEffect`, so a
    persisting query does not compile. The function's name is yours; the wire name is the platform's.
 3. **Register by value, once.** `Service::new("cart").register(ShoppingCart).endpoint(CartApi)` in a
-   `build` function. A process's `main` is `ankka::process::run(build)`; a module has
-   `ankka::service!(build);` exactly once in the crate. Components are named to the client by value too:
+   `build` function. `main` is `ankka::process::run(build)`. Components are named to the client by value too:
    `ctx.client().invoke(ShoppingCart, id, "add-item", item).await?`. A call that is not awaited is not made.
 4. **Types are serde, in the stored spelling.** `#[derive(Serialize, Deserialize)]` with
    `#[serde(rename = "productId")]` for camelCase fields; a sum type is an enum with
@@ -39,9 +35,8 @@ the other ankka skills applies; this skill holds what differs.
    `ROW_MANIFEST` name what the journal stores values under. A top-level `String`, integer or `bool` is
    `text/plain`; `Done` and `()` answer 204 from a route. Use `ankka::Instant` and `ankka::Duration`, not
    `std::time`.
-5. **Ask the context, in either hosting.** Call components with `ctx.client()`, read the time with
-   `ctx.now()`, random bytes with `ctx.random()` and configuration with `ankka::config("NAME")`. A module has
-   nothing else: no `std::net`, `std::fs`, `std::env` or `SystemTime::now`. A process has them all, and a
+5. **Ask the context.** Call components with `ctx.client()`, read the time with
+   `ctx.now()`, random bytes with `ctx.random()` and configuration with `ankka::config("NAME")`. A process may use `std::net`, `std::fs` and any library, and a
    library that blocks its thread goes through `ankka::blocking(|| ..).await`. Several calls wait together
    with `ankka::join!(a, b)`. A handler that never replies is called with `ctx.client().send(...)`, not
    `invoke`, which waits.
@@ -57,18 +52,16 @@ the other ankka skills applies; this skill holds what differs.
 7. **Endpoints declare `acl()` and typed routes.** `Routes::new().get("/{cartId}", Self::get_cart)
    .post("/{cartId}/items", Self::add_item)`; a `post`/`put`/`patch` handler's second argument is the
    decoded body (`()` for none); `.with_acl(Acl::Authenticated)` after a route replaces the endpoint's.
-   `HttpProblem::new(404, msg)` for a status; a `CommandError` becomes its code's status with `?`. In a
-   process, `.stream(path, async |request, out: &mut TextSink| ..)`, `.sse(..)` with an `EventSink` and
+   `HttpProblem::new(404, msg)` for a status; a `CommandError` becomes its code's status with `?`. A route streams or
+   holds a socket with `.stream(path, async |request, out: &mut TextSink| ..)`, `.sse(..)` with an `EventSink` and
    `.socket(path, async |request, socket: Socket| ..)`.
-8. **What only a process has does not compile in a module.** `client.invoke_stream(..)` read token by token
+8. **Streams, watches, approvals and MCP servers are the client's and the builders'.** `client.invoke_stream(..)` read token by token
    with `AgentHandlers::new().streaming(..)`, `query_stream`, `watch` over a `query(..).watched()`,
    `.instance(id).notifications()`, `Tools::new().tool_requiring_approval(..)` with `client.decide(..)`,
-   `mcp_servers()`, `Bucket::put_stream` and `get_stream`. A project that builds both keeps them behind
-   `#[cfg(feature = "process")]`. A module has shapes instead: a stateful-kind component is stateless by default (handed its state every call);
-   `const SHAPE: Shape = Shape::Stateful` or `register_as(C, Shape::Stateful)` hands it once per loaded
-   instance. The runtime holds the state either way, so a panic loses nothing.
-9. **A panic is a fault.** In a process it fails its request with the panic's words and nothing else, so
-   never set `panic = "abort"`. In a module it traps, and `service!` logs the message first. A workflow step that panics is retried and failed over as its recovery says; a consumer that
+   `mcp_servers()`, `Bucket::put_stream` and `get_stream`. An entity keeps its decoded state while it is in
+   memory, and the runtime holds the journal, so a panic loses nothing.
+9. **A panic is a fault.** It fails its request with the panic's words and nothing else, so
+   never set `panic = "abort"`. A workflow step that panics is retried and failed over as its recovery says; a consumer that
    panics has its message redelivered. A refusal is an effect, not a panic.
 10. **Test the components, then the whole service.** `EventSourcedTestKit::<C>::new(id).command(name, input)`
     answers a `CommandOutcome` (`events`, `reply::<R>()`, `error()`); `KeyValueEntityTestKit`,
@@ -76,7 +69,7 @@ the other ankka skills applies; this skill holds what differs.
     `ScriptedModel`, `EndpointTestKit::with_service(build())`. The kits run async
     handlers themselves; a test that awaits a call of its own uses `ankka::testkit::block_on`.
     `AnkkaTestKit::start(Process::of(build))` (feature `testkit`, Docker) serves the service in the test
-    beside the real sidecar, and `AnkkaTestKit::start(Module::build()?)` has the runtime load the module; keep
+    beside the real sidecar; keep
     those tests behind a feature so plain `cargo test` needs no Docker.
 11. **Several messages are one effect, and a graph is published by a graph consumer.** A consumer returns
     `consumer::produce_all([consumer::message(x).key("k"), …])` to publish several messages for one change,
@@ -88,17 +81,14 @@ the other ankka skills applies; this skill holds what differs.
     its version (`ctx.sequence()`, or `.at(version)` when stated). The builders cannot fail; an element is
     checked when the result is dispatched, and a fault is a panic naming it. Tombstones come from
     `on_deleted`. Test with `GraphConsumerTestKit::<G>::new()`.
-12. **The descriptor says the hosting the image was built for.** A process: `"hosting": "process"` and
-    `"protocol"`, and an image with one static executable, built as the template's `Dockerfile` does. A
-    module: `"hosting": "wasm"` and `"protocol"`; the
-    image holds only the module and a command copying it to `/ankka/module/service.wasm`; the platform
-    runs it as an init container and its own runtime as the one container. `"http": false` is refused.
+12. **The descriptor says `"hosting": "process"` and `"protocol"`**, and the image holds one static
+    executable, built as the template's `Dockerfile` does.
 13. **A replicated entity** sets `const REPLICATED: bool = true`; its effects are
     `effects::hand_over_to(name)`, `replicate_to(name)` and `stop_replicating_to(name)`, or the same on a
     `Persist` after `persist`. A handler reads `ctx.installation()` and `ctx.is_home()`. `apply` is
     unchanged: an entity that wants to know where an event was written overrides the provided
     `apply_at(state, &event, &EventContext)` (`installation()`, `is_local()`, `sequence()`), which calls
-    `apply` by default, so no existing module changes. A consumer reads `ctx.written_at()` and
+    `apply` by default, so no existing entity changes. A consumer reads `ctx.written_at()` and
     `ctx.local_origin()`, and `fn mirrored_changes() -> bool { true }` on a `Consumer` or `GraphConsumer`
     makes one that publishes do so at every installation. Test with
     `EventSourcedTestKit::<C>::new(id).in_mode(ReplicationMode::Follower { home, installation })`,
@@ -106,27 +96,18 @@ the other ankka skills applies; this skill holds what differs.
 
 ## Development loop
 
-A process: `cargo test`, then `docker compose up -d && cargo run`. A module: in `Cargo.toml`
-`ankka = { version = "..", default-features = false, features = ["module"] }` and
-`crate-type = ["cdylib", "rlib"]`, `rustup target add wasm32-unknown-unknown`, then `cargo module && docker
-compose up -d runtime` in a template project. In the crate's
+`cargo test`, then `docker compose up -d && cargo run`. In the crate's
 own checkout, `sdks/rust`: `cargo test --workspace`, `cargo test -p shopping-cart --features slow`,
 `./conformance.sh`. See `references/get-started/first-service-rust.md` for the first service and
 `references/reference/rust-sdk.md` for every trait, builder and kit.
 
 ## Mistakes to check for
 
-- `[build] target = "wasm32-unknown-unknown"` in a project's `.cargo/config.toml`: `cargo test` then
-  builds for wasm32 and cannot run. Use an alias for the module build.
 - An enum stored without `#[serde(tag = "type")]`, or a field in snake_case the journal spells camelCase.
 - `invoke` on a handler that never replies: it waits for the timeout. Use `send`.
-- `ankka::service!` twice, or a component used but not registered.
-- A module chosen for a service that needs a socket, a stream, an approval or a library that opens
-  connections: host it as a process.
-- A module's `Cargo.toml` that leaves the crate's default features on: it does not build for wasm32.
+- A component used but not registered.
 - `let _ = client.invoke(..)` with no `.await`: nothing is called.
 - A blocking library called straight from an async handler: it holds every handler on that thread.
-- Reading `std::env::var` for configuration: a module has no environment; use `ankka::config`.
 - A graph delta built by hand: JSON, a `node:`/`edge:` key or a version written in the handler. Return
   elements from a graph consumer's builder; it writes all three.
 - A record key set on a delta, or a delta published through an ordinary consumer's `produce`.
@@ -148,8 +129,8 @@ Open the one a task needs; each is one topic and stands alone.
 
 ### Concepts
 
-- `references/concepts/hosting.md` — The three ways ankka runs a service's code — in the runtime's own JVM, as a process beside it, or as a WebAssembly module inside it — which languages have which, what each cannot do, and how to choose between a process and a module.
-- `references/concepts/polyglot.md` — How a service in Java, Kotlin, Python, TypeScript, Go or Rust works with the ankka runtime — in its JVM, as a process beside a sidecar, or as a WebAssembly module — with the runtime owning everything durable.
+- `references/concepts/hosting.md` — The two ways ankka runs a service's code — in the runtime's own JVM, or as a process beside it — which languages have which, and what a process is and cannot do.
+- `references/concepts/polyglot.md` — How a service in Java, Kotlin, Python, TypeScript, Go or Rust works with the ankka runtime — in its JVM, or as a process beside a sidecar — with the runtime owning everything durable.
 
 ### Build
 
@@ -165,5 +146,4 @@ Open the one a task needs; each is one topic and stands alone.
 
 ### Reference
 
-- `references/reference/rust-sdk.md` — A map of the Rust crate — installing it, every component kind with its trait, effects and testkit, choosing a process or a module, which handlers are async, and the crate's own commands.
-- `references/reference/wasm-abi.md` — How the ankka runtime hosts a service built to a WebAssembly module — the exports a module provides, the imports it may call, the memory convention, the two guest shapes, faults, discovery, the runtime's settings, and versioning.
+- `references/reference/rust-sdk.md` — A map of the Rust crate — installing it, every component kind with its trait, effects and testkit, how it runs as a process, which handlers are async, and the crate's own commands.

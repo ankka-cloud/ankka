@@ -12,12 +12,12 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{ApprovalRequest, Live, approval_awaited};
-use crate::abi::imports::{self, Import};
 use crate::client::{Client, InstanceCalls};
 use crate::codec::decode_payload;
 use crate::codec::time::Instant;
 use crate::components::ComponentOf;
 use crate::effects::{CommandError, ErrorCode};
+use crate::host::{self, Import};
 use crate::process::Process;
 use crate::proto::stream_token::Token as Sent;
 use crate::proto::{self, Kind};
@@ -178,7 +178,7 @@ where
 fn no_process(what: &str) -> CommandError {
     CommandError::new(
         ErrorCode::Unavailable,
-        format!("{what} is read in a service that is running as a process, which this is not"),
+        format!("{what} is read in a service that is running, which a unit test is not"),
     )
 }
 
@@ -247,7 +247,7 @@ impl Client {
     /// }
     /// ```
     ///
-    /// Awaited, it is the whole reply's tokens, as it is in a module.
+    /// Awaited, it is the whole reply's tokens.
     pub fn invoke_stream<C, M, P>(
         &self,
         component: C,
@@ -273,7 +273,7 @@ impl Client {
             Some(process) => open(&process, call, request, read_token),
             // A unit test's stand-in answers whole, as the import it stands in for does.
             None => {
-                let whole = imports::call(Import::InvokeStream, &request.encode_to_vec());
+                let whole = host::native::call(Import::InvokeStream, &request.encode_to_vec());
                 let whole = proto::StreamTokens::decode(whole.as_slice())
                     .expect("the stand-in answers as the import does");
                 let read = whole.tokens.into_iter().map(read_token);

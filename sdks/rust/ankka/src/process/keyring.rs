@@ -1,6 +1,5 @@
-//! The keys personal fields are sealed and opened with, as a process holds them. A module asks the
-//! runtime to seal a field; a process seals it itself, with a key the platform's own program gives
-//! it (protocol 1.23), in the envelope every SDK writes (`protocol/ENCODING.md`).
+//! The keys personal fields are sealed and opened with, as a process holds them. A process seals a
+//! field itself, with a key the platform's own program gives it (protocol 1.23), in the envelope every SDK writes (`protocol/ENCODING.md`).
 //!
 //! A key is held only as long as the platform allows: five minutes for this project's, thirty
 //! seconds for another project's or another installation's, which no notice reaches. The program
@@ -425,7 +424,7 @@ impl Keyring {
         }
     }
 
-    /// `keyring_seal`, as the runtime answers it for a module.
+    /// Seals one field: the envelope, or why there is none.
     pub(crate) fn seal(
         self: &Arc<Self>,
         request: &proto::KeyringSealRequest,
@@ -475,7 +474,7 @@ impl Keyring {
                 }
                 Some(key) => {
                     let mut nonce = [0u8; NONCE_BYTES];
-                    crate::abi::imports::random(&mut nonce);
+                    crate::host::random(&mut nonce);
                     let aad = associated_data(&request.subject, &answer.project, &request.manifest);
                     let boxed = seal_field(&key, nonce, &request.value, &aad);
                     (answer.project, Some(base64::encode(&boxed)))
@@ -500,7 +499,7 @@ impl Keyring {
         Ok(envelope.into_bytes())
     }
 
-    /// `keyring_open`, as the runtime answers it for a module.
+    /// Opens one envelope: the field, that it is erased, or why it cannot be read.
     pub(crate) fn open(
         self: &Arc<Self>,
         request: &proto::KeyringOpenRequest,

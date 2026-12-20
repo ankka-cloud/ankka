@@ -161,11 +161,9 @@ feature also says what that feature does not do.
 - **An object is kept and read whole.** The storage client has no directories, no rename, no copy, no append
   and no partial writes, and keeps nothing beside an object but its content type. A put declares its
   length, so a body of unknown length is read first or uploaded through a signed URL.
-- **A module's objects are at most 4,000,000 bytes.** Its put and get carry the whole object through the
-  runtime; a larger one goes through a signed URL.
 - **A keep through a signed URL on a developer's machine is at most 4,000,000 bytes for a process**, since the directory store's address is served through the platform's program beside the
   process. A deployed service's signed URLs are the store's, with no such bound.
-- **The routes of a process or a module read their bodies whole.** Only a Scala, Java or Kotlin
+- **The routes of a process read their bodies whole.** Only a Scala, Java or Kotlin
   endpoint streams a request's body or sends a body of bytes as a stream; other services send large objects
   through signed URLs.
 - **A signed URL spans at most seven days.**
@@ -206,15 +204,6 @@ feature also says what that feature does not do.
   There such a process listens on every interface, which its code says (`ankka.Host("0.0.0.0")` in Go,
   `process::run_on("0.0.0.0", build)` in Rust, the server's host in Python and TypeScript); on macOS and Windows
   the default answers.
-
-## Hosting
-
-- **A process's image and a module's are told apart only by what they do when they run.** Nothing in an image
-  says which it was built as, so a service whose image and descriptor disagree is started, does not become
-  ready, and is reported with what the image did: one that ran on and handed over no module, or one that
-  tried to hand over a module. An image built by hand that says nothing as it ends is reported only as a
-  process that exited at once.
-- **Rust is the one language with a module.** A service in any other language has one hosting.
 
 ## Web-hosted services
 
@@ -282,8 +271,8 @@ feature also says what that feature does not do.
   provisioned for a service's users, and the platform administers none: the identity provider is the
   installation's or the service's to run. Only signed JSON Web Tokens whose issuer publishes its keys are
   verified, every listed issuer must name an audience, and a route accepts any of the service's issuers.
-- **Only a Scala, Java or Kotlin service calls another service's gRPC endpoint.** A process or a
-  module calls another service's HTTP routes as itself, through the runtime, and is called over gRPC as
+- **Only a Scala, Java or Kotlin service calls another service's gRPC endpoint.** A process
+  calls another service's HTTP routes as itself, through the runtime, and is called over gRPC as
   any service is; it has no gRPC client of its own.
 - **Protection depends on the cluster enforcing network policy.** On a network plugin that accepts
   policies and ignores them, every connection is still mutual TLS and every caller still named, but
@@ -498,9 +487,9 @@ feature also says what that feature does not do.
   source with a consumer. A watched query is decided for each written row alone, so a match that depends
   on the time or on another row changes on the row's next write. An instance holds at most 1,000 watches
   open at once, every view together; one more is refused, naming the bound.
-- **A process's or a module's agent remembers the whole session or none.** The window, read-only,
+- **A process's agent remembers the whole session or none.** The window, read-only,
   write-only, filtered and rewriting memory providers are the Scala SDK's, and the Java and Kotlin SDKs'
-  `Memory` has no filter. The memory of an agent in a process or a module is on or off, and compaction of
+  `Memory` has no filter. The memory of an agent in a process is on or off, and compaction of
   its sessions is not yet configurable.
 - **A Scala, Java or Kotlin unit test kit has no stub for another workflow's standing or a copy's
   status.** A test of a component that reads one runs the service in the integration test kit, where the
@@ -520,11 +509,6 @@ feature also says what that feature does not do.
   `temperature`.
 - **A Java or Kotlin service names no broker in code.** It reads `ANKKA_KAFKA_BOOTSTRAP_SERVERS` from its
   environment, as a process's runtime does, and its test kit holds a broker in memory.
-- **A module's calls are answered one after another.** A handler that asks for two things together is
-  answered the first before the second is asked.
-- **A module waits whole.** A WebAssembly module waits for a workflow's end with one call, and cannot
-  serve the wait as a stream. The instance it runs on is held for as long as the wait, so a module waits
-  from a step, a route or a tool rather than a command.
 - **A wait needs both halves at the same release.** An instance from before waiting answers a wait for a
   workflow's end as an unknown handler, and the caller is told so; a process beside a runtime before
   protocol 1.18 is refused when it waits. During a rolling update, a wait can fail this way until every
@@ -548,27 +532,6 @@ feature also says what that feature does not do.
   which can take minutes; its handler is then told the socket is closed.
 - **A socket is checked once.** Its ACL is decided when it is opened, and a token that expires while it is
   open leaves it open. Only a revoked grant closes a socket it admitted.
-- **A module cannot be interrupted.** A call into a WebAssembly module that runs past the runtime's command
-  timeout is abandoned rather than stopped: the caller is answered with a fault and the instance is
-  discarded, but the thread running it is not reclaimed until the module returns. A module's call to
-  another service is not ended before that service answers or `ankka.service-client.timeout` passes, thirty
-  seconds unless it is set; a handler whose own deadline is shorter, such as a consumer's, is answered with
-  a fault first, and the abandoned call makes no further call to another service. Lower
-  `ANKKA_SERVICE_CLIENT_TIMEOUT` in the descriptor to bound the wait.
-- **A module cannot forward an autonomous agent's notifications.** They are a live stream, and a module's
-  routes cannot stream; read a task's record, or await it, instead.
-- **A module cannot stream.** A WebAssembly module answers every call whole, so its handlers and HTTP routes
-  cannot stream, and it cannot declare a socket route; a module declaring either is refused at start.
-  What it consumes is whole too: an agent's streamed reply reaches a module as its tokens collected.
-- **A module reads a view whole.** It cannot ask a query as a stream or watch one, and a module whose view
-  declares a watchable query is refused at start.
-- **A deployed module cannot be debugged in place.** There is no debugger attached to a module the runtime
-  has loaded; its `log` calls go to the runtime's log, and its unit tests run natively. A panic's message
-  does not cross the trap: a handler that panics fails as an unreachable instruction unless it logged
-  first.
-- **The module image must copy.** A module's image is run once to copy `service.wasm` into
-  `/ankka/module`; an image that does anything else fails the pod's start. The platform does not yet mount
-  the image as a volume, which would need a container runtime newer than every cluster it targets.
 - **Autonomous agents do not coordinate yet.** There is no delegating a subtask to another agent, handing a
   task on, leading a team over a shared backlog, or moderating a conversation between agents; coordinate
   several from a workflow, or write the steps as a [blueprint](../build/blueprints.md). A blueprint's work
@@ -577,7 +540,7 @@ feature also says what that feature does not do.
 - **An autonomous agent's tools run at least once.** A tool whose result had not been recorded when a task's
   process stopped runs again when the task resumes. Write tools with side effects to tolerate a repeat.
 - **Blueprints are for Scala, Java and Kotlin services, and say nothing a step cannot.** Only a service
-  in the runtime's own JVM registers blueprints; a process and a module cannot. A blueprint has no conditions,
+  in the runtime's own JVM registers blueprints; a process cannot. A blueprint has no conditions,
   branches or loops of its own, and no branching search (several drafts scored and the weaker pruned):
   every repetition is inside a step and bounded by it, and a choice is a step's shape or a gather chosen
   by an earlier step's result. In Java and Kotlin a gather step cannot be chosen by an earlier step's
@@ -591,7 +554,7 @@ feature also says what that feature does not do.
 - **An attachment by reference is not fetched.** The model is shown the reference; a tool fetches it.
 - **The local console does not show autonomous agents.** Read a task's record, or watch an instance's
   notifications.
-- **Judgments are for the agents of Scala, Java and Kotlin services.** A process and a module
+- **Judgments are for the agents of Scala, Java and Kotlin services.** A process
   cannot declare a question, ask for a judgment or use a judged guardrail. A judgment reads no
   session history, only the state its handler gives it, and waits its turn in its session's order. A
   workflow step, an endpoint or a consumer reaches
@@ -618,7 +581,7 @@ feature also says what that feature does not do.
   they reasoned with a tool's result for the rest of the turn, and never after: a turn that waits for a
   person to approve a tool goes on without it, and so does an autonomous agent's task after its instance
   restarts. The protocol accepts that, at some cost to the answer.
-- **A process or a module names a configured provider, not a model.** Its handler names one of the
+- **A process names a configured provider, not a model.** Its handler names one of the
   providers the runtime was configured with, each with one model; it cannot choose another model
   of the same provider for one interaction.
 - **MCP servers are reached over Streamable HTTP only.** There is no stdio or other transport, so a server
@@ -630,8 +593,6 @@ feature also says what that feature does not do.
   credential cannot be given or changed while the service runs; a new one takes a restart.
 - **An approval is decided whole.** A person approves or refuses a tool call as the model made it; there
   is no editing its arguments, and a decision is not streamed back to a caller still connected.
-- **A module's agents take no part in approvals or MCP servers.** A WebAssembly module declares neither,
-  and its client answers a call that would wait for a person as a conflict.
 - **An MCP endpoint offers tools and nothing else.** It offers no resources or prompts, and asks the client
   for no sampling or elicitation.
 - **An MCP endpoint keeps nothing between requests.** It issues no session and sends no notice that its
@@ -698,8 +659,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   the producing project and holds that project's keys for `ankka.keyring.cache.foreign-ttl`, so an
   erasure or a revoked grant reaches its reads within 30 seconds, not at once; an entity of its own
   already in memory keeps what it decrypted until it is passivated or restarted.
-- **A process or a module retries a keyring outage with its caller's next command.** An entity behind the
-  sidecar decrypts in the process or through the module's imports, never in the runtime, so a recovery
+- **A process retries a keyring outage with its caller's next command.** An entity behind the
+  sidecar decrypts in the process, never in the runtime, so a recovery
   that needs a key the keyring cannot give refuses the command, never reads the field as erased, and
   the next command recovers again. Nothing is retried until a command comes: an entity
   in process waits in its mailbox, with backoff, until the keyring answers.
@@ -713,11 +674,11 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
 ## SDKs and releases
 
 - **gRPC endpoints are for Scala and Java services.** A Kotlin service declares one through the Java SDK's
-  `GrpcEndpoint`, with grpc-java's generated stubs. A process or a module cannot declare one,
-  and a descriptor that declares gRPC with process or wasm hosting is refused. The Java SDK has no way to
+  `GrpcEndpoint`, with grpc-java's generated stubs. A process cannot declare one,
+  and a descriptor that declares gRPC with process hosting is refused. The Java SDK has no way to
   opt a service into gRPC reflection.
 - **An OpenAPI document is written for Scala, Java and Kotlin services.** A description travels with a JVM
-  route, and the sidecar's discovery does not carry one yet, so a process, a module
+  route, and the sidecar's discovery does not carry one yet, so a process
   and a web-hosted service have no document: `ankka openapi` refuses each by its language.
 - **An OpenAPI document holds request and server-sent event routes only.** Socket routes, MCP tools and
   gRPC methods are left out. A shape describes a body or an answer and validates nothing: a request is
@@ -739,8 +700,7 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   proved where a cluster issues certificates; the Go integration kit captures no consumer publications
   and reads no store, and the Go unit kits have no secret store. The Rust unit kit
   answers a route's calls to its entities alone, so a workflow or an agent behind a route tests as
-  unavailable, and it does not drive a route that streams or a socket: its integration kit does, for a
-  process and for a module. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
+  unavailable, and it does not drive a route that streams or a socket: its integration kit does. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
   server on loopback. No Rust kit captures what a running service publishes, or
   erases a data subject's key while a service runs.
 - **The Java SDK cannot script a judgment.** Its test kits script a model (`TestModelProvider`) but not a
@@ -757,8 +717,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   classes are read by the Java SDK's codec through Kotlin reflection, not by `kotlinx.serialization`. A
   declared query's `Flow` (`askFlow`) is cold and ends with the query's last row; a watch is the Java
   SDK's `ViewWatch`, not a `Flow`. gRPC uses grpc-java's stubs; there are no Kotlin coroutine stubs.
-- **Seven languages.** Services are written in Scala, Java, Kotlin, Python, TypeScript, Rust or Go. Another language needs an SDK, or a
-  guest library for the WebAssembly mode, that passes the conformance suite; see
+- **Seven languages.** Services are written in Scala, Java, Kotlin, Python, TypeScript, Rust or Go. Another language needs an SDK
+  that passes the conformance suite; see
   [Adding a language SDK](../contributing/language-sdks.md).
 - **The CLI has native builds for macOS and Linux only.** There is no Windows executable, no Linux
   package, and the Linux builds need glibc, so they do not run on musl (Alpine); the release's zip runs

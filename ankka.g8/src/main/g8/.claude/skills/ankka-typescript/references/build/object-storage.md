@@ -1011,8 +1011,7 @@ In Python, an endpoint, a consumer, a timed action, an agent and a workflow step
 length. In TypeScript the same components have `storage`, and a body may be a `Uint8Array` or a
 `ReadableStream<Uint8Array>` with its length. In Rust, `ctx.storage()` answers the client, or `None` in
 an entity, a view and a workflow's command handler; `put_stream` and
-`get_stream` carry an object of any size a part at a time. A service hosted as a module has neither: its
-put and get carry a whole object of at most 4,000,000 bytes, and anything larger goes through a signed URL. In Go, `ankka.StorageFrom(ctx)`
+`get_stream` carry an object of any size a part at a time. In Go, `ankka.StorageFrom(ctx)`
 answers the client, or `nil` for an entity's, a view's or a workflow command's context, and a put reads
 its body from an `io.Reader` of a declared length.
 

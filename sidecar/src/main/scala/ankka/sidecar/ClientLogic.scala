@@ -20,20 +20,10 @@ import ankka.core.{
   KeyringUnavailable,
   Metadata,
   MethodName,
-  PersonalJson,
-  PersonalScope,
   Serializer
 }
-import ankka.protocol.v1.wasm.{
-  KeyringOpenReply,
-  KeyringOpenRequest,
-  KeyringSealReply,
-  KeyringSealRequest
-}
-import com.github.plokhotnyuk.jsoniter_scala.core.JsonReaderException
 import ankka.runtime.keyring.ServiceKeyring
 import ankka.runtime.replication.RoutedKeyring
-import scala.util.control.NonFatal
 import ankka.runtime.remote.{
   PayloadKeys,
   RemoteDescriptor,
@@ -75,22 +65,14 @@ import scala.concurrent.{ExecutionContext, Future}
 
 /**
  * What a service's own code calls *back* for — other components, view rows, timers, its secret
- * store, and other services — whichever way it reaches the runtime: a process over the loopback
- * gRPC server (`ClientService`), a module through its host imports (`wasm.HostImports`). One
- * implementation, so the two cannot differ.
+ * store, and other services — over the loopback gRPC server (`ClientService`), which adds only the
+ * transport.
  *
  * `Invoke` goes straight to the sharding transport with the bytes it was given, so a call from the
  * process is routed exactly as a call from a Scala endpoint would be, wherever the target instance
  * lives. The trace and span ids in `metadata` are the ones the SDK received with the command or
  * request it is handling, which is what makes the nested call a child span.
  */
-/**
- * The one call of `ClientLogic` a module's `request` import makes, apart from the rest so that a
- * suite can stand in for it with no service running.
- */
-trait ServiceCalls:
-  def request(request: ServiceRequest): Future[ServiceReply]
-
 final class ClientLogic(
     service: AnkkaService,
     settings: Settings,
@@ -100,8 +82,7 @@ final class ClientLogic(
      * taken to be this sidecar's own.
      */
     declaredProtocol: Option[String] = None
-)(using system: ActorSystem[?])
-    extends ServiceCalls:
+)(using system: ActorSystem[?]):
 
   private given ec: ExecutionContext = system.executionContext
   private val transport              = service.componentClient.transportRef
@@ -671,10 +652,9 @@ final class ClientLogic(
             Future.failed(CommandError("invalid component or handler name", ErrorCode.BadRequest))
 
   /**
-   * A recurring timer (protocol 1.12). A refusal is the reply's `Error` rather than a failed call,
-   * so a module's import can carry it as a process's gRPC reply does: a period out of bounds, an
-   * empty id or an oversized payload is the scheduler's own `IllegalArgumentException`, with its
-   * message.
+   * A recurring timer (protocol 1.12). A refusal is the reply's `Error` rather than a failed call:
+   * a period out of bounds, an empty id or an oversized payload is the scheduler's own
+   * `IllegalArgumentException`, with its message.
    */
   def scheduleRecurring(request: ScheduleRecurringRequest): Future[ScheduleRecurringReply] =
     def refused(code: pb.ErrorCode, message: String) =
@@ -714,8 +694,7 @@ final class ClientLogic(
   // ── The secret store (protocol 1.6) ─────────────────────────────────────────
   //
   // The service's own store, on a virtual thread: every call is a blocking database read or write,
-  // and the key it decrypts with never leaves this process. A refusal is the reply's `Error`, the same
-  // for a process and a module.
+  // and the key it decrypts with never leaves this process. A refusal is the reply's `Error`.
 
   private def onStore[A](work: => A)(refused: pb.Error => A): Future[A] =
     Future {
@@ -820,49 +799,6 @@ final class ClientLogic(
       answer.withProject(project)
     }(e => SubjectKeyReply(SubjectKeyReply.Reply.Error(e)))
 
-  /**
-   * A module's personal field sealed (protocol 1.23): by the runtime's keyring and core's own
-   * codec, under the record's manifest, so a module writes the bytes a Scala field does. `home` is
-   * the replicated entity's home the call is for, as the host knows it (FR-032).
-   */
-  def keyringSeal(request: KeyringSealRequest, home: Option[String] = None): KeyringSealReply =
-    personal(e => KeyringSealReply(KeyringSealReply.Reply.Error(e))) {
-      val problem = PersonalJson.subjectProblem(request.subject)
-      if problem != null then throw CommandError(problem, ErrorCode.BadRequest)
-      val keyring = keyringFor(home)
-      val value   = if request.erased then null else request.value.toByteArray
-      val written =
-        if request.project.isEmpty || request.project == keyring.project then
-          Keyring.binding(keyring)(
-            PersonalScope.within(request.manifest)(PersonalJson.write(request.subject, value))
-          )
-        else
-          ClientLogic.keptUnder(keyring, request.project, request.subject, request.manifest, value)
-      KeyringSealReply(KeyringSealReply.Reply.Envelope(ByteString.copyFrom(written)))
-    }
-
-  /** A module's personal field read back (protocol 1.23): its JSON, or erased. */
-  def keyringOpen(request: KeyringOpenRequest, home: Option[String] = None): KeyringOpenReply =
-    personal(e => KeyringOpenReply(KeyringOpenReply.Reply.Error(e))) {
-      val read = Keyring.binding(keyringFor(home))(
-        PersonalScope.within(request.manifest)(PersonalJson.read(request.envelope.toByteArray))
-      )
-      if read.value == null then KeyringOpenReply(KeyringOpenReply.Reply.Erased(true))
-      else KeyringOpenReply(KeyringOpenReply.Reply.Value(ByteString.copyFrom(read.value)))
-    }
-
-  /** `work` with the service's keyring current; a refusal or a fault as the reply's `Error`. */
-  private def personal[A](refused: pb.Error => A)(work: => A): A =
-    try ServiceKeyring.binding(service.system)(work)
-    catch
-      case e: CommandError => refused(error(e))
-      // The keyring could not be reached: UNAVAILABLE with `personal` = `unavailable`, as the
-      // runtime answers a Scala service's caller, never INTERNAL.
-      case e: KeyringUnavailable  => refused(error(e.error))
-      case e: JsonReaderException =>
-        refused(pb.Error(s"not a personal field: ${e.getMessage}", pb.ErrorCode.BAD_REQUEST))
-      case NonFatal(e) => refused(pb.Error(e.getMessage, pb.ErrorCode.INTERNAL))
-
   // ── Client keys (protocol 1.20) ─────────────────────────────────────────────
   //
   // The service's client keys, kept by its MCP runtime: what a Scala handler reaches as
@@ -928,100 +864,6 @@ final class ClientLogic(
     onStore { clientKeys.revoke(request.id); RevokeClientKeyReply() }(e =>
       RevokeClientKeyReply(Some(e))
     )
-
-  // ── Object storage, for a module (protocol 1.21) ────────────────────────────
-  //
-  // A process speaks S3 itself; only a module's `storage` import reaches this. One operation a
-  // call, on the service's own storage client, with every body bounded as a call's is: a put above
-  // the bound is refused before anything is kept, and a get above it before a byte is read.
-
-  def storage(request: StorageRequest): Future[StorageReply] =
-    onStore(answerStorage(request))(e => StorageReply(StorageReply.Reply.Error(e)))
-
-  private def answerStorage(r: StorageRequest): StorageReply =
-    import StorageReply.Reply
-    val bound  = ClientLogic.MaxBodyBytes
-    val bucket = r.bucket.fold(service.storage.default)(service.storage.bucket)
-    def tooLarge(length: Long, what: String) =
-      CommandError(
-        s"$what through the storage import is at most $bound bytes; this one is $length",
-        ErrorCode.BadRequest
-      )
-    def stamp(at: java.time.Instant) = at.toString
-    r.op match
-      case StorageRequest.Op.PUT =>
-        val body = r.body.getOrElse(com.google.protobuf.ByteString.EMPTY)
-        if body.size > bound then throw tooLarge(body.size.toLong, "an object kept")
-        bucket.putBytes(r.name, body.toByteArray, r.contentType)
-        StorageReply(Reply.Done(pb.Empty()))
-      case StorageRequest.Op.GET =>
-        bucket.stat(r.name) match
-          case None                              => StorageReply(Reply.Done(pb.Empty()))
-          case Some(info) if info.length > bound => throw tooLarge(info.length, "an object read")
-          case Some(_)                           =>
-            bucket.get(r.name) match
-              case None        => StorageReply(Reply.Done(pb.Empty()))
-              case Some(found) =>
-                scala.util.Using.resource(found) { o =>
-                  // Replaced between the stat and the read: still never more than the bound.
-                  val bytes = o.body.readNBytes(bound + 1)
-                  if bytes.length > bound then throw tooLarge(o.length, "an object read")
-                  StorageReply(
-                    Reply.Object(
-                      StoredObject(
-                        o.contentType,
-                        com.google.protobuf.ByteString.copyFrom(bytes),
-                        bytes.length.toLong,
-                        stamp(o.lastKept)
-                      )
-                    )
-                  )
-                }
-      case StorageRequest.Op.DELETE =>
-        bucket.delete(r.name)
-        StorageReply(Reply.Done(pb.Empty()))
-      case StorageRequest.Op.LIST =>
-        val after = r.continuation.getOrElse("")
-        val page  = bucket
-          .list(r.name)
-          .dropWhile(e => after.nonEmpty && e.name <= after)
-          .take(ClientLogic.ListPage + 1)
-          .toVector
-        val shown = page.take(ClientLogic.ListPage)
-        StorageReply(
-          Reply.Entries(
-            ObjectEntries(
-              shown.map(e => ObjectEntry(e.name, e.length, stamp(e.lastKept))),
-              Option.when(page.size > ClientLogic.ListPage)(shown.last.name)
-            )
-          )
-        )
-      case StorageRequest.Op.STAT =>
-        bucket.stat(r.name) match
-          case None    => StorageReply(Reply.Done(pb.Empty()))
-          case Some(i) =>
-            StorageReply(Reply.Info(ObjectInfo(i.name, i.contentType, i.length, stamp(i.lastKept))))
-      case StorageRequest.Op.SIGNED_URL =>
-        val access =
-          if r.access == StorageRequest.Access.KEEP then sdk.SignedAccess.Keep
-          else sdk.SignedAccess.Read
-        val span =
-          if r.expiresSeconds == 0 then sdk.ObjectRules.DefaultSignedUrl
-          else (r.expiresSeconds.toLong & 0xffffffffL).seconds
-        StorageReply(Reply.Url(bucket.signedUrl(r.name, access, span).toString))
-      case StorageRequest.Op.URL =>
-        StorageReply(Reply.Url(bucket.url(r.name).toString))
-      case StorageRequest.Op.ERASE =>
-        val subject = ankka.core.DataSubject
-          .from(r.name)
-          .fold(why => throw CommandError(why, ErrorCode.BadRequest), identity)
-        val erased = bucket.erase(subject)
-        StorageReply(Reply.Erased(ErasedObjects(erased.count, erased.finality.wire)))
-      case StorageRequest.Op.Unrecognized(n) =>
-        throw CommandError(
-          s"storage operation $n is not one this runtime knows",
-          ErrorCode.BadRequest
-        )
 
   // ── Calls to other services (protocol 1.8) ──────────────────────────────────
   //
@@ -1170,9 +1012,6 @@ object ClientLogic:
   /** The largest body, either way, a call through the sidecar carries: under gRPC's 4 MiB. */
   val MaxBodyBytes: Int = 4_000_000
 
-  /** The most entries one `LIST` through the storage import answers; `next` says where to go on. */
-  val ListPage: Int = 1000
-
   private val NamePattern = "[A-Za-z0-9._-]+".r
 
   private[sidecar] def isName(value: String): Boolean = NamePattern.matches(value)
@@ -1197,11 +1036,11 @@ object ClientLogic:
     case other                            => other.toString
 
   /**
-   * An erasure request's not-before, as a process or a module sends it (protocol 1.23): exactly an
-   * ISO-8601 date, which is what every SDK sends, or a full instant at midnight UTC, which is how a
-   * date reads when the control plane's wire carries it as an instant. Anything else is refused, a
-   * date with trailing text or an instant with a time of day included, rather than read as a date
-   * it does not say (decided 2026-11-05).
+   * An erasure request's not-before, as a process sends it (protocol 1.23): exactly an ISO-8601
+   * date, which is what every SDK sends, or a full instant at midnight UTC, which is how a date
+   * reads when the control plane's wire carries it as an instant. Anything else is refused, a date
+   * with trailing text or an instant with a time of day included, rather than read as a date it
+   * does not say (decided 2026-11-05).
    */
   private[sidecar] def notBefore(text: String): java.time.LocalDate =
     import java.time.{Instant, LocalDate, LocalTime, ZoneOffset}
@@ -1220,33 +1059,3 @@ object ClientLogic:
           ErrorCode.BadRequest
         )
       )
-
-  /**
-   * A field read from another project's envelope, written again (FR-027): sealed under that
-   * project's key, asked with `create` false so this service never makes one there, and written
-   * erased when the key is no longer given (erased there, or a revoked grant), as the Scala codec
-   * does for such a field, rather than stalling the write.
-   */
-  private[sidecar] def keptUnder(
-      keyring: Keyring,
-      producing: String,
-      subject: String,
-      manifest: String,
-      value: Array[Byte]
-  ): Array[Byte] =
-    val kept =
-      try
-        keyring.key(producing, DataSubject(subject), create = false) match
-          case key: KeyAnswer.Key => Some(key)
-          case _                  => None
-      catch case e: CommandError if e.code == ErrorCode.Unavailable => throw KeyringUnavailable(e)
-    val under = new Keyring:
-      def project: String                                                        = producing
-      def key(project: String, subject: DataSubject, create: Boolean): KeyAnswer =
-        kept.filter(_ => project == producing).getOrElse(KeyAnswer.Destroyed)
-      override def toString: String = s"the keyring of $producing, read only"
-    Keyring.binding(under)(
-      PersonalScope.within(manifest)(
-        PersonalJson.write(subject, if kept.isEmpty then null else value)
-      )
-    )

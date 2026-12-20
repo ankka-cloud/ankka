@@ -1,7 +1,7 @@
-//! What only a service hosted as a process does, through the real sidecar: the samples of
+//! Streams, waits and approvals through the real sidecar: the samples of
 //! `src/process_samples.rs`, as a caller sees them. Needs Docker and the sidecar's image
 //! (`--features slow`). Sockets and watches are the conformance suite's.
-#![cfg(all(feature = "slow", feature = "process"))]
+#![cfg(feature = "slow")]
 
 use ankka::serde_json::{Value, json};
 use ankka::testkit::{AnkkaTestKit, Http, Process};
@@ -62,7 +62,7 @@ fn streams_waits_and_fans_out_through_the_sidecar() {
     let quote = json!({"amount": 100, "rate": 3, "total": 103});
     assert_eq!(ended, [("ended".to_string(), quote)]);
 
-    // Larger than a module may keep, copied a part at a time.
+    // Larger than is held whole, copied a part at a time.
     let film: Vec<u8> = (0..8_000_000u32).map(|n| (n % 251) as u8).collect();
     let storage = kit.storage();
     storage.put(None, "film.mp4", &film, "video/mp4").unwrap();

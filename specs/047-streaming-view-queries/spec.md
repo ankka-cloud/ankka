@@ -238,7 +238,7 @@ suite asserts the refusal names the stream.
 - added `features/view-streams/languages.feature`: every row is given as a stream in every language that can read one
 - added `features/view-streams/languages.feature`: a watcher is given the rows now and then a row that comes to match in every language that can read one
 - added `features/view-streams/languages.feature`: a runtime from before view streams refuses a program that asks for one
-- added `features/view-streams/languages.feature`: a module that would stream a view is refused when it is started
+*Superseded:* a module that would stream a view is refused when it is started, by the platform hosting no module: a service outside the JVM is a process
 
 ---
 

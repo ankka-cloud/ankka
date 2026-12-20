@@ -1,6 +1,6 @@
 //! The service's client keys: credentials it issues to its own customers' MCP clients, which the
 //! runtime keeps, checks on every call to an MCP endpoint whose ACL admits them, and turns into a
-//! [`Principal`](crate::components::Principal) before the module is asked to run a tool.
+//! [`Principal`](crate::components::Principal) before the service is asked to run a tool.
 //!
 //! ```ignore
 //! let keys = ctx.client_keys().expect("an endpoint has the client keys");
@@ -16,15 +16,14 @@
 //!
 //! They are offered where the secret store is, and not to an entity, a view or a workflow's
 //! command handler: [`Context::client_keys`](crate::Context::client_keys) answers `None` there.
-//! Every call blocks the handler until the runtime answers. A module that never calls them imports
-//! none of their functions, and so runs on a runtime that predates them (protocol 1.20).
+//! Every call is awaited until the runtime answers, which one at protocol 1.20 or later does.
 
 use std::collections::BTreeMap;
 
-use crate::abi::imports::Import;
 use crate::codec::time::{Duration, Instant};
 use crate::effects::{CommandError, ErrorCode};
 use crate::host;
+use crate::host::Import;
 use crate::proto;
 
 /// When an issued key stops admitting its holder. Required: a key that never expires is a

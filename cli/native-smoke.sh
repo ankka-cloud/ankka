@@ -62,10 +62,6 @@ for language in python typescript rust go web java kotlin; do
     [ -f "$work/$language/smoke/$file" ] || fail "ankka init --language $language wrote no $file: the image is missing ankka/templates"
   done
 done
-"$bin" init smoke --language rust --hosting wasm --dir "$work/rust-wasm" > /dev/null \
-  || fail "ankka init --language rust --hosting wasm failed"
-grep -q '"hosting": "wasm"' "$work/rust-wasm/smoke/service.json" \
-  || fail "ankka init --language rust --hosting wasm wrote a descriptor with another hosting"
 # A wrapper that is not executable, or a wrapper jar the image dropped, is a project that cannot build.
 [ -x "$work/java/smoke/mvnw" ] || fail "ankka init --language java wrote mvnw without its execute bit"
 [ -x "$work/kotlin/smoke/gradlew" ] || fail "ankka init --language kotlin wrote gradlew without its execute bit"

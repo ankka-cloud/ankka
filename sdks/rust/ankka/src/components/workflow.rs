@@ -1,6 +1,6 @@
 //! Workflows: a durable multi-step process. Commands start and inspect it; steps do the work, each
-//! deciding what comes next. The runtime journals every transition, runs each step on its own
-//! instance of the module, and applies the timeouts and recovery the workflow declares — a step
+//! deciding what comes next. The runtime journals every transition, runs each step apart from
+//! the workflow's commands, and applies the timeouts and recovery the workflow declares — a step
 //! that panics is retried and failed over as [`settings`](Workflow::settings) says.
 //!
 //! ```ignore
@@ -20,9 +20,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::event_sourced::EncodedReply;
-use super::{
-    ComponentOf, HeldState, Registered, Running, Shape, Stateful, failure, kinds, name_problem,
-};
+use super::{ComponentOf, HeldState, Registered, Running, Stateful, failure, kinds, name_problem};
 use crate::codec::time::Duration;
 use crate::codec::{Auto, EncodingError, decode_payload, encode_payload};
 use crate::context::{Context, Metadata};
@@ -38,10 +36,6 @@ pub trait Workflow: Sized + 'static {
 
     /// The component's id.
     const COMPONENT_ID: &'static str;
-
-    /// Whether its instances keep their state between commands; stateless unless said otherwise.
-    /// A step always runs on an instance of its own, and is always handed the state.
-    const SHAPE: Shape = Shape::Stateless;
 
     /// The manifest its state is stored under; the state type's simple name unless set.
     const STATE_MANIFEST: Option<&'static str> = None;
@@ -307,8 +301,7 @@ impl<C: Workflow> Steps<C> {
     }
 
     /// Step `name`, an `async fn`: it may call other components through `ctx.client()` and wait for
-    /// them. In a module it runs to its end where it is called; in a process a step that waits
-    /// holds no thread.
+    /// them. A step that waits holds no thread.
     pub fn step<In, F>(mut self, name: &str, step: F) -> Steps<C>
     where
         In: DeserializeOwned + 'static,
@@ -350,7 +343,6 @@ impl<C: Workflow> Steps<C> {
 }
 
 pub(crate) struct Registration<C: Workflow> {
-    shape: Shape,
     handlers: WorkflowHandlers<C>,
     steps: Steps<C>,
     settings: WorkflowSettings,
@@ -368,7 +360,6 @@ impl<C: Workflow> ComponentOf<kinds::Workflow> for C {
 
     fn registration() -> Box<dyn Registered> {
         Box::new(Registration::<C> {
-            shape: C::SHAPE,
             handlers: C::handlers(),
             steps: C::steps(),
             settings: C::settings(),
@@ -391,14 +382,6 @@ impl<C: Workflow> Registered for Registration<C> {
 
     fn kind(&self) -> Kind {
         Kind::Workflow
-    }
-
-    fn shape(&self) -> Shape {
-        self.shape
-    }
-
-    fn set_shape(&mut self, shape: Shape) {
-        self.shape = shape;
     }
 
     fn to_component(&self) -> proto::Component {
@@ -453,15 +436,10 @@ impl<C: Workflow> Registered for Registration<C> {
     fn handle(&self, request: proto::HandleRequest, held: &mut HeldState) -> proto::HandleReply {
         let entity_id = request.entity_id.clone();
         let stateful = Stateful {
-            shape: self.shape,
             codec: &self.codec,
             entity_id: &entity_id,
         };
-        let reply = self.handle_command(&stateful, request, held);
-        if reply.failure.is_some() {
-            stateful.restore(held);
-        }
-        reply
+        self.handle_command(&stateful, request, held)
     }
 
     fn run_step(&self, request: proto::StepRequest) -> Running<'_, proto::StepReply> {

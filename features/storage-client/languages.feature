@@ -1,9 +1,7 @@
 Feature: The storage client in every language
   A service keeps and reads objects through the storage client the same way whether it is written
   in Scala, Python, TypeScript, Rust or Go. Each SDK's client speaks to the object store itself, from
-  the same variables, so no object passes through the platform's own program. A module reaches the object store
-  through the platform's own program and holds a whole object in its memory while it keeps or
-  reads it.
+  the same variables, so no object passes through the platform's own program.
 
   Scenario Outline: an object is kept and read through the storage client in every language
     Given a deployed service "listings" written in "<language>" with a bucket
@@ -16,7 +14,6 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -33,7 +30,6 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -63,7 +59,6 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -79,7 +74,6 @@ Feature: The storage client in every language
       | Python     |
       | TypeScript |
       | Rust       |
-      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

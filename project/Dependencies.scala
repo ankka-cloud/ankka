@@ -59,12 +59,6 @@ object Dependencies {
     val awsSdk = "2.61.0"
 
     /**
-     * The WebAssembly runtime the sidecar hosts a module with (`sidecar/wasm`): pure JVM, no native
-     * code. In `sidecar` only, never `runtime`, so no published library carries it.
-     */
-    val chicory = "1.7.5"
-
-    /**
      * grpc-java, named here rather than taken from the ScalaPB plugin's `grpcJavaVersion`. The
      * plugin declares the line it was built against (1.62.2 for 0.11.20), and the build then served
      * the sidecar protocol on whatever that was — 1.46.0 until feature 020, a 2022 release from
@@ -257,11 +251,6 @@ object Dependencies {
   )
 
   val bcpkix = "org.bouncycastle" % "bcpkix-jdk18on" % V.bouncyCastle
-
-  /** The WebAssembly runtime and its runtime compiler to JVM bytecode, for the spike only. */
-  val chicoryRuntime  = "com.dylibso.chicory" % "runtime"  % V.chicory
-  val chicoryCompiler = "com.dylibso.chicory" % "compiler" % V.chicory
-  val chicoryWabt     = "com.dylibso.chicory" % "wabt"     % V.chicory
 
   /**
    * Scala support for fabric8's serialisation.

@@ -10,9 +10,8 @@
 //! the project it asks in, its own included, and is named as who asked: without the grant it is
 //! refused [`ErrorCode::Forbidden`]. It is offered where a call to another service is — endpoints,
 //! workflow steps, consumers, timed actions, agents and the erasure handler — and
-//! [`Context::erasures`](crate::Context::erasures) answers `None` anywhere else. Each ask is one
-//! `erasure_ask` import, awaited until the control plane answers. A module that never
-//! asks does not import the function, and so runs on a runtime that predates it.
+//! [`Context::erasures`](crate::Context::erasures) answers `None` anywhere else. Each ask is
+//! awaited until the control plane answers.
 
 use crate::codec::time::LocalDate;
 use crate::context::Metadata;

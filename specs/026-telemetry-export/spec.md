@@ -204,7 +204,7 @@ their service names. Apply a descriptor setting `ANKKA_OTLP_ENDPOINT` and assert
 - added `features/observability/telemetry-settings.feature`: a service exports whatever language it is written in, with no change to its code
 - added `features/observability/telemetry-settings.feature`: a descriptor may not give a telemetry setting
 - added `features/observability/telemetry-settings.feature`: a service of an installation that names no collector exports nothing
-- changed `features/secrets/platform-settings.feature`: a module that asks for a platform setting is told that it is not set
+*Superseded:* a module that asks for a platform setting is told that it is not set, by the platform hosting no module: a service outside the JVM is a process
 - added `features/observability/telemetry-settings.feature`: a web-hosted service exports nothing
 
 ---

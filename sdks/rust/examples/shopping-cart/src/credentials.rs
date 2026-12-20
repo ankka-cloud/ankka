@@ -1,6 +1,6 @@
 //! The secrets page's examples: where a person gives the service a credential, a workflow step
 //! that reads one when it needs it, and a consumer that keeps one the first time it sees a
-//! warehouse. Not in the module's service; `build` assembles them for the tests.
+//! warehouse. Not in the cart's service; `build` assembles them for the tests.
 
 use ankka::effects::{consumer, workflow};
 use ankka::prelude::*;

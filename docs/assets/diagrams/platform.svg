@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 910" role="img" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" aria-labelledby="title desc">
   <title id="title">The ankka platform on Kubernetes</title>
-  <desc id="desc">The ankka CLI and CI jobs reach the control plane through the installation's gateway, and sign in with Keycloak. The control plane writes one AnkkaService resource per service into the project's namespace. The operator watches those resources, creates and owns each service's Deployment, Service, database and route, and writes status back. A Scala service is a Deployment of JVM instances forming one Pekko cluster; a Python or TypeScript service is your process beside the runtime as a sidecar; a Rust service is one runtime container with your WebAssembly module loaded into it, copied in from your image by an init container. Each service has its own database in the project's Postgres. Exposed services are reached through the same gateway at service-project.base-domain.</desc>
+  <desc id="desc">The ankka CLI and CI jobs reach the control plane through the installation's gateway, and sign in with Keycloak. The control plane writes one AnkkaService resource per service into the project's namespace. The operator watches those resources, creates and owns each service's Deployment, Service, database and route, and writes status back. A Scala service is a Deployment of JVM instances forming one Pekko cluster; a Python, TypeScript, Go or Rust service is your process beside the runtime as a sidecar. Each service has its own database in the project's Postgres. Exposed services are reached through the same gateway at service-project.base-domain.</desc>
   <style>
     .bg { fill: #ffffff; }
     .ink { fill: #1f2328; }
@@ -208,18 +208,18 @@
   <line class="line" x1="853" y1="620" x2="853" y2="634"/>
   <text class="small muted" x="859" y="631">gRPC</text>
 
-  <!-- payments: Rust, a WebAssembly module in the runtime -->
+  <!-- payments: Rust, app + sidecar -->
   <rect class="deploy" x="962" y="540" width="184" height="160" rx="8"/>
   <text class="title ink" x="976" y="562">payments</text>
   <text class="small muted" x="1048" y="562">Rust · 1 pod</text>
   <rect class="box" x="972" y="578" width="164" height="40" rx="6"/>
-  <text class="small ink" x="1054" y="595" text-anchor="middle">init: your image</text>
-  <text class="small muted" x="1054" y="610" text-anchor="middle">copies in service.wasm</text>
+  <text class="small ink" x="1054" y="595" text-anchor="middle">your process</text>
+  <text class="small muted" x="1054" y="610" text-anchor="middle">handlers, tools</text>
   <rect class="box" x="972" y="636" width="164" height="48" rx="6"/>
-  <text class="small ink" x="1054" y="655" text-anchor="middle">the runtime</text>
-  <text class="small muted" x="1054" y="672" text-anchor="middle">your module in its JVM</text>
-  <line class="line" x1="1054" y1="620" x2="1054" y2="634" marker-end="url(#a)"/>
-  <text class="small muted" x="1063" y="631">emptyDir</text>
+  <text class="small ink" x="1054" y="655" text-anchor="middle">sidecar: the runtime</text>
+  <text class="small muted" x="1054" y="672" text-anchor="middle">journal, cluster, HTTP</text>
+  <line class="line" x1="1054" y1="620" x2="1054" y2="634"/>
+  <text class="small muted" x="1060" y="631">gRPC</text>
 
   <!-- project Postgres, one database per service -->
   <rect class="box" x="470" y="724" width="676" height="92" rx="8"/>

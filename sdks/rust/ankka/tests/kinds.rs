@@ -152,9 +152,7 @@ fn a_paused_workflow_goes_on_when_its_timeout_would_end_the_pause() {
 fn a_workflow_declares_its_steps_and_the_recovery_the_runtime_applies() {
     let spec = Service::new("test")
         .register(Jobs)
-        .discover(&Default::default())
-        .spec
-        .unwrap();
+        .discover(&Default::default());
     let Some(ankka::proto::component::Detail::Workflow(detail)) = &spec.components[0].detail else {
         panic!("not a workflow")
     };
@@ -504,8 +502,8 @@ mod recurring {
 
     use ankka::Client;
     use ankka::Duration;
-    use ankka::abi::imports::{Import, NativeHost, with_native_host};
     use ankka::effects::{CommandError, ErrorCode};
+    use ankka::host::{Import, NativeHost, with_native_host};
     use ankka::proto;
     use prost::Message;
 
@@ -654,7 +652,7 @@ mod recurring {
     }
 
     #[test]
-    #[should_panic(expected = "there is no ankka runtime outside a module")]
+    #[should_panic(expected = "there is no ankka runtime in a unit test")]
     fn with_no_host_a_recurring_timer_panics_as_schedule_does() {
         let _ = ankka::testkit::block_on(Client::default().schedule_recurring(
             "recur-n",
@@ -750,9 +748,7 @@ fn a_guardrail_blocks_what_it_should() {
 fn an_agent_declares_its_tools_with_their_schemas() {
     let spec = Service::new("test")
         .register(Helper)
-        .discover(&Default::default())
-        .spec
-        .unwrap();
+        .discover(&Default::default());
     let Some(ankka::proto::component::Detail::Agent(detail)) = &spec.components[0].detail else {
         panic!("not an agent")
     };

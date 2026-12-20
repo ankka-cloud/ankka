@@ -61,8 +61,8 @@ object ClientRequestFlow
   val go                               = command("go")(_.go)
 
 /**
- * `Request` as a process reaches it: `ClientLogic`, which the gRPC service and (later) a module's
- * import delegate to, against a real service whose other service is a stand-in on loopback.
+ * `Request` as a process reaches it: `ClientLogic`, which the gRPC service delegates to, against a
+ * real service whose other service is a stand-in on loopback.
  */
 class ClientRequestSuite extends munit.FunSuite with LogCapturing:
 

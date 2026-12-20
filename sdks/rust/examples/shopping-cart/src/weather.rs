@@ -1,6 +1,6 @@
 //! The weather agent the documentation's agent pages describe: a system message, two tools, two
 //! guardrails and a structured variant, plus an agent that names its provider, one whose tool calls
-//! another service, and the route that calls an agent. None of these is in the module's service;
+//! another service, and the route that calls an agent. None of these is in the cart's service;
 //! `build` here assembles them for the tests.
 
 use ankka::effects::agent;

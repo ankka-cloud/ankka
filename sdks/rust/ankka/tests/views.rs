@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ankka::Client;
-use ankka::abi::imports::{Import, NativeHost, with_native_host};
+use ankka::host::{Import, NativeHost, with_native_host};
 use ankka::prelude::*;
 use ankka::proto;
 use ankka::testkit::KeyedViewTestKit;
@@ -57,13 +57,10 @@ impl View for Plain {
 }
 
 fn discover(service: Service, protocol: &str) -> proto::Spec {
-    service
-        .discover(&proto::SidecarInfo {
-            protocol_version: protocol.to_string(),
-            runtime_version: String::new(),
-        })
-        .spec
-        .expect("a spec")
+    service.discover(&proto::SidecarInfo {
+        protocol_version: protocol.to_string(),
+        runtime_version: String::new(),
+    })
 }
 
 #[test]

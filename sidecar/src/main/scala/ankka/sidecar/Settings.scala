@@ -8,11 +8,7 @@ import scala.jdk.DurationConverters.*
 /**
  * What the sidecar reads from its environment and configuration.
  *
- * Two modes. Given `ANKKA_WASM_MODULE`, the runtime hosts that WebAssembly module in its own
- * process and there is no process to dial: `ANKKA_WASM_INSTANCES` sizes the pool of reused
- * instances that serves commands (default the carrier count), and `ANKKA_WASM_MAX_MEMORY_PAGES`
- * caps each instance's linear memory in 64 KiB pages (default 4096, 256 MiB). Otherwise it is a
- * sidecar, and dials the developer's process at `ANKKA_PROCESS_ADDRESS`.
+ * It dials the developer's process at `ANKKA_PROCESS_ADDRESS`.
  *
  * The callback server's bind address is deliberately not a setting: it is loopback, always, so a
  * process in another pod cannot reach it (FR-009). The process address defaults to loopback for the
@@ -34,36 +30,19 @@ final case class Settings(
     discoveryBackoffMax: FiniteDuration,
     commandTimeout: FiniteDuration,
     requestTimeout: FiniteDuration,
-    wasmModule: Option[java.nio.file.Path] = None,
-    wasmInstances: Int = Runtime.getRuntime.availableProcessors,
-    wasmMaxMemoryPages: Int = Settings.DefaultWasmMaxMemoryPages,
     /**
      * The issuers whose tokens an `AUTHENTICATED` route accepts, from the `ANKKA_AUTH_` named set
      * (feature 022). Empty when none is listed, in which case discovery refuses such a route.
      */
-    auth: ankka.auth.oidc.OidcConfig = ankka.auth.oidc.OidcConfig.empty,
-    /**
-     * How long the service's client waits for another service's answer
-     * (`ankka.service-client.timeout`). A module's `request` import waits a little longer than this
-     * for the client itself.
-     */
-    serviceClientTimeout: FiniteDuration = 30.seconds
+    auth: ankka.auth.oidc.OidcConfig = ankka.auth.oidc.OidcConfig.empty
 ):
   def processHost: String = processAddress.split(':').head
   def processPort: Int    = processAddress.split(':').last.toInt
-
-  /** Whether the runtime hosts a module in-process rather than a process beside it. */
-  def isModuleMode: Boolean = wasmModule.isDefined
 
 object Settings:
   val CallbackBindAddress: String = "127.0.0.1"
   val DefaultProcessAddress       = "127.0.0.1:9010"
   val DefaultCallbackPort         = 9011
-  val DefaultWasmMaxMemoryPages   = 4096
-
-  /** `HttpServiceClients.TimeoutKey`: the one setting, read here for the module's `request`. */
-  private val ServiceClientTimeoutKey =
-    ankka.runtime.HttpServiceClients.TimeoutKey
 
   def load(config: Config): Settings =
     val env = sys.env
@@ -78,19 +57,7 @@ object Settings:
       requestTimeout =
         if config.hasPath("ankka.http.body-timeout") then
           config.getDuration("ankka.http.body-timeout").toScala
-        else config.getDuration("ankka.ask-timeout").toScala,
-      wasmModule = env.get("ANKKA_WASM_MODULE").filter(_.nonEmpty).map(java.nio.file.Path.of(_)),
-      wasmInstances = env
-        .get("ANKKA_WASM_INSTANCES")
-        .map(_.toInt)
-        .getOrElse(Runtime.getRuntime.availableProcessors)
-        .max(1),
-      wasmMaxMemoryPages =
-        env.get("ANKKA_WASM_MAX_MEMORY_PAGES").map(_.toInt).getOrElse(DefaultWasmMaxMemoryPages),
-      serviceClientTimeout =
-        if config.hasPath(ServiceClientTimeoutKey) then
-          config.getDuration(ServiceClientTimeoutKey).toScala
-        else 30.seconds
+        else config.getDuration("ankka.ask-timeout").toScala
     )
 
   private def parse(text: String): FiniteDuration =

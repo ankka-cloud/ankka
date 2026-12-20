@@ -101,5 +101,4 @@ class ReplicatedEntitiesDocumentationSuite extends munit.FunSuite:
       "`ANKKA_INSTALLATION_<NAME>_DB_HOST`",
       "`ankka.replication.handover.hold-writes`"
     )
-    says("reference/wasm-abi.md", "`mirrored`")
   }
