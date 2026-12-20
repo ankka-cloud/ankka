@@ -1,52 +1,56 @@
 # {{name}}
 
-An [ankka](https://docs.ankka.cloud/) service in Rust, built to a WebAssembly module. The stub domain is
-an `Item` with a name and a count: one event sourced entity (`src/item_entity.rs`), one view for
-listing (`src/item_rows.rs`), one HTTP endpoint (`src/api.rs`), and tests at two levels
-(`tests/item.rs`). Replace the domain; keep the shape.
+An [ankka](https://docs.ankka.cloud/) service in Rust. The stub domain is an `Item` with a name and a
+count: one event sourced entity (`src/item_entity.rs`), one view for listing (`src/item_rows.rs`), one HTTP
+endpoint (`src/api.rs`), and tests at two levels. Replace the domain; keep the shape.
 
-Needs: Rust (stable; `rust-toolchain.toml` adds the `wasm32-unknown-unknown` target), and Docker.
+Needs: Rust (stable), and Docker.
 
-Your code makes the decisions — given this command and this state, what should happen. The ankka
-**runtime** loads it as a module and owns everything stateful and distributed: the journal, the views,
-HTTP, timers and the agent loop. The module reaches nothing but the runtime: no network, no file
-system, no clock of its own.
+Your process makes the decisions: given this command and this state, what should happen. The ankka
+**sidecar** beside it owns everything stateful and distributed: the journal, the views, HTTP, timers
+and the agent loop. The two talk over gRPC on loopback, and the crate hides that entirely.
+
+A Rust service can also be built to a WebAssembly module, which the platform loads into its own
+program: `ankka init --language rust --hosting wasm` starts one, and
+[Hosting](https://docs.ankka.cloud/concepts/hosting/) says what each cannot do.
+
+## The sidecar
+
+Running the service locally and the integration test both start the ankka sidecar in Docker:
+`ghcr.io/ankka-cloud/ankka-sidecar`, public, at the same version as the crate this project
+depends on, pulled the first time it is needed. `ANKKA_SIDECAR_IMAGE` names another image: one built
+from a checkout of the ankka repository with `sbt sidecar/Docker/publishLocal`, say.
 
 ## Test
 
 ```bash
-cargo test                              # the entity, the view and the API, natively, in milliseconds
-cargo test --features slow              # and the module in the real runtime, through Docker
+cargo test                              # the entity, the view and the API, in milliseconds
+cargo test --features slow              # and the service beside the real sidecar, through Docker
 ```
 
-The slow test builds the module, starts Postgres and the ankka runtime in Docker, and drives the
-service over HTTP, restarting the runtime to show the state is durable.
-
-## The runtime
-
-Running the service locally and the slow test both start the ankka runtime in Docker:
-`ghcr.io/ankka-cloud/ankka-sidecar`, public, at the same version as the crate this project
-depends on, pulled the first time it is needed. The same image hosts a process in another language
-beside it, or a module like this one inside it. `ANKKA_SIDECAR_IMAGE` names another image — one built
-from a checkout of the ankka repository with `sbt sidecar/Docker/publishLocal`, say.
+`tests/item.rs` runs the entity, the view and the routes with no sidecar at all. `tests/integration.rs`
+serves the service in the test's own process, starts Postgres and the sidecar in Docker, and drives it
+over HTTP, restarting the sidecar to show the state is durable.
 
 ## Run locally
 
 ```bash
-cargo module                            # target/wasm32-unknown-unknown/release/{{module_snake}}.wasm
-docker compose up -d runtime            # Postgres and the runtime, with the module loaded
+docker compose up -d                    # Postgres and the sidecar
+cargo run                               # your process, on port 9010, where the sidecar finds it
 
 curl -XPOST localhost:9000/items/i1 -H 'content-type: application/json' -d '{"name":"Widget","count":2}'
 curl localhost:9000/items/i1
 curl localhost:9000/items/
 ```
 
-After changing the code, `cargo module && docker compose restart runtime` loads the new module. The
-listing comes from the view, which follows the journal: a new item appears in it a moment after the
-write, not in the same instant.
+On Linux the sidecar's container cannot reach your machine's loopback, where the process listens. There,
+write `ankka::process::run_on("0.0.0.0", …)` in `src/main.rs` while you run it locally; on a platform, `run`.
 
-The database schema comes out of the runtime image, so it always matches the runtime. Postgres applies
-it only to an empty volume: after changing the runtime's version, `docker compose down -v` first.
+The listing comes from the view, which follows the journal: a new item appears in it a moment after
+the write, not in the same instant.
+
+The database schema comes out of the sidecar image, so it always matches the sidecar. Postgres applies
+it only to an empty volume: after changing the sidecar's version, `docker compose down -v` first.
 
 ## See what it is doing
 
@@ -55,8 +59,10 @@ ankka local console                     # http://localhost:9889
 ```
 
 Lists every ankka service running on this machine, this one included, and for each: its registered
-components, a form per HTTP route, and the trace of each request it served. It is local-only; for a
-deployed service, `ankka services logs` is the equivalent.
+components, a form per HTTP route, and the trace of each request it served: which components it went
+through and how long each took. It reads an entity's state through the queries it declares (`get-item`)
+and refuses to run a command. It is local-only; for a deployed service, `ankka services logs` is the
+equivalent.
 
 ## Work with a coding agent
 
@@ -75,18 +81,17 @@ ankka mcp install                       # Claude Code, for you, in every project
 ## Build the image
 
 ```bash
-cargo module
 docker build -t {{name}}:latest .
 ```
 
-The image holds only the module and a `cp`. On a platform, it runs once as an init container that
-copies the module into the pod, and the pod's one container is the platform's runtime with it loaded.
+The image holds only your executable: no Rust toolchain, no C library, no shell. On a platform, the sidecar runs
+beside it in the same pod.
 
 ## Deploy to an ankka platform
 
-`service.json` is the descriptor `ankka services apply` takes. `"hosting": "wasm"` says the image
-carries a module for the runtime to load, and `protocol` is the protocol this crate speaks; the
-platform checks it against its own.
+`service.json` is the descriptor `ankka services apply` takes. `"hosting": "process"` says the image is
+a process for the sidecar to host, and `protocol` is the sidecar protocol this crate speaks; the platform
+checks it against its own.
 
 ```bash
 kind load docker-image {{name}}:latest --name ankka   # a local kind cluster; push to a registry otherwise
@@ -95,16 +100,16 @@ ankka services list                                  # Ready
 ankka services expose {{name}}
 ```
 
-**Before exposing:** `ItemApi` declares `Acl::AllowAll`. Exposure changes who can *reach* the endpoint,
-not who is *allowed* to — an exposed `AllowAll` endpoint on a real platform is on the internet.
+**Before exposing:** `ItemApi` declares `Acl::AllowAll`. Exposure changes who can *reach* the
+endpoint, not who is *allowed* to: an exposed `AllowAll` endpoint on a real platform is on the
+internet.
 
 ## Deploy from GitHub
 
-This project carries two workflows. `.github/workflows/ci.yml` lints, builds the module and tests on
-every push and pull request, and needs nothing configured. `.github/workflows/deploy.yml` builds the
-module and the image, pushes it to this repository's GitHub Container Registry, and deploys — on a
-version tag, or when you run it by hand. Until its secrets exist it declines to run rather than
-failing, so the first push is green.
+This project carries two workflows. `.github/workflows/ci.yml` lints and tests on every push and pull
+request, and needs nothing configured. `.github/workflows/deploy.yml` builds the image, pushes it to
+this repository's GitHub Container Registry, and deploys, on a version tag or when you run it by hand.
+Until its secrets exist it declines to run rather than failing, so the first push is green.
 
 Four repository secrets, under **Settings → Secrets and variables → Actions**:
 
@@ -153,7 +158,7 @@ rollback) in under about three hundred words; the detail goes in a design note o
 ## Upgrading ankka
 
 The crate's version is pinned in `Cargo.toml`, in both `[dependencies]` and `[dev-dependencies]`:
-change both. The slow test's runtime follows the crate's version by itself; the runtime's tag in
+change both. The integration test's sidecar follows the crate's version by itself; the sidecar's tag in
 `docker-compose.yml` is written once, so move it to the same version, then
-`docker compose down -v && docker compose up -d runtime` for the local database. `protocol` in
-`service.json` changes only when the crate's does.
+`docker compose down -v && docker compose up -d` for the local database. `protocol` in `service.json`
+changes only when the crate's does.

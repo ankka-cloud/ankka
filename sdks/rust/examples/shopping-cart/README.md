@@ -1,26 +1,33 @@
 # The shopping cart, in Rust
 
-The cart every ankka SDK carries: an event sourced entity and the HTTP API in front of it, built to
-a WebAssembly module the ankka runtime loads and hosts. It stores exactly what the Scala and Python
-carts store — the same manifests, the same JSON — so the three can share one journal.
+The cart every ankka SDK carries: an event sourced entity, a view, a workflow and the HTTP API in front
+of them. One source, hosted either way: as a process in a container beside the ankka sidecar, or as a
+WebAssembly module the ankka runtime loads. It stores exactly what the carts in other languages store,
+the same manifests and the same JSON, so any two can share one journal.
 
-## Build it
+Everything here runs from `sdks/rust`.
 
-From `sdks/rust`:
+## As a process
 
 ```bash
-cargo build -p shopping-cart --release --target wasm32-unknown-unknown
-# → target/wasm32-unknown-unknown/release/shopping_cart.wasm
+cargo run -p shopping-cart                   # listens on 9010, where the sidecar finds it
+docker build -f examples/shopping-cart/Dockerfile -t sample-shopping-cart-rust:latest .
 ```
 
-From this directory `cargo build --release` does the same: `.cargo/config.toml` here sets the
-target, and the workspace's sets the stack size.
+The image holds one static executable. `service.json` is its descriptor. The repository's compose file
+starts Postgres, and the sidecar beside a process on this machine.
 
-## Run it
+## As a module
 
-The repository's compose file has a `wasm` profile: Postgres, and the runtime image with this
-module bind-mounted where it loads it from. The runtime image is built from this checkout once
-(`sbt sidecar/Docker/publishLocal` at the repository root).
+```bash
+cargo module -p shopping-cart
+# target/wasm32-unknown-unknown/release/shopping_cart.wasm
+docker build -f examples/shopping-cart/Dockerfile.module -t sample-shopping-cart-rust-module:latest .
+```
+
+`service.module.json` is its descriptor. The repository's compose file has a `wasm` profile: Postgres,
+and the runtime image with this module bind-mounted where it loads it from. The runtime image is built
+from this checkout once (`sbt sidecar/Docker/publishLocal` at the repository root).
 
 ```bash
 docker compose --profile wasm up -d          # from the repository root
@@ -31,20 +38,29 @@ curl localhost:9000/carts/c1
 
 `ANKKA_WASM_MODULE_PATH` points the profile at another build of a module.
 
+## What only the process has
+
+`src/process_only.rs`: routes that stream, sockets, an agent whose tools wait for a person, and a view
+that is watched. Its `cfg` keeps it out of a module's build, where none of it compiles.
+
 ## Test it
 
-Run the tests from `sdks/rust`, not from this directory: here cargo builds for the WebAssembly
-target, where a test cannot run.
-
 ```bash
-cargo test -p shopping-cart                  # the entity and the API, natively; no Docker
-cargo test -p shopping-cart --features slow  # the module in the runtime against Postgres (Docker)
+cargo test -p shopping-cart                  # the components and the API; no Docker
+cargo test -p shopping-cart --features slow  # and both hostings, against Postgres (Docker)
 ```
 
-The fast tests use the unit testkit (`EventSourcedTestKit`, `EndpointTestKit`). The slow ones
-build the module, start Postgres and the runtime image, drive the API, restart the runtime and
-read the cart back from the journal, and — `journal_portable` — hand one journal back and forth
-with the Scala cart's image (`sample-shopping-cart:latest`, from `sbt shoppingCart/Docker/publishLocal`,
-or `ANKKA_SCALA_CART_IMAGE`). The runtime image is `ANKKA_SIDECAR_IMAGE` when that is set, else
-`ankka-sidecar:latest` for this unreleased checkout. The slow tests are compiled out without the
-feature rather than skipped, so a plain `cargo test` reports nothing it did not run.
+The fast tests use the unit testkit (`EventSourcedTestKit`, `EndpointTestKit`). The slow ones run each
+test twice, once serving the process in the test and once building the module for the runtime to load:
+drive the API, restart the platform's program and read the cart back from the journal, and hand one
+journal back and forth with the Scala cart's image (`sample-shopping-cart:latest`, from
+`sbt shoppingCart/Docker/publishLocal`, or `ANKKA_SCALA_CART_IMAGE`). The platform's image is
+`ANKKA_SIDECAR_IMAGE` when that is set, else `ankka-sidecar:latest` for this unreleased checkout. The
+slow tests are compiled out without the feature rather than skipped, so a plain `cargo test` reports
+nothing it did not run.
+
+## Conformance
+
+`sdks/rust/conformance.sh` runs the platform's conformance suite against the reference
+(`src/conformance.rs`) three ways: the module in both guest shapes, and the process.
+`conformance-broken.sh` breaks one behaviour on purpose and requires the suite to name it.

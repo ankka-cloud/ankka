@@ -1,7 +1,7 @@
 //! The service's erasure handler (feature 042): what the platform cannot erase for it.
 //!
 //! ```ignore
-//! Service::new("players").erasure_handler(|ctx, subject| {
+//! Service::new("players").erasure_handler(async |ctx: &Context, subject: &DataSubject| {
 //!     let storage = ctx.storage().expect("an erasure handler has the service's buckets");
 //!     let _ = storage; // erase what the service keeps about `subject` elsewhere
 //!     Ok(ErasureReport::immediate(0))
@@ -90,15 +90,22 @@ impl ErasureReport {
 
 /// A service's erasure handler, as [`Service::erasure_handler`](crate::Service::erasure_handler)
 /// takes it.
-pub(crate) type Handler =
-    Box<dyn Fn(&Context, &DataSubject) -> Result<ErasureReport, CommandError>>;
+pub(crate) type Handler = Box<
+    dyn for<'a> Fn(
+        &'a Context,
+        &'a DataSubject,
+    ) -> crate::components::Running<'a, Result<ErasureReport, CommandError>>,
+>;
 
 /// The component id an erasure handler's context carries.
 pub const ERASURE_COMPONENT: &str = "erasure-handler";
 
 /// Runs `handler` for one call, answering the reply `ankka1_erase` gives back. With no handler,
 /// the reply's error says so.
-pub(crate) fn answer(handler: Option<&Handler>, call: proto::ErasureCall) -> proto::ErasureReply {
+pub(crate) async fn answer(
+    handler: Option<&Handler>,
+    call: proto::ErasureCall,
+) -> proto::ErasureReply {
     let failed = |error: CommandError| proto::ErasureReply {
         objects_erased: 0,
         finality: String::new(),
@@ -123,7 +130,7 @@ pub(crate) fn answer(handler: Option<&Handler>, call: proto::ErasureCall) -> pro
     .with_secrets()
     .with_storage()
     .with_services();
-    match handler(&ctx, &subject) {
+    match handler(&ctx, &subject).await {
         Ok(report) => proto::ErasureReply {
             objects_erased: report.objects_erased,
             finality: report.finality.to_wire(),

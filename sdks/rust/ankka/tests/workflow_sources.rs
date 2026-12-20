@@ -36,7 +36,7 @@ impl Workflow for Jobs {
     }
 
     fn steps() -> Steps<Jobs> {
-        Steps::new().step("only", |_: &Job, (): (), _: &Context| {
+        Steps::new().step("only", async |_: &Job, (): (), _: &Context| {
             step_effects::update_state(Job {
                 status: "done".into(),
             })
@@ -86,7 +86,7 @@ impl Consumer for JobEnds {
         Source::of(Jobs)
     }
 
-    fn on_message(_: Job, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(_: Job, ctx: &Context) -> ConsumerEffect {
         SEEN.with(|seen| seen.borrow_mut().push(ctx.standing().cloned()));
         consumer::ignore()
     }

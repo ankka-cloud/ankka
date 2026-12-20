@@ -29,15 +29,15 @@ Java, Kotlin, Python, TypeScript, Rust and Go.
 An **entity** and a **view** may not. Their contexts have no client for other services at all: in Scala
 reaching for one does not compile, in Java and Kotlin an entity and a view have no `services()` method,
 in TypeScript the property does not exist on the type, and in Python the attribute does not exist. In Go `ankka.CallService(ctx, …)` compiles anywhere a context is at hand. An entity handles one command at a time for each id, so a call made inside
-a handler would hold every other command for that entity behind another service. A Python, TypeScript or Go
-process that tries anyway is refused by the runtime, which reads which handler is calling and refuses an
+a handler would hold every other command for that entity behind another service. A service hosted as a process
+that tries anyway is refused by the runtime, which reads which handler is calling and refuses an
 entity's.
 
 A workflow's command handlers share their context with its steps, so a workflow's client answers only
 inside a step; a call from a command handler is refused with a message saying so.
 
-A service written in Rust is a WebAssembly module the runtime loads, and the rule is the same with one
-difference in how it is kept. A handler's context answers `None` for the client in an entity, a view and
+A service hosted as a WebAssembly module keeps the same rule with one difference. In Rust, hosted either
+way, a handler's context answers `None` for the client in an entity, a view and
 a workflow's command. A module that makes the call from one of those anyway is stopped by the runtime:
 the call does not return, the handler's caller is answered with a fault naming the handler, and an
 entity keeps the state it had. See the [Rust SDK](../reference/rust-sdk.md#calling-other-services).
@@ -202,13 +202,17 @@ export class CallingEndpoint extends Endpoint {
 pub struct NeighbourEndpoint;
 
 impl NeighbourEndpoint {
-    fn call(request: &Request) -> Result<String, HttpProblem> {
+    async fn call(request: &Request) -> Result<String, HttpProblem> {
         let path = request.query("path").unwrap_or("/callers/whoami");
         let services = request
             .context()
             .services()
             .ok_or_else(|| HttpProblem::new(500, "a route may call another service"))?;
-        match services.service(request.path("service")).get_text(path) {
+        match services
+            .service(request.path("service"))
+            .get_text(path)
+            .await
+        {
             Ok(answer) => Ok(answer),
             Err(e @ ServiceError::Unresolvable { .. }) => Err(HttpProblem::new(503, e.to_string())),
             Err(e) => Err(HttpProblem::new(502, e.to_string())),
@@ -458,10 +462,10 @@ test("a workflow's step calls another service and goes on with the answer", asyn
 ```rust
 /// Asks the other service, from a step: a step may call another service, as this service,
 /// and goes on with the answer.
-fn call(stepped: &Stepped, _: (), ctx: &Context) -> StepEffect<Stepped> {
+async fn call(stepped: &Stepped, _: (), ctx: &Context) -> StepEffect<Stepped> {
     let at = ctx.now().epoch_millis();
     let services = ctx.services().expect("a step may call another service");
-    let answer = call(services, &stepped.service, &stepped.path);
+    let answer = call(services, &stepped.service, &stepped.path).await;
     step_effects::update_state(Stepped {
         status: answer.status,
         body: answer.body,
@@ -574,7 +578,7 @@ A call waits for its answer as long as the calling service's `ankka.service-clie
 seconds unless it is set; connecting has five seconds of its own. There is no per-call timeout. A Scala
 service sets the key in its `application.conf`; any service, in any language, sets
 `ANKKA_SERVICE_CLIENT_TIMEOUT` in its descriptor's environment, which goes to the runtime that makes the
-call and never to a Python, TypeScript or Go process. A Java or Kotlin service is in the runtime's own JVM,
+call and never to a service's own process. A Java or Kotlin service is in the runtime's own JVM,
 so it reads either.
 
 ## What a call carries
@@ -590,8 +594,8 @@ counted from the unknown caller. The call carries its trace as a `traceparent` h
 called continues it: its handler's span is under the call's, under the same trace id, so one request that
 crosses services is one trace. See [Telemetry](../operate/telemetry.md).
 
-A Python, TypeScript or Go process never holds a certificate or a key. It asks the runtime beside it to make
-the call, and the runtime makes it with the service's certificate. A Rust module asks the runtime that
+A service hosted as a process never holds a certificate or a key. It asks the runtime beside it to make
+the call, and the runtime makes it with the service's certificate. A module asks the runtime that
 loaded it in the same way, and the runtime attributes the call to the handler it was running, whatever the
 module says.
 
@@ -601,7 +605,7 @@ There is no certificate on a developer's machine, and every caller is the local 
 the named service at the address `ankka.local-services.<name>` gives, if there is one, and otherwise at the
 address the service announced to the local console when it started.
 
-The runtime beside a Python, TypeScript or Go process runs in a container, where the local console's
+The runtime beside a process runs in a container, where the local console's
 announcements cannot be read, so it is told where another service is the same way, as a JVM option:
 `JAVA_OPTS=-Dankka.local-services.carts=http://host.docker.internal:9000` in its environment. Each
 language's test kit passes environment variables to that container (`testkit.Env(...)` in Go), which is how a test does it.

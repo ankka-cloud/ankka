@@ -82,7 +82,7 @@ pausing and restarting are commands, not descriptor fields.
    snapshot version becomes `-` in the tag); a kind cluster takes it with `kind load docker-image`, and
    the platform renders `imagePullPolicy: IfNotPresent` so a loaded image is used. A registry is needed
    anywhere else. A process-hosted image holds only the process; the platform adds the sidecar. A
-   wasm-hosted image holds only a Rust service's module and a command copying it to
+   wasm-hosted image holds only the module and a command copying it to
    `/ankka/module/service.wasm`; the platform runs it as an init container and its own runtime as the one
    container.
 9. **Settings resolve per command.** `--url`, `--token`, `--project`, then `ANKKA_URL`/`ANKKA_TOKEN`/
@@ -99,10 +99,10 @@ pausing and restarting are commands, not descriptor fields.
 ## Before deploying
 
 - Is the ACL on every endpoint the one you want on the internet?
-- Does the descriptor declare `runtime`, and for Python, TypeScript or Go `hosting: "process"` with `protocol`,
-  for Rust `hosting: "wasm"` with `protocol` (and no `"http": false`)?
+- Does the descriptor declare `runtime`, and for Python, TypeScript, Go or Rust `hosting: "process"` with `protocol`,
+  for a service built to a module `hosting: "wasm"` with `protocol` (and no `"http": false`)?
 - Do model keys and other secrets come from a `secretKeyRef`, not a literal `value` in a committed file?
-- For a Python, TypeScript or Go service, do `ANTHROPIC_*`, `OPENAI_*`, `ANKKA_MODEL_*` and `ANKKA_DB_*` belong to the sidecar and
+- For a service hosted as a process, do `ANTHROPIC_*`, `OPENAI_*`, `ANKKA_MODEL_*` and `ANKKA_DB_*` belong to the sidecar and
   everything else to the process, as intended?
 - Is the instance count odd, and does the instance type fit a JVM (a `small` is 512Mi)?
 

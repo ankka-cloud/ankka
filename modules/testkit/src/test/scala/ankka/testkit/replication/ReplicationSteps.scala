@@ -1588,7 +1588,8 @@ object LanguagesFeatures:
   val commands: Map[String, String] = Map(
     "Python"     -> "cd sdks/python && uv run conformance",
     "TypeScript" -> "cd sdks/typescript && npm run conformance",
-    "Rust"       -> "cd sdks/rust && ./conformance.sh",
+    "Rust"       -> "cd sdks/rust && ./conformance.sh process",
+    "Rust WASM"  -> "cd sdks/rust && ./conformance.sh stateless stateful",
     "Go"         -> "cd sdks/go/examples/shopping-cart && go run ./cmd/conformance",
     "Kotlin"     -> "sdks/kotlin/gradlew-this-commit.sh :samples:reference:conformance",
     "Java"       ->

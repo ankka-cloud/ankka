@@ -7,8 +7,8 @@ paths:
 # The Go SDK
 
 A process SDK, like Python's and TypeScript's: a Go program serves the protocol over gRPC and the
-sidecar image is the platform's program beside it (spec 059). Not WebAssembly: Rust is the module
-language.
+sidecar image is the platform's program beside it (spec 059). It has no module: what a Go guest would
+cost and need is measured in `specs/072-hosting-choice/module-languages.md`.
 
 ## The module
 

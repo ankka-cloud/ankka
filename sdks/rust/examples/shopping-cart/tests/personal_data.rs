@@ -9,7 +9,7 @@ use ankka::Client;
 use ankka::abi::imports::{Import, NativeHost, with_native_host};
 use ankka::prelude::*;
 use ankka::proto::{self, Kind};
-use ankka::testkit::{InMemoryStorage, ScriptedErasures, with_erasures, with_storage};
+use ankka::testkit::{InMemoryStorage, ScriptedErasures, block_on, with_erasures, with_storage};
 use prost::Message;
 
 // ── marking a field ──
@@ -77,25 +77,27 @@ impl NativeHost for Requests {
     }
 }
 
-fn ask_helper(client: &Client) -> Result<String, CommandError> {
+async fn ask_helper(client: &Client) -> Result<String, CommandError> {
     // docs:start agent-subject
     let client = client.with_data_subject(DataSubject::new("player/8c1f")?);
     // every call to an agent made through it names the data subject
     // docs:end agent-subject
-    client.invoke_by_name(
-        Kind::Agent,
-        "helper",
-        "support-91",
-        "ask",
-        "my card was declined",
-    )
+    client
+        .invoke_by_name(
+            Kind::Agent,
+            "helper",
+            "support-91",
+            "ask",
+            "my card was declined",
+        )
+        .await
 }
 
 #[test]
 fn a_call_to_an_agent_through_the_client_names_the_data_subject() {
     let host = Requests::default();
     let answer = with_native_host(host.clone(), || {
-        ask_helper(&Client::with_metadata(Metadata::new()))
+        block_on(ask_helper(&Client::with_metadata(Metadata::new())))
     });
     assert_eq!(answer, Ok("noted".to_string()));
     let sent = host.0.borrow();
@@ -113,9 +115,9 @@ fn a_call_to_an_agent_through_the_client_names_the_data_subject() {
 
 fn players() -> Service {
     // docs:start erasure-handler
-    Service::new("players").erasure_handler(|ctx, subject| {
+    Service::new("players").erasure_handler(async |ctx: &Context, subject: &DataSubject| {
         let storage = ctx.storage().expect("an erasure handler has the buckets");
-        Ok(storage.bucket("kyc").erase(subject)?)
+        Ok(storage.bucket("kyc").erase(subject).await?)
     })
     // docs:end erasure-handler
 }
@@ -144,7 +146,7 @@ fn the_erasure_handler_erases_the_subjects_objects_and_keeps_the_rest() {
         metadata: None,
     };
 
-    let reply = with_storage(&store, || service.erase(call()));
+    let reply = with_storage(&store, || block_on(async { service.erase(call()).await }));
     assert_eq!((reply.objects_erased, reply.error), (1, None));
     assert_eq!(reply.finality, "immediate");
     assert_eq!(
@@ -152,16 +154,18 @@ fn the_erasure_handler_erases_the_subjects_objects_and_keeps_the_rest() {
         vec!["subjects/player%2F41d2/passport.jpg"]
     );
 
-    let again = with_storage(&store, || service.erase(call()));
+    let again = with_storage(&store, || block_on(async { service.erase(call()).await }));
     assert_eq!((again.objects_erased, again.error), (0, None), "idempotent");
 }
 
 // ── asking for an erasure from code ──
 
-fn close_account(ctx: &Context, subject: DataSubject) -> Result<ErasureAsked, CommandError> {
+async fn close_account(ctx: &Context, subject: DataSubject) -> Result<ErasureAsked, CommandError> {
     // docs:start ask-erasure
     let erasures = ctx.erasures().expect("an endpoint may ask");
-    let asked = erasures.ask(AskErasure::of(subject).reason("aml-retention"))?;
+    let asked = erasures
+        .ask(AskErasure::of(subject).reason("aml-retention"))
+        .await?;
     // docs:end ask-erasure
     Ok(asked)
 }
@@ -175,7 +179,8 @@ fn an_endpoint_asks_for_an_erasure_with_its_reason() {
     // A context as the runtime builds one for an endpoint: it may call another service.
     let ctx = Context::new("players", "", 0, Metadata::new()).with_services();
     let subject = DataSubject::new("player/8c1f").unwrap();
-    let asked = with_erasures(&erasures, || close_account(&ctx, subject)).expect("accepted");
+    let asked =
+        with_erasures(&erasures, || block_on(close_account(&ctx, subject))).expect("accepted");
     assert_eq!(asked.id, "er-7");
     let request = &erasures.asked()[0];
     assert_eq!(request.subject, "player/8c1f");

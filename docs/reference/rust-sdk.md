@@ -1,19 +1,19 @@
 ---
 title: Rust SDK
-description: A compact map of the Rust crate — installing it, the codec and time types, and for every component kind its trait, declarations, effect builders and testkit — plus the guest shapes, running a module and the crate's own commands.
+description: A map of the Rust crate — installing it, every component kind with its trait, effects and testkit, choosing a process or a module, which handlers are async, and the crate's own commands.
 kind: reference
 languages: [rust]
 components: [event-sourced-entity, key-value-entity, view, consumer, workflow, timed-action, agent, autonomous-agent, http-endpoint]
-related: [concepts/polyglot.md, get-started/first-service-rust.md, reference/wasm-abi.md, reference/typescript-sdk.md, reference/scala-sdk.md]
+related: [concepts/hosting.md, concepts/polyglot.md, get-started/first-service-rust.md, reference/wasm-abi.md, reference/typescript-sdk.md, reference/scala-sdk.md]
 ---
 
 # Rust SDK
 
-The Rust SDK is the crate `ankka`. A Rust service is built to a WebAssembly module that the ankka runtime
-loads into its own process: the runtime owns the journal, sharding, projections, timers, HTTP and the agent
-loop, and your functions decide what each command does. This page lists what each component kind is made
-of. [Services in other languages](../concepts/polyglot.md#services-as-webassembly-modules) explains the
-model, and [WebAssembly ABI](wasm-abi.md) is what the crate speaks to the runtime.
+The Rust SDK is the crate `ankka`. The ankka runtime owns the journal, sharding, projections, timers, HTTP and
+the agent loop, and your functions decide what each command does. A Rust service runs as a process, which the
+runtime runs beside, or is built to a WebAssembly module, which the runtime loads into its own process; the
+components are the same. This page lists what each component kind is made of.
+[Services in other languages](../concepts/polyglot.md) explains the model.
 
 ## Installing
 
@@ -21,29 +21,87 @@ The crate is on crates.io as `ankka`. Every ankka release publishes it at the sa
 version of the platform you deploy to:
 
 ```toml
-[lib]
-crate-type = ["cdylib", "rlib"]            # the module, and the library the tests link
-
 [dependencies]
-ankka = "0.20.1"
+ankka = "0.21.0"
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-ankka = { version = "0.20.1", features = ["testkit"] }   # the integration testkit, which needs Docker
+ankka = { version = "0.21.0", features = ["testkit"] }   # the integration testkit, which needs Docker
 ```
 
-A module is built for `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`) with
-`cargo build --release --target wasm32-unknown-unknown`; a project made by `ankka init --language rust`
-names that build `cargo module`. The crate depends on `prost`, `serde` and `serde_json`; the `testkit`
-feature adds a Docker client and an HTTP client, so a service's own dependencies carry no Docker tooling.
-The release profile should set `panic = "abort"`: a panic is a trap the runtime reports, not an unwind a
-module has any use for.
+The `testkit` feature adds a Docker client and an HTTP client, so a service's own dependencies carry no
+Docker tooling.
 
-A module has no network, no file system and no clock of its own. `std::net`, `std::fs`, `std::env` and
-`SystemTime::now` do nothing useful in one. Everything is asked of the runtime: other components through
-the context's client, [other services](#calling-other-services) through `ctx.services()`,
-[the time and random bytes](#the-time-and-random-bytes) through `ctx.now()` and `ctx.random()`, and
-configuration through [`config`](#configuration).
+## Choosing the hosting
+
+The crate builds a **process** unless the project says it builds a **module**. What each is and cannot do is
+[How a service is hosted](../concepts/hosting.md); this is how a project says which.
+
+| | A process | A module |
+|---|---|---|
+| In `Cargo.toml` | `ankka = "0.21.0"` | `ankka = { version = "0.21.0", default-features = false, features = ["module"] }`, and `crate-type = ["cdylib", "rlib"]` under `[lib]` |
+| What starts it | `ankka::process::run(build)` in `main` | `ankka::service!(build);` once, at the crate's root |
+| Build | `cargo build` | `cargo build --release --target wasm32-unknown-unknown`, which a project made by `ankka init --language rust --hosting wasm` names `cargo module` |
+| Descriptor | `"hosting": "process"` | `"hosting": "wasm"` |
+
+A process:
+
+<!-- include: sdks/rust/examples/shopping-cart/src/main.rs#process-main -->
+```rust
+#[cfg(not(feature = "conformance"))]
+fn main() {
+    ankka::process::run(shopping_cart::build)
+}
+```
+
+A module:
+
+<!-- include: sdks/rust/examples/shopping-cart/src/lib.rs#module -->
+```rust
+// The functions the runtime calls in a module, emitted once. A process runs `build` from `main`.
+#[cfg(not(feature = "conformance"))]
+ankka::service!(build);
+```
+
+Building for `wasm32-unknown-unknown` without asking for a module does not compile, and the error is the line
+to write. A module is given none of the dependencies only a process needs.
+
+One project can build both, as the example in the ankka repository does: it declares features `process` and
+`module` of its own that turn on the crate's, and keeps what only a process can do behind
+`#[cfg(feature = "process")]`.
+
+A process listens on loopback, where the sidecar beside it finds it. On Linux a sidecar in a container, which
+`docker compose` and `ankka local run` start, cannot reach the machine's loopback: there, run the process with
+`ankka::process::run_on("0.0.0.0", build)`. It takes loopback or `0.0.0.0` and refuses any other address, since
+whoever reaches the process may call its handlers. On the platform use `run`.
+
+In a process, a panic in a handler fails that request, with the panic's words, and nothing else, so leave the
+release profile's `panic` as it is. The words reach whoever called: a route's caller in a 500, an MCP tool's
+caller, and the model when an agent's tool panics. Answer an error with a message of your own where a panic's
+would say too much; `unwrap()` on an error prints the error. In a module a panic is a trap: the call fails, the instance is thrown away,
+and the runtime still holds its state.
+
+## Which handlers are async
+
+A handler that may call something, and so may wait, is an `async fn`. One that only answers an effect is a
+plain function. It is the same in both hostings.
+
+| Plain | `async` |
+|---|---|
+| an entity's commands, queries, `apply` and `apply_at`; a key value entity's commands and queries | a workflow's steps |
+| a workflow's commands and queries | a consumer's and a graph consumer's `on_message` and `on_deleted` |
+| a view's `on_event` and `on_deleted` | a keyed view's source handlers |
+| | timed actions |
+| | an agent's request handlers, tools, guardrails and task rules |
+| | routes, MCP tools and the erasure handler |
+
+Every call on the client, and on `Services`, `Secrets`, `Bucket` and `Erasures`, is awaited. No handler needs to
+be `Send`: it runs on one thread from its start to its end.
+
+In a process a handler that waits holds no thread, and a thousand may wait at once. One that blocks its thread,
+for a long computation or a library that waits by itself, holds the handlers beside it too, so such work goes
+through `ankka::blocking(|| ...).await`. `ankka::join!(a, b)` and `ankka::join_all(calls)` wait for several calls
+together: in a process they are in flight at once, and in a module they are answered one after another.
 
 ## Codec and types
 
@@ -146,7 +204,7 @@ See [Key value entities](../build/key-value-entities.md).
 | Trait | `KeyedView` |
 | Must define | `type Row`, `COMPONENT_ID`, `sources() -> Sources<Self>` (`Sources::new().on::<E>(Source::of(...), handler)`) |
 | May define | `declared()`, `version()` |
-| In a handler | `fn(event, ctx) -> KeyedViewEffect<Row>`; `ctx.rows().get(key)`, `ctx.rows().ask(name, values)` |
+| In a handler | `async fn(event, ctx) -> KeyedViewEffect<Row>`; `ctx.rows().get(key).await`, `ctx.rows().ask(name, values).await` |
 | Effects | `update_row(key, row)`, `delete_row(key)`, `update_rows(...)`, `delete_rows(keys)`, `ignore()`, `and(...)` |
 | Testing | `KeyedViewTestKit::<C>::new()` |
 
@@ -211,8 +269,8 @@ on an edge or a property on a tombstone is refused there too. See [Publish a gra
 | Recovery | `Recovery::retries(n).failover_to("step")` |
 
 A step may call other components through `ctx.client()`. A step that panics is retried as its recovery says,
-then failed over; a step that returns `fail(...)` ends the workflow. A step runs on an instance of the module
-of its own, so a step waiting on another component holds nothing a command needs. See
+then failed over; a step that returns `fail(...)` ends the workflow. A step that waits holds nothing a command
+needs: the workflow's commands are answered while its step runs. See
 [Workflows](../build/workflows.md).
 
 ## Timed action and timers
@@ -222,13 +280,13 @@ of its own, so a step waiting on another component holds nothing a command needs
 | Trait | `TimedAction` |
 | Associated items | `COMPONENT_ID` |
 | Must define | `actions() -> Actions<Self>` |
-| Declarations | `Actions::new().action(name, f)`, `f: fn(Input, &Context) -> Result<(), CommandError>` |
+| Declarations | `Actions::new().action(name, f)`, `f: async fn(Input, &Context) -> Result<(), CommandError>` |
 | In a handler | `ctx.metadata()` carries `ankka.timer`, `ankka.attempts` and `ankka.due`; `ctx.due()` is the due time the run is for |
 | Scheduling | `ctx.client().schedule(timer_id, Duration::of_seconds(30), Reminder, None, "remind", input)`, or `schedule_by_name(...)`; `ctx.client().schedule_recurring(timer_id, delay, period, Cleanup, "sweep", input)`, or `schedule_recurring_by_name(...)`; `ctx.client().cancel(timer_id)` |
 
 Scheduling twice under one id replaces the earlier timer, except that a recurring timer set again for
 the same handler with the same period keeps its next due time; a handler's `Err` is retried on the
-runtime's schedule. A refused period is an `Err` from `schedule_recurring`, not a trap.
+runtime's schedule. A refused period is an `Err` from `schedule_recurring`.
 See [Timers](../build/timers.md).
 
 ## Agent
@@ -239,13 +297,15 @@ See [Timers](../build/timers.md).
 | Associated items | `COMPONENT_ID`; optionally `ROLE` |
 | Must define | `handlers() -> AgentHandlers<Self>` |
 | May define | `tools() -> Tools<Self>`, `guardrails() -> Guardrails<Self>`, `max_tool_call_steps()` |
-| Declarations | `AgentHandlers::new().command(name, f)`; `Tools::new().tool(name, description, schema, f)`, `f: fn(Args, &Context) -> Result<String, String>`; `Guardrails::new().guardrail(name, f)`, `f: fn(Stage, &str, &Context) -> Result<(), String>` |
+| Declarations | `AgentHandlers::new().command(name, f)`; `Tools::new().tool(name, description, schema, f)`, `f: async fn(Args, &Context) -> Result<String, String>`; `Guardrails::new().guardrail(name, f)`, `f: async fn(Stage, &str, &Context) -> Result<(), String>` |
 | Tool schemas | `Schema::object().string(name, description).integer(...).number(...).boolean(...).string_array(...).optional_string(...)`: the JSON Schema the model sees, with a description per field |
 | Effects | `agent::system_message(t)`, `agent::user_message(t)`, then `.context(t)`, `.model(name)`, `.tools([...])`, `.guardrails([...])`, `.session_memory(bool)`, `.json_shape(hint)`, `.then_reply()`; `agent::error(code, message)` |
 
-A handler returns a plan; the runtime runs the model loop, calls the module back for each tool with the
+A handler returns a plan; the runtime runs the model loop, calls your code back for each tool with the
 model's arguments decoded as `Args`, and checks guardrails. A tool's `Err` is a message for the model, not a
-failure. Agents answer whole: a module cannot stream a reply. See [Agents](../build/agents.md).
+failure. In a process a handler declared with `streaming` sends its reply as the model writes it, a tool can
+wait for a person, and an agent can use MCP servers: see [Agents in a process](#agents-in-a-process). See
+[Agents](../build/agents.md).
 
 ## Autonomous agent
 
@@ -255,17 +315,17 @@ failure. Agents answer whole: a module cannot stream a reply. See [Agents](../bu
 | Associated items | `COMPONENT_ID`, `DESCRIPTION`; optionally `INSTRUCTIONS`, `MODEL` (a model named in the runtime's configuration) |
 | Must define | `accepts() -> Vec<TaskAcceptance>` |
 | May define | `tools() -> Tools<Self>`, `guardrails() -> Guardrails<Self>`, `settings() -> Option<AutonomousSettings>` |
-| Task types | `TaskType::<R>::new(name, description, schema)` for a result decoded as `R`; `TaskType::text(name, description)` for a result that is text, which the model gives as `{"result": "..."}`; `.rule(name, f)`, `f: fn(&R, &Context) -> Verdict` |
+| Task types | `TaskType::<R>::new(name, description, schema)` for a result decoded as `R`; `TaskType::text(name, description)` for a result that is text, which the model gives as `{"result": "..."}`; `.rule(name, f)`, `f: async fn(&R, &Context) -> Verdict` |
 | Verdicts | `Verdict::Accepted`, `Verdict::rejected(reason)` |
 | Acceptance | `TaskAcceptance::new(task_type, max_iterations)`, or `TaskAcceptance::of(task_type)` for a budget of ten |
 | Settings | `AutonomousSettings::new().approaching_budget_at(0.8).repeated_failure_at(3).max_consecutive_failures(5).dependency_stuck_after_millis(300_000)`; each left unset keeps the runtime's default |
 
-The runtime runs the whole loop: the model, the task records and the instance's own record. It calls the
-module for three things only — a tool, a guardrail, and a result the model completed a task with — each for
+The runtime runs the whole loop: the model, the task records and the instance's own record. It calls your
+code for three things only — a tool, a guardrail, and a result the model completed a task with — each for
 one task, which `ctx.task_id()` names. A result is decoded as its type's `R`; one that does not decode goes
 back to the model as a mistake to correct, and so does the first rule's rejection. A rule that panics has
-decided nothing: the module traps and the runtime checks the result again, so a rule must not rely on
-anything the module kept, since a module keeps nothing between calls. A tool can run more than once for one
+decided nothing, and the runtime checks the result again. A rule must not rely on anything kept between
+checks: the next may run on another instance. A tool can run more than once for one
 request of the model after a crash, so a tool with a side effect should tolerate that.
 
 A task type is a value built by a function, so the agent's declaration and every caller share one:
@@ -287,7 +347,7 @@ pub fn answer() -> TaskType<Answer> {
             .string("answer", "the answer")
             .string_array("sources", "what the answer was drawn from"),
     )
-    .rule("cites-sources", |a: &Answer, _: &Context| {
+    .rule("cites-sources", async |a: &Answer, _: &Context| {
         if a.sources.is_empty() {
             Verdict::rejected("sources must not be empty")
         } else {
@@ -316,12 +376,15 @@ impl AutonomousAgent for ConformanceAnswerer {
     }
 
     fn tools() -> Tools<ConformanceAnswerer> {
-        Tools::new().tool(
+        let tools = Tools::new().tool(
             "lookup",
             "Looks up how many things were recorded under an id.",
             Schema::object().string("id", "the id things were recorded under"),
             ConformanceAssistant::lookup,
-        )
+        );
+        #[cfg(feature = "process")]
+        let tools = crate::process_only::sensitive_lookup(tools);
+        tools
     }
 
     fn guardrails() -> Guardrails<ConformanceAnswerer> {
@@ -335,13 +398,14 @@ starts an instance of its own on it; `task(id)` reads and cancels one:
 
 <!-- include: sdks/rust/examples/shopping-cart/src/conformance.rs#autonomous-run -->
 ```rust
-fn run_task(request: &Request, instructions: String) -> Result<Ran, HttpProblem> {
+async fn run_task(request: &Request, instructions: String) -> Result<Ran, HttpProblem> {
     AutonomousEndpoint::only_answer(request)?;
     let client = request.client();
     let task_id = client
         .autonomous_agent(ConformanceAnswerer)
-        .run_single_task(&answer(), instructions)?;
-    let task = client.task(&task_id).get_as(&answer())?;
+        .run_single_task(&answer(), instructions)
+        .await?;
+    let task = client.task(&task_id).get_as(&answer()).await?;
     let instance_id = task
         .assignee
         .map(|(_, instance)| instance)
@@ -358,12 +422,12 @@ read the same way:
 
 <!-- include: sdks/rust/examples/shopping-cart/src/conformance.rs#autonomous-instance -->
 ```rust
-fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProblem> {
+async fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProblem> {
     let instance = request
         .client()
         .autonomous_agent(ConformanceAnswerer)
         .instance(request.path("instance"));
-    let assignment = instance.assign(task_ids)?;
+    let assignment = instance.assign(task_ids).await?;
     Ok(Accepted {
         accepted: assignment.accepted,
     })
@@ -379,13 +443,12 @@ fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProb
 | `client.autonomous_agent(Agent).run_single_task(&task_type, task)` | creates the task and starts it on an instance the platform names; answers the task's id at once |
 | `client.autonomous_agent(Agent).instance(id)` | `.assign(ids)` (an `Assignment` of accepted and refused ids), `.suspend()`, `.resume()`, `.terminate()`, `.state()` (an `AgentState`: `phase`, `current_task`, `iteration`, `queued`) |
 
-A module has no clock to sleep on, so `wait` reads the record as fast as the runtime answers: it suits a task
-that is nearly done, and a longer wait belongs to a workflow step retried on a timer, or to the caller. A
-module cannot subscribe to an instance's notifications, since a module answers every call whole; read the
-task's record instead. An id the caller does not choose is made from the runtime's clock and the call's
-trace, a module having no source of randomness, and one that names an existing task is made again.
+`wait` reads the record as fast as the runtime answers: it suits a task that is nearly done, and a longer wait
+belongs to a workflow step retried on a timer, or to the caller. In a process `.instance(id).notifications()`
+tells what an instance does as it does it. An id the caller does not choose is made from the clock and the
+call's trace, and one that names an existing task is made again.
 
-`AutonomousAgentTestKit::<C>::new(task_id)` runs the parts a module decides, with no loop and no model:
+`AutonomousAgentTestKit::<C>::new(task_id)` runs the parts your code decides, with no loop and no model:
 `run_tool(name, arguments)`, `check_guardrail(name, stage, text)`, `check_rule(&task_type, rule, &result)`,
 and `check_result(&task_type, &result)` or `check_result_json(type_name, json)` for the whole check the runtime
 asks for. `with_service(build())` answers their calls to the service's entities in memory. See
@@ -399,23 +462,24 @@ asks for. `with_service(build())` answers their calls to the service's entities 
 | Associated items | `ENDPOINT_ID`, `PREFIX` |
 | Must define | `acl() -> Acl` (`Acl::AllowAll`, `Acl::DenyAll`, `Acl::Authenticated` or `Acl::Callers(vec![...])`), `routes() -> Routes<Self>` |
 | Declarations | `Routes::new().get(template, f)`, `.delete(template, f)`, `.post(template, f)`, `.put(...)`, `.patch(...)`; `.with_acl(acl)` after a route replaces the endpoint's for it |
-| Handlers | `get` and `delete`: `fn(&Request) -> Result<R, HttpProblem>`; `post`, `put`, `patch`: `fn(&Request, Body)`, the body decoded as `Body`, `()` for none. `R` is any serializable value or a `Response`; `Done` and `()` answer 204 |
+| Handlers | `get` and `delete`: `async fn(&Request) -> Result<R, HttpProblem>`; `post`, `put`, `patch`: `async fn(&Request, Body)`, the body decoded as `Body`, `()` for none. `R` is any serializable value or a `Response`; `Done` and `()` answer 204 |
 | Callers | `CallerMatcher::Internet`, `CallerMatcher::service(name)`, `CallerMatcher::Service { name, project }`, `CallerMatcher::AnyInProject`, `CallerMatcher::SelfService`, `CallerMatcher::Granted`; a request's `caller()` is `Caller::Gateway`, `Caller::Service`, `Caller::Machine` or `Caller::Local` |
 | In a handler | `request.path(name)`, `query(name)`, `header(name)`, `body_as::<T>()`, `principal()` (`subject`, `name`, `email`, `email_verified`, `roles`, `claims`, `issuer`), `caller()` (`Caller::Gateway`, `Caller::Service { project, name }` or `Caller::Local`), `metadata()`, `client()` |
 | Responses | `Response::json(v)`, `text(s)`, `html(s)`, `bytes(content_type, b)`, `redirect(location)`, `no_content()`, then `.status(n)`, `.header(name, value)` |
 | Errors | `HttpProblem::new(status, message)`; a `CommandError` from a call becomes its code's status with `?` |
 
-The module never binds an HTTP port: the runtime serves the routes and hands each request over. `acl` is
+The service never binds an HTTP port: the runtime serves the routes and hands each request over. `acl` is
 required, as in the other SDKs: an endpoint without one does not compile. A route's id is
-`"METHOD template"`. Routes cannot stream. See [HTTP endpoints](../build/http-endpoints.md).
+`"METHOD template"`. In a process a route can stream, or open a socket; see
+[Routes that stream, and sockets](#routes-that-stream-and-sockets). See [HTTP endpoints](../build/http-endpoints.md).
 
 ## Calling components
 
 ```rust
-let cart: Cart = ctx.client().invoke(ShoppingCart, "cart-1", "get-cart", ())?;
-ctx.client().send(Recorder, "r1", "note", note)?;                  // for a handler that never replies
-let rows: Vec<CartRow> = ctx.client().query(CartRows, "all", ())?;
-let answer: String = ctx.client().invoke_by_name(Kind::Agent, "assistant", session, "ask", question)?;
+let cart: Cart = ctx.client().invoke(ShoppingCart, "cart-1", "get-cart", ()).await?;
+ctx.client().send(Recorder, "r1", "note", note).await?;            // for a handler that never replies
+let rows: Vec<CartRow> = ctx.client().query(CartRows, "all", ()).await?;
+let answer: String = ctx.client().invoke_by_name(Kind::Agent, "assistant", session, "ask", question).await?;
 ```
 
 | Call | Does |
@@ -423,27 +487,28 @@ let answer: String = ctx.client().invoke_by_name(Kind::Agent, "assistant", sessi
 | `invoke(Component, entity_id, name, input)` | calls a handler and waits for its reply, as `R` |
 | `send(Component, entity_id, name, input)` | dispatches the call and carries on; nothing it answers comes back. The way to call a handler that never replies |
 | `invoke_by_name(kind, component_id, entity_id, name, input)` | the same, for a component this service does not declare |
-| `invoke_stream(...)` | a streaming handler's tokens, delivered whole once the stream ends |
+| `invoke_stream(...)` | a streaming handler's tokens, once the reply has ended; in a process, [as they are written](#agents-in-a-process) |
 | `query(View, name, key)`, `query_by_name(...)` | a view's rows |
 | `schedule(...)`, `schedule_recurring(...)`, `cancel(timer_id)` | timers; `schedule_recurring` since protocol 1.12 |
-| `await_end(Workflow, workflow_id, timeout)`, `invoke_then_await_end(Workflow, workflow_id, name, input, timeout)`, `await_end_by_name(...)` | waits for a workflow's end and answers its state, as `S`; a failed or deleted workflow is an `Err` whose code is `WorkflowFailed` and whose `details` hold `step` and `reason`. Since protocol 1.18. The instance is held for as long as the wait, so a module waits from a step, a route or a tool, not a command |
+| `await_end(Workflow, workflow_id, timeout)`, `invoke_then_await_end(Workflow, workflow_id, name, input, timeout)`, `await_end_by_name(...)` | waits for a workflow's end and answers its state, as `S`; a failed or deleted workflow is an `Err` whose code is `WorkflowFailed` and whose `details` hold `step` and `reason`. Since protocol 1.18. Wait from a step, a route or a tool |
 | `lifecycle(Workflow, workflow_id)`, `lifecycle_by_name(...)` | the workflow's standing, a `Lifecycle` (`status`, `pending_step`, `retries`, `failure`, `is_terminal()`); the runtime's own read, which runs no handler. Since protocol 1.24: a module that calls it imports `lifecycle`, and an older runtime refuses to load it |
 | `replication(Entity, entity_id)`, `replication_by_name(...)` | how this installation's copy of a replicated entity stands, a `ReplicationStatus` (`home`, `replication_set`, `pending_handover`, `conflict`, `position`); an entity that is not replicated is an `Err` with `NotFound`. Since 1.24, imported as `replication` |
 
-A call blocks the handler until the runtime answers; a refusal is an `Err(CommandError)` whose `code` is the
+A call that is not awaited is not made. A refusal is an `Err(CommandError)` whose `code` is the
 refusal's. Inside a handler `ctx.client()` carries the request's trace, so the call is a child span. See
 [Calling components](../build/component-client.md).
 
 ## Configuration
 
-`ankka::config("NAME")` answers a variable the service's descriptor set, or `None`. It answers `None` for
-every name the platform reserves — model keys, the database's credentials, the cluster's and the runtime's
-own settings — whether or not it is set, since those belong to the runtime, never the module.
+`ankka::config("NAME")` answers a variable the service's descriptor set, or `None`. In a process that is its
+environment, which the platform gives nothing of its own but where the sidecar is; in a module the runtime
+answers, and answers `None` for every name the platform reserves — model keys, the database's credentials, the
+cluster's and the runtime's own settings.
 
-## Guest shapes
+## A module's shapes
 
-A stateful-kind component — an event sourced entity, a key value entity or a workflow — is stateless by
-default: the runtime hands it its state on every call and it keeps nothing between calls. Declared
+In a process an entity keeps its state for as long as it is in memory. In a module a stateful-kind component —
+an event sourced entity, a key value entity or a workflow — is stateless by default: the runtime hands it its state on every call and it keeps nothing between calls. Declared
 `Shape::Stateful`, it is handed its state once, when its instance is loaded, and keeps it until the runtime
 unloads it, which saves decoding the state on every command.
 
@@ -467,8 +532,8 @@ endpoint, a consumer, a timed action, an agent, an autonomous agent's tools and 
 `None` in an entity, a view and a workflow's command handler. `put(name, value)`, `get(name)` (an
 `Option<String>`) and `delete(name)` each return a `Result` whose error is the runtime's `CommandError`.
 
-The runtime holds the store and its key; a module never sees the key, and `config("ANKKA_SECRET_KEY")` is
-`None`. The three imports, `get_secret`, `put_secret` and `delete_secret`, are reached through a function
+The runtime holds the store and its key; your code never sees the key, and `config("ANKKA_SECRET_KEY")` is
+`None`. In a module the three imports, `get_secret`, `put_secret` and `delete_secret`, are reached through a function
 of their own, so a module that never keeps a secret imports none of them and runs on a runtime from before
 protocol 1.4. Natively, a unit test talks to an in-memory store that applies the runtime's rules, unless a
 `NativeHost` answers. The integration test kit sets a generated `ANKKA_SECRET_KEY` on the runtime it
@@ -489,30 +554,30 @@ would hold every other command to the same entity behind it.
 // A consumer may call another service; an entity's context answers `None` here. The call
 // is made by the runtime as this service, so the other service's ACL can admit it by name.
 let services = ctx.services().expect("a consumer may call another service");
-let answer =
-    match services
-        .service(&service)
-        .request("GET", &path, RequestOptions::default())
-    {
-        // Whatever the service answered, a refusal included: its status and its body.
-        Ok(response) => Answer {
-            status: i32::from(response.status),
-            body: String::from_utf8_lossy(&response.body).into_owned(),
-        },
-        // No answer came: the service was not found, was not the one named, or did not
-        // answer in time. What that means here is the handler's to decide.
-        Err(error) => Answer {
-            status: 0,
-            body: error.to_string(),
-        },
-    };
+let answer = match services
+    .service(&service)
+    .request("GET", &path, RequestOptions::default())
+    .await
+{
+    // Whatever the service answered, a refusal included: its status and its body.
+    Ok(response) => Answer {
+        status: i32::from(response.status),
+        body: String::from_utf8_lossy(&response.body).into_owned(),
+    },
+    // No answer came: the service was not found, was not the one named, or did not
+    // answer in time. What that means here is the handler's to decide.
+    Err(error) => Answer {
+        status: 0,
+        body: error.to_string(),
+    },
+};
 ```
 
 `services.service(name)` is a service of the same project and `service_in(project, name)` one of another.
 A `ServiceClient` has `get`, `post` and `put`, which send and read JSON through the crate's codec,
 `get_text`, `delete`, and the raw `request(method, path, RequestOptions)`, which answers a
 `ServiceResponse` — status, content type, body and headers — for every status. `with_headers` adds headers
-to every call a client makes. Every call blocks the handler until the service answers.
+to every call a client makes. Every call is awaited.
 
 A call fails with a `ServiceError`:
 
@@ -526,7 +591,7 @@ A call fails with a `ServiceError`:
 
 A `ServiceError` converts into a `CommandError`, so `?` works in a handler that answers one.
 
-**The rule about where a call may be made is the runtime's, not the crate's.** `ctx.services()` being
+**In a module the rule about where a call may be made is the runtime's too.** `ctx.services()` being
 `None` is the earlier answer, with the better message. A command that reaches the client some other way is
 stopped by the runtime: the call does not return, the command is answered with a fault naming the import
 and the command, and the entity keeps the state it had.
@@ -541,36 +606,127 @@ no script fails the test, naming the service.
 
 ## The time and random bytes
 
-`ctx.now()` is the runtime's clock, read when it is called, from any handler. Two reads in one handler may
+`ctx.now()` is the clock, read when it is called, from any handler: the system's in a process, the runtime's in
+a module. Two reads in one handler may
 differ, so a handler that needs one time reads it once. When an event is applied again the time is still
 the present: an event's time belongs in the event.
 
-`ctx.random(&mut buf)` fills a buffer of any length with random bytes from the runtime's secure source,
-from any handler. An id made from them in a command belongs in the event the command persists, because
+`ctx.random(&mut buf)` fills a buffer of any length with random bytes from a secure source, from any handler. An id made from them in a command belongs in the event the command persists, because
 applying the event again does not run the command again.
 
-Natively there is no runtime: `now()` is the machine's clock and `random` the system's source. A unit test
-fixes either with the test kit's `with_clock(instant, || …)` and `with_random(&bytes, || …)`.
+A unit test fixes either with the test kit's `with_clock(instant, || …)` and `with_random(&bytes, || …)`.
 
 A module that reads the time or asks for random bytes imports `now` or `random`, and needs a runtime that
 speaks protocol 1.10; an earlier runtime refuses the module at start, naming the import. A module built with
 an earlier version of the crate reads the time the runtime states on every call, and still runs.
 
-## Running a service
+## What only a process can do
 
+Each of these exists only when the crate builds a process: code that names one does not compile as a module.
+
+### Routes that stream, and sockets
+
+| Part | API |
+|---|---|
+| A route that streams text | `Routes::stream(template, f)`, `f: async fn(&Request, &mut TextSink) -> Result<(), HttpProblem>`; `out.send(text).await`, each an event |
+| A route of named events | `Routes::sse(template, f)` with an `&mut EventSink`: `out.text(text).await`, `out.event(name, &data).await?`, `out.watch(changes).await`, which sends a view's watch on |
+| A socket | `Routes::socket(template, f)`, `f: async fn(&Request, Socket) -> Result<(), HttpProblem>`; `socket.next().await`, the next text frame or `None` once it is closed; `socket.send(text).await`; `socket.close_reason()` |
+
+When a streaming route's caller goes away, its handler ends at the await it is waiting on. A socket closes when
+its handler returns; one the client closed gives the handler ten seconds to return.
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_only.rs#socket -->
 ```rust
-fn build() -> Service {
-    Service::new("cart").register(ShoppingCart).endpoint(CartApi)
+/// Sends back each frame. `context` is answered with the room and the opening request's `tag`, which
+/// the handler may read after any number of frames.
+async fn echo(request: &Request, socket: Socket) -> Result<(), HttpProblem> {
+    let room = request.path("room");
+    while let Some(text) = socket.next().await {
+        let answer = match text.as_str() {
+            "context" => format!("{room} {}", request.query("tag").unwrap_or_default()),
+            _ => text,
+        };
+        socket.send(answer).await;
+    }
+    logged(format!("closed:{room}"));
+    Ok(())
 }
-ankka::service!(build);
 ```
 
-`service!` writes every function the runtime calls and a panic hook that sends a panic's message to the
-runtime's log before the module traps; it appears once in a crate. `Service::build` reports every problem
-at once — a duplicate id or wire name, a shared endpoint prefix, a `Callers` ACL naming nobody — and the
-runtime refuses a module with problems, logging each. Locally, the ankka repository's
-`docker compose --profile wasm up -d` runs the runtime with a module mounted, which
-`ANKKA_WASM_MODULE_PATH` points at yours.
+### Reading as it happens
+
+`Live<T>` is what the platform sends as it happens: `next().await` answers the next, or `None` at the end, and it
+is a `Stream`. Dropped, it ends what is behind it.
+
+| Call | Answers |
+|---|---|
+| `client.invoke_stream(Agent, session, name, input)` | `Live<Token>`: `Token::Text`, or `Token::AwaitingApproval` when the turn stops for a person. Awaited whole, it is every token, as in a module |
+| `client.query_stream(View, name, values)` | `Live<RowChange<R>>`: a query's rows as the database gives them, however many |
+| `client.watch(View, name, values)`, `client.watch_row(View, key)` | `Live<RowChange<R>>`: the rows now, `RowChange::CaughtUp`, then each change. The query is declared with `query(name, statement).watched()`. A watch the platform ends is an `Err` that says why |
+| `client.autonomous_agent(Agent).instance(id).notifications()` | `Live<Notification>`: `kind`, `at`, `task_id` and every field sent |
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_only.rs#stream -->
+```rust
+// Every row's key, as the database gives the rows.
+.stream(
+    "/streamed",
+    async |request: &Request, out: &mut TextSink| {
+        let client = request.client();
+        let mut rows = client.query_stream::<_, _, TreeRow>(TreeRows, "all-rows", &[]);
+        while let Some(change) = rows.next().await {
+            if let RowChange::Row { row, .. } = change? {
+                out.send(row.key).await;
+            }
+        }
+        Ok(())
+    },
+)
+```
+
+### Agents in a process
+
+| Part | API |
+|---|---|
+| A reply read as it is written | `AgentHandlers::new().streaming(name, f)` |
+| A tool a person approves | `Tools::new().tool_requiring_approval(name, description, schema, within, f)`; `within` is how long before it is refused, or `None` |
+| A turn that waits | `invoke` answers an `Err` whose `awaited_approvals()` are the `ApprovalRequest`s: `id`, `tool`, `arguments`, `requested_at`, `expires_at` |
+| Deciding | `client.decide(Agent, session, name, approval_id, Decision::approve(by)).await`, or `Decision::refuse(by)`, with `.note(text)`; it answers as the call would have. For an autonomous agent, `.instance(id).decide(approval_id, decision)`, and `state().awaiting` |
+| MCP servers | `fn mcp_servers() -> Vec<McpServer>` on `Agent` or `AutonomousAgent`: `McpServer::new(name)`, `.at(url)`, `.service(name, path)`, `.in_project(project)`, `.requiring_approval(within)`, `.header(name, variable)` |
+| What an MCP server's tool answers | `Guardrails::new().result_guardrail(name, f)`, `f: async fn(tool, text, &Context) -> Result<(), String>` |
+
+### Objects of any size
+
+`Bucket::put_stream(name, body, length, content_type)` keeps exactly `length` bytes of a `Stream` without holding
+them, and `get_stream(name)` answers an `ObjectStream` whose bytes are read as they are taken. `put` and `get` have
+no bound but memory. A process speaks to its object store itself, so no object passes through the platform's
+program; on a developer's machine the store is a directory, `.ankka/storage`.
+
+## Running a service
+
+A process listens on `ANKKA_PROCESS_PORT` (9010) and calls the sidecar at `ANKKA_SIDECAR_ADDRESS`
+(`127.0.0.1:9011`), both on loopback. `build` is called once on each of `ANKKA_PROCESS_WORKERS` threads, by default
+as many as the machine runs at once, and each owns the service it answers. `Service::build` reports every problem
+at once — a duplicate id or wire name, a shared endpoint prefix, a `Callers` ACL naming nobody — and a process with
+problems prints them and exits before it listens. A call to the sidecar waits while it restarts. Told to stop, the
+process lets what is running end for up to 25 seconds. `ankka::process::refusals()` is what the sidecar has said it
+refused.
+
+A module's `service!` writes every function the runtime calls, and a panic hook that sends a panic's message to
+the runtime's log before the module traps. The runtime refuses a module with problems, logging each.
+
+## What a module's author changes when taking this release
+
+A project that builds a module with an earlier version of the crate changes two things, and its module then
+imports and depends on what it did:
+
+1. In `Cargo.toml`, ask for the module: `default-features = false, features = ["module"]`, in
+   `[dependencies]` and `[dev-dependencies]` alike.
+2. Mark `async` the handlers that [may call](#which-handlers-are-async), and await their calls. The compiler
+   names each one that is missing it.
+
+An image built before the change goes on running as it did: its descriptor says `"hosting": "wasm"` and
+nothing about it has changed. Described as a process by mistake, it is reported by what it does when run, and
+not as a module's image, because it does not say that it is one.
 
 ## Testing
 
@@ -586,10 +742,12 @@ runtime refuses a module with problems, logging each. Locally, the ankka reposit
 | `AgentTestKit::<C>::new(session, ScriptedModel::new())` | An agent's plan, tools and guardrails, against a scripted model that fails when the script runs out. |
 | `AutonomousAgentTestKit::<C>::new(task_id)` | An autonomous agent's tools, guardrails and task rules for one task, with no loop. |
 | `EndpointTestKit::<E>::new()` | An endpoint's routes by method and path, with no runtime; `with_service(build())` answers its calls to the service's entities in memory. `with_lifecycle(Workflow, id, Lifecycle)` and `with_replication(Entity, id, ReplicationStatus)` say what a read answers; otherwise a read is answered from the components it runs in memory (`workflow::<W>(id)` drives one), and a read of neither is refused, naming it. |
-| `AnkkaTestKit::start(Module::build()?)` | The whole module in the real runtime image and a throwaway Postgres (feature `testkit`, Docker). `restart()` starts a new runtime on the same database. |
+| `AnkkaTestKit::start(Process::of(build))` | The whole service, served in the test's own process beside the real sidecar and a throwaway Postgres (feature `testkit`, Docker). `restart()` starts a new sidecar on the same database. |
+| `AnkkaTestKit::start(Module::build()?)` | The same, with the service built to a module and loaded by the real runtime. |
 
-The kits that call other components take `with_service(build())` too. Unit kits run natively with
-`cargo test` and still round-trip every value through the codec. `ScriptedServices`, `with_clock` and
+The kits that call other components take `with_service(build())` too. Unit kits run handlers, async ones
+included, with no async runtime, and still round-trip every value through the codec; a test that awaits a call of
+its own runs it with `ankka::testkit::block_on`. `ScriptedServices`, `with_clock` and
 `with_random` stand in for other services, the runtime's clock and its random bytes, beside any kit. See
 [Testing](../build/testing.md).
 
@@ -599,12 +757,15 @@ From `sdks/rust` in the ankka repository:
 
 ```bash
 cargo test --workspace                                              # the crate, the fixtures, the example
-cargo build -p shopping-cart --release --target wasm32-unknown-unknown   # the example's module
-cargo test -p shopping-cart --features slow                         # through the real runtime; needs Docker
-./conformance.sh                                                    # the platform's conformance suite, both shapes
+cargo test -p ankka --no-default-features --features module         # the crate as a module is built from it
+cargo module -p shopping-cart                                       # the example's module
+cargo test -p shopping-cart --features slow                         # both hostings, for real; needs Docker
+./conformance.sh                                                    # the platform's suite: a module in both shapes, and a process
+./conformance-broken.sh                                             # one behaviour broken, which the suite must name
+./scripts/pack-smoke.sh                                             # the package, built alone both ways
 ./scripts/proto.sh                                                  # refresh the crate's copy of the protocol
 ```
 
 The crate carries a copy of the protocol so it builds from crates.io alone; `scripts/proto.sh` refreshes it.
-The conformance suite needs sbt and runs the platform's suite against the example's reference module, once
-in each guest shape. See [Adding a language SDK](../contributing/language-sdks.md#a-guest-library).
+The conformance suite needs sbt and runs the platform's suite against the example's reference service three
+ways. See [Adding a language SDK](../contributing/language-sdks.md#a-guest-library).

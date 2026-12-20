@@ -16,6 +16,7 @@ Feature: Recurring timers in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -33,6 +34,7 @@ Feature: Recurring timers in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -51,6 +53,7 @@ Feature: Recurring timers in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |
@@ -69,6 +72,7 @@ Feature: Recurring timers in every language
       | Python     |
       | TypeScript |
       | Rust       |
+      | Rust WASM  |
       | Java       |
       | Kotlin     |
       | Go         |

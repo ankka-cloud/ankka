@@ -86,9 +86,12 @@ pub struct OrderTimers;
 
 impl OrderTimers {
     // docs:start expire-order
-    fn expire_order(order_id: String, ctx: &Context) -> Result<(), CommandError> {
+    async fn expire_order(order_id: String, ctx: &Context) -> Result<(), CommandError> {
         // The entity answers "cancelled" or "already confirmed"; either way the timer is done.
-        let _outcome: String = ctx.client().invoke(OrderEntity, &order_id, "cancel", ())?;
+        let _outcome: String = ctx
+            .client()
+            .invoke(OrderEntity, &order_id, "cancel", ())
+            .await?;
         Ok(())
     }
     // docs:end expire-order
@@ -106,15 +109,21 @@ impl TimedAction for OrderTimers {
 
 /// Schedules the expiry when an order is placed: the timer's id names the order, so placing it
 /// again moves the same timer rather than adding a second.
-pub fn schedule_expiry(ctx: &Context, order_id: &str, after: Duration) -> Result<(), CommandError> {
-    ctx.client().schedule(
-        &format!("expire-{order_id}"),
-        after,
-        OrderTimers,
-        None,
-        "expire-order",
-        order_id.to_string(),
-    )
+pub async fn schedule_expiry(
+    ctx: &Context,
+    order_id: &str,
+    after: Duration,
+) -> Result<(), CommandError> {
+    ctx.client()
+        .schedule(
+            &format!("expire-{order_id}"),
+            after,
+            OrderTimers,
+            None,
+            "expire-order",
+            order_id.to_string(),
+        )
+        .await
 }
 
 /// The order and its timers, as a service the tests run against.

@@ -1,12 +1,18 @@
 ---
 paths:
-  - "sdks/rust/**"
+  - "sdks/rust/ankka/src/abi/**"
+  - "sdks/rust/ankka/src/lib.rs"
+  - "sdks/rust/examples/shopping-cart/**"
+  - "cli/src/main/templates/rust-wasm/**"
   - "sidecar/**"
   - "protocol/WASM-ABI.md"
   - "protocol/**/wasm*"
 ---
 
-# WebAssembly modules and the Rust crate
+# WebAssembly modules: the host, the ABI and what a guest may ask
+
+A module is one of a service's two hostings outside the JVM; the crate that builds one, and a process from
+the same code, is in `sdk-rust.md`.
 
 ## A service can be a WebAssembly module the runtime loads
 
@@ -23,9 +29,9 @@ component pinned to one by its key) and anything that may wait on a fresh instan
 `config` import answers the descriptor's variables and withholds the platform's own — the read-time
 version of the split the operator makes for a process. On the platform a wasm service is one
 container, the runtime's image, with the module copied into an `emptyDir` by the service's own image
-run as an init container. `sdks/rust` is the first guest library, the crate `ankka`. An autonomous
+run as an init container. `sdks/rust` is the one guest library, the crate `ankka` with its feature `module`. An autonomous
 agent in a module is the runtime's loop as for a process; the module answers only its tools,
-guardrails and `ankka1_check_task_result`, on fresh instances — which is why a Rust rule takes a
+guardrails and `ankka1_check_task_result`, on fresh instances — which is why a task rule takes a
 `&Context`: a fresh instance remembers nothing between checks. Notifications are a stream, so a
 module cannot forward them.
 
@@ -118,6 +124,13 @@ its context, and that is the case the runtime's rule exists for (`service_calls.
 - **The module loader keeps its own list of the imports it admits** (`ModuleLoader.Imports`), apart from
   what `HostImports.values` provides. Adding an import to one only fails at a module's start, naming the
   import "the runtime does not provide". `WasmHostSuite` now holds the two equal.
+- **A workflow's step and its commands overlap, and each carries a state back** (2026-12-20). Every reply
+  holds the state, written or not, so a status query answered across the end of a step put the state
+  before the step back: the workflow read `Completed` with its step's work missing, and the next command
+  started from that (thinkmorestupidless/ankka#156, for two months a "slow" test). Only a reply that says
+  `new_state` updates a workflow's `HeldState`; `WorkflowOverlapSuite` holds each call open in turn. A
+  command and a step that both write still settle in the order they end here, which may not be the order
+  the engine journals them in.
 - **A `val` that lists functions defined below it lists nulls.** `HostImports.values` was an eager
   `val` naming the `log` import declared after it, so the `ImportValues` held `null` for `log` and
   Chicory failed building any instance of a module that imported it — with a

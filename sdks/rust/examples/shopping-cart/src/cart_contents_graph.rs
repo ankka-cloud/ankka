@@ -26,14 +26,14 @@ impl GraphConsumer for CartContentsGraph {
         Source::of(ShoppingCart)
     }
 
-    fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
+    async fn on_message(event: ShoppingCartEvent, ctx: &Context) -> GraphEffect {
         if let ShoppingCartEvent::Discarded = event {
             return graph::ignore();
         }
         let id = ctx.entity_id();
         // A panic sends the event again, which is what a consumer that could not read wants.
         let read: Result<Cart, CommandError> =
-            ctx.client().invoke(ShoppingCart, id, "get-cart", ());
+            ctx.client().invoke(ShoppingCart, id, "get-cart", ()).await;
         let cart = read.expect("the cart answers");
         graph::publish([graph::node(format!("cart-contents:{id}"))
             .label("CartContents")
@@ -42,7 +42,7 @@ impl GraphConsumer for CartContentsGraph {
             .property("quantity", cart.total_quantity())])
     }
 
-    fn on_deleted(ctx: &Context) -> GraphEffect {
+    async fn on_deleted(ctx: &Context) -> GraphEffect {
         graph::publish([graph::tombstone_node(format!(
             "cart-contents:{}",
             ctx.entity_id()

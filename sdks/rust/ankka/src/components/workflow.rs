@@ -14,12 +14,15 @@
 //! ```
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::event_sourced::EncodedReply;
-use super::{ComponentOf, HeldState, Registered, Shape, Stateful, failure, kinds, name_problem};
+use super::{
+    ComponentOf, HeldState, Registered, Running, Shape, Stateful, failure, kinds, name_problem,
+};
 use crate::codec::time::Duration;
 use crate::codec::{Auto, EncodingError, decode_payload, encode_payload};
 use crate::context::{Context, Metadata};
@@ -174,7 +177,13 @@ impl WorkflowSettings {
 
 type Run<S> =
     Box<dyn Fn(&S, &Payload, &Context) -> Result<WorkflowEffect<S, EncodedReply>, String>>;
-type StepRun<S> = Box<dyn Fn(&S, Option<&Payload>, &Context) -> Result<StepEffect<S>, String>>;
+type StepRun<S> = Box<
+    dyn for<'a> Fn(
+        &'a S,
+        Option<&'a Payload>,
+        &'a Context,
+    ) -> Running<'a, Result<StepEffect<S>, String>>,
+>;
 
 pub(crate) struct Entry<S> {
     pub(crate) name: String,
@@ -297,11 +306,13 @@ impl<C: Workflow> Steps<C> {
         }
     }
 
-    /// Step `name`. It may call other components through `ctx.client()`, which waits for them.
+    /// Step `name`, an `async fn`: it may call other components through `ctx.client()` and wait for
+    /// them. In a module it runs to its end where it is called; in a process a step that waits
+    /// holds no thread.
     pub fn step<In, F>(mut self, name: &str, step: F) -> Steps<C>
     where
         In: DeserializeOwned + 'static,
-        F: Fn(&C::State, In, &Context) -> StepEffect<C::State> + 'static,
+        F: AsyncFn(&C::State, In, &Context) -> StepEffect<C::State> + 'static,
     {
         if name.is_empty() || self.entries.iter().any(|e| e.name == name) {
             self.problems.push(format!(
@@ -315,16 +326,20 @@ impl<C: Workflow> Steps<C> {
             ));
             return self;
         }
-        let owned = name.to_string();
+        let declared = Rc::new((name.to_string(), step));
         let run: StepRun<C::State> = Box::new(move |state, input, ctx| {
-            let unit = Payload::default();
-            let input: In = decode_payload(input.unwrap_or(&unit)).map_err(|e| {
-                format!(
-                    "step '{owned}' was handed no {}: {e}",
-                    std::any::type_name::<In>()
-                )
-            })?;
-            Ok(step(state, input, ctx))
+            let declared = declared.clone();
+            Box::pin(async move {
+                let (name, step) = &*declared;
+                let unit = Payload::default();
+                let input: In = decode_payload(input.unwrap_or(&unit)).map_err(|e| {
+                    format!(
+                        "step '{name}' was handed no {}: {e}",
+                        std::any::type_name::<In>()
+                    )
+                })?;
+                Ok(step(state, input, ctx).await)
+            })
         });
         self.entries.push(StepEntry {
             name: name.to_string(),
@@ -449,7 +464,13 @@ impl<C: Workflow> Registered for Registration<C> {
         reply
     }
 
-    fn run_step(&self, request: proto::StepRequest) -> proto::StepReply {
+    fn run_step(&self, request: proto::StepRequest) -> Running<'_, proto::StepReply> {
+        Box::pin(self.step_reply(request))
+    }
+}
+
+impl<C: Workflow> Registration<C> {
+    async fn step_reply(&self, request: proto::StepRequest) -> proto::StepReply {
         let sent = request.state.clone();
         let fault = |id: i64, message: String| proto::StepReply {
             reply: None,
@@ -489,7 +510,7 @@ impl<C: Workflow> Registered for Registration<C> {
         .with_client_keys()
         .with_storage()
         .with_services();
-        let effect = match (entry.run)(&state, run_step.input.as_ref(), &ctx) {
+        let effect = match (entry.run)(&state, run_step.input.as_ref(), &ctx).await {
             Ok(effect) => effect,
             Err(message) => return fault(run_step.id, message),
         };
@@ -534,9 +555,7 @@ impl<C: Workflow> Registered for Registration<C> {
             failure: None,
         }
     }
-}
 
-impl<C: Workflow> Registration<C> {
     fn handle_command(
         &self,
         stateful: &Stateful<'_, C::State>,
@@ -607,7 +626,7 @@ impl<C: Workflow> Registration<C> {
             Ok(transition) => transition,
             Err(e) => return fault(command.id, format!("a step's input does not encode: {e}")),
         };
-        let encoded = match stateful.keep(state, held) {
+        let encoded = match stateful.keep(state, is_written, held) {
             Ok(encoded) => encoded,
             Err(message) => return fault(command.id, message),
         };

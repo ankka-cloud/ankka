@@ -1,4 +1,5 @@
-# BuildKit reads this for the Dockerfile beside it, whatever the context; the context is sdks/rust, so
-# that the module under target/ is in it, and only the module goes in.
-*
-!target/wasm32-unknown-unknown/release/shopping_cart.wasm
+# BuildKit reads this for the Dockerfile beside it; the context is sdks/rust.
+target/
+**/target/
+# The image's own toolchain builds the service.
+rust-toolchain.toml

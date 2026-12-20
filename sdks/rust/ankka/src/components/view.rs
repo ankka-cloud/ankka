@@ -19,7 +19,7 @@ use std::marker::PhantomData;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{ComponentOf, Registered, Shape, kinds};
+use super::{ComponentOf, Registered, Running, Shape, kinds};
 use crate::codec::Auto;
 use crate::context::{Context, Metadata};
 use crate::contract::Contract;
@@ -144,6 +144,18 @@ pub struct DeclaredQuery {
     pub name: String,
     /// The statement, naming the view's table as [`table_of`] gives it.
     pub statement: String,
+    pub(crate) watched: bool,
+}
+
+#[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+impl DeclaredQuery {
+    /// This query, which [`Client::watch`](crate::Client::watch) may follow. Its statement selects
+    /// `row_key` beside `payload`, and has no limit and no aggregate. Needs a runtime speaking
+    /// protocol 1.17.
+    pub fn watched(mut self) -> DeclaredQuery {
+        self.watched = true;
+        self
+    }
 }
 
 /// Declares query `name` as `statement`, for a view's [`View::declared`].
@@ -151,6 +163,7 @@ pub fn query(name: impl Into<String>, statement: impl Into<String>) -> DeclaredQ
     DeclaredQuery {
         name: name.into(),
         statement: statement.into(),
+        watched: false,
     }
 }
 
@@ -279,8 +292,7 @@ impl<C: View> Registered for Registration<C> {
                     .map(|q| proto::DeclaredQuery {
                         name: q.name,
                         statement: q.statement,
-                        // A module reads a view whole: it never declares a query watched.
-                        watched: false,
+                        watched: q.watched,
                     })
                     .collect(),
             })),
@@ -302,7 +314,13 @@ impl<C: View> Registered for Registration<C> {
         problems
     }
 
-    fn view(&self, request: proto::ViewRequest) -> Option<proto::ViewEffect> {
+    fn view(&self, request: proto::ViewRequest) -> Option<Running<'_, proto::ViewEffect>> {
+        Some(Box::pin(async move { Self::effect_of(request) }))
+    }
+}
+
+impl<C: View> Registration<C> {
+    fn effect_of(request: proto::ViewRequest) -> proto::ViewEffect {
         let ctx = change_context(C::COMPONENT_ID, request.metadata.as_ref()).with_standing(
             request
                 .standing
@@ -343,8 +361,8 @@ impl<C: View> Registered for Registration<C> {
             ViewEffect::DeleteRow => Effect::DeleteRow(proto::Empty {}),
             ViewEffect::Ignore => Effect::Ignore(proto::Empty {}),
         };
-        Some(proto::ViewEffect {
+        proto::ViewEffect {
             effect: Some(effect),
-        })
+        }
     }
 }

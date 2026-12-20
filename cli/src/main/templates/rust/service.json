@@ -2,7 +2,7 @@
   "name": "{{name}}",
   "service": {
     "image": "{{name}}:latest",
-    "hosting": "wasm",
+    "hosting": "process",
     "protocol": "{{protocol_version}}"
   }
 }

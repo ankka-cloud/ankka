@@ -19,7 +19,8 @@ mod slow {
         let built = Command::new(cargo)
             .current_dir(&dir)
             .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
-            .args(["-p", "shopping-cart", "--features", "conformance"])
+            .args(["-p", "shopping-cart", "--no-default-features"])
+            .args(["--features", "module,conformance"])
             .status()
             .expect("cargo runs");
         assert!(built.success(), "the conformance reference did not build");

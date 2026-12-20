@@ -214,11 +214,11 @@ impl McpEndpoint for CartMcp {
                 "get_cart",
                 "Reads one cart",
                 Schema::object().string("cartId", "The cart's id"),
-                |args: CartArgs, request: &McpRequest| {
-                    let cart: crate::domain::ShoppingCart =
-                        request
-                            .client()
-                            .invoke(ShoppingCart, &args.cart_id, "get-cart", ())?;
+                async |args: CartArgs, request: &McpRequest| {
+                    let cart: crate::domain::ShoppingCart = request
+                        .client()
+                        .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+                        .await?;
                     let principal = request.principal();
                     Ok(ToolCart {
                         cart,
@@ -234,18 +234,16 @@ impl McpEndpoint for CartMcp {
                     .string("cartId", "The cart's id")
                     .string("productId", "The product's id")
                     .integer("quantity", "How many; greater than zero"),
-                |args: AddItemArgs, request: &McpRequest| {
+                async |args: AddItemArgs, request: &McpRequest| {
                     let item = crate::domain::LineItem {
                         product_id: args.product_id.clone(),
                         name: args.product_id,
                         quantity: args.quantity,
                     };
-                    request.client().invoke::<_, _, Done, _>(
-                        ShoppingCart,
-                        &args.cart_id,
-                        "add-item",
-                        item,
-                    )
+                    request
+                        .client()
+                        .invoke::<_, _, Done, _>(ShoppingCart, &args.cart_id, "add-item", item)
+                        .await
                 },
             )
             .command(
@@ -362,11 +360,11 @@ impl McpEndpoint for CartMcp {
                 "get_cart",
                 "Reads one cart",
                 Schema::object().string("cartId", "The cart's id"),
-                |args: CartArgs, request: &McpRequest| {
-                    let cart: crate::domain::ShoppingCart =
-                        request
-                            .client()
-                            .invoke(ShoppingCart, &args.cart_id, "get-cart", ())?;
+                async |args: CartArgs, request: &McpRequest| {
+                    let cart: crate::domain::ShoppingCart = request
+                        .client()
+                        .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+                        .await?;
                     let principal = request.principal();
                     Ok(ToolCart {
                         cart,
@@ -382,18 +380,16 @@ impl McpEndpoint for CartMcp {
                     .string("cartId", "The cart's id")
                     .string("productId", "The product's id")
                     .integer("quantity", "How many; greater than zero"),
-                |args: AddItemArgs, request: &McpRequest| {
+                async |args: AddItemArgs, request: &McpRequest| {
                     let item = crate::domain::LineItem {
                         product_id: args.product_id.clone(),
                         name: args.product_id,
                         quantity: args.quantity,
                     };
-                    request.client().invoke::<_, _, Done, _>(
-                        ShoppingCart,
-                        &args.cart_id,
-                        "add-item",
-                        item,
-                    )
+                    request
+                        .client()
+                        .invoke::<_, _, Done, _>(ShoppingCart, &args.cart_id, "add-item", item)
+                        .await
                 },
             )
             .command(
@@ -507,11 +503,11 @@ impl McpEndpoint for CartMcp {
                 "get_cart",
                 "Reads one cart",
                 Schema::object().string("cartId", "The cart's id"),
-                |args: CartArgs, request: &McpRequest| {
-                    let cart: crate::domain::ShoppingCart =
-                        request
-                            .client()
-                            .invoke(ShoppingCart, &args.cart_id, "get-cart", ())?;
+                async |args: CartArgs, request: &McpRequest| {
+                    let cart: crate::domain::ShoppingCart = request
+                        .client()
+                        .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+                        .await?;
                     let principal = request.principal();
                     Ok(ToolCart {
                         cart,
@@ -527,18 +523,16 @@ impl McpEndpoint for CartMcp {
                     .string("cartId", "The cart's id")
                     .string("productId", "The product's id")
                     .integer("quantity", "How many; greater than zero"),
-                |args: AddItemArgs, request: &McpRequest| {
+                async |args: AddItemArgs, request: &McpRequest| {
                     let item = crate::domain::LineItem {
                         product_id: args.product_id.clone(),
                         name: args.product_id,
                         quantity: args.quantity,
                     };
-                    request.client().invoke::<_, _, Done, _>(
-                        ShoppingCart,
-                        &args.cart_id,
-                        "add-item",
-                        item,
-                    )
+                    request
+                        .client()
+                        .invoke::<_, _, Done, _>(ShoppingCart, &args.cart_id, "add-item", item)
+                        .await
                 },
             )
             .command(
@@ -637,11 +631,11 @@ impl McpEndpoint for CartMcp {
                 "get_cart",
                 "Reads one cart",
                 Schema::object().string("cartId", "The cart's id"),
-                |args: CartArgs, request: &McpRequest| {
-                    let cart: crate::domain::ShoppingCart =
-                        request
-                            .client()
-                            .invoke(ShoppingCart, &args.cart_id, "get-cart", ())?;
+                async |args: CartArgs, request: &McpRequest| {
+                    let cart: crate::domain::ShoppingCart = request
+                        .client()
+                        .invoke(ShoppingCart, &args.cart_id, "get-cart", ())
+                        .await?;
                     let principal = request.principal();
                     Ok(ToolCart {
                         cart,
@@ -657,18 +651,16 @@ impl McpEndpoint for CartMcp {
                     .string("cartId", "The cart's id")
                     .string("productId", "The product's id")
                     .integer("quantity", "How many; greater than zero"),
-                |args: AddItemArgs, request: &McpRequest| {
+                async |args: AddItemArgs, request: &McpRequest| {
                     let item = crate::domain::LineItem {
                         product_id: args.product_id.clone(),
                         name: args.product_id,
                         quantity: args.quantity,
                     };
-                    request.client().invoke::<_, _, Done, _>(
-                        ShoppingCart,
-                        &args.cart_id,
-                        "add-item",
-                        item,
-                    )
+                    request
+                        .client()
+                        .invoke::<_, _, Done, _>(ShoppingCart, &args.cart_id, "add-item", item)
+                        .await
                 },
             )
             .command(
@@ -890,16 +882,18 @@ impl Endpoint for McpKeysEndpoint {
 
     fn routes() -> Routes<McpKeysEndpoint> {
         Routes::new()
-            .post("/", |request: &Request, body: McpKeyRequest| {
+            .post("/", async |request: &Request, body: McpKeyRequest| {
                 let mut key = IssueClientKey::new(body.subject, Expiry::Never).scope(body.scope);
                 for (name, value) in body.attributes {
                     key = key.attribute(name, value);
                 }
-                Ok(keys_of(request)?.issue(key)?)
+                Ok(keys_of(request)?.issue(key).await?)
             })
-            .get("/", |request: &Request| Ok(keys_of(request)?.list()?))
-            .delete("/{id}", |request: &Request| {
-                keys_of(request)?.revoke(request.path("id"))?;
+            .get("/", async |request: &Request| {
+                Ok(keys_of(request)?.list().await?)
+            })
+            .delete("/{id}", async |request: &Request| {
+                keys_of(request)?.revoke(request.path("id")).await?;
                 Ok("revoked".to_string())
             })
     }

@@ -1,6 +1,6 @@
 ---
 name: ankka
-description: Start here for any work on ankka, a serverless platform for agentic AI on the actor model (Scala 3 on Apache Pekko, with Java and Kotlin in the same JVM, Python, TypeScript and Go via a sidecar and Rust as WebAssembly modules). Use when a task mentions ankka and no narrower ankka skill fits — what ankka is, installing it, creating a first service from the template, the shape of a service, the Scala, Java, Kotlin, Python, TypeScript, Go and Rust SDK maps, and what ankka does not do. The narrower skills (ankka-design, ankka-inspect, ankka-port, ankka-entities, ankka-views-consumers, ankka-workflows, ankka-agents, ankka-endpoints, ankka-java, ankka-kotlin, ankka-python, ankka-typescript, ankka-go, ankka-rust, ankka-deploy, ankka-platform, ankka-docs) carry the rules for one kind of task each.
+description: Start here for any work on ankka, a serverless platform for agentic AI on the actor model (Scala 3 on Apache Pekko, with Java and Kotlin in the same JVM, Python, TypeScript, Go and Rust as processes beside a sidecar, and Rust also as a WebAssembly module). Use when a task mentions ankka and no narrower ankka skill fits — what ankka is, installing it, creating a first service from the template, the shape of a service, the Scala, Java, Kotlin, Python, TypeScript, Go and Rust SDK maps, and what ankka does not do. The narrower skills (ankka-design, ankka-inspect, ankka-port, ankka-entities, ankka-views-consumers, ankka-workflows, ankka-agents, ankka-endpoints, ankka-java, ankka-kotlin, ankka-python, ankka-typescript, ankka-go, ankka-rust, ankka-deploy, ankka-platform, ankka-docs) carry the rules for one kind of task each.
 ---
 
 # ankka
@@ -8,7 +8,7 @@ description: Start here for any work on ankka, a serverless platform for agentic
 ankka hosts services built from a fixed set of components. The developer writes the components; the
 runtime supplies sharding, persistence, replay, projections, durable orchestration, timers, HTTP and the
 agent loop. A service is written in Scala, Java or Kotlin (compiled into one JVM with the runtime), in Python, TypeScript or Go (a
-process beside a runtime sidecar), or in Rust (a WebAssembly module the runtime loads), and is deployed to a Kubernetes-based platform with the `ankka` CLI.
+process beside a runtime sidecar), or in Rust (the same, or a WebAssembly module the runtime loads), and is deployed to a Kubernetes-based platform with the `ankka` CLI.
 
 ## Rules that hold everywhere
 
@@ -55,7 +55,7 @@ This skill orients. The work itself has a skill each, and its rules are there, n
 | A service in Python beside the sidecar | `ankka-python` |
 | A service in TypeScript on Node.js beside the sidecar | `ankka-typescript` |
 | A service in Go beside the sidecar | `ankka-go` |
-| A service in Rust, built to a WebAssembly module the runtime loads | `ankka-rust` |
+| A service in Rust, as a process or as a WebAssembly module | `ankka-rust` |
 | A service descriptor, the `ankka` CLI, images, deploying, exposing, logs, troubleshooting | `ankka-deploy` |
 | Installing or operating the platform itself, organizations, identity, databases, networking | `ankka-platform` |
 | Writing, changing or reviewing a repository's documentation, a page, its limitations or its skill; setting the documentation up | `ankka-docs` |
@@ -88,7 +88,7 @@ Open the one a task needs; each is one topic and stands alone.
 - `references/get-started/first-service-kotlin.md` — Create a Kotlin service from ankka's template, read its event sourced entity, view and HTTP endpoint, run it against a local Postgres, test it with and without a database, and watch it in the local console.
 - `references/get-started/first-service-python.md` — Write a Python service with an event sourced entity and an HTTP endpoint, run it beside the ankka sidecar, test it with and without the sidecar, and watch it in the local console.
 - `references/get-started/first-service-typescript.md` — Write a TypeScript service on Node.js with an event sourced entity and an HTTP endpoint, run it from source beside the ankka sidecar, test it with and without the sidecar, and watch it in the local console.
-- `references/get-started/first-service-rust.md` — Write a Rust service with an event sourced entity and an HTTP endpoint, build it to a WebAssembly module, run it in the ankka runtime, test it with and without the runtime, and watch it in the local console.
+- `references/get-started/first-service-rust.md` — Write a Rust service with an event sourced entity and an HTTP endpoint, run it as a process beside the ankka sidecar, test it with and without the sidecar, and watch it in the local console.
 - `references/get-started/first-service-go.md` — Write a Go service with an event sourced entity and an HTTP endpoint, run it with go run beside the ankka sidecar, test it with and without the sidecar, and watch it in the local console.
 - `references/get-started/deploy-locally.md` — Run the whole build, deploy and observe cycle on your own machine — a kind cluster with the ankka platform, your service deployed and exposed over HTTPS, its logs, a restart and its history.
 - `references/get-started/coding-agents.md` — Give a coding agent ankka's documentation as a skill, and its hands through `ankka mcp` — the CLI's verbs, the local services on your machine, and this version's docs as MCP tools.
@@ -98,6 +98,7 @@ Open the one a task needs; each is one topic and stands alone.
 - `references/concepts/architecture.md` — The parts of ankka and how they fit together — components and the runtime inside a service, the control plane and operator that deploy it, the sidecar for other languages, and where every piece of state lives.
 - `references/concepts/effects.md` — Why every ankka handler returns a description of what should happen instead of doing it, what each component's effects look like, and why a refusal is a returned value rather than an exception.
 - `references/concepts/components.md` — The component kinds an ankka service is built from, what each is for, how the runtime hosts it, and how to choose between them.
+- `references/concepts/hosting.md` — The three ways ankka runs a service's code — in the runtime's own JVM, as a process beside it, or as a WebAssembly module inside it — which languages have which, what each cannot do, and how to choose between a process and a module.
 
 ### Reference
 
@@ -106,7 +107,7 @@ Open the one a task needs; each is one topic and stands alone.
 - `references/reference/kotlin-sdk.md` — A compact map of the Kotlin SDK — installing it, data classes in the codec, nullability, suspending handlers, effect blocks, and for every component kind its base class, effects and test kit.
 - `references/reference/python-sdk.md` — A compact map of the Python SDK — installing it, and for every component kind its base class, class attributes, decorators, effect builders and testkit — plus the SDK's own development commands.
 - `references/reference/typescript-sdk.md` — A compact map of the TypeScript SDK — installing it, the shapes and codecs, and for every component kind its base class, statics, declaration functions, effect builders and testkit — plus the SDK's own development commands.
-- `references/reference/rust-sdk.md` — A compact map of the Rust crate — installing it, the codec and time types, and for every component kind its trait, declarations, effect builders and testkit — plus the guest shapes, running a module and the crate's own commands.
+- `references/reference/rust-sdk.md` — A map of the Rust crate — installing it, every component kind with its trait, effects and testkit, choosing a process or a module, which handlers are async, and the crate's own commands.
 - `references/reference/go-sdk.md` — A compact map of the Go SDK — installing it, values and codecs, and for every component kind its constructor, handler shapes, effects and test kit — plus the request context, the image and the SDK's own development commands.
 - `references/reference/limitations.md` — What ankka does not do yet, stated plainly and grouped — the platform, networking and security, observability, components, and SDKs and releases — so you can plan around a gap before you reach it.
 - `references/reference/glossary.md` — One or two sentences on every term ankka's documentation uses, from ACL to workflow, each with its own anchor so any page can link to the definition.

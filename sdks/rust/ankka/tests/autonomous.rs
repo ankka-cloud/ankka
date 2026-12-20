@@ -2,6 +2,7 @@
 //! verdicts `ankka1_check_task_result` answers, the calls the client makes and in what order, and
 //! the testkit.
 
+use ankka::testkit::block_on;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -32,21 +33,21 @@ fn answer() -> TaskType<Answer> {
             .string("answer", "the answer")
             .string_array("sources", "what it used"),
     )
-    .rule("cites-sources", |a: &Answer, _: &Context| {
+    .rule("cites-sources", async |a: &Answer, _: &Context| {
         if a.sources.is_empty() {
             Verdict::rejected("sources must not be empty")
         } else {
             Verdict::Accepted
         }
     })
-    .rule("not-shouting", |a: &Answer, _: &Context| {
+    .rule("not-shouting", async |a: &Answer, _: &Context| {
         if a.answer.chars().any(char::is_lowercase) {
             Verdict::Accepted
         } else {
             Verdict::rejected("no shouting")
         }
     })
-    .rule("explodes", |a: &Answer, _: &Context| {
+    .rule("explodes", async |a: &Answer, _: &Context| {
         if a.answer == "boom" {
             panic!("the rule threw")
         }
@@ -83,7 +84,7 @@ impl AutonomousAgent for Answerer {
             "lookup",
             "Looks an id up.",
             Schema::object().string("id", "what to look up"),
-            |args: Lookup, ctx: &Context| {
+            async |args: Lookup, ctx: &Context| {
                 if args.id.is_empty() {
                     return Err("an id is needed".into());
                 }
@@ -97,13 +98,16 @@ impl AutonomousAgent for Answerer {
     }
 
     fn guardrails() -> Guardrails<Answerer> {
-        Guardrails::new().guardrail("no-secrets", |stage: Stage, text: &str, _: &Context| {
-            if text.contains("sk-") {
-                Err(format!("{stage:?} rejected by no-secrets"))
-            } else {
-                Ok(())
-            }
-        })
+        Guardrails::new().guardrail(
+            "no-secrets",
+            async |stage: Stage, text: &str, _: &Context| {
+                if text.contains("sk-") {
+                    Err(format!("{stage:?} rejected by no-secrets"))
+                } else {
+                    Ok(())
+                }
+            },
+        )
     }
 
     fn settings() -> Option<AutonomousSettings> {
@@ -174,8 +178,8 @@ impl AutonomousAgent for Careless {
 
     fn accepts() -> Vec<TaskAcceptance> {
         let untidy = TaskType::<Answer>::new("untidy", "", Schema::object())
-            .rule("twice", |_: &Answer, _: &Context| Verdict::Accepted)
-            .rule("twice", |_: &Answer, _: &Context| Verdict::Accepted);
+            .rule("twice", async |_: &Answer, _: &Context| Verdict::Accepted)
+            .rule("twice", async |_: &Answer, _: &Context| Verdict::Accepted);
         vec![
             TaskAcceptance::new(answer(), 0),
             TaskAcceptance::new(answer(), 3),
@@ -189,11 +193,14 @@ impl AutonomousAgent for Careless {
                 "complete_task",
                 "Completes it.",
                 Schema::object(),
-                |_: Value, _: &Context| Ok(String::new()),
+                async |_: Value, _: &Context| Ok(String::new()),
             )
-            .tool("vague", "", Schema::object(), |_: Value, _: &Context| {
-                Ok(String::new())
-            })
+            .tool(
+                "vague",
+                "",
+                Schema::object(),
+                async |_: Value, _: &Context| Ok(String::new()),
+            )
     }
 }
 
@@ -420,13 +427,18 @@ fn creating_a_task_checks_its_dependencies_then_links_them() {
         _ => Ok(Value::Null),
     });
     let id = with_native_host(host.clone(), || {
-        Client::default().tasks().create(
-            &answer(),
-            NewTask::new("How many?")
-                .id("t2")
-                .depends_on(["t1", "t0", "t1"])
-                .attachment(Attachment::inline("notes", "text/plain", "hello")),
-        )
+        block_on(async {
+            Client::default()
+                .tasks()
+                .create(
+                    &answer(),
+                    NewTask::new("How many?")
+                        .id("t2")
+                        .depends_on(["t1", "t0", "t1"])
+                        .attachment(Attachment::inline("notes", "text/plain", "hello")),
+                )
+                .await
+        })
     })
     .unwrap();
     assert_eq!(id, "t2");
@@ -461,9 +473,12 @@ fn a_dependency_that_already_ended_cancels_the_new_task() {
         _ => Ok(Value::Null),
     });
     with_native_host(host.clone(), || {
-        Client::default()
-            .tasks()
-            .create(&answer(), NewTask::new("q").id("t2").depends_on(["a", "b"]))
+        block_on(async {
+            Client::default()
+                .tasks()
+                .create(&answer(), NewTask::new("q").id("t2").depends_on(["a", "b"]))
+                .await
+        })
     })
     .unwrap();
     let calls = host.calls();
@@ -484,9 +499,11 @@ fn a_missing_dependency_is_refused_before_anything_is_written() {
         })
     });
     let refused = with_native_host(host.clone(), || {
-        Client::default()
-            .tasks()
-            .create(&answer(), NewTask::new("q").depends_on(["gone"]))
+        block_on(
+            Client::default()
+                .tasks()
+                .create(&answer(), NewTask::new("q").depends_on(["gone"])),
+        )
     });
     assert_eq!(refused.map_err(|e| e.code), Err(ErrorCode::NotFound));
     assert_eq!(names(&host.calls()), vec!["ankka-task/gone get"]);
@@ -510,7 +527,12 @@ fn a_generated_id_that_is_taken_is_tried_again() {
         Ok(Value::Null)
     });
     let id = with_native_host(host.clone(), || {
-        Client::default().tasks().create(&summary(), "Summarise")
+        block_on(async {
+            Client::default()
+                .tasks()
+                .create(&summary(), "Summarise")
+                .await
+        })
     })
     .unwrap();
     let calls = host.calls();
@@ -524,9 +546,12 @@ fn a_generated_id_that_is_taken_is_tried_again() {
 fn running_a_single_task_creates_it_then_starts_an_instance_on_it() {
     let host = Recorder::new(|_, _| Ok(Value::Null));
     let id = with_native_host(host.clone(), || {
-        Client::default()
-            .autonomous_agent(Answerer)
-            .run_single_task(&answer(), NewTask::new("q").id("t1"))
+        block_on(async {
+            Client::default()
+                .autonomous_agent(Answerer)
+                .run_single_task(&answer(), NewTask::new("q").id("t1"))
+                .await
+        })
     })
     .unwrap();
     assert_eq!(id, "t1");
@@ -553,12 +578,14 @@ fn a_task_is_read_and_decoded_as_its_type() {
         }))
     });
     let (typed, untyped, wrong) = with_native_host(host, || {
-        let client = Client::default();
-        (
-            client.task("t1").get_as(&answer()),
-            client.task("t1").get(),
-            client.task("t1").get_as(&summary()),
-        )
+        block_on(async {
+            let client = Client::default();
+            (
+                client.task("t1").get_as(&answer()).await,
+                client.task("t1").get().await,
+                client.task("t1").get_as(&summary()).await,
+            )
+        })
     });
     let typed = typed.unwrap();
     assert!(typed.ended());
@@ -589,14 +616,18 @@ fn waiting_reads_until_the_task_ends_or_the_reads_run_out() {
         Ok(json!({"id": "t1", "typeName": "answer", "status": status, "reason": "no"}))
     });
     let (ended, gave_up) = with_native_host(host, || {
-        let task = Client::default().task("t1");
-        (task.wait(10), task.wait(1))
+        block_on(async {
+            let task = Client::default().task("t1");
+            (task.wait(10).await, task.wait(1).await)
+        })
     });
     assert_eq!(ended.unwrap().reason.as_deref(), Some("no"));
     // The fourth read already sees the end: one read is enough.
     assert!(gave_up.is_ok());
     let host = Recorder::new(|_, _| Ok(json!({"status": "pending"})));
-    let refused = with_native_host(host, || Client::default().task("t1").wait(3));
+    let refused = with_native_host(host, || {
+        block_on(async { Client::default().task("t1").wait(3).await })
+    });
     let error = refused.unwrap_err();
     assert_eq!(error.code, ErrorCode::Timeout);
     assert!(error.message.contains("it is pending"), "{}", error.message);
@@ -609,7 +640,10 @@ fn cancelling_a_task_takes_it_off_its_assignee() {
                            "assignee": {"componentId": "answerer", "instanceId": "i1"}})),
         _ => Ok(Value::Null),
     });
-    with_native_host(host.clone(), || Client::default().task("t1").cancel()).unwrap();
+    with_native_host(host.clone(), || {
+        block_on(async { Client::default().task("t1").cancel().await })
+    })
+    .unwrap();
     let calls = host.calls();
     assert_eq!(
         names(&calls),
@@ -639,12 +673,14 @@ fn an_instance_is_driven_and_read() {
         _ => Ok(Value::Null),
     });
     let (assigned, state) = with_native_host(host.clone(), || {
-        let instance = Client::default().autonomous_agent(Answerer).instance("i1");
-        let assigned = instance.assign(["a", "b"]).unwrap();
-        instance.suspend().unwrap();
-        instance.resume().unwrap();
-        instance.terminate().unwrap();
-        (assigned, instance.state().unwrap())
+        block_on(async {
+            let instance = Client::default().autonomous_agent(Answerer).instance("i1");
+            let assigned = instance.assign(["a", "b"]).await.unwrap();
+            instance.suspend().await.unwrap();
+            instance.resume().await.unwrap();
+            instance.terminate().await.unwrap();
+            (assigned, instance.state().await.unwrap())
+        })
     });
     assert_eq!(assigned.accepted, vec!["a"]);
     assert_eq!(assigned.refused["b"].code, ErrorCode::Conflict);
@@ -669,10 +705,13 @@ fn an_instance_is_driven_and_read() {
 fn an_instance_never_used_is_idle() {
     let host = Recorder::new(|_, _| Ok(json!({})));
     let state = with_native_host(host, || {
-        Client::default()
-            .autonomous_agent(Answerer)
-            .instance("never-used")
-            .state()
+        block_on(async {
+            Client::default()
+                .autonomous_agent(Answerer)
+                .instance("never-used")
+                .state()
+                .await
+        })
     })
     .unwrap();
     assert_eq!(state.phase, "idle");
@@ -770,39 +809,47 @@ fn an_agent_session_a_task_and_an_instance_carry_their_data_subject() {
     let host = Requests::default();
     let player = DataSubject::new("player/8c1f").unwrap();
     with_native_host(host.clone(), || {
-        let client =
-            Client::with_metadata(ankka::Metadata::new().set("traceparent", "00-abc-def-01"));
-        // docs:start agent-subject
-        let about = client.with_data_subject(player.clone());
-        // docs:end agent-subject
-        let _: Value = about
-            .invoke_by_name(Kind::Agent, "support", "s-1", "ask", "hi")
-            .unwrap();
-        let _: Value = client
-            .invoke_by_name(Kind::Agent, "support", "s-2", "ask", "hi")
-            .unwrap();
-        // A call to anything but an agent is unchanged.
-        let _: Value = about
-            .invoke_by_name(Kind::Workflow, "checkout", "w-1", "start", ())
-            .unwrap();
-        client
-            .tasks()
-            .create(
-                &answer(),
-                NewTask::new("How many?").id("t-1").subject(player.clone()),
-            )
-            .unwrap();
-        client
-            .tasks()
-            .create(&answer(), NewTask::new("How many?").id("t-2"))
-            .unwrap();
-        let agent = client.autonomous_agent(Answerer);
-        agent
-            .instance("i-1")
-            .with_subject(player.clone())
-            .assign(["t-1"])
-            .unwrap();
-        agent.instance("i-2").assign(["t-2"]).unwrap();
+        block_on(async {
+            let client =
+                Client::with_metadata(ankka::Metadata::new().set("traceparent", "00-abc-def-01"));
+            // docs:start agent-subject
+            let about = client.with_data_subject(player.clone());
+            // docs:end agent-subject
+            let _: Value = about
+                .invoke_by_name(Kind::Agent, "support", "s-1", "ask", "hi")
+                .await
+                .unwrap();
+            let _: Value = client
+                .invoke_by_name(Kind::Agent, "support", "s-2", "ask", "hi")
+                .await
+                .unwrap();
+            // A call to anything but an agent is unchanged.
+            let _: Value = about
+                .invoke_by_name(Kind::Workflow, "checkout", "w-1", "start", ())
+                .await
+                .unwrap();
+            client
+                .tasks()
+                .create(
+                    &answer(),
+                    NewTask::new("How many?").id("t-1").subject(player.clone()),
+                )
+                .await
+                .unwrap();
+            client
+                .tasks()
+                .create(&answer(), NewTask::new("How many?").id("t-2"))
+                .await
+                .unwrap();
+            let agent = client.autonomous_agent(Answerer);
+            agent
+                .instance("i-1")
+                .with_subject(player.clone())
+                .assign(["t-1"])
+                .await
+                .unwrap();
+            agent.instance("i-2").assign(["t-2"]).await.unwrap();
+        })
     });
     let sent = host.0.borrow();
     assert_eq!(sent.len(), 7);

@@ -1052,6 +1052,7 @@ final class Fabric8Executor(
       PodProblem
         .of(pod)
         .map(p => if p.wrongArchitecture then p.copy(architecture = nodeArchitecture(pod)) else p)
+        .orElse(PodProblem.moduleNotHandedOver(pod, java.time.Instant.now()))
         .orElse(fromEvents(namespace, pod))
     }
 

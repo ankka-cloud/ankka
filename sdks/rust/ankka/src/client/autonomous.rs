@@ -3,28 +3,30 @@
 //! of your own and suspending, resuming, terminating and reading it.
 //!
 //! ```ignore
-//! let task_id = ctx.client().autonomous_agent(Answerer).run_single_task(&answer(), "How many?")?;
-//! let task = ctx.client().task(&task_id).get_as(&answer())?;
+//! let task_id = ctx.client().autonomous_agent(Answerer).run_single_task(&answer(), "How many?").await?;
+//! let task = ctx.client().task(&task_id).get_as(&answer()).await?;
 //! ```
 //!
 //! A task is a record of the platform's own (`ankka-task`), as an instance is (`ankka-agent-instance`);
 //! these calls read and write them, and call the agent, through the same `invoke` import every call
-//! uses, so each blocks the calling handler until the runtime answers it.
+//! uses, and each is awaited.
 //!
-//! An instance's notifications are not offered here: they are a stream that stays open while the
-//! instance works, and a module answers every call whole. Read the task's record instead —
-//! [`TaskCalls::get`], or [`TaskCalls::wait`] for a short wait.
+//! An instance's notifications are a stream that stays open while the instance works, so a process
+//! has them (`InstanceCalls::notifications`) and a module, whose every call is answered whole, has
+//! not: there, read the task's record, with [`TaskCalls::get`] or [`TaskCalls::wait`] for a short
+//! wait.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::{Client, answer};
+use super::Client;
 use crate::abi::imports::Import;
 use crate::components::{AutonomousAgent, TaskType};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode};
+use crate::host;
 use crate::personal::DataSubject;
 use crate::proto::{self, Kind};
 
@@ -68,7 +70,7 @@ impl Client {
     }
 
     /// A call whose payload and reply are JSON, as the platform's own components read them.
-    fn call_json(
+    async fn call_json(
         &self,
         kind: Kind,
         component_id: &str,
@@ -89,7 +91,7 @@ impl Client {
             }),
             metadata: Some(self.metadata.to_proto()),
         };
-        let reply: proto::InvokeReply = answer(Import::Invoke, request);
+        let reply: proto::InvokeReply = host::call(Import::Invoke, request).await?;
         match reply.result {
             Some(proto::invoke_reply::Result::Reply(reply)) => {
                 let payload = reply.payload.unwrap_or_default();
@@ -108,10 +110,7 @@ impl Client {
             Some(proto::invoke_reply::Result::Error(error)) => {
                 Err(CommandError::from_proto(&error))
             }
-            Some(proto::invoke_reply::Result::Approval(_)) => Err(CommandError::new(
-                ErrorCode::Conflict,
-                "the agent's turn is awaiting an approval decision, which a module cannot make",
-            )),
+            Some(proto::invoke_reply::Result::Approval(awaited)) => Err(super::approval(awaited)),
             None => Err(CommandError::new(
                 ErrorCode::Internal,
                 "the runtime answered an invoke with nothing",
@@ -119,7 +118,7 @@ impl Client {
         }
     }
 
-    fn task_call(
+    async fn task_call(
         &self,
         task_id: &str,
         name: &str,
@@ -132,6 +131,7 @@ impl Client {
             name,
             body,
         )
+        .await
     }
 }
 
@@ -309,15 +309,15 @@ impl Tasks {
     /// Creates a task of `task_type`, pending until an instance takes it. A dependency that does
     /// not exist is refused before anything is written; one that has already failed or been
     /// cancelled cancels the new task at once, naming it.
-    pub fn create<R>(
+    pub async fn create<R>(
         &self,
         task_type: &TaskType<R>,
         task: impl Into<NewTask>,
     ) -> Result<String, CommandError> {
-        self.create_named(task_type.name(), task.into())
+        self.create_named(task_type.name(), task.into()).await
     }
 
-    fn create_named(&self, type_name: &str, task: NewTask) -> Result<String, CommandError> {
+    async fn create_named(&self, type_name: &str, task: NewTask) -> Result<String, CommandError> {
         let client = &self.client;
         let mut dependencies: Vec<String> = Vec::new();
         for dep in task.depends_on {
@@ -326,7 +326,7 @@ impl Tasks {
             }
         }
         for dep in &dependencies {
-            client.task_call(dep, "get", None)?;
+            client.task_call(dep, "get", None).await?;
         }
         let mut body = json!({
             "typeName": type_name,
@@ -339,14 +339,14 @@ impl Tasks {
         }
         let task_id = match task.id {
             Some(id) => {
-                client.task_call(&id, "create", Some(body))?;
+                client.task_call(&id, "create", Some(body)).await?;
                 id
             }
             None => {
                 let mut attempt = 1;
                 loop {
                     let id = fresh_id(&client.metadata);
-                    match client.task_call(&id, "create", Some(body.clone())) {
+                    match client.task_call(&id, "create", Some(body.clone())).await {
                         Ok(_) => break id,
                         Err(e) if e.code == ErrorCode::Conflict && attempt < ID_ATTEMPTS => {
                             attempt += 1;
@@ -357,11 +357,14 @@ impl Tasks {
             }
         };
         for dep in &dependencies {
-            let added =
-                client.task_call(dep, "add-dependent", Some(json!({ "taskId": task_id })))?;
+            let added = client
+                .task_call(dep, "add-dependent", Some(json!({ "taskId": task_id })))
+                .await?;
             if let Some(ended) = added.get("alreadyEnded").and_then(Value::as_str) {
                 let reason = format!("dependency '{dep}' {ended}");
-                client.task_call(&task_id, "cancel", Some(json!({ "reason": reason })))?;
+                client
+                    .task_call(&task_id, "cancel", Some(json!({ "reason": reason })))
+                    .await?;
                 break;
             }
         }
@@ -418,12 +421,12 @@ impl TaskCalls {
         &self.task_id
     }
 
-    fn snapshot<R>(
+    async fn snapshot<R>(
         &self,
         expected: Option<&str>,
         decode: impl FnOnce(&str) -> Result<R, String>,
     ) -> Result<TaskSnapshot<R>, CommandError> {
-        let record = self.client.task_call(&self.task_id, "get", None)?;
+        let record = self.client.task_call(&self.task_id, "get", None).await?;
         let type_name = text(&record, "typeName").unwrap_or_default();
         if let Some(expected) = expected.filter(|e| *e != type_name) {
             return Err(CommandError::new(
@@ -468,18 +471,20 @@ impl TaskCalls {
     }
 
     /// The task as its record says it is, its result as JSON.
-    pub fn get(&self) -> Result<TaskSnapshot<Value>, CommandError> {
+    pub async fn get(&self) -> Result<TaskSnapshot<Value>, CommandError> {
         self.snapshot(None, |stored| {
             serde_json::from_str(stored).map_err(|e| e.to_string())
         })
+        .await
     }
 
     /// The task, its result decoded as `task_type`'s. A task of another type is refused.
-    pub fn get_as<R>(&self, task_type: &TaskType<R>) -> Result<TaskSnapshot<R>, CommandError>
+    pub async fn get_as<R>(&self, task_type: &TaskType<R>) -> Result<TaskSnapshot<R>, CommandError>
     where
         R: serde::de::DeserializeOwned + 'static,
     {
         self.snapshot(Some(task_type.name()), |stored| task_type.decode(stored))
+            .await
     }
 
     /// Awaits the task's end by reading its record until it has completed, failed or been
@@ -487,13 +492,13 @@ impl TaskCalls {
     /// one another as fast as the runtime answers them: this suits a task that is nearly done. A
     /// task that has not ended is refused with `Timeout`, naming where it had got to; a longer
     /// wait belongs in a workflow step retried on a timer, or with the caller.
-    pub fn wait(&self, reads: u32) -> Result<TaskSnapshot<Value>, CommandError> {
-        let mut last = self.get()?;
+    pub async fn wait(&self, reads: u32) -> Result<TaskSnapshot<Value>, CommandError> {
+        let mut last = self.get().await?;
         for _ in 1..reads.max(1) {
             if last.ended() {
                 return Ok(last);
             }
-            last = self.get()?;
+            last = self.get().await?;
         }
         if last.ended() {
             return Ok(last);
@@ -509,15 +514,17 @@ impl TaskCalls {
 
     /// Cancels the task: at once when it is waiting, at the end of the current iteration when an
     /// instance is working it. A task that has already ended refuses.
-    pub fn cancel(&self) -> Result<(), CommandError> {
-        self.cancel_because("cancelled by caller")
+    pub async fn cancel(&self) -> Result<(), CommandError> {
+        self.cancel_because("cancelled by caller").await
     }
 
     /// Cancels the task, recording `reason`.
-    pub fn cancel_because(&self, reason: &str) -> Result<(), CommandError> {
+    pub async fn cancel_because(&self, reason: &str) -> Result<(), CommandError> {
         let client = &self.client;
-        client.task_call(&self.task_id, "cancel", Some(json!({ "reason": reason })))?;
-        let record = client.task_call(&self.task_id, "get", None)?;
+        client
+            .task_call(&self.task_id, "cancel", Some(json!({ "reason": reason })))
+            .await?;
+        let record = client.task_call(&self.task_id, "get", None).await?;
         let assignee = record.get("assignee").and_then(|a| {
             Some((
                 a.get("componentId")?.as_str()?.to_string(),
@@ -525,13 +532,15 @@ impl TaskCalls {
             ))
         });
         if let Some((component_id, instance_id)) = assignee {
-            client.call_json(
-                Kind::AutonomousAgent,
-                &component_id,
-                &instance_id,
-                "dequeue",
-                Some(json!({ "taskId": self.task_id, "reason": reason })),
-            )?;
+            client
+                .call_json(
+                    Kind::AutonomousAgent,
+                    &component_id,
+                    &instance_id,
+                    "dequeue",
+                    Some(json!({ "taskId": self.task_id, "reason": reason })),
+                )
+                .await?;
         }
         Ok(())
     }
@@ -547,20 +556,25 @@ pub struct AutonomousAgentCalls {
 
 impl AutonomousAgentCalls {
     /// Creates the task, starts an instance of its own on it, and answers the task's id at once.
-    pub fn run_single_task<R>(
+    pub async fn run_single_task<R>(
         &self,
         task_type: &TaskType<R>,
         task: impl Into<NewTask>,
     ) -> Result<String, CommandError> {
         let client = &self.client;
-        let task_id = client.tasks().create_named(task_type.name(), task.into())?;
-        client.call_json(
-            Kind::AutonomousAgent,
-            &self.component_id,
-            &fresh_id(&client.metadata),
-            "run-single-task",
-            Some(json!({ "taskId": task_id })),
-        )?;
+        let task_id = client
+            .tasks()
+            .create_named(task_type.name(), task.into())
+            .await?;
+        client
+            .call_json(
+                Kind::AutonomousAgent,
+                &self.component_id,
+                &fresh_id(&client.metadata),
+                "run-single-task",
+                Some(json!({ "taskId": task_id })),
+            )
+            .await?;
         Ok(task_id)
     }
 
@@ -600,14 +614,17 @@ pub struct AgentState {
     pub iteration: u32,
     /// The tasks queued behind it, in order.
     pub queued: Vec<String>,
+    /// The approval requests the current task waits on, and nobody has decided.
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    pub awaiting: Vec<crate::live::ApprovalRequest>,
 }
 
 /// Calls to one instance of an autonomous agent.
 #[derive(Debug, Clone)]
 pub struct InstanceCalls {
-    client: Client,
-    component_id: String,
-    instance_id: String,
+    pub(crate) client: Client,
+    pub(crate) component_id: String,
+    pub(crate) instance_id: String,
     subject: Option<DataSubject>,
 }
 
@@ -620,19 +637,21 @@ impl InstanceCalls {
         self
     }
 
-    fn op(&self, name: &str, body: Option<Value>) -> Result<Value, CommandError> {
-        self.client.call_json(
-            Kind::AutonomousAgent,
-            &self.component_id,
-            &self.instance_id,
-            name,
-            body,
-        )
+    async fn op(&self, name: &str, body: Option<Value>) -> Result<Value, CommandError> {
+        self.client
+            .call_json(
+                Kind::AutonomousAgent,
+                &self.component_id,
+                &self.instance_id,
+                name,
+                body,
+            )
+            .await
     }
 
     /// Queues pending tasks on this instance, in order. A terminated instance refuses with
     /// `Conflict`.
-    pub fn assign<I, S>(&self, task_ids: I) -> Result<Assignment, CommandError>
+    pub async fn assign<I, S>(&self, task_ids: I) -> Result<Assignment, CommandError>
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
@@ -643,7 +662,7 @@ impl InstanceCalls {
             // The instance's data subject travels in the assignment, which is what its host reads.
             body["subject"] = json!(subject.as_str());
         }
-        let answer = self.op("assign", Some(body))?;
+        let answer = self.op("assign", Some(body)).await?;
         let accepted = answer
             .get("accepted")
             .and_then(Value::as_array)
@@ -682,29 +701,32 @@ impl InstanceCalls {
     }
 
     /// Stops taking up work after the current iteration, until resumed.
-    pub fn suspend(&self) -> Result<(), CommandError> {
-        self.op("suspend", None).map(|_| ())
+    pub async fn suspend(&self) -> Result<(), CommandError> {
+        self.op("suspend", None).await.map(|_| ())
     }
 
     /// Takes up work again.
-    pub fn resume(&self) -> Result<(), CommandError> {
-        self.op("resume", None).map(|_| ())
+    pub async fn resume(&self) -> Result<(), CommandError> {
+        self.op("resume", None).await.map(|_| ())
     }
 
     /// Stops the instance for good; its tasks go back to pending for another to take.
-    pub fn terminate(&self) -> Result<(), CommandError> {
-        self.op("terminate", None).map(|_| ())
+    pub async fn terminate(&self) -> Result<(), CommandError> {
+        self.op("terminate", None).await.map(|_| ())
     }
 
     /// The instance as its record says it is. One that has never been used is idle.
-    pub fn state(&self) -> Result<AgentState, CommandError> {
-        let record = self.client.call_json(
-            Kind::EventSourcedEntity,
-            INSTANCE_COMPONENT,
-            &format!("{}/{}", self.component_id, self.instance_id),
-            "get",
-            None,
-        )?;
+    pub async fn state(&self) -> Result<AgentState, CommandError> {
+        let record = self
+            .client
+            .call_json(
+                Kind::EventSourcedEntity,
+                INSTANCE_COMPONENT,
+                &format!("{}/{}", self.component_id, self.instance_id),
+                "get",
+                None,
+            )
+            .await?;
         let flag = |name: &str| record.get(name).and_then(Value::as_bool).unwrap_or(false);
         let current = record.get("current").filter(|c| !c.is_null());
         let queued: Vec<String> = record
@@ -738,6 +760,8 @@ impl InstanceCalls {
                 .and_then(Value::as_u64)
                 .unwrap_or(0) as u32,
             queued,
+            #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+            awaiting: current.map(crate::live::undecided).unwrap_or_default(),
         })
     }
 }

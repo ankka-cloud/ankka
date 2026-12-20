@@ -724,8 +724,8 @@ when the script runs out. A kit given no client hands its handler `noClient()`, 
 
 ### What a Rust kit gives you
 
-`ankka::testkit` holds a kit for each kind. They run natively, with `cargo test`, through the same
-dispatch the module's exports use:
+`ankka::testkit` holds a kit for each kind. They run natively, with `cargo test`, through the
+same dispatch a running process or module uses:
 
 | Kit | Drives |
 |---|---|
@@ -1179,8 +1179,11 @@ test("items survive the sidecar restarting", async () => {
 
 ```rust
 #[test]
-fn the_cart_through_the_runtime_survives_a_restart() {
-    let mut rt = AnkkaTestKit::start(Module::build().unwrap()).unwrap();
+fn a_process_survives_a_restart() {
+    survives_a_restart(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
+}
+
+fn survives_a_restart(mut rt: AnkkaTestKit) {
     let http = rt.http().clone();
     assert_eq!(
         http.post("/carts/c1/items")
@@ -1950,6 +1953,24 @@ async def test_the_selector_decides_which_specialists_run_and_only_those_run() -
         assert plan.summary == "A mild, affordable trip."
 ```
 
+**Rust**
+
+```rust
+#[test]
+fn an_approval_is_decided_through_the_sidecar() {
+    // The sidecar's model, scripted: turns consumed in order, across every session.
+    let script = json!([
+        {"text": "Hello, how can I help?"},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"text": "Refunded 12 on o-7."},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"tool": "restart_service", "arguments": {"service": "checkout"}},
+        {"tool": "complete_task", "arguments": {"result": "checkout restarted"}},
+    ]);
+    let env = vec![("ANKKA_MODEL_SCRIPT".to_string(), script.to_string())];
+    let kit = AnkkaTestKit::start_with(Process::of(process_samples::build), env).unwrap();
+```
+
 **Go**
 
 ```go
@@ -2224,6 +2245,24 @@ test("the loop runs in the sidecar, the tool and the rule here, and the typed re
     await kit.stop()
   }
 })
+```
+
+**Rust**
+
+```rust
+#[test]
+fn an_approval_is_decided_through_the_sidecar() {
+    // The sidecar's model, scripted: turns consumed in order, across every session.
+    let script = json!([
+        {"text": "Hello, how can I help?"},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"text": "Refunded 12 on o-7."},
+        {"tool": "issue_refund", "arguments": {"order": "o-7", "amount": 12}},
+        {"tool": "restart_service", "arguments": {"service": "checkout"}},
+        {"tool": "complete_task", "arguments": {"result": "checkout restarted"}},
+    ]);
+    let env = vec![("ANKKA_MODEL_SCRIPT".to_string(), script.to_string())];
+    let kit = AnkkaTestKit::start_with(Process::of(process_samples::build), env).unwrap();
 ```
 
 **Go**

@@ -161,15 +161,18 @@ feature also says what that feature does not do.
 - **An object is kept and read whole.** The storage client has no directories, no rename, no copy, no append
   and no partial writes, and keeps nothing beside an object but its content type. A put declares its
   length, so a body of unknown length is read first or uploaded through a signed URL.
-- **A module's objects are at most 4,000,000 bytes.** A Rust service's put and get carry the whole object
-  through the runtime; a larger one goes through a signed URL.
-- **A keep through a signed URL on a developer's machine is at most 4,000,000 bytes for Python,
-  TypeScript and Go**, since the directory store's address is served through the platform's program beside the
+- **A module's objects are at most 4,000,000 bytes.** Its put and get carry the whole object through the
+  runtime; a larger one goes through a signed URL.
+- **A keep through a signed URL on a developer's machine is at most 4,000,000 bytes for a process**, since the directory store's address is served through the platform's program beside the
   process. A deployed service's signed URLs are the store's, with no such bound.
-- **A Python, TypeScript or Go service's routes read their bodies whole.** Only a Scala, Java or Kotlin
-  endpoint streams a request or a response; the other languages send large objects through signed URLs.
+- **The routes of a process or a module read their bodies whole.** Only a Scala, Java or Kotlin
+  endpoint streams a request's body or sends a body of bytes as a stream; other services send large objects
+  through signed URLs.
 - **A signed URL spans at most seven days.**
 - **A gRPC endpoint has no storage client.**
+- **A Rust process reaches its object store over TLS by a public certificate authority only.** It trusts the
+  authorities built into the crate, never the image's or a file named by a variable, so a supplied bucket whose
+  certificate is from an authority of your own is refused. Over plain HTTP, as inside the cluster, none is asked for.
 - **A supplied bucket is checked on its first call**, not when the service starts: a wrong endpoint or key
   is a refused call, not a refused start.
 - **An installation model is reached only inside an installation.** A service run on a developer's own
@@ -198,10 +201,20 @@ feature also says what that feature does not do.
   refuses before reading anything when Docker or Compose v2 does not answer.
 - **Images are not built.** Every service's image must be on the machine or pullable before `up`; the
   command runs images and builds none.
-- **From its source on Linux, a sidecar cannot reach a process on loopback.** A Python, TypeScript or
-  Go service run with `ankka local run` listens on `127.0.0.1` by default, and its sidecar, a
+- **From its source on Linux, a sidecar cannot reach a process on loopback.** A process run with `ankka local run` listens on `127.0.0.1` by default, and its sidecar, a
   container, reaches the host through the bridge's gateway, which on Linux is not the host's loopback.
-  There such a process listens on every interface; on macOS and Windows the default answers.
+  There such a process listens on every interface, which its code says (`ankka.Host("0.0.0.0")` in Go,
+  `process::run_on("0.0.0.0", build)` in Rust, the server's host in Python and TypeScript); on macOS and Windows
+  the default answers.
+
+## Hosting
+
+- **A process's image and a module's are told apart only by what they do when they run.** Nothing in an image
+  says which it was built as, so a service whose image and descriptor disagree is started, does not become
+  ready, and is reported with what the image did: one that ran on and handed over no module, or one that
+  tried to hand over a module. An image built by hand that says nothing as it ends is reported only as a
+  process that exited at once.
+- **Rust is the one language with a module.** A service in any other language has one hosting.
 
 ## Web-hosted services
 
@@ -269,9 +282,9 @@ feature also says what that feature does not do.
   provisioned for a service's users, and the platform administers none: the identity provider is the
   installation's or the service's to run. Only signed JSON Web Tokens whose issuer publishes its keys are
   verified, every listed issuer must name an audience, and a route accepts any of the service's issuers.
-- **Only a Scala, Java or Kotlin service calls another service's gRPC endpoint.** A Python, TypeScript,
-  Rust or Go service calls another service's HTTP routes as itself, through the runtime beside it, and
-  is called over gRPC as any service is; it has no gRPC client of its own.
+- **Only a Scala, Java or Kotlin service calls another service's gRPC endpoint.** A process or a
+  module calls another service's HTTP routes as itself, through the runtime, and is called over gRPC as
+  any service is; it has no gRPC client of its own.
 - **Protection depends on the cluster enforcing network policy.** On a network plugin that accepts
   policies and ignores them, every connection is still mutual TLS and every caller still named, but
   nothing is refused before the handshake. `deploy-local.sh` checks; a cloud cluster must be checked by
@@ -389,8 +402,8 @@ feature also says what that feature does not do.
 - **`ankka services logs` is not a log store, and logs are never exported.** It reads what Kubernetes holds
   for each instance at the moment of asking: no search, no aggregation, no retention. Logs are for the
   installation's own agent to gather from standard output, as the local platform's does into its telemetry
-  store; a line a handler writes names its trace, so a log store can join it. A process's own lines, in
-  Python, TypeScript or Go, carry no trace.
+  store; a line a handler writes names its trace, so a log store can join it. The own lines of
+  a service hosted as a process carry no trace.
 - **The metrics endpoint is a window.** `/ankka/metrics` reports counts over the current span window, not
   totals since start; the exported metrics count since the instance started. The counts are bounded:
   1,024 pairs of component and handler, 32 other services and 256 of their gRPC methods are named, and
@@ -487,7 +500,7 @@ feature also says what that feature does not do.
   open at once, every view together; one more is refused, naming the bound.
 - **A process's or a module's agent remembers the whole session or none.** The window, read-only,
   write-only, filtered and rewriting memory providers are the Scala SDK's, and the Java and Kotlin SDKs'
-  `Memory` has no filter. A Python, TypeScript, Rust or Go agent's memory is on or off, and compaction of
+  `Memory` has no filter. The memory of an agent in a process or a module is on or off, and compaction of
   its sessions is not yet configurable.
 - **A Scala, Java or Kotlin unit test kit has no stub for another workflow's standing or a copy's
   status.** A test of a component that reads one runs the service in the integration test kit, where the
@@ -507,8 +520,8 @@ feature also says what that feature does not do.
   `temperature`.
 - **A Java or Kotlin service names no broker in code.** It reads `ANKKA_KAFKA_BOOTSTRAP_SERVERS` from its
   environment, as a process's runtime does, and its test kit holds a broker in memory.
-- **The Rust client has no asynchronous invoke.** A module's calls to other components block and run one
-  after another.
+- **A module's calls are answered one after another.** A handler that asks for two things together is
+  answered the first before the second is asked.
 - **A module waits whole.** A WebAssembly module waits for a workflow's end with one call, and cannot
   serve the wait as a stream. The instance it runs on is held for as long as the wait, so a module waits
   from a step, a route or a tool rather than a command.
@@ -524,7 +537,9 @@ feature also says what that feature does not do.
   bytes; it resumes on time only while it stays in memory, and the service logs a warning.
 - **A socket carries text frames only.** A frame that is not text closes the socket `1003`, not text. A
   frame over 64 KiB closes it `1009`, too large, unread; more than 64 frames waiting for a handler that
-  has not received them close it `1008`, unread.
+  has not received them close it `1008`, unread. A Rust process takes frames from the platform as they come and
+  has a bound of its own, 1,024 frames or 4 MiB of them, which no setting moves and which closes the socket
+  `1011`, failed.
 - **The platform keeps nothing of a socket.** No frame is stored and nothing records who holds a socket
   open: presence, fan-out and catching a reconnecting client up are a service's own entities and
   consumers.
@@ -551,7 +566,7 @@ feature also says what that feature does not do.
   has loaded; its `log` calls go to the runtime's log, and its unit tests run natively. A panic's message
   does not cross the trap: a handler that panics fails as an unreachable instruction unless it logged
   first.
-- **The module image must copy.** A wasm service's image is run once to copy `service.wasm` into
+- **The module image must copy.** A module's image is run once to copy `service.wasm` into
   `/ankka/module`; an image that does anything else fails the pod's start. The platform does not yet mount
   the image as a volume, which would need a container runtime newer than every cluster it targets.
 - **Autonomous agents do not coordinate yet.** There is no delegating a subtask to another agent, handing a
@@ -562,8 +577,7 @@ feature also says what that feature does not do.
 - **An autonomous agent's tools run at least once.** A tool whose result had not been recorded when a task's
   process stopped runs again when the task resumes. Write tools with side effects to tolerate a repeat.
 - **Blueprints are for Scala, Java and Kotlin services, and say nothing a step cannot.** Only a service
-  in the runtime's own JVM registers blueprints; Python, TypeScript, Rust and Go services are a later
-  feature. A blueprint has no conditions,
+  in the runtime's own JVM registers blueprints; a process and a module cannot. A blueprint has no conditions,
   branches or loops of its own, and no branching search (several drafts scored and the weaker pruned):
   every repetition is inside a step and bounded by it, and a choice is a step's shape or a gather chosen
   by an earlier step's result. In Java and Kotlin a gather step cannot be chosen by an earlier step's
@@ -577,8 +591,8 @@ feature also says what that feature does not do.
 - **An attachment by reference is not fetched.** The model is shown the reference; a tool fetches it.
 - **The local console does not show autonomous agents.** Read a task's record, or watch an instance's
   notifications.
-- **Judgments are for the agents of Scala, Java and Kotlin services.** Python, TypeScript, Rust and Go
-  services cannot declare a question, ask for a judgment or use a judged guardrail. A judgment reads no
+- **Judgments are for the agents of Scala, Java and Kotlin services.** A process and a module
+  cannot declare a question, ask for a judgment or use a judged guardrail. A judgment reads no
   session history, only the state its handler gives it, and waits its turn in its session's order. A
   workflow step, an endpoint or a consumer reaches
   one by calling an agent's judgment handler, or a blueprint's judge or critique step asks one; a handler
@@ -604,8 +618,8 @@ feature also says what that feature does not do.
   they reasoned with a tool's result for the rest of the turn, and never after: a turn that waits for a
   person to approve a tool goes on without it, and so does an autonomous agent's task after its instance
   restarts. The protocol accepts that, at some cost to the answer.
-- **A process names a configured provider, not a model.** A Python, TypeScript, Rust or Go handler names
-  one of the providers the sidecar was configured with, each with one model; it cannot choose another model
+- **A process or a module names a configured provider, not a model.** Its handler names one of the
+  providers the runtime was configured with, each with one model; it cannot choose another model
   of the same provider for one interaction.
 - **MCP servers are reached over Streamable HTTP only.** There is no stdio or other transport, so a server
   that runs as a local program is reached through a small HTTP bridge. Only a server's tools are used —
@@ -678,7 +692,7 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   handlers have `erasures`.
 - **Java and Kotlin services start no session or autonomous agent's instance with a data subject.**
   They mark personal fields, register an erasure handler and ask for an erasure from code as a Scala
-  service does. The Java, Kotlin and Rust SDKs have no function for the subject prefix; `Bucket.erase`
+  service does. The Java and Kotlin SDKs have no function for the subject prefix; `Bucket.erase`
   builds it.
 - **A consumer in another project reads an erasure there up to 30 seconds late.** It hears no notice of
   the producing project and holds that project's keys for `ankka.keyring.cache.foreign-ttl`, so an
@@ -699,12 +713,12 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
 ## SDKs and releases
 
 - **gRPC endpoints are for Scala and Java services.** A Kotlin service declares one through the Java SDK's
-  `GrpcEndpoint`, with grpc-java's generated stubs. A Python, TypeScript, Rust or Go service cannot declare one,
+  `GrpcEndpoint`, with grpc-java's generated stubs. A process or a module cannot declare one,
   and a descriptor that declares gRPC with process or wasm hosting is refused. The Java SDK has no way to
   opt a service into gRPC reflection.
 - **An OpenAPI document is written for Scala, Java and Kotlin services.** A description travels with a JVM
-  route, and the sidecar's discovery does not carry one yet, so a Python, TypeScript, Go or Rust service,
-  and a web-hosted one, has no document: `ankka openapi` refuses each by its language.
+  route, and the sidecar's discovery does not carry one yet, so a process, a module
+  and a web-hosted service have no document: `ankka openapi` refuses each by its language.
 - **An OpenAPI document holds request and server-sent event routes only.** Socket routes, MCP tools and
   gRPC methods are left out. A shape describes a body or an answer and validates nothing: a request is
   never checked against the document, and a body the codec cannot read is refused as it always was.
@@ -723,9 +737,12 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   Kotlin unit kits hold no secret store (`AnkkaTestKit.secrets()` reads one) and their integration kit
   declares no bucket; the TypeScript and Go kits cannot name a caller, so an ACL that names callers is
   proved where a cluster issues certificates; the Go integration kit captures no consumer publications
-  and reads no store, and the Go unit kits have no secret store. A module has no integration kit: its
-  end-to-end behaviour is the conformance suite's, and its unit kit answers a route's calls to its
-  entities alone, so a workflow or an agent behind a route tests as unavailable.
+  and reads no store, and the Go unit kits have no secret store. The Rust unit kit
+  answers a route's calls to its entities alone, so a workflow or an agent behind a route tests as
+  unavailable, and it does not drive a route that streams or a socket: its integration kit does, for a
+  process and for a module. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
+  server on loopback. No Rust kit captures what a running service publishes, or
+  erases a data subject's key while a service runs.
 - **The Java SDK cannot script a judgment.** Its test kits script a model (`TestModelProvider`) but not a
   judgment provider, and a `JudgmentProvider` is only one `JudgmentProviders` builds, so a Java test of a
   judgment or a judged guardrail needs Jev itself; nor do they hold an MCP server of their own, so a test of

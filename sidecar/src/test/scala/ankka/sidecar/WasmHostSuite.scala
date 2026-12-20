@@ -523,8 +523,11 @@ class WasmHostSuite extends munit.FunSuite with LogCapturing:
       "shopping-cart",
       "--release",
       "--target",
-      "wasm32-unknown-unknown"
-    ) ++ (if features.isEmpty then Vector.empty else Vector("--features", features.mkString(",")))
+      "wasm32-unknown-unknown",
+      "--no-default-features",
+      "--features",
+      ("module" +: features).mkString(",")
+    )
     val built =
       try ProcessBuilder(command*).directory(dir.toFile).inheritIO().start().waitFor() == 0
       catch case _: java.io.IOException => false
@@ -550,6 +553,17 @@ class WasmHostSuite extends munit.FunSuite with LogCapturing:
     val parsed  = com.dylibso.chicory.wasm.Parser.parse(module)
     val section = parsed.importSection()
     (0 until section.importCount()).map(section.getImport).map(_.name()).toSet
+
+  test("the Rust modules compile whole: no function is left to the interpreter") {
+    assume(rustCart.isDefined && rustReference.isDefined, "cargo is not on PATH")
+    // A function too large for a JVM method is interpreted, with a warning nobody reads, and every
+    // call through it is slower for it: the crate's dispatch crossed that line once (feature 072).
+    for module <- Seq(rustCart.get, rustReference.get) do
+      com.dylibso.chicory.compiler.MachineFactoryCompiler
+        .builder(com.dylibso.chicory.wasm.Parser.parse(module))
+        .withInterpreterFallback(com.dylibso.chicory.compiler.InterpreterFallback.FAIL)
+        .compile()
+  }
 
   test("a module that never waits for a workflow does not import await_end; one that does, does") {
     assume(rustCart.isDefined && rustReference.isDefined, "cargo is not on PATH")

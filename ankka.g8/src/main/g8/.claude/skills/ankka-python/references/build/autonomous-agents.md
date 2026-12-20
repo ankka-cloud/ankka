@@ -158,7 +158,7 @@ pub fn answer() -> TaskType<Answer> {
             .string("answer", "the answer")
             .string_array("sources", "what the answer was drawn from"),
     )
-    .rule("cites-sources", |a: &Answer, _: &Context| {
+    .rule("cites-sources", async |a: &Answer, _: &Context| {
         if a.sources.is_empty() {
             Verdict::rejected("sources must not be empty")
         } else {
@@ -430,12 +430,15 @@ impl AutonomousAgent for ConformanceAnswerer {
     }
 
     fn tools() -> Tools<ConformanceAnswerer> {
-        Tools::new().tool(
+        let tools = Tools::new().tool(
             "lookup",
             "Looks up how many things were recorded under an id.",
             Schema::object().string("id", "the id things were recorded under"),
             ConformanceAssistant::lookup,
-        )
+        );
+        #[cfg(feature = "process")]
+        let tools = crate::process_only::sensitive_lookup(tools);
+        tools
     }
 
     fn guardrails() -> Guardrails<ConformanceAnswerer> {
@@ -657,6 +660,46 @@ static readonly tools = {
 }
 ```
 
+**Rust**
+
+```rust
+/// Runs the cluster: a restart waits for a person, and a drain waits two seconds at most.
+pub struct Operator;
+
+impl AutonomousAgent for Operator {
+    const COMPONENT_ID: &'static str = "operator";
+    const DESCRIPTION: &'static str = "Operates the cluster";
+
+    fn accepts() -> Vec<TaskAcceptance> {
+        vec![TaskAcceptance::new(operation(), 5)]
+    }
+
+    fn tools() -> Tools<Operator> {
+        Tools::new()
+            .tool_requiring_approval(
+                "restart_service",
+                "Restarts a service. An operator approves every restart.",
+                Schema::object().string("service", "the service"),
+                None,
+                async |on: ServiceArguments, _: &Context| Ok(format!("restarted {}", on.service)),
+            )
+            .tool_requiring_approval(
+                "drain_node",
+                "Drains a node of its work.",
+                Schema::object().string("node", "the node"),
+                Some(Duration::of_seconds(2)),
+                async |on: NodeArguments, _: &Context| Ok(format!("drained {}", on.node)),
+            )
+            .tool(
+                "read_metrics",
+                "Reads a service's metrics.",
+                Schema::object().string("service", "the service"),
+                async |on: ServiceArguments, _: &Context| Ok(format!("{} is healthy", on.service)),
+            )
+    }
+}
+```
+
 **Go**
 
 ```go
@@ -721,6 +764,16 @@ decide: post("/{instanceId}/decisions", Decision, Done, async (ep: OperatorEndpo
   await ep.client.forAutonomousAgent(Operator, req.params.instanceId).decide(approvalId, { approved: true, by })
   return done
 }),
+```
+
+**Rust**
+
+```rust
+client
+    .autonomous_agent(Operator)
+    .instance(instance_id)
+    .decide(approval_id, Decision::approve("dana"))
+    .await?;
 ```
 
 **Go**
@@ -831,13 +884,14 @@ read: get("/{taskId}", Question, async (ep: QuestionsEndpoint, req) => {
 **Rust**
 
 ```rust
-fn run_task(request: &Request, instructions: String) -> Result<Ran, HttpProblem> {
+async fn run_task(request: &Request, instructions: String) -> Result<Ran, HttpProblem> {
     AutonomousEndpoint::only_answer(request)?;
     let client = request.client();
     let task_id = client
         .autonomous_agent(ConformanceAnswerer)
-        .run_single_task(&answer(), instructions)?;
-    let task = client.task(&task_id).get_as(&answer())?;
+        .run_single_task(&answer(), instructions)
+        .await?;
+    let task = client.task(&task_id).get_as(&answer()).await?;
     let instance_id = task
         .assignee
         .map(|(_, instance)| instance)
@@ -930,19 +984,19 @@ review: post("/review", Done, async (ep: QuestionsEndpoint) => {
 
 ```rust
 /// `{"instructions": "...", "dependsOn": ["..."]}`: creates without running.
-fn create_task(request: &Request, body: Create) -> Result<Created, HttpProblem> {
+async fn create_task(request: &Request, body: Create) -> Result<Created, HttpProblem> {
     AutonomousEndpoint::only_answer(request)?;
     let task = NewTask::new(body.instructions).depends_on(body.depends_on);
-    let task_id = request.client().tasks().create(&answer(), task)?;
+    let task_id = request.client().tasks().create(&answer(), task).await?;
     Ok(Created { task_id })
 }
 
-fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProblem> {
+async fn assign(request: &Request, task_ids: Vec<String>) -> Result<Accepted, HttpProblem> {
     let instance = request
         .client()
         .autonomous_agent(ConformanceAnswerer)
         .instance(request.path("instance"));
-    let assignment = instance.assign(task_ids)?;
+    let assignment = instance.assign(task_ids).await?;
     Ok(Accepted {
         accepted: assignment.accepted,
     })
@@ -1071,6 +1125,27 @@ notifications: sse("/answerer/{instanceId}/notifications", async function* (ep: 
     yield JSON.stringify(n)
   }
 }),
+```
+
+**Rust**
+
+```rust
+// What an instance does, as it happens. Each event's data is the notification's JSON, as
+// a JSON string, as every event's text is: a reader parses the field, then the
+// notification. Watching keeps the instance in memory while the stream is open.
+.stream(
+    "/operator/{instanceId}/notifications",
+    async |request: &Request, out: &mut TextSink| {
+        let operator = request.client().autonomous_agent(Operator);
+        let instance = operator.instance(request.path("instanceId"));
+        let mut notifications = instance.notifications();
+        while let Some(notification) = notifications.next().await {
+            let fields = Value::Object(notification?.fields);
+            out.send(fields.to_string()).await;
+        }
+        Ok(())
+    },
+)
 ```
 
 **Go**

@@ -3267,7 +3267,7 @@ Options and flags:
 ### `ankka init`
 
 ```text
-Usage: ankka init [--language <string>] [--template <string>] [--package <string>] [--dir <string>] [--project] [--services <string>] [--add] <name>
+Usage: ankka init [--language <string>] [--hosting <string>] [--template <string>] [--package <string>] [--dir <string>] [--project] [--services <string>] [--add] <name>
 
 Create a new service from the ankka template, in Scala (runs `sbt new`), Java, Kotlin, Python, TypeScript, Rust or Go; a project of several services (--project); or a service inside the project in --dir.
 
@@ -3276,6 +3276,8 @@ Options and flags:
         Display this help text.
     --language <string>, -l <string>
         scala (the default), java, kotlin, python, typescript, rust or go; or web, for a user interface.
+    --hosting <string>
+        How the platform runs the service: a rust service is hosted as process (the default) or wasm, a WebAssembly module. Every other language has one hosting.
     --template <string>
         Scala only: a Giter8 template, e.g. file:///path/to/ankka.g8.
     --package <string>

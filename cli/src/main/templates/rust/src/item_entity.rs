@@ -15,7 +15,10 @@ impl ItemEntity {
             let message = format!("count must be greater than zero, was {}", request.count);
             return effects::error(ErrorCode::BadRequest, message).into();
         }
-        let event = ItemEvent::ItemAdded { name: request.name, count: request.count };
+        let event = ItemEvent::ItemAdded {
+            name: request.name,
+            count: request.count,
+        };
         effects::persist(event).then_reply_value(Done)
     }
 
@@ -28,7 +31,10 @@ impl ItemEntity {
             let message = format!("only {} to remove", item.count);
             return effects::error(ErrorCode::Conflict, message).into();
         }
-        effects::persist(ItemEvent::ItemRemoved { count: request.count }).then_reply_value(Done)
+        effects::persist(ItemEvent::ItemRemoved {
+            count: request.count,
+        })
+        .then_reply_value(Done)
     }
 
     /// A query can only return a read-only effect: one that persists does not compile.
@@ -45,15 +51,24 @@ impl EventSourcedEntity for ItemEntity {
     const EVENT_MANIFEST: Option<&'static str> = Some("item-event");
 
     fn empty_state(id: &str) -> Item {
-        Item { id: id.to_string(), name: String::new(), count: 0 }
+        Item {
+            id: id.to_string(),
+            name: String::new(),
+            count: 0,
+        }
     }
 
     fn apply(item: Item, event: &ItemEvent) -> Item {
         match event {
-            ItemEvent::ItemAdded { name, count } => {
-                Item { name: name.clone(), count: item.count + count, ..item }
-            }
-            ItemEvent::ItemRemoved { count } => Item { count: item.count - count, ..item },
+            ItemEvent::ItemAdded { name, count } => Item {
+                name: name.clone(),
+                count: item.count + count,
+                ..item
+            },
+            ItemEvent::ItemRemoved { count } => Item {
+                count: item.count - count,
+                ..item
+            },
         }
     }
 

@@ -1,6 +1,7 @@
 //! A view's declared queries: what discovery says of them, what asking one sends, and the runtime
 //! too old to know them.
 
+use ankka::testkit::block_on;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -130,7 +131,7 @@ fn asking_a_declared_query_sends_its_name_and_values_and_reads_the_rows() {
         Recorder {
             asked: asked.clone(),
         },
-        || Client::default().ask(Nodes, "under", &[("row", "a")]),
+        || block_on(async { Client::default().ask(Nodes, "under", &[("row", "a")]).await }),
     )
     .unwrap();
     assert_eq!(
@@ -152,7 +153,13 @@ fn asking_by_id_sends_the_limit() {
         Recorder {
             asked: asked.clone(),
         },
-        || Client::default().ask_by_name("tree-rows", "under", &[("row", "a")], Some(5)),
+        || {
+            block_on(async {
+                Client::default()
+                    .ask_by_name("tree-rows", "under", &[("row", "a")], Some(5))
+                    .await
+            })
+        },
     )
     .unwrap();
     assert_eq!(asked.borrow()[0].limit, Some(5));
@@ -208,11 +215,12 @@ struct Joined;
 
 impl Joined {
     /// `key|holding`: read the row, and write it again with the left's note.
-    fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let (key, holding) = event.text.split_once('|').expect("key|holding");
         let mut notes = ctx
             .rows()
             .get::<JoinedRow>(key)
+            .await
             .map(|r| r.notes)
             .unwrap_or_default();
         notes.push("left".into());
@@ -227,16 +235,16 @@ impl Joined {
     }
 
     /// Every row holding this right entity, found by asking the view's own query.
-    fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let subject = ctx.metadata().subject().unwrap_or_default();
-        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]);
+        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]).await;
         KeyedViewEffect::update_rows(theirs.into_iter().map(|mut row| {
             row.notes.push("right".into());
             (row.key.clone(), row)
         }))
     }
 
-    fn on_right_deleted(ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right_deleted(ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         KeyedViewEffect::delete_row(ctx.metadata().subject().unwrap_or_default())
     }
 }
@@ -351,19 +359,21 @@ fn the_wire_effect_is_rows_in_order() {
         ankka::components::kinds::KeyedView,
     >>::registration();
     let effect = with_native_host(NoRows, || {
-        registration.view(proto::ViewRequest {
-            component_id: "joined".into(),
-            event: Some(proto::Payload {
-                content_type: "application/json".into(),
-                manifest: "noted".into(),
-                data: br#"{"text":"s1|r1"}"#.to_vec(),
-            }),
-            metadata: None,
-            row: None,
-            deleted: false,
-            standing: None,
-            source_id: Some("left".into()),
-        })
+        registration
+            .view(proto::ViewRequest {
+                component_id: "joined".into(),
+                event: Some(proto::Payload {
+                    content_type: "application/json".into(),
+                    manifest: "noted".into(),
+                    data: br#"{"text":"s1|r1"}"#.to_vec(),
+                }),
+                metadata: None,
+                row: None,
+                deleted: false,
+                standing: None,
+                source_id: Some("left".into()),
+            })
+            .map(block_on)
     })
     .unwrap();
     let Some(proto::view_effect::Effect::Rows(rows)) = effect.effect else {

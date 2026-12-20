@@ -4,13 +4,15 @@ description: A compact map of the Scala SDK — the artifacts, and for every com
 kind: reference
 languages: [scala]
 components: [event-sourced-entity, key-value-entity, view, consumer, workflow, timed-action, agent, http-endpoint]
-related: [concepts/components.md, concepts/effects.md, reference/python-sdk.md, build/testing.md]
+related: [concepts/hosting.md, concepts/components.md, concepts/effects.md, reference/python-sdk.md, build/testing.md]
 ---
 
 # Scala SDK
 
 The Scala SDK is seven libraries, published at `https://maven.ankka.cloud` under `cloud.ankka` for Scala 3 and
 JDK 21. This page lists what each component kind is made of. The guides under Build show each one in use.
+A Scala service runs in the runtime's own JVM; [How a service is hosted](../concepts/hosting.md) says what the
+other hostings are.
 
 ## Artifacts
 
@@ -30,7 +32,7 @@ the service descriptor's validation, and depends on `ankka-core` alone. See
 [Control plane HTTP API](control-plane-api.md#from-scala).
 
 ```scala
-val ankkaVersion = "0.20.1"
+val ankkaVersion = "0.21.0"
 
 resolvers += "ankka" at "https://maven.ankka.cloud"
 

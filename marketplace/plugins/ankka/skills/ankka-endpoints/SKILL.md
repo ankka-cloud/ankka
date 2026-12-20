@@ -53,7 +53,7 @@ an ACL. Exposing a service changes who can *reach* an endpoint, never who is *al
    `clients.awaitEnd(id, Companion, timeout)` serves through `sseEvents` as a heartbeat then one end
    event, so it outlasts the idle timeout. A workflow that failed answers 424 with its step and reason in
    the problem's `details`.
-10. **In Python, TypeScript and Go the process never binds a port.** The sidecar serves the declared routes, applies
+10. **A service beside a sidecar never binds a port.** The sidecar serves the declared routes, applies
     the ACL and forwards. In Python pass `self.request.metadata` with `with_metadata` so the handler's calls
     appear under the request's trace; in TypeScript `this.client` is already scoped to the request; in Go the handler's `ctx` carries it. `Acl.AUTHENTICATED` answers 503 for now.
 
@@ -72,11 +72,13 @@ an ACL. Exposing a service changes who can *reach* an endpoint, never who is *al
 
 An endpoint implements `Endpoint` (`ENDPOINT_ID`, `PREFIX`, a required `acl()` — `Acl::AllowAll`,
 `DenyAll`, `Authenticated` or `Callers(vec![..])` — and `routes()`). Routes are
-`Routes::new().get("/{cartId}", Self::get_cart).post("/{cartId}/items", Self::add_item)`; `get`/`delete`
-handlers take `&Request`, `post`/`put`/`patch` handlers also the decoded body (`()` for none); `.with_acl(..)`
+`Routes::new().get("/{cartId}", Self::get_cart).post("/{cartId}/items", Self::add_item)`; handlers are
+`async`; `get`/`delete` handlers take `&Request`, `post`/`put`/`patch` handlers also the decoded body (`()` for none); `.with_acl(..)`
 after a route replaces the endpoint's for it. A handler answers `Result<R, HttpProblem>`: any serializable
 value (`Done` and `()` answer 204) or a `Response`; a `CommandError` from `request.client()` becomes its
-status with `?`. The module never binds a port, and no route streams: a module answers every request whole.
+status with `?`. The service never binds a port. In a process a route
+streams with `.stream(path, async |request, out: &mut TextSink| ..)` or `.sse(..)`, and holds a socket with
+`.socket(path, async |request, socket: Socket| ..)`; a module answers every request whole, and none of these compiles in one.
 `EndpointTestKit::<E>::with_service(build())` tests the routes against the service's entities in memory.
 
 ## Java differences

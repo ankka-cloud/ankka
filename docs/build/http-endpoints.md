@@ -386,7 +386,7 @@ impl Endpoint for CartApi {
             .post("/{cartId}/checkout", CartApi::checkout)
             .delete("/{cartId}", CartApi::discard)
             // A literal beside a parameter: the router must prefer it over `/{cartId}`.
-            .get("/awkward", |_: &Request| Ok("literal".to_string()))
+            .get("/awkward", async |_: &Request| Ok("literal".to_string()))
             .get("/{cartId}/rows", CartApi::row)
             .get("/rows", CartApi::rows)
             .post("/{cartId}/checkouts", CartApi::start_checkout)
@@ -491,7 +491,6 @@ handler runs for as long as the socket is open, on a virtual thread in Scala and
 in Python and TypeScript, so it is written as an ordinary loop: wait for a frame, answer it, call a
 component between frames.
 
-<!-- languages: scala, java, kotlin, python, typescript, go; a module cannot stream: a WebAssembly module answers every call whole, so its handlers and HTTP routes cannot stream, and it cannot declare a socket route -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/main/scala/shoppingcart/api/ShoppingCartEndpoint.scala#socket -->
@@ -590,6 +589,28 @@ watch: socket("/{cartId}/watch", async (ep: ShoppingCartEndpoint, req, socket) =
     }
   }
 }),
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_only.rs#socket -->
+```rust
+/// Sends back each frame. `context` is answered with the room and the opening request's `tag`, which
+/// the handler may read after any number of frames.
+async fn echo(request: &Request, socket: Socket) -> Result<(), HttpProblem> {
+    let room = request.path("room");
+    while let Some(text) = socket.next().await {
+        let answer = match text.as_str() {
+            "context" => format!("{room} {}", request.query("tag").unwrap_or_default()),
+            _ => text,
+        };
+        socket.send(answer).await;
+    }
+    logged(format!("closed:{room}"));
+    Ok(())
+}
 ```
 
 ///
@@ -778,18 +799,18 @@ get("/style.css") { Response.bytes(stylesheet, "text/css") }
 pub struct PagesEndpoint;
 
 impl PagesEndpoint {
-    fn account(_: &Request) -> Result<Response, HttpProblem> {
+    async fn account(_: &Request) -> Result<Response, HttpProblem> {
         let cookie = "session=abc123; Path=/; HttpOnly";
         Ok(Response::html(PAGE).header("Set-Cookie", cookie))
     }
 
     /// `303 See Other`, the status that is safe after a form post; `.status(n)` changes it.
-    fn logout(_: &Request, (): ()) -> Result<Response, HttpProblem> {
+    async fn logout(_: &Request, (): ()) -> Result<Response, HttpProblem> {
         Ok(Response::redirect("/"))
     }
 
     /// `Content-Type` is never a header here: a bytes response names its own.
-    fn stylesheet(_: &Request) -> Result<Response, HttpProblem> {
+    async fn stylesheet(_: &Request) -> Result<Response, HttpProblem> {
         Ok(Response::bytes("text/css", STYLESHEET.to_vec()))
     }
 }
@@ -932,7 +953,7 @@ trace: get("/trace", s.string, (_ep: SearchEndpoint, req) => req.headers.get("X-
 <!-- include: sdks/rust/examples/shopping-cart/src/pages.rs#header -->
 ```rust
 /// Headers.
-fn trace(request: &Request) -> Result<String, HttpProblem> {
+async fn trace(request: &Request) -> Result<String, HttpProblem> {
     Ok(request.header("X-Trace-Id").unwrap_or("none").to_string())
 }
 ```
@@ -974,7 +995,6 @@ exactly one request per thread, and the request is cleared when the handler retu
 another thread cannot see it. Read what you need first and pass it on. For a streaming route this means
 reading parameters while building the `Source`, because its elements are pulled later on another thread:
 
-<!-- languages: scala, java, kotlin, python, typescript, go; a module cannot stream: a WebAssembly module answers every call whole, so its handlers and HTTP routes cannot stream, and it cannot declare a socket route -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/QueryEndpoint.scala#sse-query -->
@@ -1041,6 +1061,24 @@ stream: sse("/stream", async function* (_ep: SearchEndpoint, req) {
   const count = Number(req.query.get("count") ?? 2)
   for (let n = 1; n <= count; n++) yield `${term}-${n}`
 }),
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/process_samples.rs#sse-query -->
+```rust
+// The request is the route's argument for as long as the stream lasts, so it is read
+// wherever the handler needs it.
+.stream("/stream", async |request: &Request, out: &mut TextSink| {
+    let term = request.query("q").unwrap_or_default();
+    let count = request.query("count").and_then(|n| n.parse().ok());
+    for n in 1..=count.unwrap_or(2) {
+        out.send(format!("{term}-{n}")).await;
+    }
+    Ok(())
+})
 ```
 
 ///
@@ -1294,9 +1332,9 @@ impl Endpoint for PrivateEndpoint {
     }
 
     fn routes() -> Routes<PrivateEndpoint> {
-        Routes::new()
-            .get("/", |_: &Request| Ok("private".to_string()))
-            .get("/me", |request: &Request| {
+        let routes = Routes::new()
+            .get("/", async |_: &Request| Ok("private".to_string()))
+            .get("/me", async |request: &Request| {
                 let p = request
                     .principal()
                     .expect("an authenticated route is handed its principal");
@@ -1309,7 +1347,10 @@ impl Endpoint for PrivateEndpoint {
                     "issuer": p.issuer,
                 })
                 .to_string())
-            })
+            });
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::private(routes);
+        routes
     }
 }
 ```
@@ -1463,14 +1504,19 @@ onlySelf: get("/only-self", s.string, () => "admitted: myself", { acl: Acl.allow
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -1486,12 +1532,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 ```
@@ -1589,14 +1638,19 @@ whoami: get("/whoami", s.string, (_ep: CallersEndpoint, req) => whoIsCalling(req
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -1612,12 +1666,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 ```
@@ -1825,14 +1882,19 @@ export class WalletEndpoint extends Endpoint {
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -1848,12 +1910,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 ```
@@ -1900,7 +1965,7 @@ describes grants, machines and their tokens.
 read, and every `allowCallers` admits it. The service logs once at startup that callers are not enforced.
 A test names a caller through the test kit, which shares a secret with the service in the same JVM:
 
-<!-- languages: scala, java, kotlin, python; the TypeScript and Go kits cannot name a caller: their requests reach the service as the local machine, so an ACL that names callers is proved where a cluster issues certificates; a module has no integration kit -->
+<!-- languages: scala, java, kotlin, python; the TypeScript and Go kits cannot name a caller: their requests reach the service as the local machine, so an ACL that names callers is proved where a cluster issues certificates; the Rust integration kit drives a running service over HTTP alone, as the local machine -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CallersSuite.scala#test-as-caller -->
@@ -2090,14 +2155,19 @@ export class MixedAclEndpoint extends Endpoint {
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -2113,12 +2183,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 ```
@@ -2315,7 +2388,7 @@ if (import.meta.main) await service().listen()
 
 <!-- include: sdks/rust/examples/shopping-cart/src/lib.rs#service -->
 ```rust
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -2334,9 +2407,6 @@ pub fn build() -> Service {
         None => service,
     }
 }
-
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
 ```
 
 ///
@@ -2452,11 +2522,12 @@ row: get("/{cartId}/rows", CartRow, async (ep: ShoppingCartEndpoint, req) => {
 
 <!-- include: sdks/rust/examples/shopping-cart/src/endpoint.rs#problem -->
 ```rust
-fn row(request: &Request) -> Result<CartRow, HttpProblem> {
+async fn row(request: &Request) -> Result<CartRow, HttpProblem> {
     let cart_id = request.path("cartId");
     let rows: Vec<CartRow> = request
         .client()
-        .query(CartRows, "by-id", cart_id.to_string())?;
+        .query(CartRows, "by-id", cart_id.to_string())
+        .await?;
     rows.into_iter()
         .next()
         .ok_or_else(|| HttpProblem::new(404, format!("no row for cart '{cart_id}'")))
@@ -2572,14 +2643,19 @@ export class CartsEndpoint extends Endpoint {
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -2595,12 +2671,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 ```
@@ -2755,14 +2834,19 @@ whoami: get("/whoami", s.string, (_ep: CallersEndpoint, req) => whoIsCalling(req
 /// Caller-naming ACLs: the suite names callers through the local caller header.
 pub struct CallersEndpoint;
 
+/// The word the suite knows a caller by.
+pub fn caller_word(caller: &Caller) -> String {
+    match caller {
+        Caller::Service { project, name } => format!("service:{project}/{name}"),
+        Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
+        Caller::Gateway => "gateway".to_string(),
+        Caller::Local => "local".to_string(),
+    }
+}
+
 impl CallersEndpoint {
-    fn whoami(request: &Request) -> Result<String, HttpProblem> {
-        Ok(match request.caller() {
-            Caller::Service { project, name } => format!("service:{project}/{name}"),
-            Caller::Machine { organization, name } => format!("machine:{organization}/{name}"),
-            Caller::Gateway => "gateway".to_string(),
-            Caller::Local => "local".to_string(),
-        })
+    async fn whoami(request: &Request) -> Result<String, HttpProblem> {
+        Ok(caller_word(request.caller()))
     }
 }
 
@@ -2778,12 +2862,15 @@ impl Endpoint for CallersEndpoint {
     }
 
     fn routes() -> Routes<CallersEndpoint> {
-        Routes::new()
+        let routes = Routes::new()
             .get("/whoami", CallersEndpoint::whoami)
-            .get("/self", |_: &Request| Ok("self".to_string()))
+            .get("/self", async |_: &Request| Ok("self".to_string()))
             .with_acl(Acl::Callers(vec![CallerMatcher::SelfService]))
-            .get("/granted", |_: &Request| Ok("granted".to_string()))
-            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]))
+            .get("/granted", async |_: &Request| Ok("granted".to_string()))
+            .with_acl(Acl::Callers(vec![CallerMatcher::Granted]));
+        #[cfg(feature = "process")]
+        let routes = crate::process_only::callers(routes);
+        routes
     }
 }
 ```

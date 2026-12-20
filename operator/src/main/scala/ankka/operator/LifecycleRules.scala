@@ -160,8 +160,21 @@ object LifecycleRules:
   private def problemDetail(spec: AnkkaServiceSpec, snapshot: ClusterSnapshot): Option[String] =
     snapshot.firstProblem.map { problem =>
       if problem.wrongArchitecture then wrongArchitectureDetail(spec, problem)
-      else problem.describe
+      else otherHosting(spec, problem).getOrElse(problem.describe)
     }
+
+  /**
+   * An image run as a process that was built as something else (feature 072): a module's image says
+   * so as it ends, and one that says nothing and ends at once is reported by what can be seen.
+   */
+  private def otherHosting(spec: AnkkaServiceSpec, problem: PodProblem): Option[String] =
+    if spec.hosting != Rendering.ProcessHosting then None
+    else if problem.message.contains(PodProblem.HoldsAModule) then
+      Some("the image tried to hand over a module: it looks built as a module")
+    else
+      problem.exitedAtOnce
+        .filter(_.endsWith(Rendering.AppContainerSuffix))
+        .map(_ => s"the process exited at once and left no message (${problem.describe})")
 
   /**
    * An image with no build for the node it was scheduled on (feature 049). The kubelet's own words

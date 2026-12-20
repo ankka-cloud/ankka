@@ -131,9 +131,9 @@ yes or no — with probabilities.
 
 ### Your language, one platform
 
-Scala, Java and Kotlin services run in the runtime's own JVM. Python, TypeScript and Go services run beside it as a sidecar,
-and Rust services are WebAssembly modules loaded into it — the same components, the same guarantees and
-the same deployment in each. A user interface in any language deploys beside them as a web-hosted service.
+Scala, Java and Kotlin services run in the runtime's own JVM. Python, TypeScript, Rust and Go services run
+beside it, as a process with a sidecar, and a Rust service can be a WebAssembly module loaded into it instead
+— the same components, the same guarantees and the same deployment in each. A user interface in any language deploys beside them as a web-hosted service.
 
 [One platform, several languages](docs/concepts/polyglot.md) · [Deploy a user interface](docs/deploy/web-hosting.md)
 

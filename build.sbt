@@ -1071,6 +1071,7 @@ lazy val cli = project
         "python",
         "typescript",
         "rust",
+        "rust-wasm",
         "go",
         "web",
         "java",

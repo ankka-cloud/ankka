@@ -1,5 +1,8 @@
-//! The service's configuration: the variables its descriptor sets. A module has no environment of
-//! its own; the runtime answers for it, and withholds every variable the platform reserves (the
+//! The service's configuration: the variables its descriptor sets. A process reads them from its
+//! environment. The platform's own settings are not in it, but what it gives the process to use is,
+//! the credentials of the service's bucket among it, so never read a variable whose name a caller
+//! chose. A module has no environment of its
+//! own; the runtime answers for it, and withholds every variable the platform reserves (the
 //! database's credentials, the cluster's settings), so a module can read only what its descriptor
 //! declared.
 
@@ -8,9 +11,13 @@ use prost::Message;
 use crate::abi::imports::{Import, call};
 use crate::proto;
 
-/// The value of the descriptor variable `name`: `None` when it is unset, or reserved by the
-/// platform.
+/// The value of the descriptor variable `name`: `None` when it is unset or, in a module, reserved by
+/// the platform.
 pub fn config(name: &str) -> Option<String> {
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    if !crate::abi::imports::stands_in(Import::Config) {
+        return std::env::var(name).ok();
+    }
     let request = proto::ConfigRequest {
         name: name.to_string(),
     }

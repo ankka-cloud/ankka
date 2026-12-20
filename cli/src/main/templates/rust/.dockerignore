@@ -1,3 +1,5 @@
-# Only the module goes into the image.
-*
-!target/wasm32-unknown-unknown/release/{{module_snake}}.wasm
+.git/
+.ankka/
+target/
+# The image's own toolchain builds the service.
+rust-toolchain.toml

@@ -248,7 +248,7 @@ export function service() {
 **Rust**
 
 ```rust
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -267,9 +267,6 @@ pub fn build() -> Service {
         None => service,
     }
 }
-
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
 ```
 
 **Go**

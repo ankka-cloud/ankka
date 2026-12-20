@@ -307,12 +307,26 @@ fn a_literal_route_outranks_a_cart_id() {
 #[cfg(feature = "slow")]
 mod slow {
     use super::*;
-    use ankka::testkit::{AnkkaTestKit, Module};
+    use ankka::testkit::{AnkkaTestKit, Module, Process};
 
     // docs:start integration-test
     #[test]
-    fn the_cart_through_the_runtime_survives_a_restart() {
-        let mut rt = AnkkaTestKit::start(Module::build().unwrap()).unwrap();
+    fn a_process_survives_a_restart() {
+        survives_a_restart(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
+    }
+
+    // docs:end integration-test
+
+    // docs:start module-integration-test
+    #[test]
+    fn a_module_survives_a_restart() {
+        survives_a_restart(AnkkaTestKit::start(Module::build().unwrap()).unwrap());
+    }
+
+    // docs:end module-integration-test
+
+    // docs:start integration-test
+    fn survives_a_restart(mut rt: AnkkaTestKit) {
         let http = rt.http().clone();
         assert_eq!(
             http.post("/carts/c1/items")
@@ -382,11 +396,19 @@ mod slow {
         r.json().unwrap()
     }
 
-    /// One journal, two languages: a cart the Scala service wrote is read by the Rust module, and
-    /// one the module wrote is read by the Scala service. Never both at once: each is a cluster.
+    /// One journal, two languages: a cart the Scala service wrote is read by the Rust one, and one
+    /// the Rust service wrote is read by the Scala one. Never both at once: each is a cluster.
     #[test]
-    fn journal_portable() {
-        let mut rt = AnkkaTestKit::start(Module::build().unwrap()).unwrap();
+    fn journal_portable_to_a_process() {
+        journal_portable(AnkkaTestKit::start(Process::of(shopping_cart::build)).unwrap());
+    }
+
+    #[test]
+    fn journal_portable_to_a_module() {
+        journal_portable(AnkkaTestKit::start(Module::build().unwrap()).unwrap());
+    }
+
+    fn journal_portable(mut rt: AnkkaTestKit) {
         rt.stop_runtime();
 
         let scala = rt.start_beside(&scala_cart(), 9000, Vec::new()).unwrap();

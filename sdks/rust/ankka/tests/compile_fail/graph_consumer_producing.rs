@@ -19,7 +19,7 @@ impl GraphConsumer for Graph {
 
     // A graph consumer answers with elements. A message of any other kind, or one under a key of
     // the handler's choosing, is not an answer it can give: refused at compile time.
-    fn on_message(changed: Changed, _: &Context) -> GraphEffect {
+    async fn on_message(changed: Changed, _: &Context) -> GraphEffect {
         consumer::produce_all([consumer::message(changed.n).key("mine")])
     }
 }

@@ -2,6 +2,7 @@
 //! 1.24), against a native host answering the imports' bytes: each standing the platform records
 //! decoded, a copy's fields, and a refusal carried in the reply.
 
+use ankka::testkit::block_on;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -60,7 +61,7 @@ fn each_standing_the_platform_records_is_read() {
             ..Default::default()
         });
         let read = with_native_host(host.clone(), || {
-            Client::default().lifecycle_by_name("transfer", "t1")
+            block_on(async { Client::default().lifecycle_by_name("transfer", "t1").await })
         })
         .unwrap();
         assert_eq!(read.status, expected);
@@ -83,7 +84,7 @@ fn a_failed_workflow_carries_its_reason_and_its_retries() {
         ..Default::default()
     });
     let read = with_native_host(host, || {
-        Client::default().lifecycle_by_name("transfer", "t1")
+        block_on(async { Client::default().lifecycle_by_name("transfer", "t1").await })
     })
     .unwrap();
     assert_eq!(
@@ -106,7 +107,7 @@ fn a_running_workflow_names_its_step() {
         ..Default::default()
     });
     let read = with_native_host(host, || {
-        Client::default().lifecycle_by_name("transfer", "t1")
+        block_on(async { Client::default().lifecycle_by_name("transfer", "t1").await })
     })
     .unwrap();
     assert!(read.is_running() && !read.is_terminal());
@@ -117,7 +118,7 @@ fn a_running_workflow_names_its_step() {
 fn a_status_this_library_does_not_know_is_refused() {
     let host = standing(proto::WorkflowLifecycle::default());
     let refused = with_native_host(host, || {
-        Client::default().lifecycle_by_name("transfer", "t1")
+        block_on(async { Client::default().lifecycle_by_name("transfer", "t1").await })
     })
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Internal);
@@ -140,7 +141,7 @@ fn a_copy_reads_its_home_its_set_a_handover_a_conflict_and_its_position() {
         ..Default::default()
     };
     let read = with_native_host(host.clone(), || {
-        Client::default().replication_by_name("vehicle", "v1")
+        block_on(async { Client::default().replication_by_name("vehicle", "v1").await })
     })
     .unwrap();
     assert_eq!(
@@ -180,10 +181,12 @@ fn a_refusal_crosses_with_the_runtimes_code() {
         ..Default::default()
     };
     let (standing, copy) = with_native_host(host, || {
-        (
-            Client::default().lifecycle_by_name("transfer", "t1"),
-            Client::default().replication_by_name("vehicle", "v1"),
-        )
+        block_on(async {
+            (
+                Client::default().lifecycle_by_name("transfer", "t1").await,
+                Client::default().replication_by_name("vehicle", "v1").await,
+            )
+        })
     });
     assert_eq!(standing.unwrap_err().code, ErrorCode::NotFound);
     assert_eq!(copy.unwrap_err().code, ErrorCode::NotFound);
@@ -191,20 +194,24 @@ fn a_refusal_crosses_with_the_runtimes_code() {
 
 #[test]
 fn with_no_runtime_both_reads_are_unavailable() {
-    assert_eq!(
-        Client::default()
-            .lifecycle_by_name("transfer", "t1")
-            .unwrap_err()
-            .code,
-        ErrorCode::Unavailable
-    );
-    assert_eq!(
-        Client::default()
-            .replication_by_name("vehicle", "v1")
-            .unwrap_err()
-            .code,
-        ErrorCode::Unavailable
-    );
+    block_on(async {
+        assert_eq!(
+            Client::default()
+                .lifecycle_by_name("transfer", "t1")
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::Unavailable
+        );
+        assert_eq!(
+            Client::default()
+                .replication_by_name("vehicle", "v1")
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::Unavailable
+        );
+    })
 }
 
 #[test]

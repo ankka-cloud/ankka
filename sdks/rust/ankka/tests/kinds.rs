@@ -96,7 +96,7 @@ impl Workflow for Jobs {
 
     fn steps() -> Steps<Jobs> {
         Steps::new()
-            .step("first", |_: &Job, pause: bool, _: &Context| {
+            .step("first", async |_: &Job, pause: bool, _: &Context| {
                 let first = step_effects::update_state(Job {
                     status: "first".into(),
                 });
@@ -106,7 +106,7 @@ impl Workflow for Jobs {
                     first.then_transition_to("last")
                 }
             })
-            .step("last", |_: &Job, _: (), _: &Context| {
+            .step("last", async |_: &Job, _: (), _: &Context| {
                 step_effects::update_state(Job {
                     status: "done".into(),
                 })
@@ -240,7 +240,7 @@ impl Consumer for Relay {
         Some("big-counts")
     }
 
-    fn on_message(message: Counted, _: &Context) -> ConsumerEffect {
+    async fn on_message(message: Counted, _: &Context) -> ConsumerEffect {
         let Counted::Added { by } = message;
         if by > 10 {
             consumer::produce(by)
@@ -289,7 +289,7 @@ impl Consumer for Fanout {
         Some("lines")
     }
 
-    fn on_message(message: Counted, ctx: &Context) -> ConsumerEffect {
+    async fn on_message(message: Counted, ctx: &Context) -> ConsumerEffect {
         let Counted::Added { by } = message;
         match by {
             0 => consumer::produce_all([]),
@@ -304,7 +304,7 @@ impl Consumer for Fanout {
         }
     }
 
-    fn on_deleted(ctx: &Context) -> ConsumerEffect {
+    async fn on_deleted(ctx: &Context) -> ConsumerEffect {
         consumer::produce_all([
             consumer::message(Line { n: -1 }).key(format!("gone:{}", ctx.entity_id()))
         ])
@@ -422,7 +422,7 @@ impl TimedAction for Alarm {
     const COMPONENT_ID: &'static str = "alarm";
 
     fn actions() -> Actions<Alarm> {
-        Actions::new().action("ring", |times: i32, _: &Context| {
+        Actions::new().action("ring", async |times: i32, _: &Context| {
             if times > 0 {
                 Ok(())
             } else {
@@ -458,7 +458,7 @@ impl TimedAction for Clock {
 
     fn actions() -> Actions<Clock> {
         // Answers what it was told by failing with it, so a test can read it.
-        Actions::new().action("tick", |_: String, ctx: &Context| {
+        Actions::new().action("tick", async |_: String, ctx: &Context| {
             Err(CommandError::new(
                 ErrorCode::Conflict,
                 match ctx.due() {
@@ -534,14 +534,18 @@ mod recurring {
 
     fn recur(host: &Host, timer: &str, period: Duration) -> Result<(), CommandError> {
         with_native_host(host.clone(), || {
-            Client::default().schedule_recurring(
-                timer,
-                Duration::ZERO,
-                period,
-                Clock,
-                "tick",
-                "x".to_string(),
-            )
+            ankka::testkit::block_on(async {
+                Client::default()
+                    .schedule_recurring(
+                        timer,
+                        Duration::ZERO,
+                        period,
+                        Clock,
+                        "tick",
+                        "x".to_string(),
+                    )
+                    .await
+            })
         })
     }
 
@@ -549,25 +553,33 @@ mod recurring {
     fn a_recurring_timer_hands_the_host_its_schedule() {
         let host = Host::default();
         with_native_host(host.clone(), || {
-            Client::default().schedule_recurring(
-                "recur-a",
-                Duration::ZERO,
-                Duration::of_seconds(1),
-                Clock,
-                "tick",
-                "a".to_string(),
-            )
+            ankka::testkit::block_on(async {
+                Client::default()
+                    .schedule_recurring(
+                        "recur-a",
+                        Duration::ZERO,
+                        Duration::of_seconds(1),
+                        Clock,
+                        "tick",
+                        "a".to_string(),
+                    )
+                    .await
+            })
         })
         .unwrap();
         with_native_host(host.clone(), || {
-            Client::default().schedule_recurring_by_name(
-                "recur-b",
-                Duration::of_seconds(60),
-                Duration::of_hours(24),
-                "clock",
-                "tick",
-                "b".to_string(),
-            )
+            ankka::testkit::block_on(async {
+                Client::default()
+                    .schedule_recurring_by_name(
+                        "recur-b",
+                        Duration::of_seconds(60),
+                        Duration::of_hours(24),
+                        "clock",
+                        "tick",
+                        "b".to_string(),
+                    )
+                    .await
+            })
         })
         .unwrap();
         let seen = host.seen.borrow();
@@ -644,14 +656,14 @@ mod recurring {
     #[test]
     #[should_panic(expected = "there is no ankka runtime outside a module")]
     fn with_no_host_a_recurring_timer_panics_as_schedule_does() {
-        let _ = Client::default().schedule_recurring(
+        let _ = ankka::testkit::block_on(Client::default().schedule_recurring(
             "recur-n",
             Duration::ZERO,
             Duration::of_seconds(1),
             Clock,
             "tick",
             "n".to_string(),
-        );
+        ));
     }
 }
 
@@ -668,7 +680,7 @@ impl Agent for Helper {
     const COMPONENT_ID: &'static str = "helper";
 
     fn handlers() -> AgentHandlers<Helper> {
-        AgentHandlers::new().command("ask", |question: String, _: &Context| {
+        AgentHandlers::new().command("ask", async |question: String, _: &Context| {
             agent::system_message("Be brief.")
                 .user_message(question)
                 .tools(["lookup"])
@@ -682,7 +694,7 @@ impl Agent for Helper {
             "lookup",
             "Looks an id up.",
             Schema::object().string("id", "what to look up"),
-            |args: Lookup, _: &Context| {
+            async |args: Lookup, _: &Context| {
                 if args.id.is_empty() {
                     Err("an id is needed".into())
                 } else {
@@ -693,7 +705,7 @@ impl Agent for Helper {
     }
 
     fn guardrails() -> Guardrails<Helper> {
-        Guardrails::new().guardrail("no-secrets", |_: Stage, text: &str, _: &Context| {
+        Guardrails::new().guardrail("no-secrets", async |_: Stage, text: &str, _: &Context| {
             if text.contains("sk-") {
                 Err("a key leaked".into())
             } else {

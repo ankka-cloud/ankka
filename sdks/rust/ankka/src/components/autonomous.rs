@@ -15,7 +15,7 @@
 //! fn answer() -> TaskType<Answer> {
 //!     TaskType::new("answer", "Answer a question, citing what you looked up",
 //!         Schema::object().string("answer", "the answer").string_array("sources", "what it used"))
-//!         .rule("cites-sources", |a: &Answer, _: &Context| {
+//!         .rule("cites-sources", async |a: &Answer, _: &Context| {
 //!             if a.sources.is_empty() { Verdict::rejected("sources must not be empty") } else { Verdict::Accepted }
 //!         })
 //! }
@@ -33,7 +33,7 @@ use std::rc::Rc;
 use serde::de::DeserializeOwned;
 
 use super::agent::{Guardrails, Schema, Tools};
-use super::{ComponentOf, Registered, Shape, kinds};
+use super::{ComponentOf, Registered, Running, Shape, kinds};
 use crate::context::{Context, Metadata};
 use crate::proto::{self, Kind};
 
@@ -71,6 +71,12 @@ pub trait AutonomousAgent: Sized + 'static {
         Guardrails::new()
     }
 
+    /// The MCP servers whose tools are offered beside the agent's own (protocol 1.11).
+    #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+    fn mcp_servers() -> Vec<crate::live::McpServer> {
+        Vec::new()
+    }
+
     /// When an instance warns that it is struggling, and when it gives up; `None` keeps the
     /// runtime's defaults.
     fn settings() -> Option<AutonomousSettings> {
@@ -94,7 +100,7 @@ impl Verdict {
     }
 }
 
-type Rule<R> = Rc<dyn Fn(&R, &Context) -> Verdict>;
+type Rule<R> = Rc<dyn for<'a> Fn(&'a R, &'a Context) -> Running<'a, Verdict>>;
 
 /// A kind of work: a name written into every task of the type, a description, the result's shape,
 /// and the rules a result must pass. `R` is the result's type: a record whose JSON schema the model
@@ -170,12 +176,12 @@ impl<R: DeserializeOwned + 'static> TaskType<R> {
         }
     }
 
-    /// Rule `name`: a check every result must pass. Rules run in the order they are declared, and
+    /// Rule `name`, an `async fn`: a check every result must pass. Rules run in the order they are declared, and
     /// the first rejection is the one reported. A rule that panics has decided nothing: the module
     /// traps, and the runtime checks the result again.
     pub fn rule<F>(mut self, name: &str, check: F) -> TaskType<R>
     where
-        F: Fn(&R, &Context) -> Verdict + 'static,
+        F: AsyncFn(&R, &Context) -> Verdict + 'static,
     {
         if name.is_empty() {
             self.problems
@@ -186,7 +192,12 @@ impl<R: DeserializeOwned + 'static> TaskType<R> {
                 self.name
             ));
         } else {
-            self.rules.push((name.to_string(), Rc::new(check)));
+            let check = Rc::new(check);
+            let rule: Rule<R> = Rc::new(move |result, ctx| {
+                let check = check.clone();
+                Box::pin(async move { check(result, ctx).await })
+            });
+            self.rules.push((name.to_string(), rule));
         }
         self
     }
@@ -197,13 +208,13 @@ impl<R: DeserializeOwned + 'static> TaskType<R> {
     }
 
     /// Decodes a result and holds it to the rules in order.
-    fn verdict(&self, result_json: &str, ctx: &Context) -> ResultCheck {
+    async fn verdict(&self, result_json: &str, ctx: &Context) -> ResultCheck {
         let result = match self.decode(result_json) {
             Ok(result) => result,
             Err(problem) => return ResultCheck::Malformed(problem),
         };
         for (rule, check) in &self.rules {
-            if let Verdict::Rejected(reason) = check(&result, ctx) {
+            if let Verdict::Rejected(reason) = check(&result, ctx).await {
                 return ResultCheck::Rejected {
                     rule: rule.clone(),
                     reason,
@@ -252,11 +263,15 @@ trait Declared {
     fn name(&self) -> &str;
     fn to_proto(&self) -> proto::autonomous_agent_detail::TaskType;
     fn problems(&self) -> &[String];
-    fn check(&self, result_json: &str, ctx: &Context) -> ResultCheck;
+    fn check<'a>(&'a self, result_json: &'a str, ctx: &'a Context) -> Running<'a, ResultCheck>;
     /// One rule alone, for the testkit.
     #[cfg(not(target_arch = "wasm32"))]
-    fn rule(&self, rule: &str, result_json: &str, ctx: &Context)
-    -> Option<Result<Verdict, String>>;
+    fn rule<'a>(
+        &'a self,
+        rule: &'a str,
+        result_json: &'a str,
+        ctx: &'a Context,
+    ) -> Running<'a, Option<Result<Verdict, String>>>;
 }
 
 impl<R: DeserializeOwned + 'static> Declared for TaskType<R> {
@@ -277,19 +292,24 @@ impl<R: DeserializeOwned + 'static> Declared for TaskType<R> {
         &self.problems
     }
 
-    fn check(&self, result_json: &str, ctx: &Context) -> ResultCheck {
-        self.verdict(result_json, ctx)
+    fn check<'a>(&'a self, result_json: &'a str, ctx: &'a Context) -> Running<'a, ResultCheck> {
+        Box::pin(self.verdict(result_json, ctx))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn rule(
-        &self,
-        rule: &str,
-        result_json: &str,
-        ctx: &Context,
-    ) -> Option<Result<Verdict, String>> {
-        let (_, check) = self.rules.iter().find(|(n, _)| n == rule)?;
-        Some(self.decode(result_json).map(|result| check(&result, ctx)))
+    fn rule<'a>(
+        &'a self,
+        rule: &'a str,
+        result_json: &'a str,
+        ctx: &'a Context,
+    ) -> Running<'a, Option<Result<Verdict, String>>> {
+        Box::pin(async move {
+            let (_, check) = self.rules.iter().find(|(n, _)| n == rule)?;
+            Some(match self.decode(result_json) {
+                Ok(result) => Ok(check(&result, ctx).await),
+                Err(problem) => Err(problem),
+            })
+        })
     }
 }
 
@@ -463,7 +483,7 @@ impl<C: AutonomousAgent> Registration<C> {
     }
 
     /// Checks one result as `ankka1_check_task_result` does.
-    pub(crate) fn check(
+    pub(crate) async fn check(
         &self,
         task_type: &str,
         result_json: &str,
@@ -472,12 +492,13 @@ impl<C: AutonomousAgent> Registration<C> {
     ) -> ResultCheck {
         self.task_type(task_type)
             .check(result_json, &Self::task_context(task_id, metadata))
+            .await
     }
 
     /// Runs one rule of `task_type` alone: `None` when there is no such rule, `Err` when the result
     /// does not decode.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn rule(
+    pub(crate) async fn rule(
         &self,
         task_type: &str,
         rule: &str,
@@ -486,6 +507,7 @@ impl<C: AutonomousAgent> Registration<C> {
     ) -> Option<Result<Verdict, String>> {
         self.task_type(task_type)
             .rule(rule, result_json, &Self::task_context(task_id, None))
+            .await
     }
 }
 
@@ -503,6 +525,10 @@ impl<C: AutonomousAgent> Registered for Registration<C> {
     }
 
     fn to_component(&self) -> proto::Component {
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        let mcp_servers = C::mcp_servers().iter().map(|s| s.to_proto()).collect();
+        #[cfg(not(all(feature = "process", not(target_arch = "wasm32"))))]
+        let mcp_servers = Vec::new();
         proto::Component {
             kind: Kind::AutonomousAgent as i32,
             id: C::COMPONENT_ID.to_string(),
@@ -513,8 +539,8 @@ impl<C: AutonomousAgent> Registered for Registration<C> {
                     instructions: C::INSTRUCTIONS.map(str::to_string),
                     tools: self.tools.to_proto(),
                     guardrails: self.guardrails.names(),
-                    mcp_servers: Vec::new(),
-                    result_guardrails: Vec::new(),
+                    mcp_servers,
+                    result_guardrails: self.guardrails.result_names(),
                     task_types: self.task_types().iter().map(|t| t.to_proto()).collect(),
                     accepts: self
                         .accepts
@@ -574,29 +600,39 @@ impl<C: AutonomousAgent> Registered for Registration<C> {
         }
         problems.extend(self.tools.problems(&owner));
         problems.extend(self.guardrails.problems(&owner));
+        #[cfg(all(feature = "process", not(target_arch = "wasm32")))]
+        problems.extend(crate::live::mcp_problems(&owner, &C::mcp_servers()));
         problems
     }
 
-    fn invoke_tool(&self, request: proto::ToolRequest) -> Option<proto::ToolResult> {
-        Some(self.tools.invoke(&Self::owner(), &request))
+    fn invoke_tool(&self, request: proto::ToolRequest) -> Option<Running<'_, proto::ToolResult>> {
+        Some(Box::pin(async move {
+            self.tools.invoke(&Self::owner(), &request).await
+        }))
     }
 
-    fn check_guardrail(&self, request: proto::GuardrailRequest) -> Option<proto::GuardrailResult> {
-        Some(self.guardrails.check(&Self::owner(), &request))
+    fn check_guardrail(
+        &self,
+        request: proto::GuardrailRequest,
+    ) -> Option<Running<'_, proto::GuardrailResult>> {
+        Some(Box::pin(async move {
+            self.guardrails.check(&Self::owner(), &request).await
+        }))
     }
 
     fn check_task_result(
         &self,
         request: proto::TaskResultRequest,
-    ) -> Option<proto::TaskResultVerdict> {
-        Some(
+    ) -> Option<Running<'_, proto::TaskResultVerdict>> {
+        Some(Box::pin(async move {
             self.check(
                 &request.task_type,
                 &request.result_json,
                 &request.task_id,
                 request.metadata.as_ref(),
             )
-            .to_proto(),
-        )
+            .await
+            .to_proto()
+        }))
     }
 }

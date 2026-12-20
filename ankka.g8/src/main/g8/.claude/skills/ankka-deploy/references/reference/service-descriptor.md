@@ -27,7 +27,7 @@ it. It is private until `ankka services expose cart`.
   "name": "cart",
   "service": {
     "image": "registry.example.com/acme/cart:1.4.2",
-    "runtime": "0.20.1",
+    "runtime": "0.21.0",
     "env": [
       { "name": "LOG_LEVEL", "value": "info" },
       { "name": "ANTHROPIC_API_KEY", "secretKeyRef": { "name": "cart-secrets", "key": "anthropic-api-key" } }
@@ -50,13 +50,14 @@ A Scala service that serves gRPC beside HTTP declares it, on the default gRPC po
 { "name": "cart", "service": { "image": "registry.example.com/acme/cart:1.5.0", "grpc": true } }
 ```
 
-A service written in Python declares process hosting and the sidecar protocol its SDK speaks:
+A service hosted as a process, as one written in Python, TypeScript, Rust or Go is, declares process hosting
+and the sidecar protocol its SDK speaks:
 
 ```json title="service.json"
 { "name": "cart", "service": { "image": "registry.example.com/acme/cart-py:1.0.0", "hosting": "process", "protocol": "1.0" } }
 ```
 
-A service written in Rust is built to a WebAssembly module, and declares wasm hosting:
+A service built to a WebAssembly module, as a Rust service can be, declares wasm hosting:
 
 ```json title="service.json"
 { "name": "cart", "service": { "image": "registry.example.com/acme/cart-module:1.0.0", "hosting": "wasm", "protocol": "1.1" } }

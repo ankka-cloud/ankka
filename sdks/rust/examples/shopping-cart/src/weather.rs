@@ -30,7 +30,7 @@ pub struct WeatherAgent;
 impl WeatherAgent {
     pub const SYSTEM_MESSAGE: &'static str = "You are a concise weather assistant.";
 
-    fn ask(question: String, _: &Context) -> AgentEffect {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
         if question.trim().is_empty() {
             return agent::error(ErrorCode::BadRequest, "ask me something");
         }
@@ -44,7 +44,7 @@ impl WeatherAgent {
     // docs:start structured
     /// Same interaction, but the model is asked for a `Forecast` as JSON; whoever called the
     /// agent decodes the reply into one.
-    fn ask_structured(question: String, _: &Context) -> AgentEffect {
+    async fn ask_structured(question: String, _: &Context) -> AgentEffect {
         agent::system_message(format!("{} Reply with JSON.", WeatherAgent::SYSTEM_MESSAGE))
             .user_message(question)
             .json_shape(r#"{"location":"...","summary":"...","degreesCelsius":0}"#)
@@ -54,7 +54,7 @@ impl WeatherAgent {
 
     // docs:start guarded
     /// Guarded, to exercise rejection before a model is called.
-    fn guarded(question: String, _: &Context) -> AgentEffect {
+    async fn guarded(question: String, _: &Context) -> AgentEffect {
         agent::system_message(WeatherAgent::SYSTEM_MESSAGE)
             .user_message(question)
             .guardrails(["max-input-length"])
@@ -63,7 +63,7 @@ impl WeatherAgent {
 
     /// Checks the input only: a question longer than forty characters is rejected before any
     /// model is called.
-    fn max_input_length(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+    async fn max_input_length(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
         if stage == Stage::Input && text.chars().count() > 40 {
             Err("the input is longer than 40 characters".to_string())
         } else {
@@ -75,7 +75,7 @@ impl WeatherAgent {
     // docs:start no-keys
     /// Checks the output only: a reply that looks like it carries a key is rejected before memory
     /// is written.
-    fn no_keys(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
+    async fn no_keys(stage: Stage, text: &str, _: &Context) -> Result<(), String> {
         if stage == Stage::Output && text.contains("sk-") {
             Err("the reply contains what looks like a key".to_string())
         } else {
@@ -86,7 +86,7 @@ impl WeatherAgent {
 
     // docs:start tools
     /// `Err` is a message for the model, which carries on.
-    fn get_weather(args: Location, _: &Context) -> Result<String, String> {
+    async fn get_weather(args: Location, _: &Context) -> Result<String, String> {
         let _ = args.date;
         if args.location == "Nowhere" {
             return Err("unknown location".to_string());
@@ -95,7 +95,7 @@ impl WeatherAgent {
     }
 
     /// A tool with no arguments takes the empty object the model sends.
-    fn current_date(_: Value, ctx: &Context) -> Result<String, String> {
+    async fn current_date(_: Value, ctx: &Context) -> Result<String, String> {
         // The instant prints as `2026-09-23T10:00:00Z`; the date is its first ten characters.
         Ok(ctx.now().to_string().chars().take(10).collect())
     }
@@ -143,7 +143,7 @@ impl Agent for WeatherAgent {
 pub struct Triage;
 
 impl Triage {
-    fn route(question: String, _: &Context) -> AgentEffect {
+    async fn route(question: String, _: &Context) -> AgentEffect {
         agent::system_message("Say which team should answer.")
             .user_message(question)
             // A provider the runtime's configuration knows, by its name; the runtime's default
@@ -173,20 +173,21 @@ pub struct Customer {
 pub struct WalletAgent;
 
 impl WalletAgent {
-    fn ask(question: String, _: &Context) -> AgentEffect {
+    async fn ask(question: String, _: &Context) -> AgentEffect {
         agent::system_message("You answer questions about a customer's wallet.")
             .user_message(question)
             .tools(["read_balance"])
             .then_reply()
     }
 
-    fn read_balance(args: Customer, ctx: &Context) -> Result<String, String> {
+    async fn read_balance(args: Customer, ctx: &Context) -> Result<String, String> {
         let services = ctx
             .services()
             .ok_or_else(|| "a tool may call another service".to_string())?;
         services
             .service("wallet")
             .get_text(&format!("/wallet/balances/{}", args.customer))
+            .await
             .map_err(|e| e.to_string())
     }
 }
@@ -213,23 +214,26 @@ impl Agent for WalletAgent {
 pub struct WeatherApi;
 
 impl WeatherApi {
-    /// Calls the agent for the session in the path; the reply is whole, since a module cannot
-    /// stream one.
-    fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
+    /// Calls the agent for the session in the path, and answers with its whole reply.
+    async fn ask(request: &Request, question: String) -> Result<String, HttpProblem> {
         let session = request.path("session");
         Ok(request
             .client()
-            .invoke(WeatherAgent, session, "ask", question)?)
+            .invoke(WeatherAgent, session, "ask", question)
+            .await?)
     }
 
     /// The structured variant: the reply is decoded as a `Forecast` on the way out.
-    fn forecast(request: &Request, question: String) -> Result<Forecast, HttpProblem> {
-        let reply: String = request.client().invoke(
-            WeatherAgent,
-            request.path("session"),
-            "ask-structured",
-            question,
-        )?;
+    async fn forecast(request: &Request, question: String) -> Result<Forecast, HttpProblem> {
+        let reply: String = request
+            .client()
+            .invoke(
+                WeatherAgent,
+                request.path("session"),
+                "ask-structured",
+                question,
+            )
+            .await?;
         ankka::serde_json::from_str(&reply)
             .map_err(|e| HttpProblem::new(502, format!("the reply is not a forecast: {e}")))
     }

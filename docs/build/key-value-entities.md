@@ -392,9 +392,12 @@ export function checkoutRecord(client: ComponentClient, cartId: string): Promise
 
 <!-- include: sdks/rust/examples/shopping-cart/src/endpoint.rs#call-key-value -->
 ```rust
-fn checkout_log(request: &Request) -> Result<CheckoutRecord, HttpProblem> {
+async fn checkout_log(request: &Request) -> Result<CheckoutRecord, HttpProblem> {
     let cart_id = request.path("cartId");
-    Ok(request.client().invoke(CheckoutLog, cart_id, "get", ())?)
+    Ok(request
+        .client()
+        .invoke(CheckoutLog, cart_id, "get", ())
+        .await?)
 }
 ```
 

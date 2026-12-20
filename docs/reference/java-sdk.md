@@ -4,7 +4,7 @@ description: A compact map of the Java SDK — installing it, the codec, method 
 kind: reference
 languages: [java]
 components: [event-sourced-entity, key-value-entity, view, consumer, workflow, timed-action, http-endpoint]
-related: [get-started/first-service-java.md, reference/kotlin-sdk.md, reference/scala-sdk.md, build/serialization.md, reference/limitations.md]
+related: [concepts/hosting.md, get-started/first-service-java.md, reference/kotlin-sdk.md, reference/scala-sdk.md, build/serialization.md, reference/limitations.md]
 ---
 
 # Java SDK
@@ -14,6 +14,7 @@ a Scala service is: there is no sidecar and no protocol between your classes and
 owns the journal, sharding, projections, timers and HTTP, and your handlers decide what each command does.
 This page lists what each component kind is made of. [Your first service in Java](../get-started/first-service-java.md)
 builds one from the template.
+[How a service is hosted](../concepts/hosting.md) says what the other hostings are.
 
 ## Installing
 

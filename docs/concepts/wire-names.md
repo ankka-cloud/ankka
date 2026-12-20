@@ -298,50 +298,53 @@ addItem: post("/{cartId}/items", LineItem, Done, (ep: ShoppingCartEndpoint, req,
 pub struct CartApi;
 
 impl CartApi {
-    fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
+    async fn get_cart(request: &Request) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "get-cart", ())?)
+            .invoke(ShoppingCart, cart_id, "get-cart", ())
+            .await?)
     }
 
-    fn total(request: &Request) -> Result<i32, HttpProblem> {
+    async fn total(request: &Request) -> Result<i32, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "total-quantity", ())?)
+            .invoke(ShoppingCart, cart_id, "total-quantity", ())
+            .await?)
     }
 
-    fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
+    async fn add_item(request: &Request, item: LineItem) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "add-item", item)?)
+            .invoke(ShoppingCart, cart_id, "add-item", item)
+            .await?)
     }
 
-    fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
+    async fn remove_item(request: &Request) -> Result<Done, HttpProblem> {
         let (cart_id, product_id) = (request.path("cartId"), request.path("productId"));
-        let removed = request.client().invoke(
-            ShoppingCart,
-            cart_id,
-            "remove-item",
-            product_id.to_string(),
-        )?;
+        let removed = request
+            .client()
+            .invoke(ShoppingCart, cart_id, "remove-item", product_id.to_string())
+            .await?;
         Ok(removed)
     }
 
-    fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
+    async fn checkout(request: &Request, (): ()) -> Result<Cart, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "checkout", ())?)
+            .invoke(ShoppingCart, cart_id, "checkout", ())
+            .await?)
     }
 
-    fn discard(request: &Request) -> Result<Done, HttpProblem> {
+    async fn discard(request: &Request) -> Result<Done, HttpProblem> {
         let cart_id = request.path("cartId");
         Ok(request
             .client()
-            .invoke(ShoppingCart, cart_id, "discard", ())?)
+            .invoke(ShoppingCart, cart_id, "discard", ())
+            .await?)
     }
 }
 ```

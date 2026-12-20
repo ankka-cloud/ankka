@@ -21,7 +21,8 @@ yourself** — a plan made before any matching file is opened has not seen it ye
 | `control-plane.md` | control plane invariants, Keycloak identity, deploy tokens, registry credentials, `auth-oidc`, CLI |
 | `kubernetes.md` | operator and `AnkkaService`, CNPG, cert-manager, Gateway API/Envoy, k3s suites, local and remote deploys, schema/DDL |
 | `sidecar.md` | the polyglot sidecar, remote hosts, conformance, the Python SDK, Docker quirks |
-| `wasm.md` | the WebAssembly module mode and the Rust crate |
+| `wasm.md` | the WebAssembly module mode: the host, the ABI, what a module may ask the runtime |
+| `sdk-rust.md` | the Rust crate's two hostings, process and module, its templates, what backs its rows |
 | `sdk-typescript.md` | the TypeScript SDK under Node type stripping, Connect, packing |
 | `sdk-java.md` | the Java and Kotlin SDKs: the facade, method references, the record codec, suspend handlers, the Gradle build |
 | `sdk-go.md` | the Go SDK, its template, the module layout, the committed stubs, the mirror and its never-moved tag |
@@ -87,7 +88,7 @@ sbt 'sidecar/testOnly *ClientRequestSuite'                                     #
 sbt 'sidecar/testOnly *ConformanceSuite' -Dankka.conformance.target=127.0.0.1:9010   # a process speaking the protocol
 cd sdks/python && uv sync && uv run pytest -q && uv run mypy && uv run conformance   # the Python SDK, end to end
 cd sdks/typescript && npm ci && npm run proto && npm run typecheck && npm test && npm run test:slow && npm run conformance   # the TypeScript SDK, end to end
-cd sdks/rust && cargo test --workspace && cargo test -p shopping-cart --features slow && ./conformance.sh   # the Rust crate, end to end
+cd sdks/rust && cargo test --workspace && cargo test -p shopping-cart --features slow,conformance && ./conformance.sh   # the Rust crate, both hostings
 cd sdks/go && go vet ./... && go test ./... && ANKKA_SLOW=1 go test ./... && (cd examples/shopping-cart && go run ./cmd/conformance)   # the Go SDK, end to end
 sbt 'sidecar/testOnly *WasmHostSuite'   # the module mode's host; its end-to-end case needs cargo on PATH
 sbt 'cli/testOnly *ActionSuite'   # the GitHub Action's install and configure steps, run as bash

@@ -130,7 +130,7 @@ impl Consumer for StepFeed {
         true
     }
 
-    fn on_message(_: VehicleEvent, _: &Context) -> ConsumerEffect {
+    async fn on_message(_: VehicleEvent, _: &Context) -> ConsumerEffect {
         ConsumerEffect::Done
     }
 }

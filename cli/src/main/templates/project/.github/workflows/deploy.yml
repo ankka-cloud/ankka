@@ -114,8 +114,15 @@ jobs:
             python|typescript|web|go)
               docker build -t "$image" "services/$SERVICE" && docker push "$image" ;;
             rust)
-              (cd "services/$SERVICE" && cargo module)
-              docker build -t "$image" "services/$SERVICE" && docker push "$image" ;;
+              if [ "$(jq -r .service.hosting "services/$SERVICE/service.json")" = wasm ]; then
+                # A module has no architecture: the image carries the one the runner builds.
+                (cd "services/$SERVICE" && cargo module)
+                docker build -t "$image" "services/$SERVICE" && docker push "$image"
+              else
+                # A process is an executable for each architecture; unless its Dockerfile compiles
+                # for both, as Rust's does, the runner emulates the other.
+                docker buildx build --platform linux/amd64,linux/arm64 --push -t "$image" "services/$SERVICE"
+              fi ;;
             java)
               (cd "services/$SERVICE" && ./mvnw -B -DskipTests package jib:build -Dimage="$image" -Djib.from.platforms=linux/amd64,linux/arm64) ;;
             kotlin)

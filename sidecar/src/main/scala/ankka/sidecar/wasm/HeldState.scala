@@ -14,7 +14,8 @@ import ankka.sidecar.Discovery.Shape
  * invariant is that `state` is what the journal folds to at `sequence`.
  *
  * One instance's calls arrive one at a time, except that a workflow's step may run while a command
- * is answered, so every access is synchronised.
+ * is answered, so every access is synchronised, and only a call that wrote state updates it: the
+ * other carries back the state it was handed, which may be older.
  */
 final class HeldState(
     val key: String,

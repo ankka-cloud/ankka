@@ -4,7 +4,7 @@ description: A compact map of the TypeScript SDK — installing it, the shapes a
 kind: reference
 languages: [typescript]
 components: [event-sourced-entity, key-value-entity, view, consumer, workflow, timed-action, agent, http-endpoint]
-related: [concepts/polyglot.md, get-started/first-service-typescript.md, reference/python-sdk.md, reference/scala-sdk.md, reference/sidecar-protocol.md]
+related: [concepts/hosting.md, concepts/polyglot.md, get-started/first-service-typescript.md, reference/python-sdk.md, reference/scala-sdk.md, reference/sidecar-protocol.md]
 ---
 
 # TypeScript SDK
@@ -13,6 +13,7 @@ The TypeScript SDK is the npm package `ankka`, for Node.js 22.22 and later. A Ty
 process that the ankka sidecar hosts: the sidecar owns the journal, sharding, projections, timers, HTTP and
 the agent loop, and your classes decide what each command does. This page lists what each component kind
 is made of. [Services in other languages](../concepts/polyglot.md) explains the model.
+[How a service is hosted](../concepts/hosting.md) says what a service hosted as a process cannot do.
 
 ## Installing
 
@@ -20,7 +21,7 @@ The SDK is on npm as [`ankka`](https://www.npmjs.com/package/ankka). Every ankka
 at the same version, so pin the version of the platform you deploy to:
 
 ```bash
-npm install ankka@0.20.1                                        # the SDK
+npm install ankka@0.21.0                                        # the SDK
 npm install -D testcontainers @testcontainers/postgresql        # only for the integration testkit
 ```
 

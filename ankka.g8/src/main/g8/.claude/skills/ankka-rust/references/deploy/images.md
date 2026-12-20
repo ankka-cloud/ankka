@@ -4,10 +4,10 @@
 
 Source: https://docs.ankka.cloud/deploy/images/
 A service is deployed as a container image, and the descriptor names that image. A Scala, Java or Kotlin service's image
-holds the service and the ankka runtime in one JVM. A Python, TypeScript or Go service's image holds only your
-process and the SDK; the platform supplies the runtime as a sidecar container beside it. A Rust service's
-image holds only its WebAssembly module; the platform copies the module out of it and runs its own runtime
-with the module loaded.
+holds the service and the ankka runtime in one JVM. The image of a service hosted as a process holds only your
+process and the SDK; the platform supplies the runtime as a sidecar container beside it. The image of a
+service built to a WebAssembly module holds only the module; the platform copies the module out of it and
+runs its own runtime with the module loaded.
 
 ## A Scala service
 
@@ -85,7 +85,7 @@ wrote. The image only copies files, so one build serves both architectures.
 
 A Python service's image contains your code and the ankka SDK, and nothing else. It needs no JVM and no
 runtime: those are the sidecar's, and the platform injects the sidecar at deploy time at the version the
-platform runs. For a project that depends on the SDK from PyPI (`ankka==0.20.1` in its `pyproject.toml`),
+platform runs. For a project that depends on the SDK from PyPI (`ankka==0.21.0` in its `pyproject.toml`),
 the image is `python:3.12-slim`, `pip install .` of the project, and a `CMD` that starts its process.
 The sample in the ankka repository installs the SDK from its own source tree instead, so its Dockerfile
 is the same recipe with the SDK's sources copied in:
@@ -116,7 +116,7 @@ The descriptor then says the image is a process, and which protocol version its 
 
 A TypeScript service's image is the same idea on Node: your code and the SDK, no JVM, no runtime. Node runs
 the service from source, so there is no build step in the image either. For a project that depends on the
-SDK from npm (`ankka@0.20.1` in its `package.json`):
+SDK from npm (`ankka@0.21.0` in its `package.json`):
 
 ```text
 FROM node:24-slim
@@ -174,7 +174,54 @@ docker build -t my-cart:1.0.0 .
 
 ## A Rust service
 
-A Rust service's image carries its WebAssembly module and one command that copies it. The platform runs
+A Rust service is a process unless it is built as a module, and each has an image of its own.
+
+### As a process
+
+The image holds one static executable and nothing else: no Rust toolchain, no C library and no shell.
+The template `ankka init --language rust` writes a two-stage `Dockerfile`. The first stage is Alpine's Rust
+image, compiling for a target that links no C library; the second copies the executable in and runs it as
+an unprivileged user:
+
+```text
+# Your process, nothing else: the platform runs the sidecar beside it in the same pod.
+# One static executable, built for the musl target, so the image that runs it holds no C library and no
+# shell. The compiler runs on the machine that builds and compiles for the architecture asked for, so
+# neither is emulated; clang compiles what a dependency has in C.
+FROM --platform=\$BUILDPLATFORM rust:1.99.1-alpine AS build
+RUN apk add --no-cache clang llvm
+WORKDIR /src
+COPY . .
+# The caches hold the dependencies between builds; what is built is copied out of them. Each
+# architecture has its own: two built at once would otherwise write over one another's.
+ARG TARGETARCH
+RUN --mount=type=cache,id=registry-\$TARGETARCH,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=target-\$TARGETARCH,target=/src/target \
+    case "\$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; \
+      *) echo "no Rust target is named here for \$TARGETARCH" >&2; exit 1 ;; esac && \
+    target="\$arch-unknown-linux-musl" && rustup target add "\$target" && \
+    if [ "\$arch" != "\$(uname -m)" ]; then export TARGET_CC=clang TARGET_AR=llvm-ar \
+      "CARGO_TARGET_\$(echo "\$target" | tr a-z- A-Z_)_LINKER=rust-lld"; fi && \
+    cargo build --release --target "\$target" && cp "target/\$target/release/{{module}}" /service
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /service /service
+# The port the sidecar dials, on loopback inside the pod.
+ENV ANKKA_PROCESS_PORT=9010
+USER nonroot
+ENTRYPOINT ["/service"]
+```
+
+```bash
+docker build -t my-cart:1.0.0 .
+```
+
+The process listens on port 9010 for the sidecar and declares no HTTP port. The descriptor says
+`"hosting": "process"`.
+
+### As a module
+
+A module's image carries the module and one command that copies it. The platform runs
 the image once per pod, as an init container with a shared volume mounted at `/ankka/module`, and then
 starts its own runtime image with the module loaded; the image never runs as the service. Build the module
 first, then an image from `busybox` that copies it. The example cart's Dockerfile, built with its cargo
@@ -182,22 +229,24 @@ workspace as the context; in your own project the module under `target/` is name
 `-` as `_`:
 
 ```text
-# The module image for a wasm-hosted service: the module and one command that copies it where the
-# platform's runtime loads it from. The platform runs this once per pod, as an init container with
+# The module image for a service hosted as a module: the module and one command that copies it where
+# the platform's runtime loads it from. The platform runs this once per pod, as an init container with
 # /ankka/module mounted; the runtime image is the platform's own. Build the module first, from
-# sdks/rust: cargo build -p shopping-cart --release --target wasm32-unknown-unknown
+# sdks/rust: cargo module -p shopping-cart
 FROM busybox:1.37
 COPY target/wasm32-unknown-unknown/release/shopping_cart.wasm /service.wasm
-CMD ["cp", "/service.wasm", "/ankka/module/service.wasm"]
+# Run with nowhere to put it, as a process would be, it says so where the platform reads it.
+CMD ["sh", "-c", "if [ -d /ankka/module ]; then exec cp /service.wasm /ankka/module/service.wasm; fi; echo 'this image holds an ankka module and was given nowhere to put it' | tee /dev/termination-log >&2; exit 1"]
 ```
 
 ```bash
-cargo build --release --target wasm32-unknown-unknown
+cargo module
 docker build -t my-cart-module:1.0.0 .
 ```
 
 **The image's contract is exactly that copy.** Run with `/ankka/module` mounted, it writes one file,
-`service.wasm`, there and exits 0. An image that exits non-zero, or cannot be pulled, fails the pod's start,
+`service.wasm`, there and exits 0. Run without it, as a process is run, it says that it holds a module and
+exits 1, which `ankka services get` reports as an image built for the other hosting. An image that exits non-zero, or cannot be pulled, fails the pod's start,
 and `ankka services get` reports the reason. The image can be any base with a `cp`; `busybox` keeps it a
 few hundred kilobytes more than the module. The descriptor says `"hosting": "wasm"` and the protocol the
 crate speaks. See [Deploy a service](deploy-a-service.md#services-in-another-language).
@@ -226,14 +275,19 @@ service's image is yours to build, and an image built on an amd64 laptop runs on
 |---|---|
 | Scala | `ANKKA_IMAGE_PLATFORMS=linux/amd64,linux/arm64 sbt Docker/publish`. The template's build reads the variable; unset, the image is this machine's architecture, which is what `kind load` wants. A multi-platform build pushes and cannot be loaded, so it needs `Docker / dockerRepository` set. |
 | Java | `./mvnw package jib:build -Dimage=…`; Jib builds for the platforms its `<from><platforms>` lists, `linux/amd64` unless set. |
-| Kotlin, Python, TypeScript, Go, web | `docker buildx build --platform linux/amd64,linux/arm64 --push -t registry.example.com/acme/orders:1.4.2 .` |
-| Rust | nothing: a WebAssembly module has no architecture, and the runtime that loads it is the platform's. |
+| Kotlin, Python, TypeScript, Go, Rust as a process, web | `docker buildx build --platform linux/amd64,linux/arm64 --push -t registry.example.com/acme/orders:1.4.2 .` |
+| Rust as a module | nothing: a WebAssembly module has no architecture, and the runtime that loads it is the platform's. |
 
 Building for the architecture your machine is not needs buildx with a `docker-container` builder
 (`docker buildx create --use`) and QEMU, which Docker Desktop and OrbStack provide; a JVM or Node image
 copies files and compiles nothing under emulation. A Go image's build stage does compile under emulation
-for the other architecture, which is slower than a native build and needs nothing more. The deploy
-workflow a generated project carries builds for both.
+for the other architecture, which is slower than a native build and needs nothing more. A Rust process's
+does not: the template's `Dockerfile` runs the compiler on the machine that builds and compiles for the
+architecture asked for. A dependency that links a C library of its own needs that library for the other
+architecture too; without one, take `--platform=\$BUILDPLATFORM` off the first stage, and the build is
+emulated, which is many times slower. The project's deploy workflow then needs
+`docker/setup-qemu-action` before its build. The deploy workflow a generated project carries builds for
+both.
 
 An image with no build for the node it lands on cannot start, and the service's report says so rather
 than reporting a crash loop:

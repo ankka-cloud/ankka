@@ -6,12 +6,13 @@
 
 use crate::contract::Contract;
 use crate::start_from::{self, StartFrom};
+use std::future::Future;
 use std::marker::PhantomData;
 
 use serde::de::DeserializeOwned;
 
 use super::view::{Source, change_context};
-use super::{ComponentOf, Registered, Shape, kinds};
+use super::{ComponentOf, Registered, Running, Shape, kinds};
 use crate::codec::Auto;
 use crate::context::Context;
 use crate::context::Metadata;
@@ -62,13 +63,13 @@ pub trait Consumer: Sized + 'static {
         false
     }
 
-    /// One message. The source entity's id is `ctx.metadata().subject()`.
-    fn on_message(message: Self::Message, ctx: &Context) -> ConsumerEffect;
+    /// One message, handled by an `async fn`. The source entity's id is `ctx.metadata().subject()`.
+    fn on_message(message: Self::Message, ctx: &Context) -> impl Future<Output = ConsumerEffect>;
 
-    /// The source entity was deleted: ignored unless said otherwise.
-    fn on_deleted(ctx: &Context) -> ConsumerEffect {
+    /// The source entity was deleted, handled by an `async fn`: ignored unless said otherwise.
+    fn on_deleted(ctx: &Context) -> impl Future<Output = ConsumerEffect> {
         let _ = ctx;
-        ConsumerEffect::Ignore
+        async { ConsumerEffect::Ignore }
     }
 }
 
@@ -199,7 +200,16 @@ impl<C: Consumer> Registered for Registration<C> {
         problems
     }
 
-    fn consumer(&self, request: proto::ConsumerRequest) -> Option<proto::ConsumerEffect> {
+    fn consumer(
+        &self,
+        request: proto::ConsumerRequest,
+    ) -> Option<Running<'_, proto::ConsumerEffect>> {
+        Some(Box::pin(Self::effect_of(request)))
+    }
+}
+
+impl<C: Consumer> Registration<C> {
+    async fn effect_of(request: proto::ConsumerRequest) -> proto::ConsumerEffect {
         let ctx = change_context(C::COMPONENT_ID, request.metadata.as_ref())
             .with_secrets()
             .with_client_keys()
@@ -221,11 +231,11 @@ impl<C: Consumer> Registered for Registration<C> {
                             C::COMPONENT_ID
                         )
                     });
-                C::on_message(message, &ctx)
+                C::on_message(message, &ctx).await
             }
-            None => C::on_deleted(&ctx),
+            None => C::on_deleted(&ctx).await,
         };
-        Some(to_proto(C::COMPONENT_ID, effect, ctx.metadata()))
+        to_proto(C::COMPONENT_ID, effect, ctx.metadata())
     }
 }
 

@@ -124,7 +124,7 @@ impl Endpoint for Contacts {
 
     fn routes() -> Routes<Contacts> {
         Routes::new()
-            .get("/{case}", |r: &Request| {
+            .get("/{case}", async |r: &Request| {
                 let cases = fixture("edge.json");
                 let index: usize = r.path("case").parse().unwrap_or(usize::MAX);
                 let case = cases["cases"]
@@ -138,7 +138,7 @@ impl Endpoint for Contacts {
                     email: edge_case(&case),
                 })
             })
-            .post("/", |_: &Request, contact: Contact| Ok(contact))
+            .post("/", async |_: &Request, contact: Contact| Ok(contact))
     }
 }
 
@@ -591,9 +591,9 @@ fn discovered(service: &Service) -> proto::Spec {
 }
 
 fn kyc() -> Service {
-    Service::new("players").erasure_handler(|ctx, subject| {
+    Service::new("players").erasure_handler(async |ctx: &Context, subject: &DataSubject| {
         let storage = ctx.storage().expect("an erasure handler has the buckets");
-        let mut report = storage.bucket("kyc").erase(subject)?;
+        let mut report = storage.bucket("kyc").erase(subject).await?;
         if subject.as_str() == "player/slow" {
             report.finality = Finality::After(Duration::of_hours(720));
         }
@@ -637,7 +637,7 @@ fn ankka1_erase_runs_the_handler_and_answers_its_count_and_finality() {
 
 #[test]
 fn a_handler_that_fails_answers_its_error_and_none_answers_an_error() {
-    let failing = Service::new("players").erasure_handler(|_, _| {
+    let failing = Service::new("players").erasure_handler(async |_: &Context, _: &DataSubject| {
         Err(CommandError::new(
             ErrorCode::Unavailable,
             "the archive is down",
@@ -657,7 +657,8 @@ fn a_handler_that_fails_answers_its_error_and_none_answers_an_error() {
 
 #[test]
 fn an_erasure_handler_is_declared_once_and_refused_by_a_runtime_before_1_23() {
-    let twice = kyc().erasure_handler(|_, _| Ok(ErasureReport::immediate(0)));
+    let twice =
+        kyc().erasure_handler(async |_: &Context, _: &DataSubject| Ok(ErasureReport::immediate(0)));
     assert!(
         twice
             .problems()

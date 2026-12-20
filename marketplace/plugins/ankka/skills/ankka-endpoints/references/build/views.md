@@ -855,7 +855,7 @@ export function service() {
 **Rust**
 
 ```rust
-/// Everything the module hosts, registered by value; `service!` emits the exports once.
+/// Everything the service hosts, registered by value.
 pub fn build() -> Service {
     let service = Service::new("ankka-rust")
         .register(entity::ShoppingCart)
@@ -874,9 +874,6 @@ pub fn build() -> Service {
         None => service,
     }
 }
-
-#[cfg(not(feature = "conformance"))]
-ankka::service!(build);
 ```
 
 **Go**
@@ -1147,11 +1144,12 @@ rows: get("/rows", s.list(CartRow), (ep: ShoppingCartEndpoint) => ep.client.view
 **Rust**
 
 ```rust
-fn row(request: &Request) -> Result<CartRow, HttpProblem> {
+async fn row(request: &Request) -> Result<CartRow, HttpProblem> {
     let cart_id = request.path("cartId");
     let rows: Vec<CartRow> = request
         .client()
-        .query(CartRows, "by-id", cart_id.to_string())?;
+        .query(CartRows, "by-id", cart_id.to_string())
+        .await?;
     rows.into_iter()
         .next()
         .ok_or_else(|| HttpProblem::new(404, format!("no row for cart '{cart_id}'")))
@@ -1340,17 +1338,21 @@ below: get("/{nodeId}/below", s.list(s.string), async (ep: TreeEndpoint, req) =>
 /// Every row under the row `row`, to any depth, in key order.
 fn declared() -> Vec<DeclaredQuery> {
     let table = table_of(Self::COMPONENT_ID);
-    vec![query(
-        "under",
-        format!(
-            "WITH RECURSIVE below AS (\n  \
+    vec![
+        #[cfg(feature = "process")]
+        crate::process_only::all_rows(&table),
+        query(
+            "under",
+            format!(
+                "WITH RECURSIVE below AS (\n  \
              SELECT row_key, payload FROM {table} WHERE payload::jsonb->>'under' = :row\n  \
              UNION\n  \
              SELECT n.row_key, n.payload FROM {table} n JOIN below b ON n.payload::jsonb->>'under' = b.row_key\n\
              )\n\
              SELECT payload FROM below ORDER BY row_key"
+            ),
         ),
-    )]
+    ]
 }
 ```
 
@@ -1475,6 +1477,25 @@ streamed: sse("/streamed", async function* (ep: TreeEndpoint) {
 }),
 ```
 
+**Rust**
+
+```rust
+// Every row's key, as the database gives the rows.
+.stream(
+    "/streamed",
+    async |request: &Request, out: &mut TextSink| {
+        let client = request.client();
+        let mut rows = client.query_stream::<_, _, TreeRow>(TreeRows, "all-rows", &[]);
+        while let Some(change) = rows.next().await {
+            if let RowChange::Row { row, .. } = change? {
+                out.send(row.key).await;
+            }
+        }
+        Ok(())
+    },
+)
+```
+
 **Go**
 
 ```go
@@ -1558,6 +1579,16 @@ all_rows = declare("all-rows", f"SELECT row_key, payload FROM {table_of('tree-ro
 declaredQuery("all-rows", `SELECT row_key, payload FROM ${tableOf("tree-rows")} ORDER BY row_key`, { watched: true }),
 ```
 
+**Rust**
+
+```rust
+/// Every row of the tree, in key order: a query that may be watched selects `row_key` too.
+pub fn all_rows(table: &str) -> DeclaredQuery {
+    let statement = format!("SELECT row_key, payload FROM {table} ORDER BY row_key");
+    query("all-rows", statement).watched()
+}
+```
+
 **Go**
 
 ```go
@@ -1627,6 +1658,20 @@ an `sse` route:
 
 ```ts
 watched: sse("/watched", (ep: TreeEndpoint) => sseEvents(ep.client.views.watch(TreeRows.componentId, "all-rows", {}, TreeRow))),
+```
+
+**Rust**
+
+```rust
+// The rows as they are, `caught-up`, and then each row as it is written, as named events.
+.sse(
+    "/watched",
+    async |request: &Request, out: &mut EventSink| {
+        let client = request.client();
+        out.watch(client.watch::<_, _, TreeRow>(TreeRows, "all-rows", &[]))
+            .await
+    },
+)
 ```
 
 **Go**
@@ -1877,7 +1922,7 @@ pub struct JoinedRows;
 
 impl JoinedRows {
     /// The left names a row `key|holding`, and writes it from what it held, noting itself.
-    fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let (key, holding) = event
             .text
             .split_once('|')
@@ -1885,6 +1930,7 @@ impl JoinedRows {
         let mut notes = ctx
             .rows()
             .get::<JoinedRow>(key)
+            .await
             .map(|row| row.notes)
             .unwrap_or_default();
         notes.push("left".to_string());
@@ -1899,9 +1945,9 @@ impl JoinedRows {
     }
 
     /// The right finds every row holding it by asking the view's own query, and notes itself.
-    fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let subject = ctx.metadata().subject().unwrap_or_default();
-        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]);
+        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]).await;
         KeyedViewEffect::update_rows(theirs.into_iter().map(|mut row| {
             row.notes.push("right".to_string());
             (row.key.clone(), row)
@@ -2147,7 +2193,7 @@ pub struct JoinedRows;
 
 impl JoinedRows {
     /// The left names a row `key|holding`, and writes it from what it held, noting itself.
-    fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_left(event: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let (key, holding) = event
             .text
             .split_once('|')
@@ -2155,6 +2201,7 @@ impl JoinedRows {
         let mut notes = ctx
             .rows()
             .get::<JoinedRow>(key)
+            .await
             .map(|row| row.notes)
             .unwrap_or_default();
         notes.push("left".to_string());
@@ -2169,9 +2216,9 @@ impl JoinedRows {
     }
 
     /// The right finds every row holding it by asking the view's own query, and notes itself.
-    fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
+    async fn on_right(_: Noted, ctx: &Context) -> KeyedViewEffect<JoinedRow> {
         let subject = ctx.metadata().subject().unwrap_or_default();
-        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]);
+        let theirs: Vec<JoinedRow> = ctx.rows().ask("of-right", &[("holding", subject)]).await;
         KeyedViewEffect::update_rows(theirs.into_iter().map(|mut row| {
             row.notes.push("right".to_string());
             (row.key.clone(), row)

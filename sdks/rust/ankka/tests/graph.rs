@@ -6,6 +6,7 @@
 //! refuse. Every row is built through the builder here: what is published has the fixture's key
 //! and reads back as the fixture's delta, and what is refused is refused for the reason named.
 
+use ankka::testkit::block_on;
 use std::path::PathBuf;
 
 use ankka::components::{ComponentOf, kinds};
@@ -128,7 +129,7 @@ impl GraphConsumer for Rows {
         Some(StartFrom::Earliest)
     }
 
-    fn on_message(elements: Json, _: &Context) -> GraphEffect {
+    async fn on_message(elements: Json, _: &Context) -> GraphEffect {
         let elements = elements.as_array().expect("a list of elements");
         graph::publish(
             elements
@@ -137,7 +138,7 @@ impl GraphConsumer for Rows {
         )
     }
 
-    fn on_deleted(ctx: &Context) -> GraphEffect {
+    async fn on_deleted(ctx: &Context) -> GraphEffect {
         graph::publish([graph::tombstone_node(format!("row:{}", ctx.entity_id()))])
     }
 }
@@ -542,15 +543,16 @@ fn a_graph_consumer_answers_with_no_deltas_a_runtime_that_has_not_said_it_takes_
         }
     };
     assert_eq!(
-        panic_of(|| registration.consumer(request(None))),
+        panic_of(|| registration.consumer(request(None)).map(block_on)),
         "this runtime speaks protocol 1.2 or earlier; several messages or a record key need 1.3"
     );
     assert_eq!(
-        panic_of(|| registration.consumer(request(Some("1.2")))),
+        panic_of(|| registration.consumer(request(Some("1.2"))).map(block_on)),
         "this runtime speaks protocol 1.2; several messages or a record key need 1.3"
     );
     let effect = registration
         .consumer(request(Some("1.3")))
+        .map(block_on)
         .expect("it answers");
     match effect.effect {
         Some(proto::consumer_effect::Effect::ProduceAll(all)) => {

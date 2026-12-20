@@ -3,11 +3,12 @@
 //! is due, again after a failure — `Err` or a panic — until it succeeds.
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 use serde::de::DeserializeOwned;
 
 use super::view::change_context;
-use super::{ComponentOf, Registered, Shape, kinds};
+use super::{ComponentOf, Registered, Running, Shape, kinds};
 use crate::codec::decode_payload;
 use crate::context::Context;
 use crate::effects::CommandError;
@@ -22,7 +23,7 @@ pub trait TimedAction: Sized + 'static {
     fn actions() -> Actions<Self>;
 }
 
-type Run = Box<dyn Fn(&Payload, &Context) -> Result<(), CommandError>>;
+type Run = Box<dyn for<'a> Fn(&'a Payload, &'a Context) -> Running<'a, Result<(), CommandError>>>;
 
 pub(crate) struct Entry {
     pub(crate) name: String,
@@ -52,11 +53,11 @@ impl<C: TimedAction> Actions<C> {
         }
     }
 
-    /// Action `name`, handed the input the timer was scheduled with.
+    /// Action `name`, an `async fn` handed the input the timer was scheduled with.
     pub fn action<In, F>(mut self, name: &str, action: F) -> Actions<C>
     where
         In: DeserializeOwned + 'static,
-        F: Fn(In, &Context) -> Result<(), CommandError> + 'static,
+        F: AsyncFn(In, &Context) -> Result<(), CommandError> + 'static,
     {
         if name.is_empty() || self.entries.iter().any(|e| e.name == name) {
             self.problems.push(format!(
@@ -70,18 +71,22 @@ impl<C: TimedAction> Actions<C> {
             ));
             return self;
         }
+        let action = Rc::new(action);
         let run: Run = Box::new(move |payload, ctx| {
-            let input: In = decode_payload(payload).map_err(|e| {
-                CommandError::new(
-                    crate::effects::ErrorCode::BadRequest,
-                    format!(
-                        "the input to '{}' is not a {}: {e}",
-                        ctx.component_id(),
-                        std::any::type_name::<In>()
-                    ),
-                )
-            })?;
-            action(input, ctx)
+            let action = action.clone();
+            Box::pin(async move {
+                let input: In = decode_payload(payload).map_err(|e| {
+                    CommandError::new(
+                        crate::effects::ErrorCode::BadRequest,
+                        format!(
+                            "the input to '{}' is not a {}: {e}",
+                            ctx.component_id(),
+                            std::any::type_name::<In>()
+                        ),
+                    )
+                })?;
+                action(input, ctx).await
+            })
         });
         self.entries.push(Entry {
             name: name.to_string(),
@@ -154,7 +159,16 @@ impl<C: TimedAction> Registered for Registration<C> {
         problems
     }
 
-    fn timed_action(&self, request: proto::TimedActionRequest) -> Option<proto::TimedActionEffect> {
+    fn timed_action(
+        &self,
+        request: proto::TimedActionRequest,
+    ) -> Option<Running<'_, proto::TimedActionEffect>> {
+        Some(Box::pin(self.effect_of(request)))
+    }
+}
+
+impl<C: TimedAction> Registration<C> {
+    async fn effect_of(&self, request: proto::TimedActionRequest) -> proto::TimedActionEffect {
         use proto::timed_action_effect::Effect;
         let ctx = change_context(C::COMPONENT_ID, request.metadata.as_ref())
             .with_secrets()
@@ -170,14 +184,14 @@ impl<C: TimedAction> Registered for Registration<C> {
                     request.name
                 ),
             )),
-            Some(entry) => (entry.run)(&request.payload.unwrap_or_default(), &ctx),
+            Some(entry) => (entry.run)(&request.payload.unwrap_or_default(), &ctx).await,
         };
         let effect = match result {
             Ok(()) => Effect::Done(proto::Empty {}),
             Err(error) => Effect::Fail(error.to_proto()),
         };
-        Some(proto::TimedActionEffect {
+        proto::TimedActionEffect {
             effect: Some(effect),
-        })
+        }
     }
 }
