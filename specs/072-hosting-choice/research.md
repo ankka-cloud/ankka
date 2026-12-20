@@ -284,13 +284,6 @@ list. **Fallback**: if a roll on upgrade is not acceptable, leave the field off 
 second case as "the process exited at once and never declared its components", which names the
 symptom without the cause. (The words are now "left no message": see `## Found during implementation`.)
 
-- **2026-12-20: the template's image is compiled across, not emulated.** R10 had the build stage run on
-  the image's own architecture. On CI's amd64 runner that took 24 minutes for arm64, and a project's own
-  deploy workflow would have spent the same. The stage now runs on the machine that builds, with `clang`
-  for `ring`'s C and `rust-lld` for the other architecture: about 80 seconds each on an arm64 laptop.
-  The contract (a static executable, built for both) is unchanged. The example's Dockerfile stays
-  native, as the cluster suites build it on a runner of each architecture.
-
 ## R13 — Rows, backing, and the tests that read a language
 
 **Decision**: "Rust" is a Rust process and "Rust WASM" a Rust module wherever a row names a
@@ -482,6 +475,19 @@ Three places looked at, none needing a model by `.claude/rules/models.md`:
   classpath. `spike-guests/measure.sh` fetches both by coordinates and runs one Java file against each,
   compiling modules with the compiler `ModuleLoader` uses. No suite runs it. TinyGo stayed at 0.43, and
   Javy has no build without pre-initialisation; `module-languages.md` says both.
+
+- **2026-12-20: the template's image is compiled across, not emulated.** R10 had the build stage run on
+  the image's own architecture. On CI's amd64 runner that took 24 minutes for arm64, and a project's own
+  deploy workflow would have spent the same. The stage now runs on the machine that builds, with `clang`
+  for `ring`'s C and `rust-lld` for the other architecture: about 80 seconds each on an arm64 laptop.
+  The contract (a static executable, built for both) is unchanged. The example's Dockerfile stays
+  native, as the cluster suites build it on a runner of each architecture.
+
+- **2026-12-20: a module's workflow could lose a step's state.** Not this feature's doing: it is
+  thinkmorestupidless/ankka#156, which failed this pull request's `build (sidecar)` twice. A command
+  that wrote nothing put back the state it was handed, over what a step had written meanwhile. Fixed
+  here in `WasmConversation`, because the check could not be shown to fail on `main` and the cause was
+  found. A process is not affected: its state is written only when a handler wrote some.
 
 ## Measured
 

@@ -250,7 +250,12 @@ final class WasmConversation(
                   CommandError("the module answered the command with no reply", ErrorCode.Internal)
                 )
               )
-          translated.foreach(r => held.update(reply.state, held.sequence + r.events.size))
+          // A workflow's step may have ended while this command was answered, from the state before
+          // it. A command that wrote nothing carries that state back, and must not undo the step.
+          translated.foreach(r =>
+            if kind != Kind.WORKFLOW || r.newState.isDefined then
+              held.update(reply.state, held.sequence + r.events.size)
+          )
           translated
     }
 
@@ -282,10 +287,12 @@ final class WasmConversation(
         case Right(reply) if reply.failure.isDefined =>
           Left(fromFailure(reply.getFailure.copy(commandId = id)))
         case Right(reply) =>
-          held.update(reply.state, held.sequence)
-          // The pinned instance of a stateful workflow now holds the state before the step.
+          // As a command's: a step that wrote nothing must not undo a command answered while it ran.
+          val translated = fromStepReply(reply.getReply)
+          if translated.newState.isDefined then held.update(reply.state, held.sequence)
+          // The pinned instance of a stateful workflow may hold the state before the step.
           if held.shape == Shape.Stateful then commands.evict(held.key)
-          Right(fromStepReply(reply.getReply))
+          Right(translated)
     }
 
     def close(): Unit =

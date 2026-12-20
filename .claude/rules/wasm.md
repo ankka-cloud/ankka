@@ -124,6 +124,13 @@ its context, and that is the case the runtime's rule exists for (`service_calls.
 - **The module loader keeps its own list of the imports it admits** (`ModuleLoader.Imports`), apart from
   what `HostImports.values` provides. Adding an import to one only fails at a module's start, naming the
   import "the runtime does not provide". `WasmHostSuite` now holds the two equal.
+- **A workflow's step and its commands overlap, and each carries a state back** (2026-12-20). Every reply
+  holds the state, written or not, so a status query answered across the end of a step put the state
+  before the step back: the workflow read `Completed` with its step's work missing, and the next command
+  started from that (thinkmorestupidless/ankka#156, for two months a "slow" test). Only a reply that says
+  `new_state` updates a workflow's `HeldState`; `WorkflowOverlapSuite` holds each call open in turn. A
+  command and a step that both write still settle in the order they end here, which may not be the order
+  the engine journals them in.
 - **A `val` that lists functions defined below it lists nulls.** `HostImports.values` was an eager
   `val` naming the `log` import declared after it, so the `ImportValues` held `null` for `log` and
   Chicory failed building any instance of a module that imported it — with a
