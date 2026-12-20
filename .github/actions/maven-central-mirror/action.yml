@@ -10,6 +10,10 @@
 # repository it recognises as Maven Central (`maven-central` in this file, `public` in a build) to
 # the front of the list, which would put the limit back in front of the mirror.
 #
+# Giter8, which `sbt new` starts, reads none of that: it downloads itself with Coursier's own defaults,
+# straight from Maven Central. `COURSIER_REPOSITORIES` is how Coursier is told otherwise, so the same
+# two repositories are named there, in the same order, for every step after this one.
+#
 # After `actions/setup-java` with `cache: sbt`, which restores `~/.sbt` and would put an older
 # copy of the file back.
 name: Maven Central mirror
@@ -21,3 +25,4 @@ runs:
       run: |
         mkdir -p "$HOME/.sbt"
         cp "$GITHUB_ACTION_PATH/repositories" "$HOME/.sbt/repositories"
+        echo "COURSIER_REPOSITORIES=ivy2Local|https://maven-central.storage-download.googleapis.com/maven2|https://repo1.maven.org/maven2" >> "$GITHUB_ENV"

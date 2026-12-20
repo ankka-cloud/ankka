@@ -21,6 +21,12 @@
 # cold `models` job can fail with QNT516 before it checks anything. Its key is the one `ci` computes,
 # from the lockfile that pins quint and so the evaluator's version. Apalache, the other thing quint
 # downloads, comes from a plain release URL that is not rate limited, and is not kept.
+#
+# `giter8`, `maven` and `gradle` hold what the template and Kotlin jobs download and sbt does not: they
+# reach Maven Central by themselves, so neither the cache above nor, for the last two, the mirror
+# covers them. Each has the path and the key its job in `ci` has; change the two together, or `ci`
+# misses and starts cold. `maven` and `gradle` wait for `warm`: they restore its cache, and one that
+# finished first on a new key would save a copy holding only its own part of the build.
 name: dependency-cache
 on:
   push:
@@ -32,6 +38,9 @@ on:
       - '.github/workflows/dependency-cache.yml'
       - '.github/actions/maven-central-mirror/**'
       - 'models/package-lock.json'
+      - 'cli/src/main/templates/java/pom.xml'
+      - 'sdks/kotlin/**/*.gradle.kts'
+      - 'sdks/kotlin/gradle/wrapper/gradle-wrapper.properties'
   workflow_dispatch:
 concurrency:
   group: dependency-cache
@@ -70,3 +79,79 @@ jobs:
       # One sample of one model is enough for quint to fetch the evaluator; the post step saves it.
       - run: models/node_modules/.bin/quint run models/examples/checkout.qnt --main asDesigned --max-samples 1 --max-steps 1
       - run: test -x ~/.quint/rust-evaluator-*/quint_evaluator
+
+  giter8:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        sbt-runner: ["1.12.15", "2.0.9"]   # `template-scala`'s, in `ci`
+    steps:
+      - uses: actions/checkout@v7
+      # No `cache: sbt`: this job resolves almost nothing of the build, and must not save that key.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: sbt/setup-sbt@v1
+        with:
+          sbt-runner-version: ${{ matrix.sbt-runner }}
+          disk-cache: false
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/cache@v6
+        with:
+          path: ~/.g8/boot
+          key: giter8-${{ runner.os }}-sbt-${{ matrix.sbt-runner }}
+      - run: mkdir "$RUNNER_TEMP/expansion"
+      - run: sbt --allow-empty -batch new "file://$GITHUB_WORKSPACE/ankka.g8" --name=warm
+        working-directory: ${{ runner.temp }}/expansion
+      - run: ls ~/.g8/boot/org.foundweekends.giter8/*/*/giter8_*.jar
+
+  maven:
+    needs: warm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # sbt-dynver derives the version from tags; a shallow clone sees none
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository/*
+            !~/.m2/repository/cloud
+          key: template-java-m2-${{ hashFiles('project/Dependencies.scala', 'cli/src/main/templates/java/pom.xml') }}
+      # The job's own command: Maven fetches a plugin when a goal first needs it, so only running the
+      # goals fetches them all.
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=java 'cli/testOnly *JavaTemplateSuite'
+
+  gradle:
+    needs: warm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # sbt-dynver derives the version from tags; a shallow clone sees none
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('sdks/kotlin/**/*.gradle.kts', 'sdks/kotlin/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: sdks/kotlin/gradlew-this-commit.sh check conformance
+      - run: sbt -Dankka.cluster.tests=off -Dankka.template.tests=kotlin 'cli/testOnly *KotlinTemplateSuite'

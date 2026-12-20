@@ -175,8 +175,9 @@ owns the logic and the guards. A recipe that reimplements a step becomes a secon
 `sdk-typescript`, `sdk-rust`, `sdk-go`, `console`, `template-scala`, `cli-native`); a skipped job counts as a
 pass. Branch protection names a matrix job by its *summary* job (`template-scala`, `cli-native`), never
 by the matrix's expanded names. `build` is
-a matrix too, for speed — `build (testkit)`, `build (sidecar)`, `build (rest)` behind a required `build`
-summary — and `rest` is defined by subtraction (`set testkit / Test / test := {}`, likewise `sidecar`),
+a matrix too, for speed — `build (testkit)`, `build (testkit-views-timers)`, `build (sidecar)`,
+`build (rest)` behind a required `build` summary, as `sdk-rust`'s parts are behind `sdk-rust` — and
+`rest` is defined by subtraction (`set testkit / Test / test := {}`, likewise `sidecar`),
 so a new module's suites run there unlisted; a module given its own runner must be subtracted from it.
 `.github/ci-coverage.py` holds the map to the tree both ways: every tracked file is claimed by some
 filter (a file no job needs goes under `unchecked` with its reason) and every pattern matches some
