@@ -37,7 +37,7 @@ object Dependencies {
     val gherkin             = "43.1.1"
     val cucumberExpressions = "20.2.0"
     val testcontainers      = "2.0.5"
-    val r2dbcPostgres       = "1.1.3.RELEASE"
+    val r2dbcPostgres       = "1.1.4.RELEASE"
     val fabric8             = "7.9.1"
     val decline             = "2.6.2"
     val nimbusJoseJwt       = "10.11.1"
