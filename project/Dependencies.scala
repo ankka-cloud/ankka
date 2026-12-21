@@ -27,14 +27,14 @@ object Dependencies {
     val pekkoMgmt = "1.2.1"
 
     val jsoniter  = "2.45.0"
-    val anthropic = "3.22.0"
+    val anthropic = "3.25.0"
     // OpenAI's official Java SDK (feature 052), transport only, as Anthropic's is. Apache-2.0.
-    val openai = "5.4.0"
+    val openai = "5.10.0"
 
-    val logback = "1.6.8"
-    val munit   = "1.3.6"
+    val logback = "1.6.10"
+    val munit   = "1.3.7"
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
-    val gherkin             = "43.1.1"
+    val gherkin             = "43.1.2"
     val cucumberExpressions = "20.2.0"
     val testcontainers      = "2.0.5"
     val r2dbcPostgres       = "1.1.4.RELEASE"
@@ -56,7 +56,7 @@ object Dependencies {
      * Test scope only: an S3 client nobody here wrote, to sign and send requests to the object
      * store the way a service's own client would (feature 034, R20). Never on a main classpath.
      */
-    val awsSdk = "2.61.0"
+    val awsSdk = "2.61.4"
 
     /**
      * grpc-java, named here rather than taken from the ScalaPB plugin's `grpcJavaVersion`. The
@@ -89,7 +89,7 @@ object Dependencies {
      * client: OkHttp is not on the classpath of `runtime` or the control plane, and a sender is one
      * more thing an image would carry for nothing.
      */
-    val openTelemetry = "1.69.0"
+    val openTelemetry = "1.69.1"
 
     /**
      * A full JSON Schema validator (2020-12), for holding a service to its OpenAPI document

@@ -43,7 +43,7 @@ lazy val root = project
       // "cloud.ankka" %% "ankka-auth-oidc" % ankkaVersion,   // your users' tokens: uncomment
       // "cloud.ankka" %% "ankka-mcp" % ankkaVersion,   // MCP endpoints: uncomment
       "cloud.ankka" %% "ankka-testkit" % ankkaVersion % Test,
-      "org.scalameta"           %% "munit"         % "1.3.6"      % Test
+      "org.scalameta"           %% "munit"         % "1.3.7"      % Test
     ),
     // The test kit starts a throwaway Postgres in Docker; a forked JVM keeps its lifecycle out of
     // sbt's own process.

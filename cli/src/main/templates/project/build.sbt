@@ -34,8 +34,8 @@ lazy val tests = project
   .settings(
     scalacOptions ++= Seq("-deprecation", "-feature", "-Wunused:all"),
     libraryDependencies ++= Seq(
-      "cloud.ankka" %% "ankka-testkit" % Services.ankkaVersion % Test,
-      "org.scalameta"           %% "munit"         % "1.3.6"               % Test
+      "cloud.ankka"   %% "ankka-testkit" % Services.ankkaVersion % Test,
+      "org.scalameta" %% "munit"         % "1.3.7"               % Test
     ),
     Test / fork := true,
     // Where the project is, for the suites that read context-map.json.
