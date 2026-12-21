@@ -31,7 +31,7 @@ object Dependencies {
     // OpenAI's official Java SDK (feature 052), transport only, as Anthropic's is. Apache-2.0.
     val openai = "5.4.0"
 
-    val logback = "1.6.8"
+    val logback = "1.6.10"
     val munit   = "1.3.6"
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
     val gherkin             = "43.1.1"
