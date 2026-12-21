@@ -29,7 +29,7 @@ object Dependencies {
     val jsoniter  = "2.45.0"
     val anthropic = "3.25.0"
     // OpenAI's official Java SDK (feature 052), transport only, as Anthropic's is. Apache-2.0.
-    val openai = "5.4.0"
+    val openai = "5.10.0"
 
     val logback = "1.6.10"
     val munit   = "1.3.6"
