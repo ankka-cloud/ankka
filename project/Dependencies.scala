@@ -13,7 +13,7 @@ object Dependencies {
      * and sbt refuses the major eviction. `.scala-steward.conf` pins the group to 1.x until then.
      */
     val pekko          = "1.7.1"
-    val pekkoHttp      = "1.4.2"
+    val pekkoHttp      = "1.5.0"
     val pekkoR2dbc     = "1.2.0"
     val pekkoProj      = "1.1.0"
     val pekkoProjR2dbc = "1.2.0"
