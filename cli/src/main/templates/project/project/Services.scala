@@ -65,9 +65,9 @@ object Services extends AutoPlugin {
           "cloud.ankka" %% "ankka-runtime" % ankkaVersion,
           "cloud.ankka" %% "ankka-http"    % ankkaVersion,
           // Exports the service's traces and metrics to the collector the installation names.
-          "cloud.ankka" %% "ankka-telemetry-otlp" % ankkaVersion,
-          "cloud.ankka" %% "ankka-testkit"        % ankkaVersion % Test,
-          "org.scalameta"           %% "munit"                % "1.3.6"      % Test
+          "cloud.ankka"   %% "ankka-telemetry-otlp" % ankkaVersion,
+          "cloud.ankka"   %% "ankka-testkit"        % ankkaVersion % Test,
+          "org.scalameta" %% "munit"                % "1.3.7"      % Test
         ),
         // The test kit starts a throwaway Postgres in Docker; a forked JVM keeps it out of sbt.
         Test / fork          := true,

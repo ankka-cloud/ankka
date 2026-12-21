@@ -32,7 +32,7 @@ object Dependencies {
     val openai = "5.10.0"
 
     val logback = "1.6.10"
-    val munit   = "1.3.6"
+    val munit   = "1.3.7"
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
     val gherkin             = "43.1.2"
     val cucumberExpressions = "20.2.0"
