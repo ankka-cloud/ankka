@@ -348,7 +348,7 @@ check versions at startup, fabric8 with jackson for the reason `V.jackson` gives
 (Steward reformats the tree with it, about 300 files), the remaining minor and patch updates
 together, and each other major update on its own; and pins that keep the whole Pekko group on 1.x
 (core 2.0.0 is out, its satellites are not; a core-only bump fails resolution, #221), ScalaPB on
-0.11 and sbt on 1.x. It signs in as a GitHub App because a pull
+0.11, sbt on 1.x, and `V.pekkoJackson`'s three groups on the Jackson minor Pekko resolves (#39). It signs in as a GitHub App because a pull
 request opened with `GITHUB_TOKEN` triggers no workflow, so `ci` would never run on it. Dependabot
 (`.github/dependabot.yml`) owns uv, npm, cargo, the Go SDK's modules, the Kotlin SDK's Gradle build
 with the Kotlin template's beside it (one group, so the template's Kotlin and Gradle never fall
