@@ -63,7 +63,10 @@ object ControlPlane:
     ProjectTrigger.descriptor,
     // Feature 042. An erasure request, and the listing of a project's.
     ankka.controlplane.erasure.ErasureRequestEntity.descriptor,
-    ankka.controlplane.erasure.ErasureRequestsView.descriptor
+    ankka.controlplane.erasure.ErasureRequestsView.descriptor,
+    // Feature 073. A leave a person gives a service to act as them, and what its timer does.
+    ankka.controlplane.leaves.LeaveEntity.descriptor,
+    ankka.controlplane.leaves.LeaveTimers.descriptor
   )
 
   /** The full inventory, including the consumer that projects on a desired-state change. */

@@ -609,3 +609,10 @@ Each is turned into a test or a read before code relies on it.
   the keyring's own settings read that name), so T074 adds it to `LocalVariables.Names`.
 - **12, `machines.json` reaches every project**: held. `Settings.machineIssuer` derives the issuer from
   `ANKKA_BASE_DOMAIN`, which both overlays give the operator.
+
+## Found during implementation
+
+- **An entity sets no timer** (T025). `EventSourcedEntityContext` holds no scheduler, so the leave's one
+  timer is kept by a consumer of the leave's own events (`LeaveDeadlines`): set at `openUntil` when
+  asked, at the bound when given, removed otherwise. The timed action asks the entity to `lapse`,
+  which records only what the leave's times have already decided. Nothing R2 decides changes.

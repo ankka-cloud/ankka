@@ -904,3 +904,33 @@ class ErasureRequestEventCompatibilitySuite extends munit.FunSuite with LogCaptu
       ProjectEvent.ErasureAskRefused("ankka://casino/players", "player/8c1f")
     )
   }
+
+  test("no event of a leave holds its code, a token or an email address (feature 073)") {
+    import ankka.controlplane.api.{LeaveEnd, LeaveTerms}
+    import ankka.controlplane.leaves.*
+    import ankka.controlplane.leaves.LeaveEvent.*
+    import com.fasterxml.jackson.databind.JsonNode
+    val at     = java.time.Instant.parse("2026-12-24T09:00:00Z")
+    val by     = Some(Actor("ada", Some("Ada")))
+    val giver  = LeaveGiver("ada", Some("Ada"), "https://auth.example.test/realms/ankka")
+    val smith  = LeaveService("meetings", "smith", "acme")
+    val events = Vector[LeaveEvent](
+      LeaveAsked(smith, LeaveTerms(reference = "meeting-42"), at, by, Some(at)),
+      LeaveGiven(giver, at, by, Some(at)),
+      LeaveDeclined(giver, by, Some(at)),
+      LeaveLapsed(by, Some(at)),
+      LeaveEnded(LeaveEnd.ByPerson, by, Some(at))
+    )
+    def names(node: JsonNode): Set[String] =
+      node.fieldNames().asScala.toSet ++ node.elements().asScala.flatMap(names)
+    val held = events
+      .map(LeaveEntity.eventSerializer.toBytes)
+      .flatMap(bytes => names(new ObjectMapper().readTree(bytes)))
+      .toSet
+    // Every field any event writes, so one added is looked at here before it is journaled.
+    assertEquals(
+      held,
+      Set("type", "service", "project", "name", "organization", "terms", "reference") ++
+        Set("openUntil", "actor", "subject", "display", "at", "person", "issuer", "bound", "how")
+    )
+  }
