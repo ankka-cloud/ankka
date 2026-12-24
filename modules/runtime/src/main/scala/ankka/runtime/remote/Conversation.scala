@@ -288,7 +288,17 @@ final case class RemotePrincipal(
     emailVerified: Boolean,
     roles: Set[String],
     claims: Map[String, String] = Map.empty,
-    issuer: Option[String] = None
+    issuer: Option[String] = None,
+    acting: Option[RemoteActing] = None
+)
+
+/** The service a request was made by, for the principal, under a leave of theirs (feature 073). */
+final case class RemoteActing(
+    project: String,
+    service: String,
+    leave: String,
+    reference: String,
+    allows: String
 )
 
 /** An HTTP request the sidecar's router matched to a declared route, forwarded whole. */

@@ -457,6 +457,13 @@ private[ankka] object LeaveDesk:
   final class Serving private[LeaveDesk] (val desk: LeaveDesk, val url: String, server: HttpServer):
     def stop(): Unit = server.stop(0)
 
+    /** The settings by which a runtime finds this desk where a control plane would be. */
+    def settings: Map[String, String] = Map(
+      "ankka.controlplane.url"  -> url,
+      "ankka.machines.issuer"   -> desk.issuer,
+      "ankka.machines.jwks-url" -> s"$url/.well-known/jwks.json"
+    )
+
   /**
    * Serves a desk on `host:port`, 0 for any free port. Its issuer is the address it is reached at,
    * unless another is given: a container is reached by a name it does not know.

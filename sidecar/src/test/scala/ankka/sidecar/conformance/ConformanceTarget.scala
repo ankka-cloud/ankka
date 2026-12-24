@@ -131,6 +131,12 @@ trait ConformanceTarget:
   /** The keyring the target's service holds its data subjects' keys in (feature 042). */
   def keyring: ankka.testkit.InMemoryKeyring
 
+  /**
+   * Whoever answers for a person when the target's service asks for a leave (feature 073): the desk
+   * that stands in for the control plane, which both targets' runtimes ask.
+   */
+  def leaves: ankka.testkit.TestLeaves
+
   /** The project the target's service runs in, which its keys are made for. */
   def project: String
 
@@ -235,6 +241,7 @@ object ConformanceTarget:
   private def withImpostor(builder: ServiceBuilder): ServiceBuilder =
     builder.withReplicationTransport((_, _, _) => Unreachable).withServices { real =>
       new ServiceClients:
+        override def leaves: ankka.sdk.Leaves                   = real.leaves
         def apply(name: String): ServiceClient                  = apply("local", name)
         def apply(project: String, name: String): ServiceClient =
           if name != "impostor" then real(project, name)
@@ -460,6 +467,7 @@ object ConformanceTarget:
     def restart(): Unit                    = kit.restartService()
     def isProcess: Boolean                 = false
     def keyring                            = kit.keyring
+    def leaves                             = kit.leaves
     def project: String                    = kit.project
     override def declaresPersonal: Boolean = reference.declaresPersonal
     def problems: Vector[String]           = Vector.empty
@@ -612,6 +620,7 @@ object ConformanceTarget:
         case Right(_)       => ()
     def isProcess: Boolean       = true
     def keyring                  = kit.keyring
+    def leaves                   = kit.leaves
     def project: String          = kit.project
     def problems: Vector[String] =
       val client = HttpClient.newHttpClient()

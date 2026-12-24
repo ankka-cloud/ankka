@@ -1,5 +1,7 @@
 package ankka.sidecar
 
+import scala.concurrent.duration.DurationInt
+
 import ankka.protocol.v1.discovery.{Endpoint as EndpointSpec, Route as RouteSpec, Spec}
 
 /**
@@ -49,6 +51,37 @@ class DiscoveryAuthSuite extends munit.FunSuite:
           "set ANKKA_AUTH_ISSUERS"
       ),
       problems.mkString("\n")
+    )
+  }
+
+  test("what a process says of its routes to a service acting for a person is each route's") {
+    val declared = EndpointSpec(
+      id = "Orders",
+      prefix = "/orders",
+      acl = EndpointSpec.Acl.AUTHENTICATED,
+      onlyReads = true,
+      routes = Seq(
+        route("plain"),
+        route("own").withOnlyReads(false).withRefusesActing(true),
+        route("feed").withStreaming(true).withRefusesActing(true)
+      )
+    )
+    val settings = Settings("127.0.0.1:9", 0, "127.0.0.1", 1.second, 1.second, 1.second, 1.second)
+    // Never dialled: a channel connects at its first call.
+    val channel =
+      io.grpc.ManagedChannelBuilder.forAddress("127.0.0.1", 9).usePlaintext().build()
+    val conversation =
+      GrpcConversation(channel, settings)(using scala.concurrent.ExecutionContext.global)
+    channel.shutdownNow()
+    val endpoint = RemoteEndpoint.from(declared, conversation, settings)
+    assert(endpoint.onlyReads && !endpoint.refusesActing)
+    assertEquals(
+      endpoint.routes.map(r => (r.onlyReads, r.refusesActing)),
+      Vector((None, None), (Some(false), Some(true)))
+    )
+    assertEquals(
+      endpoint.streamRoutes.map(r => (r.onlyReads, r.refusesActing)),
+      Vector((None, Some(true)))
     )
   }
 

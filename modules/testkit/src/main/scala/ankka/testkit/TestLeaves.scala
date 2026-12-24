@@ -71,13 +71,7 @@ final class TestLeaves private (serving: LeaveDesk.Serving):
   def stop(): Unit = serving.stop()
 
   private[testkit] def settings: Config =
-    ConfigFactory.parseMap(
-      Map(
-        "ankka.controlplane.url"  -> serving.url,
-        "ankka.machines.issuer"   -> serving.desk.issuer,
-        "ankka.machines.jwks-url" -> s"${serving.url}/.well-known/jwks.json"
-      ).asJava
-    )
+    ConfigFactory.parseMap(serving.settings.asJava)
 
 object TestLeaves:
 

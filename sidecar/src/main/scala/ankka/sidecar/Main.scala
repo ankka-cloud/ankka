@@ -15,6 +15,7 @@ import ankka.runtime.{
   ServedRoute,
   TimerRuntime
 }
+import ankka.runtime.leaves.LeaveDesk
 import ankka.runtime.remote.Conversation
 import io.grpc.ManagedChannelBuilder
 import org.apache.pekko.actor.typed.ActorSystem
@@ -51,19 +52,31 @@ object Main:
         )
         1
       case Right(auth) =>
-        val config   = ClusterConfig.load()
-        val settings = Settings.load(config).copy(auth = auth)
-        // One ActorSystem for the whole process: the conversation needs a scheduler before the
-        // service exists, so the system is created here and handed to the builder.
-        val system = ActorSystem(Behaviors.empty[Nothing], "ankka", ClusterConfig.layered(config))
-        runProcess(settings, system)
+        LocalDesk.from(env) match
+          case Left(problem) =>
+            log.error("refusing to start: {}", problem)
+            1
+          case Right(desk) => runWith(auth, desk)
+
+  private def runWith(auth: OidcConfig, desk: Option[LeaveDesk.Serving]): Int =
+    val config   = LocalDesk.configured(ClusterConfig.load(), desk)
+    val settings = Settings.load(config).copy(auth = auth)
+    // One ActorSystem for the whole process: the conversation needs a scheduler before the
+    // service exists, so the system is created here and handed to the builder.
+    val system = ActorSystem(Behaviors.empty[Nothing], "ankka", ClusterConfig.layered(config))
+    try runProcess(settings, system, desk.map(_.desk))
+    finally desk.foreach(_.stop())
 
   /** The `ANKKA_AUTH_` named set, read once for the whole process (feature 022). */
   private[sidecar] def readAuth(env: Map[String, String]): Either[Vector[String], OidcConfig] =
     OidcConfig.fromEnv(env)
 
   /** Dial the developer's process, discover over gRPC, host what it declared. */
-  private def runProcess(settings: Settings, system: ActorSystem[?]): Int =
+  private def runProcess(
+      settings: Settings,
+      system: ActorSystem[?],
+      desk: Option[LeaveDesk]
+  ): Int =
     val channel = ManagedChannelBuilder
       .forAddress(settings.processHost, settings.processPort)
       .usePlaintext()
@@ -81,7 +94,7 @@ object Main:
       case Right(discovered) =>
         try
           val conversation = GrpcConversation(channel, settings)(using system.executionContext)
-          val service      = build(discovered, settings, conversation, system)
+          val service      = build(discovered, settings, conversation, system, desk = desk)
           // The process is the node: it lives until the service terminates. Returning here would
           // exit the JVM, and coordinated shutdown would have the node leave the cluster it just
           // joined, while still answering HTTP for a moment — which is exactly what happened.
@@ -116,7 +129,8 @@ object Main:
       settings: Settings,
       conversation: Conversation,
       system: ActorSystem[?],
-      models: Models = Models.fromEnv()
+      models: Models = Models.fromEnv(),
+      desk: Option[LeaveDesk] = None
   ): AnkkaService =
     val timers = TimerRuntime()
     // The agent loop is the sidecar's; the process plans, and runs tools. Session memory is an
@@ -166,7 +180,8 @@ object Main:
         case found    => throw IllegalArgumentException(found.mkString("; "))
 
     val mounted = endpoints ++ mcpEndpoints
-    val http    = httpServer(mounted, sys.env.get("ANKKA_HTTP_PORT").map(_.toInt))
+    val open    = httpServer(mounted, sys.env.get("ANKKA_HTTP_PORT").map(_.toInt))
+    val http    = desk.fold(open)(open.withDesk)
 
     // The process's way back in starts first and stops last: extensions start in order, and a
     // projection or a route that reaches the process before the callback server is bound hands it a

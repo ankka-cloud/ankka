@@ -87,6 +87,14 @@ final class HttpServer private (
     having(options.copy(answerObserver = Some(observer)))
 
   /**
+   * This server, answering `/_ankka/desk/…` with the control routes of a desk hosted beside the
+   * service (feature 073): how a test kit on the other side of a container gives a leave. The desk
+   * holds each request to the local caller token itself.
+   */
+  private[ankka] def withDesk(desk: ankka.runtime.leaves.LeaveDesk): HttpServer =
+    having(options.copy(desk = Some(desk)))
+
+  /**
    * Under TLS, serves without asking the client for a certificate (feature 040): for a port whose
    * content is public, read by a client that holds none. Every request on it is the internet's.
    * Used by the control plane's `keys` port and nothing else.
@@ -331,7 +339,8 @@ final class HttpServer private (
         documentCheck,
         document,
         configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none),
-        answerObserver
+        answerObserver,
+        desk
       ).handle
 
     val server = Http()(using system).newServerAt(host, bindPort)
@@ -561,7 +570,8 @@ object HttpServer:
       openApiAcl: Option[Acl] = None,
       documented: Boolean = true,
       configuredActing: Option[ActingSource] = None,
-      answerObserver: Option[(RequestContext, RouteFacts, Int) => Unit] = None
+      answerObserver: Option[(RequestContext, RouteFacts, Int) => Unit] = None,
+      desk: Option[ankka.runtime.leaves.LeaveDesk] = None
   )
 
   /**
@@ -714,7 +724,8 @@ private final class Router(
     /** The service's OpenAPI document and who may read it, when the service serves it. */
     openApi: Option[(Acl, Array[Byte])] = None,
     acting: ActingSource = ActingSource.none,
-    observer: Option[(RequestContext, RouteFacts, Int) => Unit] = None
+    observer: Option[(RequestContext, RouteFacts, Int) => Unit] = None,
+    desk: Option[ankka.runtime.leaves.LeaveDesk] = None
 ):
 
   private val revocable = java.util.concurrent.ConcurrentHashMap.newKeySet[Revocable]()
@@ -787,6 +798,21 @@ private final class Router(
     // Exempt from ACLs because it reveals nothing: liveness probes need to work before
     // any auth story exists.
     if path == HealthPath then Future.successful(text(200, "ok"))
+    else if desk.isDefined && path.startsWith(Router.DeskPath) then
+      request.entity.toStrict(bodyTimeout).map { body =>
+        val said = desk.get.answer(
+          request.method.value,
+          request.uri.path.toString,
+          name => request.headers.find(_.is(name.toLowerCase(java.util.Locale.ROOT))).map(_.value),
+          body.data.toArray
+        )
+        HttpResponse(
+          StatusCode.int2StatusCode(said.status),
+          entity =
+            if said.json.isEmpty then HttpEntity.Empty
+            else HttpEntity(ContentTypes.`application/json`, said.json)
+        )
+      }
     else if path == Router.OpenApiPath && request.method == HttpMethods.GET && openApi.isDefined
     then
       request.discardEntityBytes(): Unit
@@ -1477,6 +1503,9 @@ private object Router:
 
   /** Where a directory store's signed and public URLs point, on a developer's machine. */
   val StoragePath: Vector[String] = Vector(Reserved, "storage")
+
+  /** Where a desk hosted beside a service answers for a person, in a test. */
+  val DeskPath: Vector[String] = Vector(Reserved, "desk")
 
   /** Where a service that states an ACL for it serves its OpenAPI document (feature 067). */
   val OpenApiPath: Vector[String] = Vector(Reserved, "openapi.json")
