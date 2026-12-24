@@ -44,7 +44,7 @@ hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The cipher personal fields are sealed with.
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 hmac = "0.13"
 # The integration testkit: Postgres and the runtime image in Docker. Only with `testkit`, so a
 # service's dependencies never include Docker tooling unless it asks.
