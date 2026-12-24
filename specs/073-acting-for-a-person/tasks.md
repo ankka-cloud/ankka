@@ -195,8 +195,8 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `sbt 'testkit/testOnly *OpenApiFeatures'`.
 
-- [ ] T080 [US8] Steps for `FEAT/openapi-documents/marks.feature` in `OpenApiFeatures` (`TKT`), pending and failing (the suite runs its whole directory, so this file fails it until now: do this task first in the story)
-- [ ] T081 [US8] `HTTP/openapi/Description.scala` (`answersForCaller`, for a route and an endpoint), `HTTP/openapi/OpenApi.scala` and `Document.scala` (`x-ankka-reads` from the route's field, `x-ankka-answers-for-caller` from the description, neither from a tag), until the four Scala scenarios are green
+- [X] T080 [US8] Steps for `FEAT/openapi-documents/marks.feature` in `OpenApiFeatures` (`TKT`), pending and failing (the suite runs its whole directory, so this file fails it until now: do this task first in the story)
+- [X] T081 [US8] `HTTP/openapi/Description.scala` (`answersForCaller`, for a route and an endpoint), `HTTP/openapi/OpenApi.scala` and `Document.scala` (`x-ankka-reads` from the route's field, `x-ankka-answers-for-caller` from the description, neither from a tag), until the four Scala scenarios are green
 - [ ] T082 [P] [US8] Java `@AnswersForCaller` and `bridge/Described.scala`, `spi/RouteRegistrar.Description`; Kotlin `answersForCaller()` in `dsl/Routes.kt`; the language outline green in `OpenApiJavaFeatures` and Kotlin's `OpenApiFeaturesTest`
 
 ---

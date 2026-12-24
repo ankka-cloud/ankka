@@ -31,7 +31,9 @@ private[ankka] final case class Operation(
     body: Option[Content],
     answers: Vector[Answer],
     access: Access,
-    lacks: Vector[String]
+    lacks: Vector[String],
+    onlyReads: Boolean = false,
+    answersForCaller: Boolean = false
 ):
   /**
    * `get_players_playerId_messages`: stable; `OpenApi.build` refuses two operations that share one.
@@ -132,7 +134,10 @@ private[ankka] final case class Document(
           case Access.NotOpen => None
         ,
         Option.when(o.access == Access.NotOpen)("x-ankka-admission" -> J.Str("not-open")),
-        Option.when(o.incomplete)("x-ankka-incomplete"              -> J.Arr(o.lacks.map(J.Str(_))))
+        Option.when(o.incomplete)("x-ankka-incomplete" -> J.Arr(o.lacks.map(J.Str(_)))),
+        // What the route's author says of it (feature 073): a mark given, never one guessed.
+        Option.when(o.onlyReads)("x-ankka-reads"                     -> J.Bool(true)),
+        Option.when(o.answersForCaller)("x-ankka-answers-for-caller" -> J.Bool(true))
       ).flatten
     )
 

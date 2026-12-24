@@ -61,16 +61,20 @@ private[ankka] object OpenApi:
       selection: Selection = Selection()
   ): Either[Vector[String], Document] =
     val built = endpoints.toVector.filterNot(_.isInstanceOf[ServesRoutes]).flatMap { endpoint =>
-      val requests = endpoint.routes.map(r => (r.method, r.template.render, r.acl, r.shape))
-      val streams  = endpoint.streamRoutes.map(r => (r.method, r.template.render, r.acl, r.shape))
+      val requests =
+        endpoint.routes.map(r => (r.method, r.template.render, r.acl, r.shape, r.onlyReads))
+      val streams =
+        endpoint.streamRoutes.map(r => (r.method, r.template.render, r.acl, r.shape, r.onlyReads))
       (requests ++ streams).collect {
-        case (method, template, acl, shape) if !reserved(joined(endpoint.prefix, template)) =>
+        case (method, template, acl, shape, onlyReads)
+            if !reserved(joined(endpoint.prefix, template)) =>
           operation(
             endpoint,
             method,
             joined(endpoint.prefix, template),
             acl.getOrElse(endpoint.acl),
-            shape
+            shape,
+            onlyReads.getOrElse(endpoint.onlyReads)
           )
       }
     }
@@ -179,7 +183,8 @@ private[ankka] object OpenApi:
       method: String,
       path: String,
       acl: Acl,
-      shape: RouteShape
+      shape: RouteShape,
+      onlyReads: Boolean
   ): Built =
     val described                  = endpoint.endpointDescription.andThen(shape.description)
     val where                      = s"$method $path"
@@ -317,7 +322,9 @@ private[ankka] object OpenApi:
         body.map(_._1),
         derived.map(_._1) ++ describedAnswers ++ refusals ++ refused.toVector,
         access(acl),
-        body.flatMap(_._2).toVector ++ derived.flatMap(_._2)
+        body.flatMap(_._2).toVector ++ derived.flatMap(_._2),
+        onlyReads,
+        described.answersCaller
       ),
       definitions,
       problems.result()

@@ -32,7 +32,8 @@ final class Description private (
     private[ankka] val refusals: Vector[(Int, String, Option[ShapeOf[?]])],
     private[ankka] val refusalShapes: Vector[ShapeOf[?]],
     private[ankka] val queries: Vector[QueryParameter],
-    private[ankka] val tags: Vector[String]
+    private[ankka] val tags: Vector[String],
+    private[ankka] val answersCaller: Boolean
 ):
   private def copy(
       summaries: Vector[String] = summaries,
@@ -41,9 +42,19 @@ final class Description private (
       refusals: Vector[(Int, String, Option[ShapeOf[?]])] = refusals,
       refusalShapes: Vector[ShapeOf[?]] = refusalShapes,
       queries: Vector[QueryParameter] = queries,
-      tags: Vector[String] = tags
+      tags: Vector[String] = tags,
+      answersCaller: Boolean = answersCaller
   ): Description =
-    Description(summaries, bodies, answered, refusals, refusalShapes, queries, tags)
+    Description(
+      summaries,
+      bodies,
+      answered,
+      refusals,
+      refusalShapes,
+      queries,
+      tags,
+      answersCaller
+    )
 
   /** One line saying what the route is for. */
   def summary(text: String): Description = copy(summaries = summaries :+ text)
@@ -101,6 +112,14 @@ final class Description private (
   /** Route tags, by which a document is written for some of a service's routes. */
   def tag(name: String, more: String*): Description = copy(tags = tags ++ (name +: more))
 
+  /**
+   * The route answers for its caller: what it returns is the business of the person who asked, so a
+   * reader acting for somebody else cannot take the answer as being about anyone but them (feature
+   * 073). Written in the document as `x-ankka-answers-for-caller`; it changes nothing the route
+   * does.
+   */
+  def answersForCaller: Description = copy(answersCaller = true)
+
   /** This description, then `inner`'s: lists append, so two of a single field are both kept. */
   private[ankka] def andThen(inner: Description): Description =
     Description(
@@ -110,7 +129,8 @@ final class Description private (
       refusals ++ inner.refusals,
       refusalShapes ++ inner.refusalShapes,
       queries ++ inner.queries,
-      tags ++ inner.tags
+      tags ++ inner.tags,
+      answersCaller || inner.answersCaller
     )
 
   /** Whether it says something only one route may: a summary, a body shape or an answer. */
@@ -140,5 +160,6 @@ object Description:
       Vector.empty,
       Vector.empty,
       Vector.empty,
-      Vector.empty
+      Vector.empty,
+      false
     )
