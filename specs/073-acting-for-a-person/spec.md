@@ -76,6 +76,13 @@ change" has a place to go; in this feature only a read-only leave can be asked f
 - Q: Is acting for people admitted or refused until someone decides? → A: Admitted by default, by
   an installation and by each organization.
 - Q: Do the fifteen proposed glossary terms stand? → A: All accepted as written.
+- Q: Where does a person see and answer a leave request in a browser? (asked while planning: the
+  control plane serves no pages, and the console may be left out) → A: The console, with the
+  command line beside it. An installation without the console gives a code and no address, and
+  its people answer from the command line. Nothing is made by hand in the installation's issuer.
+- Q: No service route can have the method HEAD today. What does this feature do about HEAD?
+  (asked while planning) → A: Adds it: every GET route answers HEAD, in every language, and a
+  read-only leave opens it.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -161,6 +168,8 @@ token under their leave, GET and POST, marked and unmarked, and read what the ha
 - added `features/leaves/routes.feature`: a read-only leave is refused on a gRPC method, a socket and an MCP tool, and opens a gRPC method marked as only reading
 - added `features/leaves/routes.feature`: a service of another project, acting for a person, is served a route the person's token opens with no grant
 - added `features/leaves/routes.feature`: a token under a leave opens nothing on a route that admits by calling workload
+- added `features/leaves/routes.feature`: a leave for named organizations opens no route of a service of another organization
+- added `features/leaves/routes.feature`: a stream answered under a leave is ended when the token's life is over
 - added `features/leaves/routes.feature`: a service that does not list the installation's issuer challenges a token under a leave
 - added `features/leaves/routes.feature`: an event recorded by a handler run under a leave is attributed to the person, the acting service and the reference
 - added `features/leaves/routes.feature`: a request made under a leave is traced with the acting service and the leave
@@ -218,6 +227,8 @@ it there, and see the service told.
 **Acceptance Scenarios**:
 
 - added `features/leaves/giving.feature`: a person with only the link and the code gives the leave in a browser on any machine
+- added `features/leaves/giving.feature`: a person gives the leave from the command line with the code
+- added `features/leaves/giving.feature`: an installation without a console gives a service a code and no address
 - added `features/leaves/giving.feature`: a code that names no leave request is answered as a code never issued
 - added `features/leaves/giving.feature`: a code is good for one answer and no more
 - added `features/leaves/giving.feature`: guessing codes is slowed for each client address
@@ -406,6 +417,29 @@ instance and let it be replaced, and read the time after each.
 
 ---
 
+### User Story 12 - A GET route answers HEAD (Priority: P12)
+
+A request with the method HEAD to a route whose method is GET is answered as the GET would be,
+with its headers and no body, in every language a service is written in and with no change to
+the service. The route's ACL decides it as it decides a GET. Until now such a request was told
+the path had no such method, so "GET and HEAD" could not be said of a read-only leave.
+
+**Why this priority**: it exists so that the read-only rule can be stated in the web's own terms;
+it is otherwise independent of the leave.
+
+**Independent Test**: send HEAD to a GET route, to a route with no GET, to a stream and to a
+socket route; compare the headers with the GET's.
+
+**Acceptance Scenarios**:
+
+- added `features/endpoint-acls/head.feature`: a HEAD request to a GET route is answered as the GET is, with no body
+- added `features/endpoint-acls/head.feature`: a HEAD request is decided by the ACL of the GET route
+- added `features/endpoint-acls/head.feature`: a HEAD request to a path with no GET route is answered as a method the path does not have
+- added `features/endpoint-acls/head.feature`: a route that answers as a stream and a socket route do not answer HEAD
+- added `features/endpoint-acls/head.feature`: a GET route answers HEAD in every language
+
+---
+
 ### Edge Cases
 
 - **The person is removed from every organization the leave names.** The leave stands and opens
@@ -450,8 +484,9 @@ instance and let it be replaced, and read the time after each.
 
 - **FR-001**: A service that declares it acts for people MUST be able to ask the control plane for
   a leave, as itself, stating what the leave allows, where it reaches (all the person's
-  organizations, or named ones), a reference of its own, and how long. It MUST be answered an
-  address to send the person to, a short code, and until when the request stays open.
+  organizations, or named ones), a reference of its own, and how long. It MUST be answered a
+  short code, until when the request stays open, and, on an installation that has a console, an
+  address to send the person to.
 - **FR-002**: In this feature the only thing a leave may allow is reading. A request for a leave
   that allows changes MUST be refused, saying that only a read-only leave can be asked for.
 - **FR-003**: The installation MUST set an upper bound on how long a leave lasts. A request for
@@ -460,9 +495,11 @@ instance and let it be replaced, and read the time after each.
 - **FR-004**: A person signed in to the installation MUST be shown, before they answer: the
   service and its project, what the leave allows, where it reaches, the reference, and until when.
   They MUST be able to give it or decline it, and nothing else.
-- **FR-005**: The question MUST be reachable both by opening the address directly and by opening
-  the service's link and entering the code, in a browser on any machine. A person who is not
-  signed in MUST be signed in first, by the installation's issuer, and then shown the question.
+- **FR-005**: The question MUST be reachable by opening the address directly, by opening the
+  console and entering the code, in a browser on any machine, and from the command line with the
+  code. A person who is not signed in MUST be signed in first, by the installation's issuer, and
+  then shown the question. Nothing MUST be made by hand in the installation's issuer for any of
+  them.
 - **FR-006**: A leave request MUST be answered at most once, MUST lapse when nobody answers it
   within its open time, and a code that names no open request MUST be answered exactly as a code
   that was never issued. Attempts to answer by code MUST be limited for each client address.
@@ -509,15 +546,20 @@ instance and let it be replaced, and read the time after each.
 - **FR-018**: A route's author MUST be able to state, where the route is declared, that it refuses
   a service acting for a person; such a route MUST refuse a token under a leave and admit the
   person's own.
-- **FR-019**: Under a read-only leave a service MUST admit the token only on an HTTP route whose
-  method is GET or HEAD, or on a route or gRPC method its author marked as only reading (FR-044).
-  Every other route, gRPC method, socket and MCP tool MUST refuse it, saying that the leave is
-  read only, and no handler runs.
+- **FR-019**: Under a read-only leave a service MUST admit the token only on a request to a GET
+  route (by GET or by HEAD, FR-046), or on a route or gRPC method its author marked as only
+  reading (FR-044). Every other route, gRPC method, socket and MCP tool MUST refuse it, saying
+  that the leave is read only, and no handler runs.
+- **FR-047**: A leave that reaches named organizations MUST open no route of a service of any
+  other organization.
+- **FR-048**: A stream a route answers under a leave MUST be ended no later than the life of the
+  token that opened it.
 - **FR-020**: A route that a person's token opens MUST be opened by a token under their leave
   whichever project the acting service is in, with no grant to the acting service. A route that
   admits by calling workload MUST be unaffected by a token under a leave attached to the call.
-- **FR-021**: FR-016 to FR-020 MUST hold for a service written in Scala, Java, Kotlin, Python,
-  TypeScript, Go and Rust, as a process and as a module where the language has both.
+- **FR-021**: FR-016 to FR-020, FR-047 and FR-048 MUST hold for a service written in Scala, Java,
+  Kotlin, Python, TypeScript, Go and Rust. A gRPC method exists only in the languages that have
+  gRPC endpoints.
 - **FR-022**: Every SDK MUST let a service ask for a leave, learn its outcome, take a token under
   it, make a call to another service or to the control plane under it, and end it.
 
@@ -594,6 +636,14 @@ instance and let it be replaced, and read the time after each.
 - **FR-044**: A mark that a route only reads MUST be what FR-019 reads; no tag or other text in a
   route's description MUST have that effect.
 
+**HEAD**
+
+- **FR-046**: A request with the method HEAD to a route whose method is GET MUST be answered with
+  the status and headers the GET would be answered with and no body, MUST run the route's handler
+  as a GET does, and MUST be decided by the route's ACL as a GET is, in every language and with
+  no change to a service. A route that answers as a stream and a socket route MUST NOT answer
+  HEAD, and a path with no GET route MUST answer HEAD as it does today.
+
 **Who may read**
 
 - **FR-039**: The control plane MUST answer, to anyone who may read a project, whether a person
@@ -659,7 +709,8 @@ instance and let it be replaced, and read the time after each.
 - **SC-006**: No service obtains a token for a person who gave it no leave: every attempt in the
   suite (another service's identity, an ended leave, a leave of another person, a forged
   reference) is refused.
-- **SC-007**: A route's handler, in each of the seven languages, tells a person from a service
+- **SC-007**: A route's handler, in each of the seven languages (Scala, Java, Kotlin, Python,
+  TypeScript, Go, Rust), tells a person from a service
   acting for that person with one read, and the same scenarios pass in every language.
 - **SC-008**: A leave's counts agree with what the acting service read: after a scripted run of
   reads the counts equal the script's, within ten seconds of the last read.
@@ -695,6 +746,10 @@ instance and let it be replaced, and read the time after each.
   may give it leave.
 - **A leave is given to a service**, by project and name, not to an instance, a generation or an
   image. A service deleted and applied again under the same name holds none of the old leaves.
+- **A handler cannot tell a HEAD from a GET**: it is run as for a GET and its body is dropped.
+  The service's OpenAPI document does not list HEAD beside GET.
+- **The console is where a browser answers.** The control plane serves no page of its own. A
+  person lists and ends their leaves in the console and from the command line.
 - **Only a service of the installation can hold a leave.** A registered machine, a web-hosted
   program and anything outside the installation are left out. A web-hosted service is told
   nothing new about its callers in this feature.

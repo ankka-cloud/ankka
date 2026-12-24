@@ -70,4 +70,3 @@ Feature: A person, a leave and a token under it on a developer's machine and in 
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |

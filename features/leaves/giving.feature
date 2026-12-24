@@ -105,6 +105,18 @@ Feature: A person gives a service leave to act as them
     When "ada" opens that address in a browser on another machine, enters the code and gives the leave
     Then "smith" learns that the leave was given by "ada", and its bound
 
+  Scenario: a person gives the leave from the command line with the code
+    Given "smith" has asked for a read-only leave with the reference "meeting-42"
+    And "ada" is signed in on the command line
+    When "ada" gives the leave from the command line with the code
+    Then "ada" is shown what is asked before she confirms
+    And "smith" learns that the leave was given by "ada", and its bound
+
+  Scenario: an installation without a console gives a service a code and no address
+    Given the installation has no console
+    When "smith" asks for a read-only leave with the reference "meeting-42"
+    Then "smith" is given a code for the person and no address
+
   Scenario: a code that names no leave request is answered as a code never issued
     Given "smith" has asked for a read-only leave with the reference "meeting-42"
     And "ada" has declined the leave

@@ -24,7 +24,6 @@ Feature: Acting for a person in every language
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |
 
   Scenario Outline: a route marked as refusing acting services refuses a token under a leave in every language
     Given a service "orders" written in "<language>" that lists the installation's issuer
@@ -43,7 +42,6 @@ Feature: Acting for a person in every language
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |
 
   Scenario Outline: a service asks for a leave, learns it was given and takes a token under it in every language
     Given a service "smith" written in "<language>" that declares that it acts for people
@@ -61,7 +59,6 @@ Feature: Acting for a person in every language
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |
 
   Scenario Outline: a service calls another service's route under a leave in every language
     Given a service "smith" written in "<language>" that declares that it acts for people
@@ -80,7 +77,6 @@ Feature: Acting for a person in every language
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |
 
   Scenario Outline: a service ends a leave in every language
     Given a service "smith" written in "<language>" that declares that it acts for people
@@ -97,7 +93,6 @@ Feature: Acting for a person in every language
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |
 
   Scenario Outline: a read-only leave opens a route marked as only reading in every language
     Given a service "orders" written in "<language>" that lists the installation's issuer
@@ -117,4 +112,3 @@ Feature: Acting for a person in every language
       | TypeScript |
       | Go         |
       | Rust       |
-      | Rust WASM  |

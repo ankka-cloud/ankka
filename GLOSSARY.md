@@ -3545,6 +3545,7 @@ organization.
 
 ## Everyday words
 
+HEAD, GET,
 learns, enters, entered,
 sixth, climbing, doubled, encoded,
 nit, touches, touched, trustworthy,

@@ -37,14 +37,14 @@ Feature: A service's route admits a token under a leave and tells who is acting
     And a request from "ada" to the route "GET /orders/mine" with her own token is served
 
   Scenario Outline: a read-only leave opens a route whose method is GET or HEAD
-    Given an authenticated route "<route>" of "orders"
-    When "smith" sends a request to the route "<route>" with a token under the leave
+    Given an authenticated route "GET /orders/{id}" of "orders"
+    When "smith" sends a "<method>" request to "/orders/{id}" with a token under the leave
     Then the handler is run
 
     Examples:
-      | route             |
-      | GET /orders/{id}  |
-      | HEAD /orders/{id} |
+      | method |
+      | GET    |
+      | HEAD   |
 
   Scenario Outline: a read-only leave is refused on a route of another method, saying the leave is read only
     Given an authenticated route "<route>" of "orders"
@@ -85,6 +85,19 @@ Feature: A service's route admits a token under a leave and tells who is acting
     When "smith" sends a request to the route "GET /orders/internal" with a token under the leave
     Then "smith" is refused
     And no handler runs
+
+  Scenario: a leave for named organizations opens no route of a service of another organization
+    Given a deployed service "results" of the organization "globex" that lists the installation's issuer, with an authenticated route "GET /results"
+    And "ada" has given "smith" a read-only leave with the reference "meeting-43" that reaches the organization "acme"
+    When "smith" sends a request to the route "GET /results" of "results" with a token under the leave with the reference "meeting-43"
+    Then "smith" is refused
+    And no handler runs
+
+  Scenario: a stream answered under a leave is ended when the token's life is over
+    Given an authenticated route "GET /orders/feed" of "orders", which answers as a stream
+    And "smith" is being answered a stream by "GET /orders/feed" with a token under the leave
+    When "5" minutes have passed since the token was issued
+    Then the stream is ended
 
   Scenario: a service that does not list the installation's issuer challenges a token under a leave
     Given a deployed service "ledger" in "shop" that lists only the issuer "customers", with an authenticated route "GET /ledger"
