@@ -5,8 +5,8 @@ description = "Checks and renders a documentation tree the way ankka's is writte
 requires-python = ">=3.12"
 dependencies = [
     "mkdocs==1.6.1",
-    "mkdocs-material==9.8.2",
-    "pymdown-extensions==14.0",
+    "mkdocs-material==9.8.3",
+    "pymdown-extensions==14.0.1",
     "pyyaml==6.0.5",
 ]
 
