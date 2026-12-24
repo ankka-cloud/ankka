@@ -122,3 +122,15 @@ class GrantsFileSuite extends munit.FunSuite:
     val grants = GrantsFile.fromConfig(config, "wallet").getOrElse(fail("no grants file"))
     assert(grants.admits(merchant, deposits))
   }
+
+  test("a file beside it and a key it does not know are both read past (feature 073)") {
+    val dir = Files.createTempDirectory("project")
+    write(dir.resolve("acting.json"), """{"organization":"acme","refused":true}""", 1_000_000L)
+    write(
+      dir.resolve("grants.json"),
+      content.replace("{\"project\"", "{\"acting\":{\"refused\":true},\"project\""),
+      1_000_000L
+    )
+    val grants = GrantsFile(dir.resolve("grants.json"), "wallet", 0.millis)
+    assert(grants.admits(merchant, deposits))
+  }

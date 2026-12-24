@@ -923,3 +923,61 @@ class AuthorizationMatrixSuite extends munit.FunSuite with LogCapturing:
     assert(grant.answered.exists(_.administrative), grant.toString)
     assert(!grant.granted.administrative, grant.toString)
   }
+
+  // ── feature 073: what a token under a leave relies on, pinned on the routes as they are ────
+
+  /** Every GET route the control plane serves, read from its endpoints, its variables filled in. */
+  private def getPaths(organization: String, project: String, service: String): Vector[String] =
+    ControlPlane
+      .endpoints(identity.acl(), auth = Some(identity.config()))
+      .map(_(ankka.http.EndpointClients.unavailable))
+      .toVector
+      .flatMap(e => e.routes.filter(_.method == "GET").map(r => s"${e.prefix}${r.template.render}"))
+      .map(
+        _.replace("{organizationId}", organization)
+          .replace("{projectId}", project)
+          .replace("{project}", project)
+          .replace("{name}", service)
+          .replaceAll("\\{[^}]+\\}", "nothing")
+      )
+
+  test("20. no GET claims an invitation for a principal with no verified email") {
+    assertEquals(
+      send(
+        "POST",
+        "/organizations/globex/members",
+        bob,
+        Some("""{"email":"nomail@example.test"}""")
+      )._1,
+      204
+    )
+    eventually("the invitation reaches the listing's view") {
+      val (_, body) = send("GET", "/organizations/globex/members", bob)
+      Option.when(body.contains("nomail@example.test"))(body)
+    }
+    val none       = identity.token("nomail", None, expiresIn = 2.hours)
+    val unverified = identity.token(
+      "nomail",
+      Some("nomail@example.test"),
+      emailVerified = false,
+      expiresIn = 2.hours
+    )
+    val paths = getPaths("globex", "globex-shop", "till")
+    assert(paths.sizeIs > 20, s"the routes were not read: $paths")
+    for token <- Vector(none, unverified); path <- paths do send("GET", path, token): Unit
+    val members = send("GET", "/organizations/globex/members", bob)._2
+    assert(!members.contains("\"subject\":\"nomail\""), members)
+    assert(members.contains("nomail@example.test"), s"the invitation is still pending: $members")
+  }
+
+  test("21. a person's bearer over a service's certificate is admitted as the person") {
+    val (name, value) =
+      ankka.http.LocalCallers.header(ankka.http.Caller.Service("meetings", "smith"))
+    val request = JdkRequest
+      .newBuilder(URI.create(s"$baseUrl/organizations/globex"))
+      .header("Authorization", s"Bearer $bob")
+      .header(name, value)
+      .GET()
+      .build()
+    assertEquals(http.send(request, JdkResponse.BodyHandlers.ofString()).statusCode, 200)
+  }

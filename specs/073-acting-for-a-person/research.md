@@ -578,3 +578,34 @@ Each is turned into a test or a read before code relies on it.
 ## Design finished
 
 2026-12-24: analyze reported nothing above LOW.
+
+## Verified during implementation
+
+- **1, no GET claims for a principal with no verified email**: held. `AuthorizationMatrixSuite` case 20
+  asks every GET route, read from the endpoints themselves, as a subject with no email and as one
+  whose email is unverified, with an invitation open for that address: it stays pending.
+- **2, the routes that reach a project without `authz.project`**: left to T085, which gives each its
+  rule; the acting principal's and the limited member's rows join the matrix there and in T032.
+- **3, an older runtime reads past `acting.json`**: held. `GrantsFileSuite` reads a `grants.json` with
+  an unknown key, beside an unknown file.
+- **4, an answer is known before it is written**: held. `HttpServerSuite` shows the status of a plain,
+  a streamed and an event answer settled with no byte read and no event pulled.
+- **5, a person's bearer over a service's certificate**: admitted as the person (case 21).
+- **6, the request limit**: `/oauth/token` has an `HTTPRoute` of its own
+  (`components/controlplane/httproute.yaml`, `ankka-controlplane-token`) that `BackendTrafficPolicy`
+  `ankka-token-limit` targets. `/leaves/answer/` gets the same pair.
+- **7, the console component fills `ANKKA_CONSOLE_URL`**: held, rendered on both overlays. The base
+  value is empty. The component carries a patch giving `https://CONSOLE_AUTHORITY` and a replacement
+  of what follows `//` with `consoleAuthority`; an overlay without the component keeps the empty one.
+- **8, the Java `Principal` record** is constructed in `Principal.of` and in
+  `modules/sdk-java/.../bridge/Acls.scala` (once from a Scala principal, once to one) and nowhere
+  else: no test kit, Kotlin source or sample constructs it.
+- **9, Rust refuses an older runtime** in `sdks/rust/ankka/src/service.rs`, one function per feature
+  answering `refused(naming, what, "<minor>")`, beside `PROTOCOL_VERSION`.
+- **10, HEAD through the gateway**: not shown by any suite here. The router keeps `Content-Length`
+  (`HeadSuite`); what Envoy passes on is asserted by the cluster suite (T094).
+- **11, `isCommandOwned`** is `PlatformOnly`, a few names and three prefixes. `ANKKA_MACHINE_ISSUER`
+  and `ANKKA_MACHINE_JWKS_URL` are in `PlatformOnly` already. `ANKKA_CONTROLPLANE_URL` is in none (only
+  the keyring's own settings read that name), so T074 adds it to `LocalVariables.Names`.
+- **12, `machines.json` reaches every project**: held. `Settings.machineIssuer` derives the issuer from
+  `ANKKA_BASE_DOMAIN`, which both overlays give the operator.
