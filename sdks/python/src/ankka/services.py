@@ -25,6 +25,7 @@ from ankka.effects.common import Error, ErrorCode
 
 if TYPE_CHECKING:
     from ankka.client import ComponentClient
+    from ankka.leaves import Leaves
 
 R = TypeVar("R")
 
@@ -329,13 +330,16 @@ def _target(project: str | None, name: str) -> str:
 
 
 class HasServices:
-    """What gives a consumer, a timed action, an agent and an endpoint their ``services``.
+    """What gives a consumer, a timed action, an agent and an endpoint their ``services`` and their
+    ``leaves``.
 
     The calls go through the runtime, reached through the component's client. A unit test assigns
-    its own (``component.services = ScriptedServices()``) before calling the handler.
+    its own (``component.services = ScriptedServices()``, ``component.leaves = ScriptedLeaves()``)
+    before calling the handler.
     """
 
     _services: Services | None = None
+    _leaves: Leaves | None = None
 
     @property
     def services(self) -> Services:
@@ -352,6 +356,19 @@ class HasServices:
     @services.setter
     def services(self, services: Services) -> None:
         self._services = services
+
+    @property
+    def leaves(self) -> Leaves:
+        """Acting for a person, with their leave: asked for and used as this service (protocol 1.25)."""
+        if self._leaves is not None:
+            return self._leaves
+        from ankka.leaves import Leaves
+
+        return Leaves(self.services)
+
+    @leaves.setter
+    def leaves(self, leaves: Leaves) -> None:
+        self._leaves = leaves
 
 
 __all__ = [

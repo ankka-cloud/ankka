@@ -13,12 +13,13 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any
+from typing import Any, TypeVar
 
 from ankka import Answered, AwaitingApproval, McpServer, ResultGuardrail, SseEvent, sse_events
 from ankka import DONE, StartFrom, Acl, Callers, Done, Gateway, GraphConsumer, MachineCaller, Metadata, ServiceCaller, Endpoint, ErrorCode, EventSourcedEffect, EventSourcedEntity, HttpProblem, ReadOnlyEffect, command, delete, get, json_codec, post, query, sse, Socket, socket
 from ankka.agent import Agent, Guardrail, Tool, stream
 from ankka import ClientKeySummary, Expiry, McpEndpoint, tool
+from ankka import LeaveGiven, LeaveOpen, LeaveDeclined, LeaveRefused
 from ankka.autonomous import Accepted, AutonomousAgent, Rejected, TaskAcceptance, TaskRule, TaskSnapshot, TaskType
 from ankka.client import Calls, CommandError, ComponentClient
 from ankka.services import ServiceCallFailed, ServiceIdentityMismatch, ServiceUnanswered, ServiceUnresolvable
@@ -46,6 +47,8 @@ from examples.shopping_cart.checkout_workflow import Checkout, CheckoutWorkflow
 from examples.shopping_cart.domain import CheckedOut, ItemAdded, ItemRemoved, LineItem, ShoppingCart, ShoppingCartEvent
 from examples.shopping_cart.endpoint import ShoppingCartEndpoint
 from examples.shopping_cart.entity import ShoppingCartEntity
+
+R = TypeVar("R")
 
 
 # ── conformance: an entity whose handlers are the protocol's edge cases ──
@@ -1485,9 +1488,19 @@ class JoinedEndpoint(Endpoint):
         return found  # type: ignore[no-any-return]
 
 
+async def _leave(work: Awaitable[R]) -> R:
+    try:
+        return await work
+    except LeaveRefused as refused:
+        raise HttpProblem(409, refused.reason) from refused
+
+
 class PrivateEndpoint(Endpoint):
     prefix = "/private"
     acl = Acl.AUTHENTICATED
+
+    def __init__(self, client: ComponentClient) -> None:
+        self.client = client
 
     @get("/")
     def root(self) -> str:
@@ -1500,6 +1513,74 @@ class PrivateEndpoint(Endpoint):
         return json.dumps(
             {"subject": p.subject, "roles": sorted(p.roles), "tier": p.claims.get("tier"), "issuer": p.issuer}
         )
+
+    # A service acting for the person, under a leave of theirs (feature 073): who it is, beside the
+    # principal, and nothing when the person sent their own token.
+    @get("/acting")
+    def acting(self) -> str:
+        p = self.request.principal
+        assert p is not None, "an authenticated route is handed its principal"
+        a = p.acting
+        told = a and {
+            "project": a.project, "service": a.service, "leave": a.leave, "reference": a.reference, "allows": a.allows
+        }
+        return json.dumps({"subject": p.subject, "acting": told})
+
+    # Answered to the person and to nobody acting for them.
+    @get("/mine", refuses_acting=True)
+    def mine(self) -> str:
+        return "mine"
+
+    # A read-only leave opens a GET, and a route of another method only when its author says so.
+    @post("/orders")
+    def place_order(self) -> str:
+        return "placed"
+
+    @post("/orders/search", only_reads=True)
+    def search_orders(self) -> str:
+        return "found"
+
+    # Marked by its author, though it records that the order was viewed.
+    @post("/orders/{id}/viewed", only_reads=True)
+    async def viewed(self, id: str) -> Done:
+        client = self.client.with_metadata(self.request.metadata)
+        return await client.for_event_sourced_entity("conformance", id).call("record").invoke("viewed")
+
+    # Acting for a person: the service asks for their leave, learns what became of the request, and
+    # calls another service under it. A refusal is a 409 in the control plane's words.
+    @post("/leaves")
+    async def ask_leave(self, reference: str) -> str:
+        return json.dumps({"code": (await _leave(self.leaves.ask(reference))).code})
+
+    @get("/leaves/requests/{code}")
+    async def leave_outcome(self, code: str) -> str:
+        outcome = await _leave(self.leaves.outcome(code))
+        if isinstance(outcome, LeaveGiven):
+            bound = int(outcome.bound.timestamp() * 1000)
+            return json.dumps(
+                {"state": "given", "leave": outcome.leave, "person": outcome.person.subject, "boundMillis": bound}
+            )
+        if isinstance(outcome, LeaveOpen):
+            state = "open"
+        else:
+            state = "declined" if isinstance(outcome, LeaveDeclined) else "lapsed"
+        return json.dumps({"state": state, "leave": None, "person": None, "boundMillis": None})
+
+    @post("/leaves/{leave}/token")
+    async def leave_token(self, leave: str) -> str:
+        return json.dumps({"token": (await _leave(self.leaves.token(leave))).value})
+
+    @post("/leaves/{leave}/call")
+    async def call_under_leave(self, leave: str) -> str:
+        service, path = self.request.query_param("service"), self.request.query_param("path")
+        if service is None or path is None:
+            raise HttpProblem(400, "the query parameters 'service' and 'path' are required")
+        return await _leave(self.leaves.acting(leave).service(service).get_text(path))
+
+    @post("/leaves/{leave}/end")
+    async def end_leave(self, leave: str) -> str:
+        await _leave(self.leaves.end(leave))
+        return "ended"
 
     @socket("/socket")
     async def socket_me(self, socket: Socket) -> None:

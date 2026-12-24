@@ -14,18 +14,22 @@ repository) uses ``ankka-sidecar:latest``, the image ``sbt sidecar/Docker/publis
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable, Mapping
 
 import asyncio
 import base64
+import json
 import os
 import secrets
 import shutil
 import subprocess
 import tempfile
 import time
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import grpc
 import httpx
@@ -35,7 +39,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from ankka.autonomous import Notification, TaskSnapshot, TaskType
 from ankka.client import ComponentClient
-from ankka.context import Caller, Gateway, MachineCaller, ServiceCaller
+from ankka.context import Acting, Caller, Gateway, MachineCaller, Principal, ServiceCaller
 from ankka.server import Server
 from ankka.service import ServiceBuilder
 from ankka.storage import STORAGE_BACKEND, Buckets, from_environment
@@ -125,6 +129,74 @@ class KitKeyring:
         await self._post("/_ankka/keyring/outage", {"seconds": 0})
 
 
+@dataclass(frozen=True)
+class LeaveAsk:
+    """A leave the service under test asked for, and the code that answers it. ``organizations`` is
+    None for every organization of the person."""
+
+    code: str
+    project: str
+    service: str
+    reference: str
+    organizations: tuple[str, ...] | None
+    open_until: datetime
+
+
+class KitLeaves:
+    """The people a service under test asks for a leave: ``kit.leaves``. The service asks as it would
+    of the control plane, the test answers for the person, and the tokens the service then takes are
+    real and signed::
+
+        asked = await kit.leaves.next()
+        leave = await kit.leaves.give(asked.code, "ada")
+        await kit.leaves.end(leave)
+
+    There is no control plane behind it: ``leaves.reads`` is empty and a read of the control plane
+    under a leave is refused. The leaves are the sidecar's: ``kit.restart()`` forgets every one."""
+
+    def __init__(self, kit: AnkkaTestKit) -> None:
+        self._kit = kit
+        self._seen: set[str] = set()
+
+    async def _desk(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        headers = {"Authorization": f"Bearer {self._kit.caller_token}"}
+        answer = await self._kit.http.request(method, f"/_ankka/desk/{path}", headers=headers, json=body)
+        if answer.status_code // 100 != 2:
+            raise RuntimeError(f"{method} /_ankka/desk/{path} answered {answer.status_code}: {answer.text}")
+        return answer.json() if answer.content else None
+
+    async def next(self, within: float = 30.0) -> LeaveAsk:
+        """The oldest leave asked for that ``next`` has not answered with yet, waiting for one."""
+        deadline = time.monotonic() + within
+        while True:
+            for r in await self._desk("GET", "requests"):
+                if r["code"] not in self._seen:
+                    self._seen.add(r["code"])
+                    named = r.get("organizations")
+                    return LeaveAsk(
+                        r["code"],
+                        r["service"]["project"],
+                        r["service"]["name"],
+                        r["reference"],
+                        tuple(named) if named is not None else None,
+                        datetime.fromisoformat(r["openUntil"]),
+                    )
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"the service asked for no leave within {within}s")
+            await asyncio.sleep(0.1)
+
+    async def give(self, code: str, person: str) -> str:
+        """Gives the leave asked for under ``code``, as ``person``; answers the leave's id."""
+        return str((await self._desk("POST", f"requests/{quote(code, safe='')}/give", {"subject": person}))["id"])
+
+    async def decline(self, code: str) -> None:
+        await self._desk("POST", f"requests/{quote(code, safe='')}/decline")
+
+    async def end(self, leave: str) -> None:
+        """Ends the leave, as the person who gave it."""
+        await self._desk("POST", f"leaves/{quote(leave, safe='')}/end")
+
+
 PUBLISHED_SIDECAR = "ghcr.io/ankka-cloud/ankka-sidecar"
 
 
@@ -136,6 +208,45 @@ def encode_caller(caller: Caller) -> str:
     if isinstance(caller, MachineCaller):
         return f"machine:{caller.organization}/{caller.name}"
     return "gateway" if isinstance(caller, Gateway) else "local"
+
+
+def encode_principal(principal: Principal) -> str:
+    """A principal as the local principal header carries it: its JSON, what is absent left out, as
+    unpadded base64url."""
+    said: dict[str, Any] = {"subject": principal.subject}
+    if principal.name is not None:
+        said["name"] = principal.name
+    if principal.email is not None:
+        said["email"] = principal.email
+    if principal.email_verified:
+        said["emailVerified"] = True
+    if principal.roles:
+        said["roles"] = sorted(principal.roles)
+    if principal.claims:
+        said["claims"] = dict(principal.claims)
+    if principal.issuer is not None:
+        said["issuer"] = principal.issuer
+    if principal.acting is not None:
+        a = principal.acting
+        said["acting"] = {
+            "project": a.project,
+            "service": a.service,
+            "leave": a.leave,
+            "reference": a.reference,
+            "allows": a.allows,
+        }
+    return base64.urlsafe_b64encode(json.dumps(said).encode("utf-8")).decode("ascii").rstrip("=")
+
+
+# An authenticated route is refused at discovery when the sidecar lists no issuer. The kit lists this
+# one unless the test's `env` lists its own, so `person_headers` needs no setup; no token is verified
+# against it, and its address answers nothing.
+KIT_ISSUER = {
+    "ANKKA_AUTH_ISSUERS": "ankka",
+    "ANKKA_AUTH_ANKKA_ISSUER": "https://issuer.invalid",
+    "ANKKA_AUTH_ANKKA_JWKS_URL": "https://issuer.invalid/keys",
+    "ANKKA_AUTH_ANKKA_AUDIENCE": "kit",
+}
 
 
 def sidecar_image(version: str | None = None) -> str:
@@ -201,8 +312,10 @@ class AnkkaTestKit:
         self._local_url = ""
         # The sidecar's keyring: erase a data subject, start or end an outage (feature 042).
         self.keyring = KitKeyring(self)
+        # The people the service asks for a leave, whom the test answers for.
+        self.leaves = KitLeaves(self)
         # The secret a request presents to name its caller, given to the sidecar this kit starts:
-        # `caller_headers` puts it on a request. A caller's `env` may set it instead.
+        # `caller_headers`, `person_headers` and `acting_headers` put it on a request. A caller's `env` may set it instead.
         self.caller_token = self.env.get("ANKKA_LOCAL_CALLER_TOKEN") or secrets.token_hex(24)
 
     @classmethod
@@ -278,10 +391,13 @@ class AnkkaTestKit:
             .with_env("ANKKA_SECRET_KEY", base64.b64encode(os.urandom(32)).decode("ascii"))
             .with_env("ANKKA_OBSERVABILITY_ADDRESS", f"0.0.0.0:{LOCAL_ENDPOINT_PORT}")
             .with_env("ANKKA_LOCAL_CALLER_TOKEN", self.caller_token)
+            # The desk, which answers for the control plane and for the people asked: `kit.leaves`.
+            .with_env("ANKKA_LEAVES_DESK", "local")
             .with_exposed_ports(HTTP_PORT, CALLBACK_PORT, LOCAL_ENDPOINT_PORT)
             .with_kwargs(extra_hosts={"host.docker.internal": "host-gateway"})
         )
-        for key, value in self.env.items():
+        issuer = {} if "ANKKA_AUTH_ISSUERS" in self.env else KIT_ISSUER
+        for key, value in {**issuer, **self.env}.items():
             sidecar = sidecar.with_env(key, value)
         _start_or_explain(sidecar, "the sidecar")
         self._sidecar = sidecar
@@ -431,6 +547,32 @@ class AnkkaTestKit:
         ``await kit.http.get("/callers/whoami", headers=kit.caller_headers(ServiceCaller("local", "orders")))``.
         A request without them arrives as the local machine."""
         return {"X-Ankka-Local-Caller": f"{self.caller_token} {encode_caller(caller)}"}
+
+    def person_headers(
+        self,
+        subject: str,
+        *,
+        name: str | None = None,
+        roles: Iterable[str] = (),
+        claims: Mapping[str, str] | None = None,
+        issuer: str | None = "ankka",
+    ) -> dict[str, str]:
+        """The headers that make a request to ``kit.http`` arrive from a person, as their verified
+        token would name them, so an authenticated route admits them:
+        ``await kit.http.get("/orders", headers=kit.person_headers("ada"))``."""
+        return self._principal_headers(Principal(subject, name, roles=frozenset(roles), claims=dict(claims or {}), issuer=issuer))
+
+    def acting_headers(
+        self, person: str, project: str, service: str, reference: str, *, allows: str = "read"
+    ) -> dict[str, str]:
+        """The headers that make a request arrive from ``service`` of ``project``, acting for
+        ``person`` under a leave whose reference is ``reference``. The route answers it as it would
+        in a cluster: a leave that allows ``"read"`` opens a GET and a route marked ``only_reads``."""
+        acting = Acting(project, service, f"leave-{reference}", reference, allows)
+        return self._principal_headers(Principal(person, issuer="ankka", acting=acting))
+
+    def _principal_headers(self, principal: Principal) -> dict[str, str]:
+        return {"X-Ankka-Local-Principal": f"{self.caller_token} {encode_principal(principal)}"}
 
     def sidecar_logs(self) -> str:
         if self._sidecar is None:
