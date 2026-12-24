@@ -1236,9 +1236,13 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
   // reads as it reads a verified token: no issuer and no leave are needed to say who is asking.
 
   private val acting: (String, String) = LocalPrincipals.header(
-    Principal("ada", acting = Some(Acting("meetings", "smith", "leave-1", "meeting-42")))
+    Principal(
+      "ada",
+      issuer = Some("test"),
+      acting = Some(Acting("meetings", "smith", "leave-1", "meeting-42"))
+    )
   )
-  private val herself: (String, String) = LocalPrincipals.header(Principal("ada"))
+  private val herself: (String, String) = LocalPrincipals.header(Principal("ada", issuer = Some("test")))
 
   private def readOnly(r: Reply): Unit =
     assertEquals(r.status, 403, r.toString)

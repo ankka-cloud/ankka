@@ -630,3 +630,24 @@ token under a leave. No contract says otherwise, and none changed.
 
 The signer is `LeaveSigner`, not `LeaveTokens`: `ankka.http.LeaveTokens` is the verifier, and the
 endpoint uses both packages.
+
+### A leave that is over is removed by its own timer (T054)
+
+The task says a daily pass. Every leave has one timer already, so it is set once more, for ninety
+days after the leave was declined, lapsed or ended: it removes the read counts, then the leave, and
+the listing's row goes with it. Nothing has to look at every leave each day, and what is kept, and
+for how long, is unchanged.
+
+### What ends a service's leaves looks twice (T053)
+
+The consumer that follows services ends the leaves its listing shows, and the listing follows the
+leaves. One given in the moment before its service was deleted may not be in it yet, so the
+consumer sets a timer that looks again a minute later, and ends only what was given before the
+service went. Until then the token route refuses by itself: it asks whether the service still
+declares that it acts for people.
+
+### A kit lists the issuer, not the test (T043 to T048)
+
+contracts/local.md has a test list no issuer. A sidecar refuses an authenticated route when none is
+configured, which is feature 022's rule and stays, so the process kits list a placeholder
+themselves unless the test names issuers of its own. No token is verified against it.
