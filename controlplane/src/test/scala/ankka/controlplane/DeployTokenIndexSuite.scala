@@ -24,6 +24,9 @@ class DeployTokenIndexSuite extends munit.FunSuite with LogCapturing:
   private def fresh = new ConcurrentHashMap[String, Live]()
   private def none  = ConcurrentHashMap.newKeySet[String]()
 
+  /** An index whose clock stands before `expiry`: on the system's, `lookup` hides the token. */
+  private def unexpired = new DeployTokenIndex(Clock.fixed(created, ZoneOffset.UTC))
+
   private def creation(expiresAt: Option[Instant] = Some(expiry)) =
     DeployTokenCreated("acme", "github-deploy", "d" * 64, expiresAt, None, Some(created))
 
@@ -74,7 +77,7 @@ class DeployTokenIndexSuite extends munit.FunSuite with LogCapturing:
   }
 
   test("the write-through admits a scoped token with its project") {
-    val index = new DeployTokenIndex()
+    val index = unexpired
     index.admit("t1", "d" * 64, "acme", "agent", Some(expiry), Some("orders"))
     assertEquals(index.lookup("t1").flatMap(_.project), Some("orders"))
   }
@@ -103,7 +106,7 @@ class DeployTokenIndexSuite extends munit.FunSuite with LogCapturing:
   test("evict is remembered: the creation still in flight cannot re-admit the token") {
     // The endpoint's write-through, then the journal's late delivery of the creation — the order
     // in which a just-revoked token was once accepted again on the node that revoked it.
-    val index = new DeployTokenIndex()
+    val index = unexpired
     index.admit("t1", "d" * 64, "acme", "github-deploy", Some(expiry))
     index.evict("t1")
     index.applyEvent("t1", creation())
