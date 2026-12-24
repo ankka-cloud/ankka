@@ -85,6 +85,20 @@ Feature: A person gives a service leave to act as them
     Then "cart" is refused
     And the refusal says that "cart" does not declare that it acts for people
 
+  Scenario: a person cannot give a leave to a service of an organization they are not a member of
+    Given "mallory" is signed in and is not a member of "acme"
+    And "smith" has asked for a read-only leave with the reference "meeting-42"
+    When "mallory" opens the address of the leave request
+    Then "mallory" is told the leave request is not open to them and is shown nothing of it
+    And the leave request is still open
+
+  Scenario: a person gives a leave to a service the installation names as its own, whatever organization it is in
+    Given the installation names "smith" of "meetings" as the installation's own service
+    And "erin" is signed in and is not a member of "acme"
+    And "smith" has asked for a read-only leave with the reference "meeting-42"
+    When "erin" gives the leave
+    Then "smith" learns that the leave was given by "erin", and its bound
+
   Scenario: a person with only the link and the code gives the leave in a browser on any machine
     Given "smith" has asked for a read-only leave with the reference "meeting-42"
     And "ada" has been shown the address "smith" answers at and the code

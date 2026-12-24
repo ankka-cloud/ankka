@@ -70,6 +70,12 @@ change" has a place to go; in this feature only a read-only leave can be asked f
   read.
 - Q: Which SDKs deliver reading the acting service on a route, and asking for, using and ending a
   leave? → A: Every language.
+- Q: Which services may ask a given person for leave? → A: A service of an organization the person
+  is a member of, or a service the installation's operator has named as the installation's own.
+  No other service obtains a leave from them, whatever they are shown.
+- Q: Is acting for people admitted or refused until someone decides? → A: Admitted by default, by
+  an installation and by each organization.
+- Q: Do the fifteen proposed glossary terms stand? → A: All accepted as written.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -107,6 +113,8 @@ projects, read one of each organization, try a change, remove the person, read a
 - added `features/leaves/giving.feature`: a leave that would allow changes cannot be asked for
 - added `features/leaves/giving.feature`: a deploy token or a registered machine cannot give a leave
 - added `features/leaves/giving.feature`: a service that does not declare that it acts for people cannot ask for a leave
+- added `features/leaves/giving.feature`: a person cannot give a leave to a service of an organization they are not a member of
+- added `features/leaves/giving.feature`: a person gives a leave to a service the installation names as its own, whatever organization it is in
 - added `features/leaves/using.feature`: a service takes a token under a leave as itself, with nothing of the person's
 - added `features/leaves/using.feature`: a token under a leave names the person as its subject and the acting service
 - added `features/leaves/using.feature`: a service with a read-only leave lists the projects the person may read
@@ -415,8 +423,8 @@ instance and let it be replaced, and read the time after each.
   its own bound, its own counts and its own end.
 - **A person opens the address of a leave request already answered, lapsed, or meant for someone
   else's browser.** They are told it is no longer open and shown nothing of it. A leave request is
-  answered by whoever is signed in when the question is shown; the service learns who that was and
-  decides whether that is the person it meant.
+  answered by whoever is signed in when the question is shown, if they may give that service leave
+  (FR-045); the service learns who that was and decides whether that is the person it meant.
 - **A person is signed in to an installation whose issuer is another installation's.** They give
   leave as any person signed in to this installation does.
 - **A token under a leave is presented to a web-hosted service, or to a route outside the
@@ -463,6 +471,11 @@ instance and let it be replaced, and read the time after each.
   that asked MUST be able to learn it.
 - **FR-008**: Only a person MUST be able to give a leave. A deploy token, a registered machine and
   a token under a leave MUST each be refused.
+- **FR-045**: A person MUST be able to give a leave only to a service of an organization they are
+  a member of at that moment, or to a service the installation's operator has named as the
+  installation's own. Anyone else who opens the address or enters the code MUST be told the
+  request is not open to them, shown nothing of it, and the request MUST stay open. Leaving the
+  service's organization afterwards MUST NOT end a leave already given.
 - **FR-009**: Giving a leave MUST change nothing else about the person: it claims no invitation,
   creates no membership and alters no role.
 
@@ -669,11 +682,17 @@ instance and let it be replaced, and read the time after each.
   another.
 - **Acting for people is admitted by default**, by an installation and by an organization: a
   person's own answer to a question that names the service is the guard, and the refusals are for
-  an operator or an owner who wants none of it. (To be confirmed in clarification.)
+  an operator or an owner who wants none of it. Which services may ask a person at all is
+  narrower (FR-045).
 - **The person who answers is whoever is signed in where the question is shown.** The platform
   does not know whom the service meant; the service is told who gave the leave and decides. A
   service that must bind a leave to a seat or a voice does so itself (the smith's claim code is
   the smith's).
+- **An ended leave, with its counts, is kept ninety days** after it ended, and a person's list
+  shows those ended in that time.
+- **A service the installation names as its own** is named by project and service in the
+  installation's settings, by its operator; naming it gives it nothing but that anyone signed in
+  may give it leave.
 - **A leave is given to a service**, by project and name, not to an instance, a generation or an
   image. A service deleted and applied again under the same name holds none of the old leaves.
 - **Only a service of the installation can hold a leave.** A registered machine, a web-hosted

@@ -36,5 +36,5 @@
   named.
 - Seven decisions were asked of the person while the spec was written and are recorded under
   `## Clarifications`; no marker remains.
-- One assumption is flagged for confirmation in clarification: that acting for people is admitted
-  by default by an installation and by an organization.
+- Clarification settled three more: who may ask a person for leave (FR-045), that acting for
+  people is admitted by default, and the fifteen glossary terms.
