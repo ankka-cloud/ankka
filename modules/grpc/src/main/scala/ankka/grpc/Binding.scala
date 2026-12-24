@@ -1,7 +1,7 @@
 package ankka.grpc
 
 import ankka.core.CommandError
-import ankka.http.{Acl, RequestContext, RequestScope}
+import ankka.http.{Acl, RequestContext, RequestScope, RouteFacts}
 import ankka.core.ErrorCode
 import ankka.runtime.{
   AnkkaExecutors,
@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory
 
 import java.io.{ByteArrayInputStream, InputStream}
 import java.util.concurrent.atomic.AtomicBoolean
+import scala.concurrent.duration.DurationLong
 import scala.util.control.NonFatal
 
 /**
@@ -130,7 +131,8 @@ private[grpc] object Binding:
           call: ServerCall[Array[Byte], Array[Byte]],
           headers: Metadata
       ): ServerCall.Listener[Array[Byte]] =
-        admitted(call, headers, fullName, endpoint.acl, admission) match
+        val facts = RouteFacts(fullName, endpoint.onlyReads, endpoint.refusesActing)
+        admitted(call, headers, facts, endpoint.acl, admission) match
           case Left((status, trailers)) => call.close(status, trailers)
           case Right(_)                 =>
             call.close(
@@ -146,15 +148,15 @@ private[grpc] object Binding:
   private def admitted(
       call: ServerCall[?, ?],
       headers: Metadata,
-      fullName: String,
+      facts: RouteFacts,
       acl: Acl,
       admission: Admission
   ): Either[(Status, Metadata), RequestContext] =
     admission
-      .contextFor(call, headers, fullName)
+      .contextFor(call, headers, facts.name)
       .left
       .map(_ -> Metadata())
-      .flatMap(context => admission.decide(acl, context))
+      .flatMap(context => admission.decide(acl, context, facts))
 
   private def handlerFor(
       endpoint: GrpcEndpoint,
@@ -192,7 +194,7 @@ private[grpc] object Binding:
                 parse(declared, message) match
                   case Left(status)   => out.close(status, Metadata())
                   case Right(request) =>
-                    answerWith(declared, out, readiness, listener, hosting)(
+                    answerWith(declared, context, out, readiness, listener, hosting)(
                       RequestScope.withContext(context)(run(request))
                     )
               }
@@ -217,7 +219,7 @@ private[grpc] object Binding:
             val inbound = listener.inbound(Streams.Inbound(call, out, parse(declared, _)))
             AnkkaExecutors.virtual.execute { () =>
               span.within {
-                answerWith(declared, out, readiness, listener, hosting)(
+                answerWith(declared, context, out, readiness, listener, hosting)(
                   RequestScope.withContext(context)(run(inbound))
                 )
               }
@@ -298,7 +300,7 @@ private[grpc] object Binding:
         // A call that carries a trace context is continued, refused or not; one that carries none,
         // or one that cannot be read, starts a trace of its own.
         val parent = Option(headers.get(Spans.TraceparentKey)).flatMap(Traceparent.parse)
-        admitted(call, headers, declared.fullName, acl, admission) match
+        admitted(call, headers, declared.facts, acl, admission) match
           case Left((status, trailers)) =>
             spans.refused(parent)
             call.close(status, trailers)
@@ -320,13 +322,18 @@ private[grpc] object Binding:
   /** Builds the handler's stream and sends it, ending the call however the stream ends. */
   private def answerWith(
       declared: DeclaredMethod,
+      context: RequestContext,
       out: Outgoing,
       readiness: Readiness,
       listener: CallListener,
       hosting: Hosting
   )(build: => Source[Any, ?]): Unit =
     try
-      val source = build
+      // A stream opened under a leave ends with the token that opened it (feature 073).
+      val source = context.leave.fold(build) { leave =>
+        val left = java.time.Duration.between(java.time.Instant.now(), leave.expiresAt)
+        build.takeWithin(left.toMillis.max(1L).millis)
+      }
       hosting.materializer match
         case Some(m) =>
           Streams.drain(

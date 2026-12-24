@@ -24,6 +24,8 @@ class HttpServerSuite extends munit.FunSuite:
     system.terminate()
     Await.ready(system.whenTerminated, 10.seconds): Unit
 
+  private def refusal(problem: HttpProblem): String = throw problem
+
   private val streamedRead = AtomicBoolean(false)
   private val eventPulled  = AtomicBoolean(false)
 
@@ -36,6 +38,10 @@ class HttpServerSuite extends munit.FunSuite:
     val acl: Acl = Acl.AllowAll
     get("/plain")(() => Respond("made", 201))
     get("/streamed")(() => Streamed("text/plain", Some(4L), new Held))
+    get("/failed")(() => refusal(HttpProblem.conflict("no")))
+    withAcl(Acl.DenyAll) {
+      get("/shut")(() => "never")
+    }
     sse("/events")(() => Source.lazySingle { () => eventPulled.set(true); "one" })
 
   private val router = Router(Vector(new Answers), 5.seconds)
@@ -57,4 +63,43 @@ class HttpServerSuite extends munit.FunSuite:
     assert(!eventPulled.get, "an event was pulled before the response was handed over")
     Await.result(events.entity.dataBytes.runWith(Sink.ignore), 5.seconds): Unit
     assert(eventPulled.get)
+  }
+
+  test("an observer is told of an answer, a failure and a refusal before anything is written") {
+    val told    = java.util.concurrent.ConcurrentLinkedQueue[(String, Int, Boolean)]()
+    val watched = Router(
+      Vector(new Answers),
+      5.seconds,
+      observer = Some((_, route, status) =>
+        told.add((route.name, status, Thread.currentThread.isVirtual)): Unit
+      )
+    )
+    val answers = Vector(
+      "/answers/plain"    -> 201,
+      "/answers/streamed" -> 200,
+      "/answers/events"   -> 200,
+      "/answers/failed"   -> 409,
+      "/answers/shut"     -> 403
+    )
+    streamedRead.set(false)
+    eventPulled.set(false)
+    for (path, status) <- answers do
+      val response = Await.result(watched.handle(HttpRequest(uri = path)), 10.seconds)
+      assertEquals(response.status.intValue, status, path)
+      assertEquals(told.poll(), (s"GET $path", status, true))
+      assert(told.isEmpty, "once each")
+      response.discardEntityBytes(): Unit
+  }
+
+  test("an answer its observer cannot account for is not given") {
+    val failing = Router(
+      Vector(new Answers),
+      5.seconds,
+      observer = Some((_, _, _) => throw IllegalStateException("no store"))
+    )
+    for path <- Vector("/answers/plain", "/answers/streamed", "/answers/events", "/answers/shut") do
+      val response = Await.result(failing.handle(HttpRequest(uri = path)), 10.seconds)
+      assertEquals(response.status.intValue, 503, path)
+      val body = Await.result(response.entity.toStrict(5.seconds), 5.seconds).data.utf8String
+      assert(!body.contains("made") && !body.contains("no store"), body)
   }

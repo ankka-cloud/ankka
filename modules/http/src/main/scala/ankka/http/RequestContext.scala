@@ -41,6 +41,13 @@ trait RequestContext:
    */
   def caller: Caller
 
+  /**
+   * The leave a service acts under for a person, when the request carries a token the platform
+   * signed under one (feature 073). Set before any ACL runs. Evidence and not admission: a handler
+   * reads who acts on its `principal`, once an ACL has admitted one.
+   */
+  def leave: Option[VerifiedLeave] = None
+
 /**
  * A request's query string.
  *
@@ -110,7 +117,12 @@ private[ankka] final case class SimpleRequestContext(
     headers: Vector[(String, String)],
     remoteAddress: Option[String],
     principal: Option[Principal] = None,
-    caller: Caller = Caller.Local
+    caller: Caller = Caller.Local,
+    override val leave: Option[VerifiedLeave] = None,
+    /**
+     * The person a test names, outside TLS and with this process's secret; see `LocalPrincipals`.
+     */
+    localPrincipal: Option[Principal] = None
 ) extends RequestContext
 
 /**

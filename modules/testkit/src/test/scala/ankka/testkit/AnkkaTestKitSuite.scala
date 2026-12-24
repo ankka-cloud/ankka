@@ -1,0 +1,70 @@
+package ankka.testkit
+
+import ankka.http.*
+
+import java.net.URI
+import java.net.http.{HttpClient, HttpRequest, HttpResponse}
+
+/**
+ * A request a test sends as a person, or as a service acting for one (feature 073), with no issuer
+ * and no cluster: answered at an authenticated route as it would be with a token.
+ */
+class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
+
+  /** Verifies nobody: whoever gets in was named by the test. */
+  private object NobodysTokens extends TokenAuthenticator:
+    def authorizationServers: Vector[String]         = Vector.empty
+    def apply(context: RequestContext): AuthDecision =
+      AuthDecision.Unauthenticated("""realm="orders"""")
+
+  private final class Orders extends HttpEndpoint("/orders"):
+    val acl: Acl = Acl.Authenticate(NobodysTokens)
+    get("/")(() =>
+      val acting = principal.acting.fold("nobody")(a => s"${a.project}/${a.service} ${a.reference}")
+      s"${principal.subject} ${principal.issuer.getOrElse("-")} ${principal.roles.mkString(",")} by $acting"
+    )
+    post("/")(() => "placed")
+    withAcl(Acl.Authenticate(_ => AuthDecision.Unauthenticated("""realm="keys""""))) {
+      get("/keyed")(() => "never")
+    }
+
+  private var testKit: AnkkaTestKit = null
+
+  override def beforeAll(): Unit =
+    testKit = AnkkaTestKit.start(Nil, Seq(HttpServer.at("127.0.0.1", 0)(_ => Orders())))
+
+  override def afterAll(): Unit = if testKit != null then testKit.stop()
+
+  private def send(method: String, path: String, header: Option[(String, String)]): (Int, String) =
+    val base    = testKit.service.boundAddresses.find(_.startsWith("http")).get
+    val request = HttpRequest
+      .newBuilder(URI.create(base + path))
+      .method(method, HttpRequest.BodyPublishers.noBody())
+    header.foreach((k, v) => request.header(k, v))
+    val response =
+      HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString())
+    (response.statusCode, response.body)
+
+  test("asPerson signs a request in as the person") {
+    assertEquals(
+      send("GET", "/orders/", Some(testKit.asPerson("ada", roles = Set("buyer")))),
+      (200, "ada ankka buyer by nobody")
+    )
+    assertEquals(send("POST", "/orders/", Some(testKit.asPerson("ada")))._1, 200)
+    assertEquals(send("GET", "/orders/", None)._1, 401)
+  }
+
+  test("asActing sends a request as a service acting for the person, held to its leave") {
+    val smith = testKit.asActing("ada", "meetings", "smith", "meeting-42")
+    assertEquals(
+      send("GET", "/orders/", Some(smith)),
+      (200, "ada ankka  by meetings/smith meeting-42")
+    )
+    val (status, body) = send("POST", "/orders/", Some(smith))
+    assertEquals(status, 403)
+    assert(body.contains("the leave is read only"), body)
+  }
+
+  test("a named person opens nothing on a route that admits another credential") {
+    assertEquals(send("GET", "/orders/keyed", Some(testKit.asPerson("ada")))._1, 401)
+  }

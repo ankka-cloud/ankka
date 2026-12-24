@@ -7,6 +7,12 @@ private[ankka] enum Refusal:
   /** Rendered as `401` with `WWW-Authenticate: Bearer <challenge>`. */
   case Unauthenticated(challenge: String)
   case Forbidden(reason: String)
+
+  /**
+   * The ACL admitted the person, and the service acting for them may not have it (`ActingRules`).
+   * Rendered as `Forbidden` is.
+   */
+  case ActingForbidden(reason: String)
   case Unavailable(reason: String)
 
 /**
@@ -14,12 +20,17 @@ private[ankka] enum Refusal:
  * place an `Acl` is turned into a decision for HTTP; the router asks it for every request, and an
  * endpoint asks it again from inside a handler through `Admission.decide`.
  */
-private[ankka] final class Admitter(val self: RotatingTls.Identity, grants: Grants):
+private[ankka] final class Admitter(
+    val self: RotatingTls.Identity,
+    grants: Grants,
+    acting: ActingSource = ActingSource.none
+):
 
   def decide(
       acl: Acl,
       context: RequestContext,
-      target: Option[GrantTarget]
+      target: Option[GrantTarget],
+      route: RouteFacts = RouteFacts.unknown
   ): Either[Refusal, RequestContext] =
     def forbidden = Left(Refusal.Forbidden("not permitted by this endpoint's acl"))
     acl match
@@ -34,27 +45,32 @@ private[ankka] final class Admitter(val self: RotatingTls.Identity, grants: Gran
         if matchers.exists(_.admits(context.caller, self, target, grants)) then Right(context)
         else forbidden
       case Acl.Authenticate(decide) =>
-        decide(context) match
-          case AuthDecision.Allow(principal) => Right(Admission.withPrincipal(context, principal))
+        Admission.named(decide, context).getOrElse(decide(context)) match
+          case AuthDecision.Allow(principal) =>
+            ActingRules.check(principal, context.leave, route, acting) match
+              case Some(reason) => Left(Refusal.ActingForbidden(reason))
+              case None         => Right(Admission.withPrincipal(context, principal))
           case AuthDecision.Unauthenticated(challenge) => Left(Refusal.Unauthenticated(challenge))
           case AuthDecision.Forbidden(reason)          => Left(Refusal.Forbidden(reason))
           case AuthDecision.Unavailable(reason)        => Left(Refusal.Unavailable(reason))
-      case Acl.AnyOf(acls) => anyOf(acls, context, target)
+      case Acl.AnyOf(acls) => anyOf(acls, context, target, route)
 
   /**
    * The first member that admits. When none does: an unavailable member's answer, since it might
-   * have admitted; else the first challenge that says what was wrong with the credential presented
-   * (`error=`), then the first challenge; else the first refusal.
+   * have admitted; else the refusal of a service acting for a person a member did admit, which no
+   * other credential would change; else the first challenge that says what was wrong with the
+   * credential presented (`error=`), then the first challenge; else the first refusal.
    */
   private def anyOf(
       acls: Vector[Acl],
       context: RequestContext,
-      target: Option[GrantTarget]
+      target: Option[GrantTarget],
+      route: RouteFacts
   ): Either[Refusal, RequestContext] =
     val refusals = Vector.newBuilder[Refusal]
     val admitted = acls.iterator
       .map(acl =>
-        decide(acl, context, target) match
+        decide(acl, context, target, route) match
           case Right(admitted) => Some(admitted)
           case Left(refused)   =>
             refusals += refused
@@ -66,10 +82,12 @@ private[ankka] final class Admitter(val self: RotatingTls.Identity, grants: Gran
       case None          =>
         val all         = refusals.result()
         val unavailable = all.collectFirst { case r: Refusal.Unavailable => r }
+        val acting      = all.collectFirst { case r: Refusal.ActingForbidden => r }
         val challenges  = all.collect { case r: Refusal.Unauthenticated => r }
         val pointed     = challenges.find(_.challenge.contains("error="))
         Left(
           unavailable
+            .orElse(acting)
             .orElse(pointed)
             .orElse(challenges.headOption)
             .orElse(all.headOption)
@@ -86,12 +104,16 @@ private[ankka] object Admitter:
  */
 private[ankka] object Admission:
 
-  private val current = ThreadLocal[(Admitter, Option[GrantTarget])]()
+  private val current = ThreadLocal[(Admitter, Option[GrantTarget], RouteFacts)]()
 
   /** Runs `body` with `admitter` deciding for `target`; the router wraps every dispatch in it. */
-  def within[A](admitter: Admitter, target: Option[GrantTarget])(body: => A): A =
+  def within[A](
+      admitter: Admitter,
+      target: Option[GrantTarget],
+      route: RouteFacts = RouteFacts.unknown
+  )(body: => A): A =
     val previous = current.get()
-    current.set((admitter, target))
+    current.set((admitter, target, route))
     try body
     finally if previous == null then current.remove() else current.set(previous)
 
@@ -100,7 +122,7 @@ private[ankka] object Admission:
    * request as it arrived, with no principal another ACL established.
    */
   def decide(acl: Acl): Either[Refusal, RequestContext] =
-    val (_, target) = Option(current.get()).getOrElse((Admitter.local, None))
+    val target = Option(current.get()).flatMap(_._2)
     decide(acl, target)
 
   /**
@@ -111,8 +133,22 @@ private[ankka] object Admission:
     val context = RequestScope.currentContext.getOrElse(
       throw IllegalStateException("admission is only decided inside a route handler")
     )
-    val (admitter, _) = Option(current.get()).getOrElse((Admitter.local, None))
-    admitter.decide(acl, withoutPrincipal(context), target)
+    val (admitter, _, route) =
+      Option(current.get()).getOrElse((Admitter.local, None, RouteFacts.unknown))
+    admitter.decide(acl, withoutPrincipal(context), target, route)
+
+  /**
+   * The person a test named on the request, for an ACL that admits an issuer's tokens; `None` for
+   * any other ACL, under TLS, and for every request that names nobody (`LocalPrincipals`).
+   */
+  def named(
+      decide: RequestContext => AuthDecision,
+      context: RequestContext
+  ): Option[AuthDecision] =
+    (decide, context) match
+      case (_: TokenAuthenticator, simple: SimpleRequestContext) =>
+        simple.localPrincipal.map(AuthDecision.Allow(_))
+      case _ => None
 
   def withPrincipal(context: RequestContext, principal: Principal): RequestContext =
     context match
@@ -132,5 +168,6 @@ private[ankka] object Admission:
       context.headers,
       context.remoteAddress,
       None,
-      context.caller
+      context.caller,
+      context.leave
     )

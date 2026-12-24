@@ -1,10 +1,13 @@
 package ankka.http
 
 import ankka.runtime.RotatingTls
+import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, readFromArray, writeToArray}
+import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
 
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
-import java.util.HexFormat
+import java.util.{Base64, HexFormat}
+import scala.util.Try
 
 /**
  * Who sent a request, as the platform established it.
@@ -196,3 +199,27 @@ object LocalCallers:
       case Array(presented, encoded) if presented == token =>
         Caller.decode(encoded).getOrElse(Caller.Local)
       case _ => Caller.Local
+
+/**
+ * How a test names the person a request is from, where a service's routes ask for a signed-in one
+ * and the test has no issuer (feature 073).
+ *
+ * A request carrying `X-Ankka-Local-Principal: <token> <principal>` is admitted as that principal
+ * by an ACL that admits an issuer's tokens, and by no other, when the token is this process's local
+ * caller token. As with `LocalCallers`, the header is not trusted by its value, and under TLS it is
+ * not read at all.
+ */
+object LocalPrincipals:
+  val Header: String = "X-Ankka-Local-Principal"
+
+  private given JsonValueCodec[Principal] = JsonCodecMaker.make
+
+  /** The header that makes a local request arrive from `principal`. */
+  def header(principal: Principal): (String, String) =
+    Header -> s"${LocalCallers.token} ${Base64.getUrlEncoder.withoutPadding.encodeToString(writeToArray(principal))}"
+
+  private[ankka] def principalFrom(value: String): Option[Principal] =
+    value.split(' ') match
+      case Array(presented, encoded) if presented == LocalCallers.token =>
+        Try(readFromArray[Principal](Base64.getUrlDecoder.decode(encoded))).toOption
+      case _ => None

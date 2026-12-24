@@ -67,6 +67,12 @@ abstract class McpEndpoint(val path: String = "/mcp") extends HttpEndpoint(path)
   private val secure      = java.util.concurrent.atomic.AtomicBoolean(false)
 
   /**
+   * A tool is never what a read-only leave opens (feature 073): the route's word cannot be given
+   * for every tool behind it.
+   */
+  final override def onlyReads: Boolean = false
+
+  /**
    * The ACL as the routes carry it, read once. The server reads an endpoint's `acl` on every
    * request, and an ACL that admits client keys is bound to the service when the server starts: a
    * `def acl` would hand each request a fresh, unbound one.

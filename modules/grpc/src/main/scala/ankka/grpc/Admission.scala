@@ -2,14 +2,20 @@ package ankka.grpc
 
 import ankka.http.{
   Acl,
+  ActingRules,
+  ActingSource,
+  Admission as HttpAdmission,
   AuthDecision,
   Caller,
   GrantTarget,
   Grants,
+  LeaveTokens,
   LocalCallers,
+  LocalPrincipals,
   MachineTokens,
   QueryParams,
   RequestContext,
+  RouteFacts,
   SimpleRequestContext
 }
 import ankka.runtime.RotatingTls
@@ -34,15 +40,24 @@ private[grpc] final class Admission(
     val tls: Boolean,
     val self: RotatingTls.Identity,
     val grants: Grants = Grants.none,
-    val machines: Option[MachineTokens] = None
+    val machines: Option[MachineTokens] = None,
+    val acting: ActingSource = ActingSource.none
 ):
 
+  private val leaves = machines.map(m => LeaveTokens(m.platform))
+
   /** The same admission, reading `grants` for `Callers.granted` (feature 040). */
-  def withGrants(grants: Grants): Admission = Admission(tls, self, grants, machines)
+  def withGrants(grants: Grants): Admission = Admission(tls, self, grants, machines, acting)
 
   /** The same admission, reading a machine's token on a call through the gateway (feature 040). */
   def withMachines(machines: Option[MachineTokens]): Admission =
-    Admission(tls, self, grants, machines)
+    Admission(tls, self, grants, machines, acting)
+
+  /**
+   * The same admission, knowing what `source` says of this service's organization (feature 073).
+   */
+  def withActing(source: ActingSource): Admission =
+    Admission(tls, self, grants, machines, source)
 
   /** The context a handler and an ACL both see, or the refusal of a certificate naming nobody. */
   def contextFor(
@@ -57,7 +72,17 @@ private[grpc] final class Admission(
         query = QueryParams.empty,
         headers = CallMetadata.of(headers).toSeq,
         remoteAddress = None,
-        caller = caller
+        caller = caller,
+        // From any calling workload, with or without TLS: an acting service calls directly.
+        leave =
+          for
+            tokens <- leaves
+            bearer <- bearerOf(headers)
+            leave  <- tokens.leaveOf(bearer)
+          yield leave,
+        localPrincipal =
+          if tls then None
+          else CallMetadata.localPrincipal(headers).flatMap(LocalPrincipals.principalFrom)
       )
     }
 
@@ -86,24 +111,30 @@ private[grpc] final class Admission(
 
   /** The machine a bearer token in the call's `authorization` metadata proves, if any. */
   private def machineOf(headers: Metadata): Option[Caller] =
-    val authorization =
-      Option(headers.get(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER)))
     for
       tokens <- machines
-      bearer <- authorization
-        .map(_.trim)
-        .filter(_.regionMatches(true, 0, "Bearer ", 0, 7))
-        .map(_.drop(7).trim)
-        .filter(_.nonEmpty)
+      bearer <- bearerOf(headers)
       if tokens.issuerOf(bearer).contains(tokens.issuer)
       machine <- tokens.verify(bearer).toOption
     yield machine
 
+  private def bearerOf(headers: Metadata): Option[String] =
+    Option(headers.get(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER)))
+      .map(_.trim)
+      .filter(_.regionMatches(true, 0, "Bearer ", 0, 7))
+      .map(_.drop(7).trim)
+      .filter(_.nonEmpty)
+
   /**
    * The context to dispatch with — carrying the principal, when the ACL established one — or the
-   * status and trailers that refuse the call.
+   * status and trailers that refuse the call. A service acting for a person is held to
+   * `ActingRules` over what `route` says of the method, as at an HTTP route.
    */
-  def decide(acl: Acl, context: SimpleRequestContext): Either[(Status, Metadata), RequestContext] =
+  def decide(
+      acl: Acl,
+      context: SimpleRequestContext,
+      route: RouteFacts = RouteFacts.unknown
+  ): Either[(Status, Metadata), RequestContext] =
     def refused(reason: String) = Left(
       Status.PERMISSION_DENIED.withDescription(reason) -> Metadata()
     )
@@ -120,8 +151,13 @@ private[grpc] final class Admission(
         if matchers.exists(_.admits(context.caller, self, target, grants)) then Right(context)
         else refused(Admission.NotPermitted)
       case Acl.Authenticate(decide) =>
-        decide(context) match
-          case AuthDecision.Allow(principal) => Right(context.copy(principal = Some(principal)))
+        HttpAdmission.named(decide, context).getOrElse(decide(context)) match
+          case AuthDecision.Allow(principal) =>
+            ActingRules.check(principal, context.leave, route, acting) match
+              case Some(reason) =>
+                val status = Status.PERMISSION_DENIED.withDescription(reason)
+                Left(status.withCause(Admission.ActingRefused) -> Metadata())
+              case None => Right(context.copy(principal = Some(principal)))
           case AuthDecision.Unauthenticated(challenge) =>
             val trailers = Metadata()
             trailers.put(Admission.Challenge, s"Bearer $challenge")
@@ -131,12 +167,13 @@ private[grpc] final class Admission(
             Left(Status.UNAVAILABLE.withDescription(reason) -> Metadata())
       case Acl.AnyOf(acls) =>
         // As the HTTP server decides it: the first member that admits, else the refusal a caller
-        // can act on — unavailable, then the challenge that says what was wrong, then any
+        // can act on — unavailable, then a service acting for a person a member did admit, then the
+        // challenge that says what was wrong, then any
         // challenge, then the first refusal.
         val refusals = Vector.newBuilder[(Status, Metadata)]
         acls.iterator
           .map(acl =>
-            decide(acl, context) match
+            decide(acl, context, route) match
               case Right(admitted) => Some(admitted)
               case Left(refused)   =>
                 refusals += refused
@@ -148,9 +185,11 @@ private[grpc] final class Admission(
             val all                                = refusals.result()
             def challengeOf(r: (Status, Metadata)) = Option(r._2.get(Admission.Challenge))
             val unavailable = all.find(_._1.getCode == Status.Code.UNAVAILABLE)
+            val acting      = all.find(_._1.getCause eq Admission.ActingRefused)
             val challenged  = all.filter(challengeOf(_).isDefined)
             val pointed     = challenged.find(challengeOf(_).exists(_.contains("error=")))
             unavailable
+              .orElse(acting)
               .orElse(pointed)
               .orElse(challenged.headOption)
               .orElse(all.headOption)
@@ -173,6 +212,12 @@ private[grpc] object Admission:
   /** Where an authenticator's challenge goes, as HTTP's `WWW-Authenticate` header carries it. */
   val Challenge: Metadata.Key[String] =
     Metadata.Key.of("www-authenticate", Metadata.ASCII_STRING_MARSHALLER)
+
+  /**
+   * Marks a refusal of an acting service, so `anyOf` can tell it from another refusal. A status's
+   * cause is never sent.
+   */
+  private object ActingRefused extends RuntimeException with scala.util.control.NoStackTrace
 
   /**
    * Outside a cluster this service has no certificate and so no identity of its own; `local/local`
