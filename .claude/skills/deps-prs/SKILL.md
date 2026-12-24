@@ -1,6 +1,6 @@
 ---
 name: deps-prs
-description: "Merge every open dependency pull request (Scala Steward, Dependabot) in one run: rebase one on the latest main, wait for its checks, merge it without review when they are green, fix a trivial failure, set a hard one aside for the person, and repeat until none is left."
+description: "Merge every open dependency pull request (Scala Steward, Dependabot) in one run, oldest first: rebase one on the latest main, wait for its checks, merge it without review when they are green, fix a trivial failure, set a hard one aside for the person, and repeat until none is left."
 argument-hint: "optional pull request numbers, to handle only those"
 disable-model-invocation: true
 ---
@@ -18,29 +18,37 @@ $ARGUMENTS
 ```
 
 Pull request numbers limit the run to those. With none, the run takes every open pull request whose
-author is `app/dependabot` or `app/ankka-steward`:
+author is `app/dependabot` or `app/ankka-steward`, oldest first:
 
 ```bash
-gh pr list --state open --json number,title,author,headRefName,labels \
-  --jq '.[] | select(.author.login == "app/dependabot" or .author.login == "app/ankka-steward")'
+gh pr list --state open --limit 100 --json number,title,author,createdAt,headRefName,labels \
+  --jq 'sort_by(.createdAt)[] | select(.author.login == "app/dependabot" or .author.login == "app/ankka-steward")'
 ```
 
 A number given that is not one of these is refused, with the reason, and the run goes on.
 
 ## The loop
 
-Branch protection wants a head up to date with `main`, so every merge makes the others stale. Take
-one pull request through every step before the next one starts; never rebase them all at once.
+Take one pull request through every step before the next one starts; never rebase them all at once.
+Whether a head must be rebased before it merges is read from `main`'s protection, once per run:
+
+```bash
+gh api 'repos/{owner}/{repo}/branches/main/protection' \
+  --jq '{upToDate: .required_status_checks.strict, linear: .required_linear_history.enabled}'
+```
+
+Either one true means every merge makes the others stale, and step 2 applies to each. If the
+protection cannot be read, rebase.
 
 1. **Pick.** List what is open again: a merge can make a bot close a pull request and open another
-   under a new number. Order: the pull requests most likely to merge untouched first; a scalafmt
-   update after them; a change to `.github/dependabot.yml` or `.scala-steward.conf` last, because
-   merging one makes its bot close and reopen what it has open.
-2. **Rebase** on the latest `main`: `gh pr update-branch <n> --rebase`. When that reports a conflict,
-   check the branch out in a worktree, `git rebase origin/main`, and resolve it only if it is
-   mechanical: two version lines beside each other, or a lockfile, which is regenerated with its own
-   tool and never merged by hand. Push with `--force-with-lease`. A conflict in anything else is a
-   hard failure (step 5).
+   under a new number. Take the oldest by creation date that this run has not set aside, whatever
+   it updates and however likely it is to need a fix.
+2. **Rebase** on the latest `main`, when the protection asks for it and the head is behind:
+   `gh pr update-branch <n> --rebase`. With neither setting on, rebase only on a conflict.
+   When that reports a conflict, check the branch out in a worktree, `git rebase origin/main`, and
+   resolve it only if it is mechanical: two version lines beside each other, or a lockfile, which is
+   regenerated with its own tool and never merged by hand. Push with `--force-with-lease`.
+   A conflict in anything else is a hard failure (step 5).
 3. **Wait** for the checks of the new head: `gh pr checks <n> --watch --interval 60`, in the
    background. Then read them as data (`gh pr checks <n> --json name,bucket,link`) and check they are
    the new head's, not the runs of the commit before the rebase.
@@ -74,10 +82,11 @@ the person that leaves it open.
 ## The gate
 
 This repository's merge policy is `gated`, and `gate` reports **held** on every dependency pull
-request: none adds a directory under `specs/`, and an actions update touches `.github/**`. `gate`
-is not a required check. For these pull requests the person's word is this command, so a held `gate`
-is expected and is not red. Do not apply `gated-merge`, and do not change the gate, its settings or
-branch protection to let one through.
+request: none adds a directory under `specs/`, and an actions update touches `.github/**`. It passes
+only where a person has applied the label `read-by-a-person`. `gate` is not a required check. For
+these pull requests the person's word is this command, so a held `gate` is expected and is not red.
+Do not apply `gated-merge` or `read-by-a-person`, and do not change the gate, its settings or branch
+protection to let one through.
 
 ## What a fix may not do
 
