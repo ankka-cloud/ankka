@@ -12,7 +12,7 @@ declared refusing acting services.
 |---|---|---|---|
 | `POST /leaves` | service | `{allows, organizations?, reference, lasts?}` → 201 `{code, address?, openUntil}` | 403 the installation refuses acting for people; 403 `service '<n>' does not declare that it acts for people`; 403 `organization '<id>' refuses acting for people`; 400 `only a read-only leave can be asked for`; 400 `a leave lasts at most <bound>`; 400 a missing or over-long reference |
 | `GET /leaves/requests/{code}` | the service that asked | → `{state: open\|given\|declined\|lapsed, leave?, person?: {subject, display}, bound?}` | 404 for any other caller or code |
-| `GET /leaves/answer/{code}` | person | → `{service, project, organization, allows, organizations?, reference, until, openUntil}` | 404 `no such leave request` for a code never issued, answered, lapsed, or not open to this person (FR-045, FR-006); 429 over the limit |
+| `GET /leaves/answer/{code}` | person | → `{service, project, organization, allows, organizations?, reference, until, openUntil}` | 404 `no leave request is open to you under that code`, the same answer for a code never issued, answered, lapsed, or of a service this person may not give leave (FR-045, FR-006), with nothing of the request shown; 429 over the limit |
 | `POST /leaves/answer/{code}/give` | person | → 200 the leave (`LeaveView`) | the same 404; 403 for a deploy token or a machine |
 | `POST /leaves/answer/{code}/decline` | person | → 204 | the same |
 | `GET /leaves` | person | → `[LeaveView]`: standing, and ended within 90 days | |

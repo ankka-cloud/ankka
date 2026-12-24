@@ -570,3 +570,11 @@ Each is turned into a test or a read before code relies on it.
 10. That a HEAD answered by the router keeps `Content-Length` through the gateway (Envoy).
 11. `LocalVariables.isCommandOwned`: `ANKKA_MACHINE_*` and `ANKKA_CONTROLPLANE_URL` must be the
     command's to set.
+12. `machines.json` is rendered only when the operator is given a machine issuer
+    (`ProjectConfig`, `machines: Option`). Confirm both shipped overlays give it one; the
+    operator renders the file whenever the issuer is set, and a pod without it challenges every
+    token under a leave, which the platform page says.
+
+## Design finished
+
+2026-12-24: analyze reported nothing above LOW.

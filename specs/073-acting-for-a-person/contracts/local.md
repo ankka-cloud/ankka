@@ -18,6 +18,9 @@ routes of its own, guarded by the local caller token:
 | `POST /_ankka/desk/leaves/{leaveId}/end` | ends it, as the person |
 | `POST /_ankka/desk/tokens` `{subject}` | a person's own token, audience `local` |
 
+A control plane read under a leave (`acting(leave).controlPlane`, `ControlPlaneRead`) is refused
+with `a local project has no control plane`.
+
 It has no organizations: every leave reaches everything, and FR-045 is not applied (every
 person named may give every service leave). `LeaveContractSuite` runs the shared routes against
 the desk and the control plane.
