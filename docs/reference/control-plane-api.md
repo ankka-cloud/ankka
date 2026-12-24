@@ -203,6 +203,14 @@ The table is generated from the control plane's own route declarations.
 | `GET` | `/.well-known/jwks.json` | |
 | `GET` | `/.well-known/openid-configuration` | |
 | `POST` | `/platform/machine-keys/rotate` | |
+| `POST` | `/leaves` | |
+| `GET` | `/leaves/requests/{code}` | |
+| `POST` | `/leaves/{leaveId}/token` | |
+| `GET` | `/leaves/answer/{code}` | |
+| `POST` | `/leaves/answer/{code}/give` | |
+| `POST` | `/leaves/answer/{code}/decline` | |
+| `GET` | `/leaves` | |
+| `POST` | `/leaves/{leaveId}/end` | |
 | `GET` | `/auth` | |
 <!-- generated:end control-plane-routes -->
 
@@ -1020,6 +1028,63 @@ member of, each naming its `project`. A project the caller may not read is left 
 
 The installation's erasure log after `?after=<seq>`, oldest first, for the keyring to apply before it
 answers anything. The keyring's identity alone.
+
+## Leaves
+
+A leave lets one service act as one person for a while, reading what they may read. The service asks and
+is given a code; the person answers under the code, in the console or with `ankka leaves give`; the service
+then takes short-lived tokens under the leave. A service is known by its certificate and sends no token, and
+a person sends their own: a deploy token, a registered machine and a token under a leave are refused on
+every route here with `403`.
+
+### `POST /leaves`
+
+A service asks for a leave. Body: `{ "reference": "meeting-42", "organizations": ["acme"], "lasts": 3600 }`,
+where `organizations` (absent for every organization of the person) and `lasts` (seconds; absent for as
+long as the installation allows) are optional. Answers `201` with `code`, `openUntil`, ten minutes away, and
+`address`, the console's page for the code, absent on an installation without a console. `403` when the
+installation refuses acting for people, or the service's descriptor does not declare `actsForPeople`; `400`
+for a leave that allows anything but reading, or lasts longer than the installation's bound.
+
+### `GET /leaves/requests/{code}`
+
+What became of a request, for the service that asked: `state` (`open`, `given`, `declined` or `lapsed`)
+and, once given, `leave`, `person` (`subject`, `display`) and `bound`, when it ends by itself. `404` to any
+other service.
+
+### `GET /leaves/answer/{code}`
+
+What is asked under a code, for the person who may answer: `service`, `project`, `organization`, `allows`,
+`reference`, `until`, `openUntil`, and `organizations` when the leave names some. A person may answer a service of an
+organization they are a member of, or one the operator names as the installation's own. Every code that is
+not open to the caller, whether never issued, answered, lapsed or another's, is the same `404`, `no leave
+request is open to you under that code`. `429` when one person enters more than twenty codes a minute.
+
+### `POST /leaves/answer/{code}/give`
+
+Gives the leave, which lasts from now. Answers with the leave: `id`, `service`, `allows`, `reference`,
+`person`, `givenAt`, `bound` and `organizations`. `404` as above. It claims no pending invitation.
+
+### `POST /leaves/answer/{code}/decline`
+
+Declines, and answers `204`. The service learns that its request was declined, and not by whom. `404` as above.
+
+### `POST /leaves/{leaveId}/token`
+
+A token under a leave, for the service it was given to: `token` and `expiresAt`, five minutes away or at the
+leave's bound if that is sooner. Send no body: the token is always for the person who gave the leave. `404`
+to any other service; `409` once the leave has ended, saying how; `429` past sixty a minute under one leave.
+
+### `GET /leaves`
+
+The leaves the caller has given, newest first: those standing, and those ended in the last ninety days, each
+with `ended` (`how`: `service`, `person`, `bound`, `with-service` or `refused`; `at`).
+
+### `POST /leaves/{leaveId}/end`
+
+Ends a leave, asked by its service or by the person who gave it. Answers `204`, and again if it has already
+ended. No token is issued under it afterwards, and the control plane refuses those already issued. `404` to
+anybody else.
 
 ## Installation
 

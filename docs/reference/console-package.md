@@ -65,6 +65,8 @@ to the mount:
 | `/organizations/:organizationId/members` | Members and invitations |
 | `/organizations/:organizationId/tokens` | Deploy tokens |
 | `/organizations/:organizationId/projects/new` | Create a project |
+| `/leaves` | The leaves the signed-in person has given |
+| `/leaves/answer` | Answer a service that asks leave to act as the person, by its code |
 | `/projects/:projectId` | A project, its services and registry |
 | `/projects/:projectId/services/apply` | Apply a descriptor |
 | `/projects/:projectId/services/:name` | A service |
@@ -252,7 +254,8 @@ The operations, by name: `organization.create`, `organization.rename`, `organiza
 `service.database-credential`, `service.storage-credential`, `service.storage-move`, `service.storage-settings`,
 `project-location.set`, `project-location.clear`, `grant.make`, `grant.end`, `grant.answer`,
 `grant.relinquish`, `machine.register`, `machine.delete`, `machine.byte-rates`, `erasure.ask`,
-`erasure.replace`, `erasure.withdraw`, `erasure.override`, `installation.release`,
+`erasure.replace`, `erasure.withdraw`, `erasure.override`, `leave.give`, `leave.decline`, `leave.end`,
+`installation.release`,
 `installation.database-restore`, `installation.database-switch`.
 
 ## Restyle the pages

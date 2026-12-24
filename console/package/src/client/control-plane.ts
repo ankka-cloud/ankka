@@ -81,6 +81,10 @@ import {
   type ErasureReplace,
   type ErasureRequestSummary,
   type ErasureRequestView,
+  leaveAskedSchema,
+  leaveViewSchema,
+  type LeaveAsked,
+  type LeaveView,
 } from "./schemas.ts";
 
 /** `fetch`'s shape; the server supplies one that presents the console's certificate. */
@@ -223,6 +227,30 @@ export class ControlPlaneClient {
     return this.#call("POST", `/organizations/${segment(id)}/members/${segment(subject)}/repair`, {
       body: { role },
     });
+  }
+
+  // ── Leaves (feature 073) ──────────────────────────────────────────────────
+
+  /** The leaves the signed-in person has given, those ended within ninety days among them. */
+  leaves(): Promise<LeaveView[]> {
+    return this.#call("GET", "/leaves", { schema: arrayOf(leaveViewSchema) });
+  }
+
+  /** What a service asks under a code. One refusal (404) for every code that is not open to this person. */
+  leaveAsked(code: string): Promise<LeaveAsked> {
+    return this.#call("GET", `/leaves/answer/${segment(code)}`, { schema: leaveAskedSchema });
+  }
+
+  giveLeave(code: string): Promise<LeaveView> {
+    return this.#call("POST", `/leaves/answer/${segment(code)}/give`, { schema: leaveViewSchema });
+  }
+
+  declineLeave(code: string): Promise<void> {
+    return this.#call("POST", `/leaves/answer/${segment(code)}/decline`);
+  }
+
+  endLeave(id: string): Promise<void> {
+    return this.#call("POST", `/leaves/${segment(id)}/end`);
   }
 
   // ── Deploy tokens ─────────────────────────────────────────────────────────

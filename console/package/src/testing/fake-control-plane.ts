@@ -130,6 +130,22 @@ interface ErasureRecord {
   lastFailure?: { reason: string; at?: string };
 }
 
+/** A leave as the control plane's entity holds it (feature 073), with the code it was asked under. */
+interface LeaveRecord {
+  id: string;
+  code: string;
+  project: string;
+  service: string;
+  reference: string;
+  organizations?: string[];
+  state: "asked" | "given" | "declined" | "ended";
+  openUntil: string;
+  person?: { subject: string; display?: string };
+  givenAt?: string;
+  bound?: string;
+  ended?: { how: string; at: string };
+}
+
 interface ProjectHistoryRecord {
   kind: string;
   topic: string;
@@ -499,6 +515,8 @@ export interface FakeControlPlane {
     grants: Map<string, Grant>;
     /** Registered machines, by `<organization>/<name>`. */
     machines: Map<string, Machine>;
+    /** Leaves asked for and given, by id. */
+    leaves: Map<string, LeaveRecord>;
   };
   seed(seed: FakeSeed): void;
   close(): Promise<void>;
@@ -581,6 +599,8 @@ export interface FakeSeed {
    * month away unless one is given, or `applied` with a completion from every service of the project.
    */
   erasures?: { projectId: string; subject: string; state: "held" | "applied" | "withdrawn"; notBefore?: string; reason?: string; correlation?: string; askedBy?: string }[];
+  /** Leaves a service asked for under `code`, open until answered; `givenBy` gives one at once. */
+  leaves?: { code: string; projectId: string; service: string; reference: string; organizations?: string[]; givenBy?: string }[];
 }
 
 export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): Promise<FakeControlPlane> {
@@ -592,6 +612,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
   const tombstones = new Set<string>();
   const grants = new Map<string, Grant>();
   const machines = new Map<string, Machine>();
+  const leaves = new Map<string, LeaveRecord>();
   const visited = new Set<string>();
   const counts = new Map<string, number>();
   const scripted = new Map<string, { status: number; error: string }[]>();
@@ -1826,6 +1847,70 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     };
   });
 
+  // ── Leaves (feature 073) ───────────────────────────────────────────────────
+
+  const later = (seconds: number) => new Date(Date.now() + seconds * 1_000).toISOString();
+  const leaveIdOf = (code: string) => createHash("sha256").update(code.toUpperCase().replace(/[\s-]/g, "")).digest("hex");
+
+  /** The one answer for a code that is not open to this person, whatever is the matter with it. */
+  function openLeave(c: Caller, code: string): { leave: LeaveRecord; organization: string } {
+    const leave = leaves.get(leaveIdOf(code));
+    const organization = organizations.get(projects.get(leave?.project ?? "")?.organizationId ?? "");
+    if (!leave || leave.state !== "asked" || Date.parse(leave.openUntil) <= Date.now() || !organization?.members.has(c.subject))
+      throw new HttpError(404, "no leave request is open to you under that code");
+    return { leave, organization: organization.id };
+  }
+
+  function giveLeave(leave: LeaveRecord, person: { subject: string; display?: string }) {
+    Object.assign(leave, { state: "given", person, givenAt: now(), bound: later(8 * 3_600) });
+  }
+
+  const leaveView = (l: LeaveRecord) => ({
+    id: l.id,
+    service: { project: l.project, name: l.service },
+    allows: "read",
+    reference: l.reference,
+    person: l.person,
+    givenAt: l.givenAt,
+    bound: l.bound,
+    organizations: l.organizations,
+    ended: l.ended,
+  });
+
+  route("GET", "/leaves", (c) => [...leaves.values()].filter((l) => l.person?.subject === c.subject).reverse().map(leaveView));
+
+  route("GET", "/leaves/answer/{code}", (c, p) => {
+    const { leave, organization } = openLeave(c, p.code);
+    return {
+      service: leave.service,
+      project: leave.project,
+      organization,
+      allows: "read",
+      reference: leave.reference,
+      until: later(8 * 3_600),
+      openUntil: leave.openUntil,
+      organizations: leave.organizations,
+    };
+  });
+
+  route("POST", "/leaves/answer/{code}/give", (c, p) => {
+    const { leave } = openLeave(c, p.code);
+    giveLeave(leave, { subject: c.subject, display: c.name });
+    return leaveView(leave);
+  });
+
+  route("POST", "/leaves/answer/{code}/decline", (c, p) => {
+    openLeave(c, p.code).leave.state = "declined";
+    return "done";
+  });
+
+  route("POST", "/leaves/{leaveId}/end", (c, p) => {
+    const leave = leaves.get(p.leaveId);
+    if (!leave || leave.person?.subject !== c.subject) throw new HttpError(404, "no such leave");
+    if (leave.state === "given") Object.assign(leave, { state: "ended", ended: { how: "person", at: now() } });
+    return "done";
+  });
+
   function grantProject(c: Caller, id: string, owner: boolean): { project: Project; org: Org } {
     const project = projects.get(id);
     if (!project) throw noSuchProject(id);
@@ -2535,12 +2620,18 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
       for (const p of projects.values()) p.hidden = false;
       for (const m of machines.values()) m.hidden = false;
     },
-    state: { organizations, projects, services, tokens, tombstones, grants, machines },
+    state: { organizations, projects, services, tokens, tombstones, grants, machines, leaves },
     seed(seed) {
       if (seed.objectStore) objectStore = seed.objectStore;
       if (seed.cloud !== undefined) cloud = seed.cloud;
       if (seed.held) hold = { ...seed.held, releasedAt: undefined, releasedBy: undefined };
       if (seed.erasure !== undefined) erasureOn = seed.erasure;
+      for (const l of seed.leaves ?? []) {
+        const id = leaveIdOf(l.code);
+        const record: LeaveRecord = { id, code: l.code, project: l.projectId, service: l.service, reference: l.reference, organizations: l.organizations, state: "asked", openUntil: later(600) };
+        leaves.set(id, record);
+        if (l.givenBy) giveLeave(record, { subject: l.givenBy });
+      }
       for (const o of seed.organizations ?? []) {
         const members = new Map<string, Member>();
         for (const s of o.owners ?? []) members.set(s, { role: "owner", since: now() });

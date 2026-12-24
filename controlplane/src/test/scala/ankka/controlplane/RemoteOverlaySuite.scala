@@ -871,6 +871,41 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       assert(route.contains(s"- console.$base"), s"$name: the route is not at console.$base")
   }
 
+  /** The control plane's containers' variables, as the render sets them. */
+  private def controlPlaneVariable(render: String, variable: String): String =
+    val deployment = documentsOfKind(render, "Deployment")
+      .find(_.contains("name: ankka-controlplane\n"))
+      .getOrElse(fail("no control plane Deployment"))
+    val after = deployment
+      .split(s"- name: $variable\n", 2)
+      .lift(1)
+      .getOrElse(fail(s"$variable is not set"))
+    after.linesIterator.next().trim.stripPrefix("value:").trim.stripPrefix("\"").stripSuffix("\"")
+
+  test("the control plane is told where the console is, and nowhere when there is none (073)") {
+    for (render, name) <- Vector(remote -> "cloud", local -> "local") do
+      assertEquals(
+        controlPlaneVariable(render, "ANKKA_CONSOLE_URL"),
+        s"https://${platformValue(render, "consoleAuthority")}",
+        name
+      )
+    // The same control plane in an installation that leaves the console out.
+    val without = Files.createTempDirectory(repoRoot.resolve("kustomization"), ".without-console")
+    try
+      Files.writeString(
+        without.resolve("kustomization.yaml"),
+        """apiVersion: kustomize.config.k8s.io/v1beta1
+          |kind: Kustomization
+          |components: [../components/controlplane]
+          |""".stripMargin
+      ): Unit
+      val rendered = Process(Seq("kubectl", "kustomize", without.toString)).!!
+      assertEquals(controlPlaneVariable(rendered, "ANKKA_CONSOLE_URL"), "")
+    finally
+      Files.deleteIfExists(without.resolve("kustomization.yaml")): Unit
+      Files.deleteIfExists(without): Unit
+  }
+
   test("the console's development secrets reach only the local render") {
     val local_ = consoleClient(local)
     assert(local_.contains("secret: dev"), "the local realm client keeps the development secret")

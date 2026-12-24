@@ -1125,6 +1125,43 @@ object Main:
       .orElse(erasures)
   }
 
+  // ── leaves ────────────────────────────────────────────────────────────────
+
+  private val leavesCommand = Opts.subcommand(
+    "leaves",
+    "Leaves: a service acting for you, for a while, because you said it may."
+  ) {
+    val code = Opts.argument[String]("code")
+
+    val give = Opts.subcommand(
+      "give",
+      "Show what a service asks under a code, then give it leave to act as you."
+    ) {
+      (
+        code,
+        Opts
+          .flag("yes", "Give it without being asked: the confirmation a script gives.")
+          .orFalse,
+        contextWithoutProject
+      ).mapN { (code, yes, ctx) => () =>
+        LeavesCommand.give(ctx.client, code, yes, Console.in, Console.out) match
+          case Some(leave) =>
+            s"gave ${leave.service.name} of ${leave.service.project} leave ${leave.id}, " +
+              s"until ${leave.bound}"
+          case None => "no leave was given"
+      }
+    }
+
+    val decline = Opts.subcommand("decline", "Decline what a service asks under a code.") {
+      (code, contextWithoutProject).mapN { (code, ctx) => () =>
+        ctx.client.declineLeave(code)
+        "declined"
+      }
+    }
+
+    give.orElse(decline)
+  }
+
   // ── services ──────────────────────────────────────────────────────────────
 
   private val servicesCommand = Opts.subcommand("services", "Manage services.") {
@@ -2228,6 +2265,7 @@ object Main:
     "organizations",
     "projects",
     "services",
+    "leaves",
     "config",
     "version",
     "init",
@@ -2250,6 +2288,7 @@ object Main:
       .orElse(organizationsCommand)
       .orElse(projectsCommand)
       .orElse(servicesCommand)
+      .orElse(leavesCommand)
       .orElse(configCommand)
       .orElse(versionCommand)
       .orElse(initCommand)

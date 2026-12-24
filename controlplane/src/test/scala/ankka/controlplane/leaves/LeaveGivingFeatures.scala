@@ -12,8 +12,7 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
   override protected lazy val ranElsewhere: Map[String, String] = Map(
     "a person who is not signed in signs in before they are shown what is asked" ->
       "console/e2e/tests/leaves.spec.ts",
-    "a person gives the leave from the command line with the code" -> "LeavesCliSuite",
-    "guessing codes is slowed for each client address"             -> "LeavesClusterFeatures"
+    "guessing codes is slowed for each client address" -> "LeavesClusterFeatures"
   )
 
   private var openUntil = java.time.Instant.EPOCH
@@ -246,6 +245,54 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
   Then("{string} is given the same answer as for a code that was never issued") { (person: String) =>
     sameAsNeverIssued(person)
   }
+
+  // ── the command line ──────────────────────────────────────────────────────
+
+  private var printed = ""
+
+  Given("{string} is signed in on the command line")((person: String) =>
+    remember("token", cp.tokenOf(id(person)))
+  )
+  When("{string} gives the leave from the command line with the code") { (person: String) =>
+    val refused = cli("n\n", "leaves", "give", code)
+    assertEquals(refused._1, 0, refused._2)
+    assert(refused._2.contains("no leave was given"), refused._2)
+    assertEquals(outcome("smith").state, LeaveRequestState.Open)
+    val (exit, out) = cli("y\n", "leaves", "give", code.toLowerCase)
+    assertEquals(exit, 0, out)
+    printed = out
+    leaves :+= person -> cp.eventually("the leave is listed")(world.listed(id(person)).headOption)
+    answered = (200, out)
+  }
+  Then("{string} is shown what is asked before she confirms") { (_: String) =>
+    val question = printed.indexOf("Give this leave? [y/N]")
+    assert(question > 0, printed)
+    Vector("'smith'", s"'${id("meetings")}'", s"'${id("acme")}'", "reading only", "meeting-42")
+      .foreach(said => assert(printed.indexOf(said) >= 0 && printed.indexOf(said) < question, said))
+    assert(printed.contains(leaveOf("ada").id), printed)
+  }
+
+  /** The real command line against this control plane, with a config file of its own. */
+  private def cli(typed: String, args: String*): (Int, String) =
+    val config   = java.nio.file.Files.createTempFile("ankka-cli-leaves", ".json")
+    val previous = sys.props.get("ankka.config")
+    java.nio.file.Files.writeString(config, "{}"): Unit
+    sys.props("ankka.config") = config.toString
+    val both   = java.io.ByteArrayOutputStream()
+    val stream = java.io.PrintStream(both, true, "UTF-8")
+    try
+      val exit = Console.withIn(java.io.StringReader(typed))(
+        ankka.cli.Main.run(
+          args ++ Seq("--url", cp.url, "--token", remembered("token")),
+          stream,
+          stream,
+          env = Map("CI" -> "true")
+        )
+      )
+      (exit, both.toString("UTF-8"))
+    finally
+      previous.fold(sys.props.remove("ankka.config"): Unit)(p => sys.props("ankka.config") = p)
+      java.nio.file.Files.deleteIfExists(config): Unit
 
   private def members(org: String): String =
     cp.send("GET", s"/organizations/${id(org)}/members", as = ownerOf(org))._2

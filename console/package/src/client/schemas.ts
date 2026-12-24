@@ -147,6 +147,9 @@ export const installationSchema = z.object({
   retention: optional(installationRetentionSchema),
   erasure: optional(installationErasureSchema),
   database: optional(installationDatabaseSchema),
+  /** Whether services may act for people here, `admitted` or `refused`, and the longest a leave lasts, in seconds (feature 073). */
+  actingForPeople: optional(z.string()),
+  leaveBound: optional(z.number().int()),
 });
 export type Installation = z.infer<typeof installationSchema>;
 
@@ -329,6 +332,10 @@ export const serviceStatusSchema = z.object({
   customHostnames: z.array(customHostnameSchema).default([]),
   /** The TXT record that proves the project controls a name it brings; on a read of one service. */
   proofRecord: optional(dnsRecordSchema),
+  /** Since when the lifecycle has been what it is; absent from an older control plane. */
+  since: optional(z.string()),
+  /** Whether the service declares that it acts for people (feature 073). */
+  actsForPeople: z.boolean().default(false),
 });
 export type ServiceStatus = z.infer<typeof serviceStatusSchema>;
 
@@ -348,10 +355,21 @@ export const crossProjectTopicSchema = z.object({
 });
 export type CrossProjectTopic = z.infer<typeof crossProjectTopicSchema>;
 
+/** A service acting for a person, as a record names it (feature 073). */
+export const actingServiceSchema = z.object({
+  project: z.string(),
+  service: z.string(),
+  reference: z.string(),
+  leave: z.string(),
+});
+export type ActingService = z.infer<typeof actingServiceSchema>;
+
 export const historyActorSchema = z.object({
   subject: z.string(),
   display: optional(z.string()),
   administrative: z.boolean().default(false),
+  /** The service that acted for this person, under a leave they gave (feature 073). */
+  acting: optional(actingServiceSchema),
 });
 export type HistoryActor = z.infer<typeof historyActorSchema>;
 
@@ -479,6 +497,8 @@ export const memberSummarySchema = z.object({
   display: optional(z.string()),
   since: optional(z.string()),
   addedBy: optional(z.string()),
+  /** The projects a member of named projects is held to; absent for a member of them all. */
+  projects: optional(z.array(z.string())),
 });
 export type MemberSummary = z.infer<typeof memberSummarySchema>;
 
@@ -487,6 +507,7 @@ export const invitationSummarySchema = z.object({
   role: roleSchema,
   invitedAt: optional(z.string()),
   invitedBy: optional(z.string()),
+  projects: optional(z.array(z.string())),
 });
 export type InvitationSummary = z.infer<typeof invitationSummarySchema>;
 
@@ -540,7 +561,7 @@ export type CreateProject = z.input<typeof createProjectSchema>;
 export const renameSchema = z.object({ name: z.string() });
 export type Rename = z.input<typeof renameSchema>;
 
-export const inviteSchema = z.object({ email: z.string(), role: roleSchema.default("member") });
+export const inviteSchema = z.object({ email: z.string(), role: roleSchema.default("member"), projects: optional(z.array(z.string())) });
 export type Invite = z.input<typeof inviteSchema>;
 
 export const roleChangeSchema = z.object({ role: roleSchema });
@@ -1205,6 +1226,76 @@ export const jsonWebKeySetSchema = z.object({
   ),
 });
 
+// ── Leaves (feature 073) ────────────────────────────────────────────────────
+
+/** A service of a project. */
+export const serviceNameSchema = z.object({ project: z.string(), name: z.string() });
+
+export const leavePersonSchema = z.object({ subject: z.string(), display: optional(z.string()) });
+
+/** What a service asks: what the leave allows, how far it reaches, what for, and how long. */
+export const leaveTermsSchema = z.object({
+  allows: z.string().default("read"),
+  organizations: optional(z.array(z.string())),
+  reference: z.string().default(""),
+  lasts: optional(z.number().int()),
+});
+export type LeaveTerms = z.infer<typeof leaveTermsSchema>;
+
+export const leaveRequestedSchema = z.object({ code: z.string(), openUntil: z.string(), address: optional(z.string()) });
+
+export const leaveOutcomeSchema = z.object({
+  state: z.string(),
+  leave: optional(z.string()),
+  person: optional(leavePersonSchema),
+  bound: optional(z.string()),
+});
+
+/** `GET /leaves/answer/{code}`: what a person is shown before they give or decline. */
+export const leaveAskedSchema = z.object({
+  service: z.string(),
+  project: z.string(),
+  organization: z.string(),
+  allows: z.string(),
+  reference: z.string(),
+  until: z.string(),
+  openUntil: z.string(),
+  organizations: optional(z.array(z.string())),
+});
+export type LeaveAsked = z.infer<typeof leaveAskedSchema>;
+
+/** A leave a person gave, standing or ended. `ended.how` may be a word this console does not know. */
+export const leaveViewSchema = z.object({
+  id: z.string(),
+  service: serviceNameSchema,
+  allows: z.string(),
+  reference: z.string(),
+  person: leavePersonSchema,
+  givenAt: z.string(),
+  bound: z.string(),
+  organizations: optional(z.array(z.string())),
+  ended: optional(z.object({ how: z.string(), at: z.string() })),
+});
+export type LeaveView = z.infer<typeof leaveViewSchema>;
+
+export const leaveTokenSchema = z.object({ token: z.string(), expiresAt: z.string() });
+
+export const leaveReadCountsSchema = z.object({
+  leave: z.string(),
+  readings: z.array(z.object({ reading: z.string(), answered: z.number().int(), refused: z.number().int(), first: z.string(), last: z.string() })).default([]),
+});
+export type LeaveReadCounts = z.infer<typeof leaveReadCountsSchema>;
+
+/** `GET /projects/{projectId}/readers/{subject}`. */
+export const mayReadSchema = z.object({ subject: z.string(), mayRead: z.boolean() });
+export type MayRead = z.infer<typeof mayReadSchema>;
+
+/** `PUT /organizations/{organizationId}/acting`. */
+export const organizationActingSchema = z.object({ admitted: z.boolean() });
+
+/** `PUT /organizations/{organizationId}/members/{subject}/projects`. */
+export const memberProjectsSchema = z.object({ projects: z.array(z.string()) });
+
 /** Every schema by the Scala type's name, as the fixture files name them. */
 export const schemasByType: Record<string, z.ZodType> = {
   AuthDiscovery: authDiscoverySchema,
@@ -1285,4 +1376,15 @@ export const schemasByType: Record<string, z.ZodType> = {
   ErasureRequestView: erasureRequestViewSchema,
   ErasureRequestSummary: erasureRequestSummarySchema,
   ErasureCertificate: erasureCertificateSchema,
+  LeaveTerms: leaveTermsSchema,
+  LeaveRequested: leaveRequestedSchema,
+  LeaveOutcome: leaveOutcomeSchema,
+  LeaveAsked: leaveAskedSchema,
+  LeaveView: leaveViewSchema,
+  LeaveViews: leaveViewSchema,
+  LeaveToken: leaveTokenSchema,
+  LeaveReadCounts: leaveReadCountsSchema,
+  MayRead: mayReadSchema,
+  OrganizationActing: organizationActingSchema,
+  MemberProjects: memberProjectsSchema,
 };

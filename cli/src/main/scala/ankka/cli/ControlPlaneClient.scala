@@ -302,6 +302,20 @@ final class ControlPlaneClient(settings: Settings):
   def clearProjectLocation(projectId: String): Unit =
     send("DELETE", s"/projects/${segment(projectId)}/location", None): Unit
 
+  // ── Leaves (feature 073) ──────────────────────────────────────────────────
+
+  /** What is asked under a code, to the person who may answer it. */
+  def leaveAsked(code: String): LeaveAsked = get[LeaveAsked](s"/leaves/answer/${typed(code)}")
+
+  def giveLeave(code: String): LeaveView =
+    decode[LeaveView](send("POST", s"/leaves/answer/${typed(code)}/give", None))
+
+  def declineLeave(code: String): Unit =
+    send("POST", s"/leaves/answer/${typed(code)}/decline", None): Unit
+
+  /** A code as it is sent: the spaces a person may type in it say nothing. */
+  private def typed(code: String): String = segment(code.filterNot(_.isWhitespace))
+
   // ── Grants (feature 040) ──────────────────────────────────────────────────
 
   def makeGrant(projectId: String, request: GrantRequest): GrantDetail =

@@ -297,6 +297,7 @@ Usage:
     ankka organizations
     ankka projects
     ankka services
+    ankka leaves
     ankka config
     ankka version
     ankka init
@@ -329,6 +330,8 @@ Subcommands:
         Manage projects.
     services
         Manage services.
+    leaves
+        Leaves: a service acting for you, for a while, because you said it may.
     config
         Read and write the saved settings.
     version
@@ -3181,6 +3184,64 @@ Options and flags:
         Bearer token. Prefer ANKKA_TOKEN or the config file.
     --project <string>, -p <string>
         Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka leaves`
+
+```text
+Usage:
+    ankka leaves give
+    ankka leaves decline
+
+Leaves: a service acting for you, for a while, because you said it may.
+
+Options and flags:
+    --help
+        Display this help text.
+
+Subcommands:
+    give
+        Show what a service asks under a code, then give it leave to act as you.
+    decline
+        Decline what a service asks under a code.
+```
+
+### `ankka leaves give`
+
+```text
+Usage: ankka leaves give [--yes] [--url <string>] [--token <string>] [--output <string>] <code>
+
+Show what a service asks under a code, then give it leave to act as you.
+
+Options and flags:
+    --help
+        Display this help text.
+    --yes
+        Give it without being asked: the confirmation a script gives.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka leaves decline`
+
+```text
+Usage: ankka leaves decline [--url <string>] [--token <string>] [--output <string>] <code>
+
+Decline what a service asks under a code.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
     --output <string>, -o <string>
         Output format: table or json.
 ```

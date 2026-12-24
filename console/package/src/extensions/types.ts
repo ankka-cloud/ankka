@@ -67,6 +67,10 @@ export const operations = [
   "erasure.replace",
   "erasure.withdraw",
   "erasure.override",
+  // Feature 073: a person answering a service that asks leave to act as them, and ending a leave.
+  "leave.give",
+  "leave.decline",
+  "leave.end",
 ] as const;
 export type Operation = (typeof operations)[number];
 
