@@ -3463,8 +3463,84 @@ token request or a reset. The sign-in limit, "120" a minute for each client addr
 The request limit the platform puts on sign-in attempts, the same on every
 installation of a release.
 
+## Acting for a person
+
+### leave
+*Proposed.* A person's recorded permission for one named service to act as them: what it allows,
+where it reaches, the service's own reference, and its bound. The service asks for it, the person
+gives it, and it ends by the service, by the person, at its bound, with its service, or by a
+refusal of acting for people. It is not a sign-in and not a grant.
+
+Avoid: delegation, consent, impersonation, on-behalf-of
+
+### leave request
+*Proposed.* What a service asks before a leave exists: the leave's terms, an address and a code
+for the person, and how long it stays open. It ends given, declined or lapsed.
+
+### acts for people
+*Proposed.* Of a service: declares in its descriptor that it may ask people for leave. A service
+that does not declare it is refused a leave request.
+
+### acting service
+*Proposed.* The service a leave was given to, as a token under the leave, a handler, an
+attribution, a history and a trace name it beside the person. It is not the calling workload: a
+route that admits by calling workload ignores it.
+
+### token under a leave
+*Proposed.* A token the control plane issues to the acting service, whose subject is the person
+who gave the leave and which names the acting service, the leave, its reference and what the leave
+allows. It lives as long as a person's own token.
+
+### read-only leave
+*Proposed.* A leave that allows reading and no change. It opens what only reads: every reading
+of the control plane, a route whose method is GET or HEAD, and a route or method marked as only
+reading.
+
+### reference
+*Proposed.* Of a leave: the acting service's own name for what the leave is for, such as a
+meeting. The person is shown it, and the record carries it.
+
+### bound
+*Proposed.* Of a leave: when it ends by itself. The installation's bound is the longest a leave
+may last.
+
+### read counts
+*Proposed.* For one leave: how many times each reading of the control plane made under it was
+answered and how many times refused. No line is kept for each read.
+
+### refuses acting for people
+*Proposed.* Of an installation or an organization: admits no leave. An installation that refuses
+it refuses the declaration and ends every leave; an organization that refuses it is opened by no
+token under a leave and its services ask for none.
+
+### refuses acting services
+*Proposed.* Of a route: its author stated that it admits a person's own token and no token under
+a leave.
+
+### marked as only reading
+*Proposed.* Of a route or a gRPC method: its author stated that handling it changes nothing a
+later request could observe. The platform does not check the statement. A read-only leave opens
+it.
+
+### marked as answering for its caller
+*Proposed.* Of a route: its author stated that what it answers depends on who asked, so that an
+answer is for the asker alone.
+
+### member of named projects
+*Proposed.* A member of an organization whose membership reaches only the projects named: in
+them they do what a member does, every other project reads to them as one that never existed, and
+everything above a project is refused. An owner limits a member to named projects and removes the
+limit.
+
+Avoid: project role, scoped member
+
+### may read
+*Proposed.* Of a person and a project: the control plane would answer a read of the project made
+with that person's own token. It is asked without the reading being made.
+
 ## Everyday words
 
+learns, enters, entered,
 sixth, climbing, doubled, encoded,
 nit, touches, touched, trustworthy,
 fits, optional, completeness, verbatim, exits, help, defect, cycle, met, recommends, consistency, consistent, invoice, invoices, invoiced, discount, stock, rendered, rendering, refreshed, signal, executable, absolute, trusted, generated, another, path, unbounded, CI, JSON, preceded, keywords, terminal
