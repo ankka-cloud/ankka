@@ -86,9 +86,13 @@ object Protocol:
    * service the process serves, and the `keyring_seal` and `keyring_open` imports and the `erase`
    * export and storage op for a module (feature 042). 1.24 added reading a workflow's standing and
    * how a replicated entity's copy stands: `Lifecycle` and `Replication` on `Client`, and the
-   * `lifecycle` and `replication` module imports (spec 065).
+   * `lifecycle` and `replication` module imports (spec 065). 1.25 added acting for a person: six
+   * calls on `Client` (`AskLeave`, `LeaveOutcome`, `LeaveToken`, `EndLeave`, `LeaveReads`,
+   * `ControlPlaneRead`), the acting service on a principal, the marks `only_reads` and
+   * `refuses_acting` on a route and an endpoint, and `acting` on an event sourced entity's command
+   * and event (feature 073).
    */
-  val version: ProtocolVersion = ProtocolVersion(1, 24)
+  val version: ProtocolVersion = ProtocolVersion(1, 25)
 
 object Compatibility:
 

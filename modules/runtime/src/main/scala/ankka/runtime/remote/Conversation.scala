@@ -218,7 +218,7 @@ enum StreamPart:
   case Event(name: String, data: String)
 
 object WireProtocol:
-  val Version: String     = "1.24"
+  val Version: String     = "1.25"
   val MetadataKey: String = "ankka.protocol"
 
 /**

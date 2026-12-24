@@ -1,0 +1,1 @@
+{"type":"LeaveView","json":{"id":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","service":{"project":"meetings","name":"smith"},"allows":"read","reference":"meeting-42","person":{"subject":"ada"},"givenAt":"2026-09-28T10:00:00Z","bound":"2026-12-27T10:00:00Z"}}
