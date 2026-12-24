@@ -887,6 +887,9 @@ function registerEndpoint(cls: EndpointClass<any>, problems: string[]): Register
   } else if (!isEndpointAcl(cls.acl)) {
     fail("admits client keys or states Acl.anyOf, which only an MCP endpoint can: extend McpEndpoint")
   }
+  for (const mark of ["onlyReads", "refusesActing"] as const) {
+    if (cls[mark] !== undefined && typeof cls[mark] !== "boolean") fail(`static ${mark} is true or false, not ${JSON.stringify(cls[mark])}`)
+  }
   const routes = new Map<string, RouteRef<any, any, any, any>>()
   const seen = new Map<string, string>()
   if (typeof cls.routes !== "object" || cls.routes === null) {

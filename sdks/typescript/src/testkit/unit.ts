@@ -11,6 +11,8 @@ import { LifecycleReplySchema, ReplicationReplySchema, WorkflowStatus as ProtoWo
 import { InMemoryBuckets, type Buckets } from "../storage.ts"
 import { binaryCodecs, codecFor, type Codec, type Shape } from "../codec.ts"
 import { commandContext, eventContext, type Principal } from "../context.ts"
+import type { Leaves } from "../leaves.ts"
+import type { Services } from "../services.ts"
 import { ErrorCode, type ErrorDetail, type Metadata, type Retention } from "../effects/common.ts"
 import type { EventSourcedEffect, ReplicationChange } from "../effects/eventSourced.ts"
 import type { Endpoint, EndpointClass } from "../endpoint.ts"
@@ -170,12 +172,22 @@ export class Response {
 export interface RequestOptions {
   readonly query?: Readonly<Record<string, string | readonly string[]>>
   readonly headers?: Readonly<Record<string, string>>
-  /** The verified caller, as the runtime would hand it over; `claims` and `issuer` may be left out. */
-  readonly principal?: Omit<Principal, "claims" | "issuer"> & Partial<Pick<Principal, "claims" | "issuer">>
+  /**
+   * The verified caller, as the runtime would hand it over; `claims`, `issuer` and `acting`, the service
+   * acting for the person, may be left out. The runtime applies the access rule and the `onlyReads` and
+   * `refusesActing` marks before the process is asked, so here the handler runs whatever they say.
+   */
+  readonly principal?: Omit<Principal, "claims" | "issuer" | "acting"> & Partial<Pick<Principal, "claims" | "issuer" | "acting">>
   readonly metadata?: Metadata
 }
 
 const PLACEHOLDER = /\{[A-Za-z_][A-Za-z0-9_]*\}/g
+
+/** What an endpoint under test is given in place of the runtime's: `ScriptedServices`, `ScriptedLeaves`. */
+export interface EndpointDoubles {
+  readonly services?: Services
+  readonly leaves?: Leaves
+}
 
 /** What a socket route's handler did with a scripted socket. */
 export interface SocketRun {
@@ -191,17 +203,17 @@ export class EndpointTestKit<C extends Endpoint> {
   /** The buckets the endpoint is given; the test reads what its routes kept here. */
   readonly storage: Buckets
 
-  private constructor(cls: EndpointClass<C>, client: ComponentClient, storage: Buckets) {
+  private constructor(cls: EndpointClass<C>, client: ComponentClient, storage: Buckets, doubles: EndpointDoubles) {
     this.#cls = cls
     this.storage = storage
     const registry = Ankka.service({ client, log: () => {} })
       .register(cls)
       .validate()
-    this.#dispatcher = createHttpDispatcher({ registry, client, log: () => {}, storage })
+    this.#dispatcher = createHttpDispatcher({ registry, client, log: () => {}, storage, ...doubles })
   }
 
-  static of<C extends Endpoint>(cls: EndpointClass<C>, client: ComponentClient = noClient(), storage: Buckets = new InMemoryBuckets()): EndpointTestKit<C> {
-    return new EndpointTestKit(cls, client, storage)
+  static of<C extends Endpoint>(cls: EndpointClass<C>, client: ComponentClient = noClient(), storage: Buckets = new InMemoryBuckets(), doubles: EndpointDoubles = {}): EndpointTestKit<C> {
+    return new EndpointTestKit(cls, client, storage, doubles)
   }
 
   #match(method: string, path: string): { id: string; route: RouteRef<any, any, any, any>; args: string[] } | undefined {
@@ -248,6 +260,7 @@ export class EndpointTestKit<C extends Endpoint> {
           roles: [...options.principal.roles],
           claims: { ...(options.principal.claims ?? {}) },
           issuer: options.principal.issuer ?? undefined,
+          acting: options.principal.acting ? { ...options.principal.acting } : undefined,
         }
       : undefined
     const req = create(HttpRequestSchema, {

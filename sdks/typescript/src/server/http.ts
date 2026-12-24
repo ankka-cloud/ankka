@@ -57,6 +57,9 @@ export function principalOf(req: Pick<HttpRequest, "principal">): Principal | nu
     roles: Object.freeze([...p.roles]),
     claims: Object.freeze({ ...p.claims }),
     issuer: p.issuer ?? null,
+    acting: p.acting
+      ? Object.freeze({ project: p.acting.project, service: p.acting.service, leave: p.acting.leave, reference: p.acting.reference, allows: p.acting.allows })
+      : null,
   })
 }
 
@@ -134,6 +137,8 @@ export function createHttpDispatcher(ctx: ServerContext): HttpDispatcher {
       instance = new endpoint.cls() as Endpoint
       instance._bindClient(ctx.client)
       if (ctx.storage) instance.storage = ctx.storage
+      if (ctx.services) instance.services = ctx.services
+      if (ctx.leaves) instance.leaves = ctx.leaves
       instances.set(endpoint.id, instance)
     }
 

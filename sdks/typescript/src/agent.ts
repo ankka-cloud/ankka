@@ -13,6 +13,7 @@ import { processStorage, type Buckets } from "./storage.ts"
 import type { GuardrailRef, HandlerTable, ToolRef } from "./handlers.ts"
 import { AgentEffects } from "./effects/agent.ts"
 import { servicesFor, type Services } from "./services.ts"
+import { leavesFor, type Leaves } from "./leaves.ts"
 import type { McpServerRef, ResultGuardrailRef } from "./mcp.ts"
 
 export abstract class Agent {
@@ -82,6 +83,18 @@ export abstract class Agent {
   /** A unit test's in place of the runtime's: `component.services = new ScriptedServices()`. */
   set services(services: Services) {
     this.#services = services
+  }
+
+  #leaves: Leaves | undefined
+
+  /** Acting for a person with their leave (1.25), wherever `services` may be called: `this.leaves.ask(...)`. */
+  get leaves(): Leaves {
+    return this.#leaves ?? leavesFor(this.client, this.services)
+  }
+
+  /** A unit test's in place of the runtime's: `component.leaves = new ScriptedLeaves(services)`. */
+  set leaves(leaves: Leaves) {
+    this.#leaves = leaves
   }
 
   /** @internal */

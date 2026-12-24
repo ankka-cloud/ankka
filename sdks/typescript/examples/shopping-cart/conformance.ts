@@ -31,6 +31,7 @@ import {
   GraphConsumer,
   HttpProblem,
   KeyValueEntity,
+  LeaveRefused,
   TimedAction,
   action,
   command,
@@ -1159,6 +1160,15 @@ export class CallersEndpoint extends Endpoint {
   }
 }
 
+async function orConflict(work: () => Promise<string>): Promise<string> {
+  try {
+    return await work()
+  } catch (e) {
+    if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)
+    throw e
+  }
+}
+
 export class PrivateEndpoint extends Endpoint {
   static readonly prefix = "/private"
   static readonly acl = Acl.authenticated
@@ -1169,6 +1179,36 @@ export class PrivateEndpoint extends Endpoint {
       if (!p) throw new Error("an authenticated route is handed its principal")
       return JSON.stringify({ subject: p.subject, roles: [...p.roles].sort(), tier: p.claims.tier ?? null, issuer: p.issuer })
     }),
+    // A service acting for the person, under a leave of theirs (1.25): who it is, beside the principal, and
+    // nothing when the person sent their own token.
+    acting: get("/acting", s.string, (_ep: PrivateEndpoint, req) => JSON.stringify({ subject: req.principal!.subject, acting: req.principal!.acting })),
+    // Answered to the person and to nobody acting for them.
+    mine: get("/mine", s.string, () => "mine", { refusesActing: true }),
+    // A read-only leave opens a GET, and a route of another method only when its author says so.
+    placeOrder: post("/orders", s.string, () => "placed"),
+    searchOrders: post("/orders/search", s.string, () => "found", { onlyReads: true }),
+    // Marked by its author, though it records that the order was viewed.
+    viewed: post("/orders/{id}/viewed", s.string, (ep: PrivateEndpoint, req) => ep.client.of(Conformance, req.params.id).call(Conformance.handlers.record).invoke("viewed"), { onlyReads: true }),
+    // The service asks for a person's leave, learns what became of the request, and calls another service
+    // under it. A refusal is a 409 in the control plane's words.
+    askLeave: post("/leaves", s.string, s.string, (ep: PrivateEndpoint, _req, reference) => orConflict(async () => JSON.stringify({ code: (await ep.leaves.ask({ reference })).code }))),
+    leaveOutcome: get("/leaves/requests/{code}", s.string, (ep: PrivateEndpoint, req) =>
+      orConflict(async () => {
+        const o = await ep.leaves.outcome(req.params.code)
+        const given = o.kind === "given" ? o : undefined
+        return JSON.stringify({ state: o.kind, leave: given?.leave ?? null, person: given?.person.subject ?? null, boundMillis: given?.bound.toEpochMilli() ?? null })
+      }),
+    ),
+    leaveToken: post("/leaves/{leave}/token", s.string, (ep: PrivateEndpoint, req) => orConflict(async () => JSON.stringify({ token: (await ep.leaves.token(req.params.leave)).value }))),
+    callUnder: post("/leaves/{leave}/call", s.string, (ep: PrivateEndpoint, req) =>
+      orConflict(() => ep.leaves.acting(req.params.leave).service(req.query.get("service") ?? "").getText(req.query.get("path") ?? "")),
+    ),
+    endLeave: post("/leaves/{leave}/end", s.string, (ep: PrivateEndpoint, req) =>
+      orConflict(async () => {
+        await ep.leaves.end(req.params.leave)
+        return "ended"
+      }),
+    ),
     socket: socket("/socket", async (_ep: PrivateEndpoint, req, socket: Socket) => {
       const p = req.principal
       if (!p) throw new Error("an authenticated route is handed its principal")
