@@ -10,6 +10,7 @@ import ankka.runtime.{
   Traceparent
 }
 import ankka.core.CommandError
+import ankka.sdk.ActingAttribution
 import ankka.runtime.{AnkkaExecutors, AnkkaService, RuntimeExtension}
 import org.apache.pekko.actor.typed.ActorSystem
 import ankka.runtime.RotatingTls
@@ -1766,7 +1767,14 @@ private[ankka] object Tracing:
     // Who the request was for, once admission said (feature 054): stored on the span, never interned.
     RequestScope.currentContext
       .flatMap(_.principal)
-      .foreach(p => observability.recorder.withSubject(span, p.subject))
+      .foreach { p =>
+        observability.recorder.withSubject(span, p.subject)
+        // And who acted for them, when a service did under a leave (feature 073).
+        p.acting.foreach { a =>
+          observability.recorder.withAttribute(span, "acting", s"${a.project}/${a.service}")
+          observability.recorder.withAttribute(span, "leave", a.leave)
+        }
+      }
     var outcome = SpanOutcome.Failed
     try
       val result = attributed(Trace.within(span, origin)(body))
@@ -1777,12 +1785,17 @@ private[ankka] object Tracing:
   /**
    * Runs `body` as the work of the principal admission found, if it found one (spec 057): every
    * component call the handler makes carries their subject as `ankka-attribution`, and nothing else
-   * about them. A handler whose ACL authenticated nobody makes calls that name no one.
+   * about them; beside it, the service that acts for them under a leave, when one does (feature
+   * 073). A handler whose ACL authenticated nobody makes calls that name no one.
    */
   private def attributed[A](body: => A): A =
-    RequestScope.currentContext.flatMap(_.principal).map(_.subject) match
-      case Some(subject) => ankka.runtime.Attribution.within(subject)(body)
-      case None          => body
+    RequestScope.currentContext.flatMap(_.principal) match
+      case Some(principal) =>
+        val acting = principal.acting.map(a =>
+          ActingAttribution.encode(ActingAttribution(a.project, a.service, a.leave, a.reference))
+        )
+        ankka.runtime.Attribution.within(principal.subject, acting)(body)
+      case None => body
 
 /**
  * What a server needs to open a socket: the limits, pekko-http's settings for the upgrade with the

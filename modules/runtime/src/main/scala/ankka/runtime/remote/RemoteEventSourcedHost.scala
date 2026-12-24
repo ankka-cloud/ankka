@@ -103,7 +103,8 @@ private[ankka] object RemoteEventSourcedHost:
         payload: Payload,
         installation: Option[String] = None,
         attribution: Option[String] = None,
-        forwardedFrom: Option[String] = None
+        forwardedFrom: Option[String] = None,
+        acting: Option[String] = None
     )
     case Deleted
     case Expiry(atEpochMillis: Long)
@@ -233,7 +234,8 @@ private[ankka] object RemoteEventSourcedHost:
                           payload,
                           None,
                           record.attribution,
-                          record.forwardedFrom
+                          record.forwardedFrom,
+                          record.acting
                         )
                       else
                         s.event(
@@ -241,7 +243,8 @@ private[ankka] object RemoteEventSourcedHost:
                           payload,
                           record.installation.orElse(self),
                           record.attribution,
-                          record.forwardedFrom
+                          record.forwardedFrom,
+                          record.acting
                         )
                     case _ => ()
                 })(using org.apache.pekko.stream.Materializer.matFromSystem(using ctx.system))
@@ -316,7 +319,8 @@ private[ankka] object RemoteEventSourcedHost:
                     atHome(state),
                     Attribution.from(metadata),
                     metadata.get(HostReplication.ForwardedFrom),
-                    copy.flatMap(_.home(state))
+                    copy.flatMap(_.home(state)),
+                    Attribution.actingFrom(metadata)
                   )
                   ctx.pipeToSelf(s.command(command))(
                     Replied(id, invoke, handler, snapshotRequested, span, _)
@@ -432,8 +436,9 @@ private[ankka] object RemoteEventSourcedHost:
           val received                          = MetaEntry.toMetadata(invoke.metadata)
           val attribution                       = Attribution.from(received)
           val forwardedFrom                     = received.get(HostReplication.ForwardedFrom)
+          val acting                            = Attribution.actingFrom(received)
           val handlerRecords: Vector[Journaled] =
-            m.events.map(Journaled.Domain(_, None, attribution, forwardedFrom)) ++
+            m.events.map(Journaled.Domain(_, None, attribution, forwardedFrom, acting)) ++
               retentionRecord(m.retention)
           copy match
             case None =>
@@ -716,7 +721,7 @@ private[ankka] object RemoteEventSourcedHost:
           // path and on recovery alike (measured, not assumed).
           val seq = EventSourcedBehavior.lastSequenceNumber(ctx)
           event match
-            case Journaled.Domain(_, _, _, _) =>
+            case Journaled.Domain(_, _, _, _, _) =>
               pendingSnapshot match
                 case Some(snapshot) =>
                   // The snapshot the process sent describes the state after the reply's events and
@@ -824,7 +829,8 @@ private[ankka] object RemoteEventSourcedHost:
           Payload(Payload.contentTypeFor(record.manifest), record.manifest, record.payload),
           record.installation,
           record.attribution,
-          record.forwardedFrom
+          record.forwardedFrom,
+          record.acting
         )
       case JournalRecord.KindDeleted => Journaled.Deleted
       case JournalRecord.KindExpiry  => Journaled.Expiry(record.expiryMillis)
@@ -842,22 +848,22 @@ private[ankka] object RemoteEventSourcedHost:
   private def eventAdapter(self: Option[String]): EventAdapter[Journaled, JournalRecord] =
     new EventAdapter[Journaled, JournalRecord]:
       def toJournal(event: Journaled): JournalRecord = event match
-        case Journaled.Domain(p, _, attribution, forwardedFrom) =>
+        case Journaled.Domain(p, _, attribution, forwardedFrom, acting) =>
           JournalRecord
             .domain(p.manifest, p.data)
             .at(self)
-            .copy(attribution = attribution, forwardedFrom = forwardedFrom)
+            .copy(attribution = attribution, forwardedFrom = forwardedFrom, acting = acting)
         case Journaled.Deleted          => JournalRecord.deleted.at(self)
         case Journaled.Expiry(atMillis) => JournalRecord.expiry(atMillis).at(self)
         case Journaled.Replication(p)   => p.record.at(self)
         case Journaled.Mirrored(record) => record
 
       def manifest(event: Journaled): String = event match
-        case Journaled.Domain(p, _, _, _) => p.manifest
-        case Journaled.Deleted            => "ankka.deleted"
-        case Journaled.Expiry(_)          => "ankka.expiry"
-        case Journaled.Replication(p)     => p.record.manifest
-        case Journaled.Mirrored(r)        =>
+        case Journaled.Domain(p, _, _, _, _) => p.manifest
+        case Journaled.Deleted               => "ankka.deleted"
+        case Journaled.Expiry(_)             => "ankka.expiry"
+        case Journaled.Replication(p)        => p.record.manifest
+        case Journaled.Mirrored(r)           =>
           r.kind match
             case JournalRecord.KindDeleted => "ankka.deleted"
             case JournalRecord.KindExpiry  => "ankka.expiry"

@@ -257,7 +257,8 @@ object EntityProtocol:
  * `attribution` names who acted, when the command that persisted the record carried one: the
  * subject of the person or machine whose call reached a handler, kept across a forwarded write
  * (spec 057). `forwardedFrom` names the installation that forwarded the write to its home. Each is
- * absent when not known, so a record with neither is the release before's form.
+ * absent when not known, so a record with neither is the release before's form. `acting` names the
+ * service that acted for that person under a leave (feature 073), and is absent when none did.
  */
 final case class JournalRecord(
     kind: Int,
@@ -271,7 +272,10 @@ final case class JournalRecord(
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     attribution: Option[String] = None,
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
-    forwardedFrom: Option[String] = None
+    forwardedFrom: Option[String] = None,
+    // The service that acted for them under a leave (feature 073); left out when absent.
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    acting: Option[String] = None
 ) extends AnkkaSerializable:
 
   /** The same record, written at `at`. */

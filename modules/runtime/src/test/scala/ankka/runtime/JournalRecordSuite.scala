@@ -64,6 +64,14 @@ class JournalRecordSuite extends munit.FunSuite:
     assertEquals(back.installation, Some("leipzig"))
   }
 
+  test("a record of what a service did for a person names it, and any other has no such field") {
+    val plain   = JournalRecord.domain("vehicle-event", "{}".getBytes(UTF_8))
+    val written = plain.copy(attribution = Some("ada"), acting = Some("service:meetings/smith l r"))
+    assertEquals(roundTrip(written).acting, Some("service:meetings/smith l r"))
+    assert(!text(bytesOf(plain.copy(attribution = Some("ada")))).contains("acting"))
+    assertEquals(roundTrip(plain).acting, None)
+  }
+
   test("a record with neither is written without the fields, as the release before wrote it") {
     val written = JournalRecord.domain("vehicle-event", "{}".getBytes(UTF_8)).at(Some("leipzig"))
     val bytes   = text(bytesOf(written))

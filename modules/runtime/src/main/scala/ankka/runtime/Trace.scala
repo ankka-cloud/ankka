@@ -184,10 +184,12 @@ object Trace:
       val traceId: Long,
       val spanId: Long,
       val origin: CallOrigin,
-      val attribution: String | Null = null
+      val attribution: String | Null = null,
+      /** The service that acted for them, when one did (feature 073). */
+      val acting: Option[String] = None
   ):
-    def attributedTo(subject: String | Null): Working =
-      Working(traceIdHigh, traceId, spanId, origin, subject)
+    def attributedTo(subject: String | Null, acting: Option[String]): Working =
+      Working(traceIdHigh, traceId, spanId, origin, subject, acting)
 
   /** The trace and span the current thread is working for, both halves of the trace id. */
   def currentContext: Option[TraceContext] =
@@ -275,7 +277,8 @@ object Trace:
     // metadata it was given is still acting for whoever that call was made for.
     currentAttribution match
       case Some(subject) if !originated.contains(Attribution.MetadataKey) =>
-        originated.set(Attribution.MetadataKey, subject)
+        val named = originated.set(Attribution.MetadataKey, subject)
+        currentActing.fold(named)(named.set(Attribution.ActingKey, _))
       case _ => originated
 
   /** Who acted, as the endpoint that authenticated them named them, if the thread was told. */
@@ -284,11 +287,16 @@ object Trace:
       case null    => None
       case working => Option(working.attribution).map(_.nn)
 
+  private def currentActing: Option[String] =
+    current.get() match
+      case null    => None
+      case working => working.acting
+
   /** Runs `body` as the work of `subject`, keeping whatever trace and handler are current. */
-  private[runtime] def attributed[A](subject: String)(body: => A): A =
+  private[runtime] def attributed[A](subject: String, acting: Option[String])(body: => A): A =
     val working = current.get() match
-      case null     => Working(0L, 0L, 0L, null, subject)
-      case existing => existing.attributedTo(subject)
+      case null     => Working(0L, 0L, 0L, null, subject, acting)
+      case existing => existing.attributedTo(subject, acting)
     scoped(working)(body)
 
   /** Runs `body` as the work of this span, for no handler in particular. */
@@ -304,7 +312,7 @@ object Trace:
     // A scope entered inside one that named who acted is still their work.
     val kept =
       if working.attribution == null && previous != null && previous.attribution != null then
-        working.attributedTo(previous.attribution)
+        working.attributedTo(previous.attribution, previous.acting)
       else working
     current.set(kept)
     try body

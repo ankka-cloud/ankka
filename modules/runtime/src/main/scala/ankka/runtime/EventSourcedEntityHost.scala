@@ -69,6 +69,8 @@ private[ankka] object EventSourcedEntityHost:
         installation: Option[String] = None,
         attribution: Option[String] = None,
         forwardedFrom: Option[String] = None,
+        /** The service that acted for them, encoded (feature 073). */
+        acting: Option[String] = None,
         /**
          * The event as the entity's serializer wrote it, when it was written in the command's
          * handling (feature 042): a personal field is sealed before anything is persisted, so a
@@ -366,7 +368,8 @@ private[ankka] object EventSourcedEntityHost:
                 installation,
                 isHome,
                 Attribution.from(received),
-                received.get(HostReplication.ForwardedFrom)
+                received.get(HostReplication.ForwardedFrom),
+                Attribution.decoded(Attribution.actingFrom(received))
               )
             )
           )
@@ -396,7 +399,7 @@ private[ankka] object EventSourcedEntityHost:
                 CallOrigin(descriptor.componentId.toString, invoke.method)
               )(interpret(binding, invoke, state, lastSeq, local))
             val (effect, handlerOutcome) =
-              Attribution.from(metadata).fold(handle)(Attribution.within(_)(handle))
+              Attribution.continuing(metadata)(handle)
             outcome = handlerOutcome
             effect
           finally
@@ -472,11 +475,12 @@ private[ankka] object EventSourcedEntityHost:
               val received       = MetaEntry.toMetadata(invoke.metadata)
               val attribution    = Attribution.from(received)
               val forwardedFrom  = received.get(HostReplication.ForwardedFrom)
+              val acting         = Attribution.actingFrom(received)
               val handlerRecords =
                 effect.events
                   .zip(encoded)
                   .map((e, bytes) =>
-                    Journaled.Domain(e, None, attribution, forwardedFrom, Some(bytes))
+                    Journaled.Domain(e, None, attribution, forwardedFrom, acting, Some(bytes))
                   ) ++
                   retentionRecord(effect.retention)
               // A command that asks for nothing creates nothing: a creation's records are written only
@@ -702,7 +706,7 @@ private[ankka] object EventSourcedEntityHost:
       sequenceNumber: Long
   ): Stored[S] =
     event match
-      case Journaled.Domain(domainEvent, written, attribution, forwardedFrom, _) =>
+      case Journaled.Domain(domainEvent, written, attribution, forwardedFrom, acting, _) =>
         // `_applyEvent` sets `currentState` before delegating, so a handler written as
         // `currentState.addItem(...)` — the idiom the docs use — works on replay too.
         // After a deletion or an expiry the handler was shown `emptyState` (see `onCommand`),
@@ -720,7 +724,8 @@ private[ankka] object EventSourcedEntityHost:
           isLocal = installation == self,
           sequenceNumber,
           attribution,
-          forwardedFrom
+          forwardedFrom,
+          Attribution.decoded(acting)
         )
         state.copy(
           value = entity._applyEvent(base, domainEvent, context),
@@ -773,7 +778,8 @@ private[ankka] object EventSourcedEntityHost:
           descriptor.eventSerializer.fromBytes(record.payload),
           record.installation,
           record.attribution,
-          record.forwardedFrom
+          record.forwardedFrom,
+          record.acting
         )
       case JournalRecord.KindDeleted => Journaled.Deleted
       case JournalRecord.KindExpiry  => Journaled.Expiry(record.expiryMillis)
@@ -811,22 +817,22 @@ private[ankka] object EventSourcedEntityHost:
         ankka.core.Keyring.binding(keyring)(encode(event))
 
       private def encode(event: Journaled[E]): JournalRecord = event match
-        case Journaled.Domain(e, _, attribution, forwardedFrom, encoded) =>
+        case Journaled.Domain(e, _, attribution, forwardedFrom, acting, encoded) =>
           JournalRecord
             .domain(
               descriptor.eventSerializer.manifest,
               encoded.getOrElse(descriptor.eventSerializer.toBytes(e))
             )
             .at(self)
-            .copy(attribution = attribution, forwardedFrom = forwardedFrom)
+            .copy(attribution = attribution, forwardedFrom = forwardedFrom, acting = acting)
         case Journaled.Deleted          => JournalRecord.deleted.at(self)
         case Journaled.Expiry(atMillis) => JournalRecord.expiry(atMillis).at(self)
         case Journaled.Replication(p)   => p.record.at(self)
         case Journaled.Mirrored(record) => record
 
       def manifest(event: Journaled[E]): String = event match
-        case Journaled.Domain(_, _, _, _, _) => descriptor.eventSerializer.manifest
-        case other                           => manifestOf(toJournal(other))
+        case Journaled.Domain(_, _, _, _, _, _) => descriptor.eventSerializer.manifest
+        case other                              => manifestOf(toJournal(other))
 
       def fromJournal(record: JournalRecord, manifest: String): EventSeq[Journaled[E]] =
         EventSeq.single(
