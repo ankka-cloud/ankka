@@ -50,6 +50,9 @@ trait TimedActionContext extends ComponentContext:
   /** Other services, called as this one. */
   def services: ServiceClients
 
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: Leaves = services.leaves
+
   /** The service's buckets (feature 055). */
   def storage: ObjectStorage = ObjectStorage.unavailable
 

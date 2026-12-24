@@ -1,5 +1,6 @@
 package ankka.controlplane.leaves
 
+import ankka.runtime.leaves.LeaveWords
 import ankka.controlplane.api.*
 import ankka.controlplane.domain.Actor
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
@@ -101,9 +102,9 @@ object Leave:
   /**
    * The answer to a code, whatever is wrong with it: nothing of a request is shown by a refusal.
    */
-  val NotOpen: String = "no leave request is open to you under that code"
+  val NotOpen: String = LeaveWords.NotOpen
 
-  val NoSuchLeave: String = "no such leave"
+  val NoSuchLeave: String = LeaveWords.NoSuchLeave
 
 /** What became of a leave. No event holds the code, a token or an email address. */
 enum LeaveEvent:

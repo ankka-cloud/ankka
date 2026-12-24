@@ -1,6 +1,7 @@
 package ankka.testkit
 
 import ankka.sdk.{
+  Leaves,
   ServiceClient,
   ServiceClients,
   ServiceIdentityMismatch,
@@ -48,6 +49,14 @@ final class ScriptedServices(ownProject: String = "local") extends ServiceClient
   /** What answers for `name` is not it: a call raises `ServiceIdentityMismatch`. */
   def mismatch(name: String, project: String = ownProject): this.type =
     fail(project, name)(t => ServiceIdentityMismatch(t, "scripted as another service"))
+
+  /** What `leaves` is to the component under test: a test's own, of one or two methods. */
+  def withLeaves(scripted: Leaves): this.type =
+    scriptedLeaves = scripted
+    this
+
+  @volatile private var scriptedLeaves: Leaves = Leaves.unavailable
+  override def leaves: Leaves                  = scriptedLeaves
 
   /** Every request made, in order, scripted or not. */
   def requests: Vector[ScriptedServices.Request] = received.asScala.toVector

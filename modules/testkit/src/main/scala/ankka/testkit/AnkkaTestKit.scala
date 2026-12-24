@@ -47,7 +47,12 @@ final class AnkkaTestKit private (
      * The keyring the service's personal fields are sealed with (feature 042): the kit's own, in
      * memory, kept across `restartService` as the installation's keyring outlives a restart.
      */
-    val keyring: InMemoryKeyring
+    val keyring: InMemoryKeyring,
+    /**
+     * Whoever answers for a person when the service asks to act as them (feature 073): the desk
+     * that stands in for the control plane, in the test's hands. Kept across `restartService`.
+     */
+    val leaves: TestLeaves
 ):
 
   /** Configuration laid over the kit's for every start from now on, by `restartOn`. */
@@ -353,6 +358,7 @@ final class AnkkaTestKit private (
   def stop(): Unit =
     current.terminate()
     memoryStorage.foreach(_.clear())
+    leaves.stop()
     // Dropped once the service has let go of it, not before, or its last writes fail loudly.
     current.whenTerminated.andThen { case _ => SharedPostgres.release(database) }(using
       scala.concurrent.ExecutionContext.parasitic
@@ -475,7 +481,12 @@ object AnkkaTestKit:
     // temp directory they then read, and must keep the one they picked.
     claimRegistryDirectory()
 
+    // The desk is where the service's runtime finds a control plane, and the issuer its HTTP server
+    // knows a token under a leave by: the paths a deployed service takes, on loopback.
+    val leaves = TestLeaves.start()
+
     val config = settings
+      .withFallback(leaves.settings)
       .withFallback(StorageBackendChoice.settings(storage))
       .withFallback(SecretBackendChoice.settings(secretBackend))
       .withFallback(ConfigFactory.parseString("ankka.telemetry.endpoint = \"\""))
@@ -493,6 +504,7 @@ object AnkkaTestKit:
         )
       catch
         case failure: Throwable =>
+          leaves.stop()
           SharedPostgres.release(database)
           throw failure
 
@@ -507,7 +519,8 @@ object AnkkaTestKit:
       secretKey,
       secretBackend,
       memoryStorage,
-      keyring
+      keyring,
+      leaves
     )
 
   /** A fresh secret key, written as `ANKKA_SECRET_KEY` takes it. */

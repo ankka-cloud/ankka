@@ -123,6 +123,12 @@ trait ServiceClients:
   /** A service in another project; whether it admits this one is its own ACL's decision. */
   def apply(project: String, name: String): ServiceClient
 
+  /**
+   * Acting for a person with their leave (feature 073). What a context offers as `leaves`: a call
+   * under a leave is a call to another service, and may be made wherever one may.
+   */
+  def leaves: Leaves = Leaves.unavailable
+
 object ServiceClients:
 
   /** For a context built with no service to call from: every call fails, naming its target. */

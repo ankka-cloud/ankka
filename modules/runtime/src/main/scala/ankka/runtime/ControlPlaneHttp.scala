@@ -26,14 +26,17 @@ private[ankka] final class ControlPlaneHttp(
       .connectTimeout(Duration.ofMillis(timeout.toMillis))
       .build()
 
-  @volatile private var secured: Option[(Int, HttpClient)] = None
+  @volatile private var held: Option[(Int, HttpClient)] = None
+
+  /** Whether the service's certificate says who asks. */
+  def secured: Boolean = tls.isDefined
 
   def client: HttpClient = tls match
     case None           => plain
     case Some(identity) =>
       val context = identity.contextRequiring(ControlPlaneHttp.ControlPlaneUri)
       val stamp   = System.identityHashCode(context)
-      secured match
+      held match
         case Some((s, c)) if s == stamp => c
         case _                          =>
           val params = new SSLParameters()
@@ -46,15 +49,18 @@ private[ankka] final class ControlPlaneHttp(
             .sslParameters(params)
             .connectTimeout(Duration.ofMillis(timeout.toMillis))
             .build()
-          secured = Some((stamp, c))
+          held = Some((stamp, c))
           c
 
 private[ankka] object ControlPlaneHttp:
   val ControlPlaneUri: String = "ankka://platform/controlplane"
 
   /** The control plane at `ankka.secrets.records-url`, or none when it is empty. */
-  def from(config: Config): Option[ControlPlaneHttp] =
-    val url = config.getString("ankka.secrets.records-url").trim
+  def from(config: Config): Option[ControlPlaneHttp] = at(config, "ankka.secrets.records-url")
+
+  /** The control plane at the address the setting `key` gives, or none when it is empty. */
+  def at(config: Config, key: String): Option[ControlPlaneHttp] =
+    val url = config.getString(key).trim
     Option.when(url.nonEmpty)(
       ControlPlaneHttp(
         url,

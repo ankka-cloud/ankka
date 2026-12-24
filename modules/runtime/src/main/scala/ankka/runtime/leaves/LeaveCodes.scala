@@ -1,4 +1,4 @@
-package ankka.controlplane.leaves
+package ankka.runtime.leaves
 
 import java.nio.charset.StandardCharsets
 import java.security.{MessageDigest, SecureRandom}
@@ -8,7 +8,7 @@ import java.security.{MessageDigest, SecureRandom}
  * spell no word, shown as `WDJB-MJHT`. A leave's id is the digest of its code, so answering by code
  * is one lookup, and nothing the control plane keeps or lists holds the code itself.
  */
-object LeaveCodes:
+private[ankka] object LeaveCodes:
 
   /** Twenty consonants: no vowel, so no word, and none that is read as a digit. */
   val Alphabet: String = "BCDFGHJKLMNPQRSTVWXZ"

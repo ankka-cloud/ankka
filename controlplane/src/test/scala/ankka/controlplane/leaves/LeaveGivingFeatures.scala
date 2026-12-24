@@ -1,5 +1,6 @@
 package ankka.controlplane.leaves
 
+import ankka.runtime.leaves.LeaveCodes
 import ankka.controlplane.api.*
 import ankka.controlplane.api.Wire.given
 import com.github.plokhotnyuk.jsoniter_scala.core.readFromString

@@ -38,6 +38,9 @@ trait WorkflowContext extends ComponentContext:
    */
   def services: ServiceClients
 
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: Leaves = services.leaves
+
   /**
    * The service's buckets, for a step (feature 055). A workflow's command handlers share this
    * context, and a call made from one is refused, as its secret store's is: keeping or reading an
@@ -58,6 +61,9 @@ trait ConsumerContext extends ComponentContext:
    * that fails has the change delivered again.
    */
   def services: ServiceClients
+
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: Leaves = services.leaves
 
   /**
    * The service's buckets (feature 055). A call is made before the change is done with, so a keep

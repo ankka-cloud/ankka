@@ -4,9 +4,8 @@ import ankka.runtime.RotatingTls
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, readFromArray, writeToArray}
 import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
 
-import java.security.SecureRandom
 import java.security.cert.X509Certificate
-import java.util.{Base64, HexFormat}
+import java.util.Base64
 import scala.util.Try
 
 /**
@@ -179,17 +178,9 @@ object Callers:
  * and under TLS the header is not read at all.
  */
 object LocalCallers:
-  val Header: String = "X-Ankka-Local-Caller"
+  val Header: String = ankka.runtime.LocalCallerToken.CallerHeader
 
-  lazy val token: String =
-    sys.env
-      .get("ANKKA_LOCAL_CALLER_TOKEN")
-      .filter(_.nonEmpty)
-      .getOrElse {
-        val bytes = new Array[Byte](24)
-        new SecureRandom().nextBytes(bytes)
-        HexFormat.of().formatHex(bytes)
-      }
+  def token: String = ankka.runtime.LocalCallerToken.value
 
   /** The header that makes a local request arrive as `caller`. */
   def header(caller: Caller): (String, String) = Header -> s"$token ${Caller.encode(caller)}"

@@ -28,10 +28,31 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
       get("/keyed")(() => "never")
     }
 
+  /** Admits a token under a leave as `Oidc` does, by what the server verified of it. */
+  private object Leaves extends TokenAuthenticator:
+    def authorizationServers: Vector[String]         = Vector.empty
+    def apply(context: RequestContext): AuthDecision = context.leave match
+      case Some(leave) =>
+        AuthDecision.Allow(
+          Principal(leave.subject, issuer = Some(leave.issuer), acting = Some(leave.acting))
+        )
+      case None => AuthDecision.Unauthenticated("""realm="smith"""")
+
+  /** Asks for a leave when told to, as a service that acts for people does. */
+  private final class Smith(clients: EndpointClients) extends HttpEndpoint("/smith"):
+    val acl: Acl = Acl.AllowAll
+    post("/ask/{reference}")((reference: String) =>
+      clients.leaves.ask(ankka.sdk.LeaveTerms(reference)).code
+    )
+    post("/token/{leave}")((leave: String) => clients.leaves.token(leave).value)
+    withAcl(Acl.Authenticate(Leaves)) {
+      get("/me")(() => s"${principal.subject} ${principal.acting.map(_.reference)}")
+    }
+
   private var testKit: AnkkaTestKit = null
 
   override def beforeAll(): Unit =
-    testKit = AnkkaTestKit.start(Nil, Seq(HttpServer.at("127.0.0.1", 0)(_ => Orders())))
+    testKit = AnkkaTestKit.start(Nil, Seq(HttpServer.at("127.0.0.1", 0)(_ => Orders(), Smith(_))))
 
   override def afterAll(): Unit = if testKit != null then testKit.stop()
 
@@ -63,6 +84,29 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
     val (status, body) = send("POST", "/orders/", Some(smith))
     assertEquals(status, 403)
     assert(body.contains("the leave is read only"), body)
+  }
+
+  test("a leave a service asks for is answered by the test, and its token opens a route") {
+    val code  = send("POST", "/smith/ask/meeting-42", None)._2
+    val asked = testKit.leaves.next()
+    assertEquals((asked.code, asked.reference), (code, "meeting-42"))
+    val leave = testKit.leaves.give(code, person = "ada")
+    val token = send("POST", s"/smith/token/$leave", None)._2
+    assertEquals(
+      send("GET", "/smith/me", Some("Authorization" -> s"Bearer $token")),
+      (200, "ada Some(meeting-42)")
+    )
+    testKit.leaves.end(leave)
+    assertEquals(testKit.leaves.standing, Vector.empty)
+    assertEquals(send("GET", "/smith/me", None)._1, 401)
+
+    val second = send("POST", "/smith/ask/meeting-43", None)._2
+    assertEquals(testKit.leaves.next().code, second)
+    testKit.leaves.decline(second)
+    assertEquals(
+      testKit.service.services.leaves.outcome(second),
+      ankka.sdk.LeaveOutcome.Declined
+    )
   }
 
   test("a named person opens nothing on a route that admits another credential") {

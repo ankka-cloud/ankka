@@ -2,8 +2,16 @@ package ankka.runtime
 
 import ankka.core.{CommandError, ErrorCode}
 import ankka.sdk.{
+  ActingClients,
+  ActingControlPlane,
   Bucket,
   BucketExposure,
+  LeaveOutcome,
+  LeaveReadCounts,
+  LeaveRequest,
+  LeaveTerms,
+  LeaveToken,
+  Leaves,
   ObjectEntry,
   ObjectInfo,
   ObjectStorage,
@@ -73,6 +81,28 @@ private[ankka] object StepScope:
             ErrorCode.BadRequest
           )
         client.request(method, path, body, contentType, headers)
+
+    // The person's leave is asked for and used in a step, for the same reason.
+    override def leaves: Leaves = new Leaves:
+      private def inner: Leaves =
+        if !active then
+          throw CommandError(
+            "a workflow asks for a leave and uses it in a step, not in a command handler",
+            ErrorCode.BadRequest
+          )
+        underlying.leaves
+      def ask(terms: LeaveTerms): LeaveRequest  = inner.ask(terms)
+      def outcome(code: String): LeaveOutcome   = inner.outcome(code)
+      def token(leave: String): LeaveToken      = inner.token(leave)
+      def end(leave: String): Unit              = inner.end(leave)
+      def reads(leave: String): LeaveReadCounts = inner.reads(leave)
+      def acting(leave: String): ActingClients  =
+        val clients = inner.acting(leave)
+        new ActingClients:
+          def service(name: String): ServiceClient                  = guarded(clients.service(name))
+          def service(project: String, name: String): ServiceClient =
+            guarded(clients.service(project, name))
+          val controlPlane: ActingControlPlane = path => inner.acting(leave).controlPlane.get(path)
 
   /**
    * A storage client whose buckets answer only from inside a step (feature 055). Naming a bucket
