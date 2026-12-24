@@ -43,7 +43,8 @@ private[ankka] final class PlatformTokens private[http] (
     clock: Clock,
     // A fetch is a network call, and a verification runs on the server's dispatcher: it is made on
     // a thread of its own, and the token that asked for it is judged on the keys already held.
-    background: Boolean = true
+    background: Boolean = true,
+    refetchAfter: Duration = PlatformTokens.RefetchAfter
 ):
   import PlatformTokens.*
 
@@ -64,7 +65,7 @@ private[ankka] final class PlatformTokens private[http] (
   private def refresh(force: Boolean): Unit =
     val now  = clock.millis()
     val last = lastFetched.get
-    if (force || now - last >= RefetchAfter.toMillis) && lastFetched.compareAndSet(last, now) then
+    if (force || now - last >= refetchAfter.toMillis) && lastFetched.compareAndSet(last, now) then
       val read: Runnable = () =>
         try fetch().foreach(found => if found.nonEmpty then keys.set(found))
         catch case NonFatal(e) => log.warn("platform token keys could not be read: {}", e.toString)
@@ -249,6 +250,29 @@ private[ankka] object PlatformTokens:
     val tokens = new PlatformTokens(issuer, () => Some(keys), clock, background = false)
     tokens.start()
     tokens
+
+  /**
+   * A verifier in the process that signs: `keys` is asked whenever a token names a key not yet
+   * seen, so a key made a moment ago verifies at once. The control plane's.
+   */
+  def signedHere(
+      issuer: String,
+      keys: () => Map[String, PublicKey],
+      clock: Clock
+  ): PlatformTokens =
+    val tokens =
+      new PlatformTokens(issuer, () => Some(keys()), clock, background = false, Duration.ZERO)
+    tokens.start()
+    tokens
+
+  /**
+   * Whether a bearer says it is a token under a leave, read without verifying anything: what a
+   * verifier that did not admit it words its refusal by.
+   */
+  def saysUnderLeave(token: String): Boolean =
+    parts(token).toOption
+      .flatMap((_, payload, _) => claimsOf(payload).toOption)
+      .exists(claims => claims.act.isDefined && claims.leave.isDefined)
 
   /**
    * A verifier reading the keys at `jwksUrl` over TLS trusting `ca` (the service authority, which

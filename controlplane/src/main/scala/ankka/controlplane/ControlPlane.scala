@@ -18,8 +18,9 @@ import ankka.controlplane.deploy.{
   ServiceProjector
 }
 import ankka.controlplane.tenancy.OrganizationPolicy
-import ankka.http.{Acl, HttpServer}
-import ankka.runtime.{Ankka, ProjectionRuntime, ServiceBuilder}
+import ankka.controlplane.leaves.*
+import ankka.http.{Acl, ActingSource, HttpServer, MachineTokens, PlatformTokens}
+import ankka.runtime.{Ankka, ProjectionRuntime, ServiceBuilder, TimerRuntime}
 import ankka.core.ComponentDescriptor
 
 /**
@@ -64,9 +65,9 @@ object ControlPlane:
     // Feature 042. An erasure request, and the listing of a project's.
     ankka.controlplane.erasure.ErasureRequestEntity.descriptor,
     ankka.controlplane.erasure.ErasureRequestsView.descriptor,
-    // Feature 073. A leave a person gives a service to act as them, and what its timer does.
-    ankka.controlplane.leaves.LeaveEntity.descriptor,
-    ankka.controlplane.leaves.LeaveTimers.descriptor
+    // Feature 073. A leave a person gives a service to act as them, and the listings of leaves.
+    LeaveEntity.descriptor,
+    LeaveRows.descriptor
   )
 
   /** The full inventory, including the consumer that projects on a desired-state change. */
@@ -75,6 +76,36 @@ object ControlPlane:
       SuspensionTrigger.companion(projector).descriptor :+
       ProjectTopicsTrigger.companion(projector).descriptor :+
       MachineLifecycleTrigger.companion(projector).descriptor
+
+  /** What keeps each leave's timer and runs it (feature 073), beside the runtime of timers. */
+  def leaveTimers(timers: TimerRuntime): Seq[ComponentDescriptor] =
+    Seq(
+      LeaveTimers.descriptor,
+      LeaveDeadlines.companion(() => timers.timerScheduler, () => timers.clock).descriptor
+    )
+
+  /**
+   * `server` as the control plane serves (feature 073): it verifies the tokens it signed itself
+   * with the keys it holds, and holds every organization to a leave itself, in `Authorization`,
+   * since it answers for all of them.
+   */
+  def serving(
+      server: HttpServer,
+      keys: MachineKeys,
+      machines: MachineSettings,
+      clock: java.time.Clock = java.time.Clock.systemUTC()
+  ): HttpServer =
+    server
+      .withMachines(
+        new MachineTokens(
+          PlatformTokens.signedHere(
+            machines.issuer,
+            () => keys.keys.map(k => k.kid -> k.publicKey).toMap,
+            clock
+          )
+        )
+      )
+      .withActing(ActingSource.everyOrganization)
 
   /**
    * The endpoints, all but one sharing the ACL. The service endpoint also needs the deployment
@@ -177,7 +208,11 @@ object ControlPlane:
       /** Where an erasure request is applied (feature 042); none answers and leaves it applying. */
       erasures: Option[ankka.controlplane.erasure.ErasurePlane] = None,
       /** Where the installation's project databases are made (feature 071). */
-      databases: => DatabaseConfig = DatabaseConfig.default
+      databases: => DatabaseConfig = DatabaseConfig.default,
+      /** Whether and how services act for people (feature 073). */
+      leaves: => LeaveSettings = LeaveSettings.default,
+      /** This node's standing leaves, so one given or ended here is known here at once. */
+      leaveIndex: Option[LeaveIndex] = None
   ): Seq[
     ankka.http.EndpointClients => ankka.http.HttpEndpoint
   ] =
@@ -279,7 +314,17 @@ object ControlPlane:
       ](
         clients => MachineTokenEndpoint(clients, keys, machineSettings, bucket, clock),
         _ => MachineKeysEndpoint(keys, machineSettings),
-        _ => MachineKeyRotationEndpoint(keys, acl)
+        _ => MachineKeyRotationEndpoint(keys, acl),
+        clients =>
+          LeaveEndpoint(
+            clients,
+            acl,
+            auth.fold("")(_.issuer),
+            leaves,
+            LeaveSigner(keys, machineSettings, clock),
+            leaveIndex,
+            clock
+          )
       )
     } ++ auth.map(config => (_: ankka.http.EndpointClients) => AuthDiscoveryEndpoint(config))
 
@@ -325,7 +370,9 @@ object ControlPlane:
        * registered would never be filled. `aclWithTokens` returns both; this takes the one it must
        * also register as an extension so it replays on start and reports readiness.
        */
-      tokens: Option[DeployTokenIndex] = None
+      tokens: Option[DeployTokenIndex] = None,
+      /** The index the ACL admits tokens under a leave by (feature 073); as `tokens`. */
+      leaveIndex: Option[LeaveIndex] = None
   ): ServiceBuilder =
     val deploy      = DeployConfig.from(config)
     val policy      = OrganizationPolicy.from(config)
@@ -336,7 +383,9 @@ object ControlPlane:
       ankka.controlplane.tenancy.BrokerFacts.from(config)
     val erasure =
       ankka.controlplane.tenancy.ErasureSettings.from(config)
-    val edge = ankka.controlplane.tenancy.EdgeSettings.from(config)
+    val edge   = ankka.controlplane.tenancy.EdgeSettings.from(config)
+    val leaves = LeaveSettings.from(config)
+    val timers = TimerRuntime()
     // Feature 042: the log and the keyring an erasure request is applied through.
     val erasurePlane = ankka.controlplane.erasure.ErasurePlane(
       if erasure.enabled then ankka.controlplane.erasure.KeyringAdmin.fromEnvironment()
@@ -405,7 +454,9 @@ object ControlPlane:
             erasure = erasure,
             edge = edge,
             erasures = Some(erasurePlane),
-            databases = databases
+            databases = databases,
+            leaves = leaves,
+            leaveIndex = leaveIndex
           )*
         )
       case _ =>
@@ -435,11 +486,13 @@ object ControlPlane:
             erasure = erasure,
             edge = edge,
             erasures = Some(erasurePlane),
-            databases = databases
+            databases = databases,
+            leaves = leaves,
+            leaveIndex = leaveIndex
           )*
         )
     val served = Ankka.service
-      .registerAll(componentsWith(projector))
+      .registerAll(componentsWith(projector) ++ leaveTimers(timers))
       .withExtension(hold)
       // Feature 042: after the hold, so a held control plane is known before anything is applied.
       .withExtension(
@@ -448,11 +501,13 @@ object ControlPlane:
           () => erasure.rerunWindow
         )
       )
+      // Before the projections, whose consumer of leaves sets timers.
+      .withExtension(timers)
       .withExtension(ProjectionRuntime())
       .withExtension(projector)
       .withExtension(records)
       .withExtension(erasurePlane)
-      .withExtension(server)
+      .withExtension(serving(server, keys, machines))
       // Feature 043: fill the settings of topics declared before topics stated them.
       .withExtension(
         ankka.controlplane.application.TopicSettingsSweep(topicPolicy)
@@ -476,7 +531,8 @@ object ControlPlane:
             .withoutClientCertificates
         )
       else base
-    tokens.fold(withKeys)(withKeys.withExtension)
+    val withTokens = tokens.fold(withKeys)(withKeys.withExtension)
+    leaveIndex.fold(withTokens)(withTokens.withExtension)
 
   /**
    * Whether the control plane's HTTP server will serve TLS, read from the configuration the service
@@ -504,13 +560,15 @@ object ControlPlane:
   def aclFor(auth: AuthConfig): Acl = ControlPlaneAcl.oidc(auth)
 
   /**
-   * The ACL a deployed control plane runs: identity-provider tokens *and* deploy tokens.
+   * The ACL a deployed control plane runs: identity-provider tokens, deploy tokens *and* tokens
+   * under a leave.
    *
-   * Returns the index as well as the ACL because the two are one thing — the ACL answers from the
-   * index, and the index only fills if it is registered as an extension. Handing back a bare ACL
+   * Returns the indexes as well as the ACL because they are one thing — the ACL answers from an
+   * index, and an index only fills if it is registered as an extension. Handing back a bare ACL
    * would make it possible to build a control plane whose deploy tokens never work and whose
    * readiness never explains why.
    */
-  def aclWithTokens(auth: AuthConfig): (Acl, DeployTokenIndex) =
-    val index = new DeployTokenIndex()
-    (ControlPlaneAcl.composite(index, aclFor(auth), auth), index)
+  def aclWithTokens(auth: AuthConfig): (Acl, DeployTokenIndex, LeaveIndex) =
+    val index  = new DeployTokenIndex()
+    val leaves = new LeaveIndex()
+    (ControlPlaneAcl.composite(index, aclFor(auth), auth, Some(leaves)), index, leaves)

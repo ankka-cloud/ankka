@@ -21,32 +21,7 @@ final class LeaveEntity(context: EventSourcedEntityContext)
 
   def emptyState: Leave = Leave(context.entityId)
 
-  def applyEvent(event: LeaveEvent): Leave =
-    val s = currentState
-    event match
-      case LeaveAsked(service, terms, openUntil, _, at) =>
-        s.copy(
-          state = Some(LeaveState.Asked),
-          service = service,
-          terms = terms,
-          askedAt = at,
-          openUntil = Some(openUntil)
-        )
-      case LeaveGiven(person, bound, _, at) =>
-        s.copy(
-          state = Some(LeaveState.Given),
-          person = Some(person),
-          givenAt = at,
-          bound = Some(bound)
-        )
-      case LeaveDeclined(person, _, _) =>
-        s.copy(state = Some(LeaveState.Declined), person = Some(person))
-      case _: LeaveLapsed             => s.copy(state = Some(LeaveState.Lapsed))
-      case LeaveEnded(how, actor, at) =>
-        s.copy(
-          state = Some(LeaveState.Ended),
-          ended = Some(LeaveClosed(how, at.orElse(s.bound).getOrElse(Instant.EPOCH), actor))
-        )
+  def applyEvent(event: LeaveEvent): Leave = LeaveEntity.folded(currentState, event)
 
   def ask(request: AskLeave): Effect[Leave] =
     if currentState.exists then
@@ -157,3 +132,30 @@ object LeaveEntity
   val lapse    = command("lapse")(_.lapse)
   val get      = query("get")(_.get)
   val standing = query("standing")(_.standing)
+
+  /** What an event makes of a leave: the entity's fold, and the listing's. */
+  def folded(s: Leave, event: LeaveEvent): Leave =
+    event match
+      case LeaveAsked(service, terms, openUntil, _, at) =>
+        s.copy(
+          state = Some(LeaveState.Asked),
+          service = service,
+          terms = terms,
+          askedAt = at,
+          openUntil = Some(openUntil)
+        )
+      case LeaveGiven(person, bound, _, at) =>
+        s.copy(
+          state = Some(LeaveState.Given),
+          person = Some(person),
+          givenAt = at,
+          bound = Some(bound)
+        )
+      case LeaveDeclined(person, _, _) =>
+        s.copy(state = Some(LeaveState.Declined), person = Some(person))
+      case _: LeaveLapsed             => s.copy(state = Some(LeaveState.Lapsed))
+      case LeaveEnded(how, actor, at) =>
+        s.copy(
+          state = Some(LeaveState.Ended),
+          ended = Some(LeaveClosed(how, at.orElse(s.bound).getOrElse(Instant.EPOCH), actor))
+        )

@@ -16,10 +16,16 @@ import com.typesafe.config.ConfigFactory
   // Both halves together: the acl answers deploy tokens from the index, and the index only fills
   // because it is registered as an extension here. Taking one without the other is the bug this
   // pair exists to make impossible.
-  val (acl, tokens) = ControlPlane.aclWithTokens(auth)
-  val service       =
+  val (acl, tokens, leaves) = ControlPlane.aclWithTokens(auth)
+  val service               =
     ControlPlane
-      .builder(acl, config = config, auth = Some(auth), tokens = Some(tokens))
+      .builder(
+        acl,
+        config = config,
+        auth = Some(auth),
+        tokens = Some(tokens),
+        leaveIndex = Some(leaves)
+      )
       .start()
 
   sys.addShutdownHook(service.terminate())

@@ -1,0 +1,97 @@
+package ankka.controlplane.leaves
+
+import ankka.controlplane.api.{LeaveEnd, LeaveTerms}
+import ankka.controlplane.leaves.LeaveEvent.*
+import ankka.http.{Acting, VerifiedLeave}
+import ankka.testkit.LogCapturing
+
+import java.time.{Clock, Duration, Instant, ZoneOffset}
+
+/**
+ * The standing leaves of one node (feature 073): what its fold keeps, and that a leave given or
+ * ended on this node is known here at once, whatever the live query has yet to say.
+ */
+class LeaveIndexSuite extends munit.FunSuite with LogCapturing:
+
+  private val now   = Instant.parse("2026-12-24T09:00:00Z")
+  private val bound = now.plus(Duration.ofHours(8))
+  private val smith = LeaveService("meetings", "smith", "acme")
+  private val ada   = LeaveGiver("ada", None, "https://auth.example.test/realms/ankka")
+  private val asked = LeaveAsked(smith, LeaveTerms(reference = "meeting-42"), now.plusSeconds(600))
+  private val answered = LeaveGiven(ada, bound)
+
+  private def index(at: Instant = now) = new LeaveIndex(Clock.fixed(at, ZoneOffset.UTC))
+
+  private def token(
+      leave: String = "l1",
+      subject: String = "ada",
+      service: String = "smith",
+      expires: Instant = now.plusSeconds(300)
+  ) = VerifiedLeave(
+    subject,
+    None,
+    ada.issuer,
+    Acting("meetings", service, leave, "meeting-42"),
+    None,
+    expires
+  )
+
+  test("a given leave admits its service, for its person, and nobody else") {
+    val i = index()
+    i.applyEvent("l1", asked)
+    assert(!i.admits(token()), "asked and not answered")
+    i.applyEvent("l1", answered)
+    assert(i.admits(token()))
+    assert(!i.admits(token(leave = "l2")))
+    assert(!i.admits(token(subject = "bob")))
+    assert(!i.admits(token(service = "scribe")))
+  }
+
+  test("a token is refused from its own end, with no minute's grace, and at the leave's bound") {
+    val late = index(now.plusSeconds(300))
+    late.applyEvent("l1", asked)
+    late.applyEvent("l1", answered)
+    assert(!late.admits(token()))
+    val over = index(bound)
+    over.applyEvent("l1", asked)
+    over.applyEvent("l1", answered)
+    assert(!over.admits(token(expires = bound.plusSeconds(60))))
+  }
+
+  test("declined, lapsed and ended leaves admit nothing") {
+    Vector(
+      Vector(asked, LeaveDeclined(ada)),
+      Vector(asked, LeaveLapsed()),
+      Vector(asked, answered, LeaveEnded(LeaveEnd.ByPerson))
+    ).foreach { events =>
+      val i = index()
+      events.foreach(i.applyEvent("l1", _))
+      assert(!i.admits(token()), events.toString)
+    }
+  }
+
+  test("given on this node, it is admitted before the journal says so") {
+    val i = index()
+    i.admit(
+      Leave("l1", Some(LeaveState.Given), smith, person = Some(ada), bound = Some(bound))
+    )
+    assert(i.admits(token()))
+  }
+
+  test("ended on this node, it stays refused though its giving is still on the way") {
+    val i = index()
+    i.applyEvent("l1", asked)
+    i.evict("l1")
+    i.applyEvent("l1", answered)
+    assert(!i.admits(token()))
+    val whole = Leave("l1", Some(LeaveState.Given), smith, person = Some(ada), bound = Some(bound))
+    i.admit(whole)
+    assert(!i.admits(token()))
+  }
+
+  test("a node is not ready until it has replayed the leaves") {
+    val i = index()
+    assertEquals(i.readiness.map(_()), Some(false))
+    i.markCaughtUp()
+    assertEquals(i.readiness.map(_()), Some(true))
+  }

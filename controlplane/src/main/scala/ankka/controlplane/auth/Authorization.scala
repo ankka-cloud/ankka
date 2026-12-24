@@ -25,7 +25,20 @@ final class Authorization(clients: EndpointClients, clock: Clock):
 
   private val claims = InvitationClaim(clients, clock)
 
-  def isAdmin(principal: Principal): Boolean = Principals.isPlatformAdmin(principal)
+  /** Never a service acting for a person, whoever the person is (feature 073). */
+  def isAdmin(principal: Principal): Boolean =
+    principal.acting.isEmpty && Principals.isPlatformAdmin(principal)
+
+  /**
+   * Whether an organization is within what the principal may ask about at all. A person's own token
+   * reaches every one; a service acting for them, those their leave names, when it names any. The
+   * others are answered as if they had never existed.
+   */
+  private def reaches(principal: Principal, organizationId: String): Boolean =
+    principal.acting.isEmpty ||
+      principal.claims
+        .get(ControlPlaneAcl.ReachClaim)
+        .forall(_.split(',').contains(organizationId))
 
   /**
    * Anyone logged in. What an organization's creator needs. A deploy token scoped to one project
@@ -151,10 +164,15 @@ final class Authorization(clients: EndpointClients, clock: Clock):
       needed: Role,
       write: Boolean
   ): Authorized =
+    if !reaches(principal, organizationId) then throw notFound(organizationId)
     val answer =
       organization(organizationId).call(OrganizationEntity.roleOf).invoke(principal.subject)
     if !answer.exists then throw notFound(organizationId)
-    val role       = answer.role.orElse(claims.claimIfPending(principal, organizationId))
+    // A service acting for a person claims nothing for them.
+    val role = answer.role.orElse(
+      if principal.acting.isDefined then None
+      else claims.claimIfPending(principal, organizationId)
+    )
     val sufficient = role.exists(r => r == Role.Owner || needed == Role.Member)
     val admin      = isAdmin(principal)
     if !sufficient && !admin then
@@ -193,7 +211,7 @@ final class Authorization(clients: EndpointClients, clock: Clock):
   def visible(
       principal: Principal
   ): Vector[ankka.controlplane.application.OrganizationRow] =
-    claims.claimAll(principal)
+    if principal.acting.isEmpty then claims.claimAll(principal)
     val rows = clients.viewClient.forView(
       ankka.controlplane.application.OrganizationRows
     )
@@ -203,7 +221,9 @@ final class Authorization(clients: EndpointClients, clock: Clock):
         order = ankka.runtime.SqlSyntax.jsonText("name")
       )
     else
-      rows.ordered(
-        ankka.runtime.SqlSyntax.jsonContains("members", principal.subject),
-        order = ankka.runtime.SqlSyntax.jsonText("name")
-      )
+      rows
+        .ordered(
+          ankka.runtime.SqlSyntax.jsonContains("members", principal.subject),
+          order = ankka.runtime.SqlSyntax.jsonText("name")
+        )
+        .filter(row => reaches(principal, row.id))

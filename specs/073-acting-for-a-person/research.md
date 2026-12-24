@@ -616,3 +616,17 @@ Each is turned into a test or a read before code relies on it.
   timer is kept by a consumer of the leave's own events (`LeaveDeadlines`): set at `openUntil` when
   asked, at the bound when given, removed otherwise. The timed action asks the entity to `lapse`,
   which records only what the leave's times have already decided. Nothing R2 decides changes.
+
+### A leave's refusal is final in a combined ACL (T032)
+
+`Acl.anyOf(people, allowCallers(…))` took the first member that admitted. A service that presents
+a token under a read-only leave also presents its certificate, so on a changing route that admits
+both kinds of caller the person's member refused it, and the workload's then admitted it as
+itself. FR-019 has the leave open reads only, so the refusal of an acting service is now final
+whatever else the ACL admits and in whatever order. A service that asks as itself presents no
+token under a leave. No contract says otherwise, and none changed.
+
+### Names (T029)
+
+The signer is `LeaveSigner`, not `LeaveTokens`: `ankka.http.LeaveTokens` is the verifier, and the
+endpoint uses both packages.

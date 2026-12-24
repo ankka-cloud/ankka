@@ -122,19 +122,24 @@ class ActingRulesSuite extends munit.FunSuite:
   }
 
   test(
-    "beside another credential, the refusal still says why, and a calling workload is as it was"
+    "a refusal of an acting service is final, whatever else the acl admits, in whatever order"
   ) {
     val keys = Acl.Authenticate(_ => AuthDecision.Unauthenticated("""realm="keys", error="none""""))
     assertEquals(
       decided(Some(leave()), writes, acl = Acl.anyOf(people, keys)),
       refused("the leave is read only")
     )
-    // Admitted as the workload it is: a token under a leave takes nothing from that.
+    // Not admitted as the workload it is either: it asked in the person's name.
     val billing = Acl.allowCallers(Callers.service("shop", "billing"))
     val called  = Admitter(self, Grants.none, ActingSource.fixed(acme))
     val from    = context(Some(leave())).copy(caller = Caller.Service("shop", "billing"))
+    Vector(Acl.anyOf(people, billing), Acl.anyOf(billing, people)).foreach { acl =>
+      assertEquals(called.decide(acl, from, None, writes), refused("the leave is read only"))
+    }
+    // The same workload asking as itself, with no such token.
+    val itself = from.copy(leave = None, headers = Vector.empty)
     assertEquals(
-      called.decide(Acl.anyOf(people, billing), from, None, writes).map(_.principal),
+      called.decide(Acl.anyOf(billing, people), itself, None, writes).map(_.principal),
       Right(None)
     )
     val smith = from.copy(caller = Caller.Service("meetings", "smith"))

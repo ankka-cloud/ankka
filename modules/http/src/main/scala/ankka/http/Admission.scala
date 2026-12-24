@@ -56,10 +56,15 @@ private[ankka] final class Admitter(
       case Acl.AnyOf(acls) => anyOf(acls, context, target, route)
 
   /**
-   * The first member that admits. When none does: an unavailable member's answer, since it might
-   * have admitted; else the refusal of a service acting for a person a member did admit, which no
-   * other credential would change; else the first challenge that says what was wrong with the
-   * credential presented (`error=`), then the first challenge; else the first refusal.
+   * The first member that admits, unless the request presents a token under a leave and a member
+   * that knew the person refused the service acting for them (feature 073). That refusal is final,
+   * whatever the order of the members: a leave that is read only would otherwise be no bar to a
+   * service the acl also admits as the workload it is. A service that asks as itself presents no
+   * such token.
+   *
+   * When none admits: an unavailable member's answer, since it might have admitted; else the first
+   * challenge that says what was wrong with the credential presented (`error=`), then the first
+   * challenge; else the first refusal.
    */
   private def anyOf(
       acls: Vector[Acl],
@@ -67,32 +72,24 @@ private[ankka] final class Admitter(
       target: Option[GrantTarget],
       route: RouteFacts
   ): Either[Refusal, RequestContext] =
-    val refusals = Vector.newBuilder[Refusal]
-    val admitted = acls.iterator
-      .map(acl =>
-        decide(acl, context, target, route) match
-          case Right(admitted) => Some(admitted)
-          case Left(refused)   =>
-            refusals += refused
-            None
-      )
-      .collectFirst { case Some(admitted) => admitted }
-    admitted match
-      case Some(context) => Right(context)
-      case None          =>
-        val all         = refusals.result()
-        val unavailable = all.collectFirst { case r: Refusal.Unavailable => r }
-        val acting      = all.collectFirst { case r: Refusal.ActingForbidden => r }
-        val challenges  = all.collect { case r: Refusal.Unauthenticated => r }
-        val pointed     = challenges.find(_.challenge.contains("error="))
-        Left(
-          unavailable
-            .orElse(acting)
-            .orElse(pointed)
-            .orElse(challenges.headOption)
-            .orElse(all.headOption)
-            .getOrElse(Refusal.Forbidden("not permitted by this endpoint's acl"))
-        )
+    // Lazy, so a member past the one that admits is not asked, except to find a leave's refusal.
+    val decisions = LazyList.from(acls).map(decide(_, context, target, route))
+    val refused   =
+      if context.leave.isEmpty then None
+      else decisions.collectFirst { case Left(r: Refusal.ActingForbidden) => r }
+    refused match
+      case Some(refusal) => Left(refusal)
+      case None          => decisions.find(_.isRight).getOrElse(Left(foremost(decisions)))
+
+  private def foremost(decisions: Seq[Either[Refusal, RequestContext]]): Refusal =
+    val all        = decisions.collect { case Left(refusal) => refusal }
+    val challenges = all.collect { case r: Refusal.Unauthenticated => r }
+    all
+      .collectFirst { case r: Refusal.Unavailable => r }
+      .orElse(challenges.find(_.challenge.contains("error=")))
+      .orElse(challenges.headOption)
+      .orElse(all.headOption)
+      .getOrElse(Refusal.Forbidden("not permitted by this endpoint's acl"))
 
 private[ankka] object Admitter:
   /** Outside a server: no certificate, no grants. Every caller is `Caller.Local` there. */

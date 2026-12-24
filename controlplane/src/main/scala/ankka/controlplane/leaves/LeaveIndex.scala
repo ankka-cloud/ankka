@@ -1,0 +1,161 @@
+package ankka.controlplane.leaves
+
+import ankka.http.VerifiedLeave
+import ankka.runtime.{AnkkaService, JournalRecord, RuntimeExtension}
+import org.apache.pekko.actor.typed.ActorSystem
+import org.apache.pekko.persistence.query.typed.EventEnvelope
+import org.apache.pekko.persistence.query.{NoOffset, Offset, PersistenceQuery}
+import org.apache.pekko.persistence.r2dbc.query.scaladsl.R2dbcReadJournal
+import org.apache.pekko.persistence.{Persistence, typed}
+import org.apache.pekko.stream.scaladsl.{Keep, Sink}
+import org.apache.pekko.stream.{KillSwitches, UniqueKillSwitch}
+import org.slf4j.LoggerFactory
+
+import java.time.{Clock, Instant}
+import java.util.concurrent.ConcurrentHashMap
+import scala.concurrent.ExecutionContext
+import scala.util.control.NonFatal
+
+/**
+ * Every standing leave, in this node's memory, so the ACL can admit a token under one without I/O
+ * (feature 073, R4). Built and kept as `DeployTokenIndex` is, for its reasons: a cold replay whose
+ * end is this node's readiness, a live query from there, and a write-through on the node that gave
+ * or ended the leave. An ended leave's id is remembered, so its giving, still on its way through
+ * the live query, does not put it back.
+ *
+ * It decides whether a token already issued is admitted. Whether one may be issued is asked of the
+ * leave itself.
+ */
+final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtension:
+
+  import LeaveIndex.*
+
+  private val log   = LoggerFactory.getLogger("ankka.controlplane.leaves")
+  private val live  = new ConcurrentHashMap[String, Live]()
+  private val asked = new ConcurrentHashMap[String, LeaveService]()
+  private val ended = ConcurrentHashMap.newKeySet[String]()
+
+  @volatile private var caughtUp                         = false
+  @volatile private var switch: Option[UniqueKillSwitch] = None
+
+  def name: String = "leaves"
+
+  /** Not ready until this node has replayed the leaves: a cold index would refuse every token. */
+  override def readiness: Option[() => Boolean] = Some(() => caughtUp)
+
+  def ready: Boolean = caughtUp
+
+  /**
+   * Whether the token's leave stands, was given to that service by that person, and is unexpired.
+   */
+  def admits(token: VerifiedLeave): Boolean =
+    val now = clock.instant()
+    // Without the minute a token of another party's clock is allowed: this one signed it.
+    token.expiresAt.isAfter(now) &&
+    Option(live.get(token.acting.leave)).exists(leave =>
+      leave.bound.isAfter(now) &&
+        leave.service.is(token.acting.project, token.acting.service) &&
+        leave.person == token.subject
+    )
+
+  /** Knows a leave now, on the node that gave it, without waiting for the journal. */
+  def admit(leave: Leave): Unit =
+    for person <- leave.person; bound <- leave.bound if !ended.contains(leave.id) do
+      live.put(leave.id, Live(leave.service, person.subject, bound)): Unit
+
+  /** Forgets a leave now, on the node that ended it. */
+  def evict(id: String): Unit =
+    ended.add(id)
+    live.remove(id): Unit
+
+  def start(service: AnkkaService): Unit =
+    given system: ActorSystem[?] = service.system
+    given ExecutionContext       = system.executionContext
+    val journal                  =
+      PersistenceQuery(system).readJournalFor[R2dbcReadJournal](R2dbcReadJournal.Identifier)
+    val maxSlice = Persistence(system).numberOfSlices - 1
+    journal
+      .currentEventsBySlices[JournalRecord](EntityType, 0, maxSlice, NoOffset)
+      .runWith(Sink.fold(NoOffset: Offset)((_, envelope) => apply(envelope)))
+      .onComplete {
+        case scala.util.Success(resume) =>
+          caughtUp = true
+          log.info("leave index caught up with {} given leave(s)", live.size)
+          follow(journal, maxSlice, resume)
+        case scala.util.Failure(failure) =>
+          log.error("leave index could not replay; this node will not become ready", failure)
+      }
+
+  override def stop(): Unit =
+    switch.foreach(_.shutdown())
+    switch = None
+    live.clear()
+    asked.clear()
+    ended.clear()
+
+  private def follow(journal: R2dbcReadJournal, maxSlice: Int, from: Offset)(using
+      system: ActorSystem[?]
+  ): Unit =
+    val (killSwitch, done) = journal
+      .eventsBySlices[JournalRecord](EntityType, 0, maxSlice, from)
+      .viaMat(KillSwitches.single)(Keep.right)
+      .toMat(Sink.foreach(envelope => apply(envelope): Unit))(Keep.both)
+      .run()
+    switch = Some(killSwitch)
+    done.failed.foreach(failure => log.error("leave index stopped following", failure))(using
+      system.executionContext
+    )
+
+  private def apply(envelope: EventEnvelope[JournalRecord]): Offset =
+    val id = typed.PersistenceId.extractEntityId(envelope.persistenceId)
+    decode(envelope.event).foreach(event => fold(live, asked, ended, id, event))
+    envelope.offset
+
+  private def decode(record: JournalRecord): Option[LeaveEvent] =
+    if record.kind != JournalRecord.KindDomain then None
+    else
+      try Some(LeaveEntity.eventSerializer.fromBytes(record.payload))
+      catch
+        case NonFatal(failure) =>
+          // Unknown is refused, which is the safe way to fail; the rest of the index is right.
+          log.warn("skipping an unreadable leave event", failure)
+          None
+
+  private[ankka] def applyEvent(id: String, event: LeaveEvent): Unit =
+    fold(live, asked, ended, id, event)
+
+  private[ankka] def markCaughtUp(): Unit = caughtUp = true
+
+object LeaveIndex:
+
+  /** The persistence entity type leaves are written under. */
+  val EntityType: String = LeaveEntity.componentId
+
+  /** One given leave, as admitting a token under it needs it. */
+  final case class Live(service: LeaveService, person: String, bound: Instant)
+
+  /**
+   * The fold, over the maps, so a test drives it with no database. The asking names the service and
+   * the giving the person, so a request is held until it is answered. An ended leave is removed,
+   * and its id kept, whichever order its events reached this node in.
+   */
+  def fold(
+      live: ConcurrentHashMap[String, Live],
+      asked: ConcurrentHashMap[String, LeaveService],
+      ended: java.util.Set[String],
+      id: String,
+      event: LeaveEvent
+  ): Unit =
+    import LeaveEvent.*
+    event match
+      case LeaveAsked(service, _, _, _, _) =>
+        if !ended.contains(id) then asked.put(id, service): Unit
+      case LeaveGiven(person, bound, _, _) =>
+        Option(asked.remove(id)).foreach { service =>
+          if !ended.contains(id) then live.put(id, Live(service, person.subject, bound)): Unit
+        }
+      case _: LeaveDeclined | _: LeaveLapsed => asked.remove(id): Unit
+      case _: LeaveEnded                     =>
+        ended.add(id)
+        asked.remove(id)
+        live.remove(id): Unit
