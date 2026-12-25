@@ -1076,7 +1076,7 @@ private final class Router(
    * context's own headers, so a socket's token, offered as a subprotocol, is read too.
    */
   private def withLeave(context: SimpleRequestContext): SimpleRequestContext =
-    context.copy(leave = callers.leaveOf(context.header("authorization")))
+    context.copy(leave = callers.leaveOf(context.header("authorization"), context.caller))
 
   /** Decides every ACL this server is asked about; see `Admitter`. */
   private val admitter = Admitter(callers.self, grants, acting)
@@ -1654,9 +1654,9 @@ private[http] final class CallerSource(
 
   private val leaves = machines.map(m => LeaveTokens(m.platform))
 
-  /** The leave an `Authorization` header's bearer proves, whichever workload sent it. */
-  def leaveOf(authorization: Option[String]): Option[VerifiedLeave] =
-    leaves.flatMap(tokens => CallerSource.bearer(authorization).flatMap(tokens.leaveOf))
+  /** The leave an `Authorization` header's bearer proves, sent by `caller`. */
+  def leaveOf(authorization: Option[String], caller: Caller): Option[VerifiedLeave] =
+    leaves.flatMap(tokens => CallerSource.bearer(authorization).flatMap(tokens.leaveOf(_, caller)))
 
   /** The machine a bearer token from this installation's issuer proves, if it proves one. */
   private def machineOf(request: HttpRequest): Option[Caller] =

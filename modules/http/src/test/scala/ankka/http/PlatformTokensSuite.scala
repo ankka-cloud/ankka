@@ -37,12 +37,23 @@ class PlatformTokensSuite extends munit.FunSuite:
       Instant.ofEpochSecond(now.getEpochSecond + 300)
     )
     assertEquals(leaves.verify(token), Right(expected))
-    assertEquals(leaves.leaveOf(token), Some(expected))
+    assertEquals(leaves.leaveOf(token, Caller.Local), Some(expected))
+  }
+
+  test("a token under a leave proves nothing sent by anyone but the service it names") {
+    val token = signed(signer.leaveClaims(issuer))
+    assert(leaves.leaveOf(token, Caller.Service("meetings", "smith")).isDefined)
+    Vector(
+      Caller.Service("meetings", "scribe"),
+      Caller.Service("shop", "smith"),
+      Caller.Gateway,
+      Caller.Machine("m-1", "ci")
+    ).foreach(sender => assertEquals(leaves.leaveOf(token, sender), None, sender.toString))
   }
 
   test("a leave that names no organization reaches every one of the person's") {
     assertEquals(
-      leaves.leaveOf(signed(signer.leaveClaims(issuer))).map(_.organizations),
+      leaves.leaveOf(signed(signer.leaveClaims(issuer)), Caller.Local).map(_.organizations),
       Some(None)
     )
   }
@@ -113,7 +124,7 @@ class PlatformTokensSuite extends munit.FunSuite:
   for (name, token, reason) <- faults do
     test(s"a token under a leave proves nothing: $name") {
       assertEquals(leaves.verify(token), Left(reason))
-      assertEquals(leaves.leaveOf(token), None)
+      assertEquals(leaves.leaveOf(token, Caller.Local), None)
     }
 
   test("a token under a leave for another audience, or of no bearer type, proves nothing") {
@@ -129,7 +140,7 @@ class PlatformTokensSuite extends munit.FunSuite:
       machines.verify(machine),
       Right(Caller.Machine("eitheror", "affiliate-network"))
     )
-    assertEquals(leaves.leaveOf(machine), None)
+    assertEquals(leaves.leaveOf(machine, Caller.Local), None)
     assertEquals(
       machines.verify(signed(signer.leaveClaims(issuer))),
       Left("subject 'ada' is not a machine")
@@ -158,10 +169,10 @@ class PlatformTokensSuite extends munit.FunSuite:
     val rotated = MachineTokenSigner("rotated")
     val token   = rotated.sign(rotated.leaveClaims(issuer, now = now.get))
     served.set(Map(signer.kid -> signer.publicKey, "rotated" -> rotated.publicKey))
-    assertEquals(LeaveTokens(fetching).leaveOf(token), None)
-    assertEquals(LeaveTokens(fetching).leaveOf(token), None)
+    assertEquals(LeaveTokens(fetching).leaveOf(token, Caller.Local), None)
+    assertEquals(LeaveTokens(fetching).leaveOf(token, Caller.Local), None)
     assertEquals(fetches.get, 1, "within thirty seconds of the last fetch, none is made")
     now.set(now.get.plusSeconds(30))
-    assertEquals(LeaveTokens(fetching).leaveOf(token).map(_.subject), Some("ada"))
+    assertEquals(LeaveTokens(fetching).leaveOf(token, Caller.Local).map(_.subject), Some("ada"))
     assertEquals(fetches.get, 2)
   }

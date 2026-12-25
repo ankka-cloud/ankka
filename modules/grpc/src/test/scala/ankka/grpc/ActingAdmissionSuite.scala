@@ -105,6 +105,41 @@ class ActingAdmissionSuite extends munit.FunSuite:
     assertEquals(outcome(Nil)(order)._1, Status.Code.OK)
   }
 
+  test("a refusal of an acting service is final, whatever else the acl admits, in either order") {
+    val leave = VerifiedLeave(
+      "ada",
+      None,
+      "https://auth.example.test",
+      Acting("meetings", "smith", "leave-1", "meeting-42", "read"),
+      None,
+      java.time.Instant.now().plusSeconds(300)
+    )
+    val asks = SimpleRequestContext(
+      "POST",
+      "/carts/add",
+      QueryParams.empty,
+      Vector.empty,
+      None,
+      caller = Caller.Service("meetings", "smith"),
+      leave = Some(leave)
+    )
+    val smith     = Acl.allowCallers(Callers.service("meetings", "smith"))
+    val admission = new ankka.grpc.Admission(
+      tls = false,
+      ankka.runtime.RotatingTls.Identity("shop", "orders")
+    )
+    val writes = RouteFacts("carts/add", reads = false, refusesActing = false)
+    Vector(Acl.anyOf(people, smith), Acl.anyOf(smith, people)).foreach { acl =>
+      assertEquals(
+        admission.decide(acl, asks, writes).left.map(_._1.getDescription),
+        Left("the leave is read only")
+      )
+      // The same workload asking as itself, with no such token.
+      val itself = asks.copy(leave = None)
+      assert(admission.decide(Acl.anyOf(smith, people), itself, writes).isRight)
+    }
+  }
+
   test("the organization's refusal and the leave's reach hold for a method") {
     assertEquals(
       outcome(bearer(), ActingStanding(Some("acme"), refused = true))(get),

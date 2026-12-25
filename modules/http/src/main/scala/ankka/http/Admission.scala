@@ -46,7 +46,8 @@ private[ankka] final class Admitter(
         else forbidden
       case Acl.Authenticate(decide) =>
         Admission.named(decide, context).getOrElse(decide(context)) match
-          case AuthDecision.Allow(principal) =>
+          case AuthDecision.Allow(who) =>
+            val principal = ActingRules.named(who, context.leave)
             ActingRules.check(principal, context.leave, route, acting) match
               case Some(reason) => Left(Refusal.ActingForbidden(reason))
               case None         => Right(Admission.withPrincipal(context, principal))
@@ -56,7 +57,7 @@ private[ankka] final class Admitter(
       case Acl.AnyOf(acls) => anyOf(acls, context, target, route)
 
   /**
-   * The first member that admits, unless the request presents a token under a leave and a member
+   * The first member that admits, unless a service acts for a person in the request and a member
    * that knew the person refused the service acting for them (feature 073). That refusal is final,
    * whatever the order of the members: a leave that is read only would otherwise be no bar to a
    * service the acl also admits as the workload it is. A service that asks as itself presents no
@@ -75,7 +76,7 @@ private[ankka] final class Admitter(
     // Lazy, so a member past the one that admits is not asked, except to find a leave's refusal.
     val decisions = LazyList.from(acls).map(decide(_, context, target, route))
     val refused   =
-      if context.leave.isEmpty then None
+      if !Admission.maybeActing(context) then None
       else decisions.collectFirst { case Left(r: Refusal.ActingForbidden) => r }
     refused match
       case Some(refusal) => Left(refusal)
@@ -146,6 +147,12 @@ private[ankka] object Admission:
       case (_: TokenAuthenticator, simple: SimpleRequestContext) =>
         simple.localPrincipal.map(AuthDecision.Allow(_))
       case _ => None
+
+  /** Whether a service may be acting in the request: by a token, or by a test's word. */
+  def maybeActing(context: RequestContext): Boolean =
+    context.leave.isDefined || (context match
+      case simple: SimpleRequestContext => simple.localPrincipal.exists(_.acting.isDefined)
+      case _                            => false)
 
   def withPrincipal(context: RequestContext, principal: Principal): RequestContext =
     context match

@@ -55,6 +55,16 @@ private[ankka] object ActingRules:
   val OrganizationRefuses: String = "this organization refuses acting for people"
   val OutOfReach: String          = "the leave does not reach this organization"
 
+  /**
+   * The principal with the service that acts for them, whatever the authenticator made of it. One a
+   * service wrote itself may name the person a leave's token names and not say that a service acts,
+   * and no rule here would then be asked.
+   */
+  def named(principal: Principal, leave: Option[VerifiedLeave]): Principal =
+    leave.filter(l => principal.acting.isEmpty && l.subject == principal.subject) match
+      case Some(l) => principal.copy(acting = Some(l.acting))
+      case None    => principal
+
   /** The refusal, or `None` when the principal may be served. */
   def check(
       principal: Principal,

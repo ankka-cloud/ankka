@@ -73,12 +73,12 @@ private[grpc] final class Admission(
         headers = CallMetadata.of(headers).toSeq,
         remoteAddress = None,
         caller = caller,
-        // From any calling workload, with or without TLS: an acting service calls directly.
+        // With or without TLS, from the service it names: an acting service calls directly.
         leave =
           for
             tokens <- leaves
             bearer <- bearerOf(headers)
-            leave  <- tokens.leaveOf(bearer)
+            leave  <- tokens.leaveOf(bearer, caller)
           yield leave,
         localPrincipal =
           if tls then None
@@ -152,7 +152,8 @@ private[grpc] final class Admission(
         else refused(Admission.NotPermitted)
       case Acl.Authenticate(decide) =>
         HttpAdmission.named(decide, context).getOrElse(decide(context)) match
-          case AuthDecision.Allow(principal) =>
+          case AuthDecision.Allow(who) =>
+            val principal = ActingRules.named(who, context.leave)
             ActingRules.check(principal, context.leave, route, acting) match
               case Some(reason) =>
                 val status = Status.PERMISSION_DENIED.withDescription(reason)
@@ -166,30 +167,26 @@ private[grpc] final class Admission(
           case AuthDecision.Unavailable(reason) =>
             Left(Status.UNAVAILABLE.withDescription(reason) -> Metadata())
       case Acl.AnyOf(acls) =>
-        // As the HTTP server decides it: the first member that admits, else the refusal a caller
-        // can act on — unavailable, then a service acting for a person a member did admit, then the
-        // challenge that says what was wrong, then any
-        // challenge, then the first refusal.
-        val refusals = Vector.newBuilder[(Status, Metadata)]
-        acls.iterator
-          .map(acl =>
-            decide(acl, context, route) match
-              case Right(admitted) => Some(admitted)
-              case Left(refused)   =>
-                refusals += refused
-                None
-          )
-          .collectFirst { case Some(admitted) => admitted } match
-          case Some(admitted) => Right(admitted)
-          case None           =>
-            val all                                = refusals.result()
+        // As the HTTP server decides it. A refusal of a service acting for a person is final,
+        // whatever the order of the members: a read-only leave would otherwise be no bar to a
+        // service the acl also admits as the workload it is. Then the first member that admits, else
+        // the refusal a caller can act on: unavailable, then the challenge that says what was wrong,
+        // then any challenge, then the first refusal.
+        // Lazy, so a member past the one that admits is not asked, except to find a leave's refusal.
+        val decisions = LazyList.from(acls).map(decide(_, context, route))
+        val final_    =
+          if !HttpAdmission.maybeActing(context) then None
+          else
+            decisions.collectFirst { case Left(r) if r._1.getCause eq Admission.ActingRefused => r }
+        final_.map(Left(_)).orElse(decisions.find(_.isRight)) match
+          case Some(decided) => decided
+          case None          =>
+            val all                                = decisions.collect { case Left(r) => r }
             def challengeOf(r: (Status, Metadata)) = Option(r._2.get(Admission.Challenge))
             val unavailable = all.find(_._1.getCode == Status.Code.UNAVAILABLE)
-            val acting      = all.find(_._1.getCause eq Admission.ActingRefused)
             val challenged  = all.filter(challengeOf(_).isDefined)
             val pointed     = challenged.find(challengeOf(_).exists(_.contains("error=")))
             unavailable
-              .orElse(acting)
               .orElse(pointed)
               .orElse(challenged.headOption)
               .orElse(all.headOption)

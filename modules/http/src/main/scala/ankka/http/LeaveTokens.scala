@@ -22,18 +22,21 @@ final case class VerifiedLeave(
 )
 
 /**
- * Reads the token under a leave a request carries, whichever workload sent it: an acting service
- * calls directly, not through the gateway. A bearer that is not one, or that proves nothing, is as
- * any bearer this service does not know: the request goes on and its ACL answers it.
+ * Reads the token under a leave a request carries, sent by the service it names: an acting service
+ * calls directly, not through the gateway. A service that was sent the token cannot use it, since
+ * its own certificate names it and not the one that acts. A bearer that is not one, that proves
+ * nothing or that another workload sent is as any bearer this service does not know: the request
+ * goes on and its ACL answers it.
  */
 private[ankka] final class LeaveTokens(platform: PlatformTokens):
 
-  def leaveOf(bearer: String): Option[VerifiedLeave] =
+  def leaveOf(bearer: String, sender: Caller): Option[VerifiedLeave] =
     // Read before it is verified, so a request carrying any other token costs no signature check.
     platform
       .claimed(bearer)
       .filter(claims => claims.iss == platform.issuer && claims.act.isDefined)
       .flatMap(_ => verify(bearer).toOption)
+      .filter(leave => LeaveTokens.sentBy(leave.acting, sender))
 
   /** The leave a token proves, or why it proves none. */
   def verify(token: String): Either[String, VerifiedLeave] =
@@ -63,3 +66,11 @@ private[ankka] final class LeaveTokens(platform: PlatformTokens):
       leave.organizations,
       Instant.ofEpochSecond(expires)
     )
+
+private[ankka] object LeaveTokens:
+
+  /** `Local` is every caller of a server with no certificates to tell them apart by. */
+  def sentBy(acting: Acting, sender: Caller): Boolean = sender match
+    case Caller.Local                  => true
+    case Caller.Service(project, name) => project == acting.project && name == acting.service
+    case _                             => false

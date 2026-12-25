@@ -146,6 +146,37 @@ class ActingRulesSuite extends munit.FunSuite:
     assert(called.decide(billing, smith, None, reads).isLeft, "a leave opens nothing by workload")
   }
 
+  test("a service a test says acts for a person is refused as finally as one with a token") {
+    val billing = Acl.allowCallers(Callers.service("shop", "billing"))
+    val people  = Acl.Authenticate(NoTokens)
+    val from    = context(None).copy(
+      caller = Caller.Service("shop", "billing"),
+      localPrincipal = Some(Principal("ada", acting = Some(leave().acting)))
+    )
+    val admitter = Admitter(self, Grants.none, ActingSource.fixed(acme))
+    Vector(Acl.anyOf(people, billing), Acl.anyOf(billing, people)).foreach { acl =>
+      assertEquals(admitter.decide(acl, from, None, writes), refused("the leave is read only"))
+    }
+  }
+
+  test("an authenticator that forgets to say who acts is held to the leave all the same") {
+    val forgets =
+      Acl.Authenticate(c => AuthDecision.Allow(Principal(c.leave.fold("ada")(_.subject))))
+    assertEquals(
+      decided(Some(leave()), writes, acl = forgets),
+      refused("the leave is read only")
+    )
+    assertEquals(
+      decided(Some(leave()), reads, acl = forgets).map(_.flatMap(_.acting)),
+      Right(Some(leave().acting))
+    )
+  }
+
+  /** Admits nobody by a token, and whoever a test names. */
+  private object NoTokens extends TokenAuthenticator:
+    def authorizationServers: Vector[String]         = Vector.empty
+    def apply(context: RequestContext): AuthDecision = AuthDecision.Unauthenticated("none")
+
   // What a route's own declaration makes of the rules, read as the router reads it.
   private final class Orders extends HttpEndpoint("/orders"):
     val acl: Acl = Acl.AllowAll
