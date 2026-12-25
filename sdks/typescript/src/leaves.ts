@@ -58,6 +58,7 @@ export type LeaveOutcome =
   | { readonly kind: "declined" }
   | { readonly kind: "lapsed" }
 
+/** A token to send as a bearer. `value` is a credential, left out of what prints the object. */
 export interface LeaveToken {
   readonly value: string
   readonly expiresAt: Instant
@@ -108,6 +109,14 @@ function refusalOf(error: ProtoError): Error {
   // The runtime's own fault, which the control plane had no part in.
   if (code === ErrorCode.Internal) return new CommandError({ message: error.message, code })
   return new LeaveRefused(error.message, code)
+}
+
+/**
+ * A token, whose value is a credential: read by name and sent, and in nothing that prints, logs or
+ * serialises the object.
+ */
+function tokenOf(value: string, expiresAt: Instant): LeaveToken {
+  return Object.freeze(Object.defineProperty({ expiresAt }, "value", { value, enumerable: false }) as LeaveToken)
 }
 
 const nothing = (call: string): CommandError => new CommandError({ message: `the runtime answered ${call} with nothing`, code: ErrorCode.Internal })
@@ -190,7 +199,7 @@ export class Leaves {
     const { reply } = await stub.leaveToken({ leave, metadata }).catch(tooOld)
     if (reply.case === "error") throw refusalOf(reply.value)
     if (reply.case !== "token") throw nothing("a request for a token under a leave")
-    return Object.freeze({ value: reply.value.token, expiresAt: Instant.ofEpochMilli(Number(reply.value.expiresAtMillis)) })
+    return tokenOf(reply.value.token, Instant.ofEpochMilli(Number(reply.value.expiresAtMillis)))
   }
 
   /** Ends a leave this service was given. Ending one that has ended says nothing. */
@@ -337,7 +346,7 @@ export class ScriptedLeaves extends Leaves {
   override async token(leave: string): Promise<LeaveToken> {
     const { ended } = this.#given(leave)
     if (ended !== undefined) throw new LeaveRefused(ended, ErrorCode.Conflict)
-    return Object.freeze({ value: `token-${leave}`, expiresAt: Instant.now().plus(Duration.ofMinutes(5)) })
+    return tokenOf(`token-${leave}`, Instant.now().plus(Duration.ofMinutes(5)))
   }
 
   override async end(leave: string): Promise<void> {

@@ -3,6 +3,7 @@
 // how each reply is read, who is given `leaves`, and the integration kit's headers.
 import { test, describe, before, after } from "node:test"
 import assert from "node:assert/strict"
+import { inspect } from "node:util"
 import { createServer, type Http2Server, type ServerHttp2Session } from "node:http2"
 import type { AddressInfo } from "node:net"
 import type { MessageInitShape } from "@bufbuild/protobuf"
@@ -222,6 +223,8 @@ describe("asking the sidecar", () => {
     onToken = { reply: { case: "token", value: { token: "t-1", expiresAtMillis: 7000n } } }
     const token = await leaves.token("l1")
     assert.deepEqual([token.value, token.expiresAt.toEpochMilli()], ["t-1", 7000])
+    // It is a credential: an object that is logged or serialised shows none.
+    for (const printed of [inspect(token), JSON.stringify(token)]) assert.ok(!printed.includes("t-1"), printed)
     const acting = leaves.acting("l1")
     assert.equal(await acting.service("orders").getText("/orders", { headers: [["authorization", "Bearer mine"], ["X-Id", "7"]] }), "theirs")
     await acting.service("shop", "orders").getText("/orders")
