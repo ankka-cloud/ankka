@@ -162,6 +162,12 @@ class ActingRulesSuite extends munit.FunSuite:
   test("an authenticator that forgets to say who acts is held to the leave all the same") {
     val forgets =
       Acl.Authenticate(c => AuthDecision.Allow(Principal(c.leave.fold("ada")(_.subject))))
+    // One that gives the person this service's own id for them is held to it too.
+    val renames = Acl.Authenticate(_ => AuthDecision.Allow(Principal("customer-17")))
+    assertEquals(
+      decided(Some(leave()), writes, acl = renames),
+      refused("the leave is read only")
+    )
     assertEquals(
       decided(Some(leave()), writes, acl = forgets),
       refused("the leave is read only")

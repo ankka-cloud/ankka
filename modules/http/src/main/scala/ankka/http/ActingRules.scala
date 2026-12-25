@@ -57,11 +57,12 @@ private[ankka] object ActingRules:
 
   /**
    * The principal with the service that acts for them, whatever the authenticator made of it. One a
-   * service wrote itself may name the person a leave's token names and not say that a service acts,
-   * and no rule here would then be asked.
+   * service wrote itself may name the person, under this service's own id for them as well as the
+   * token's, and not say that a service acts: no rule here would then be asked. A request with a
+   * leave is always its acting service's, whoever the principal is.
    */
   def named(principal: Principal, leave: Option[VerifiedLeave]): Principal =
-    leave.filter(l => principal.acting.isEmpty && l.subject == principal.subject) match
+    leave.filter(_ => principal.acting.isEmpty) match
       case Some(l) => principal.copy(acting = Some(l.acting))
       case None    => principal
 

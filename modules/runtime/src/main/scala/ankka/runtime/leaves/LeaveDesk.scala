@@ -159,12 +159,13 @@ private[ankka] final class LeaveDesk(
 
   // What the control plane allows of either, in its own copy: `LeaveContractSuite` holds the two to
   // the same answers.
-  private val OrganizationId = "[A-Za-z0-9._~%-]{1,128}".r
+  private val OrganizationId = "[A-Za-z0-9._~%:@-]{1,128}".r
 
-  private def unprintable(c: Int): Boolean =
+  private def unprintable(c: Int): Boolean = c != 0x200c && c != 0x200d && {
     val of = Character.getType(c)
     of == Character.CONTROL || of == Character.FORMAT || of == Character.LINE_SEPARATOR ||
     of == Character.PARAGRAPH_SEPARATOR || of == Character.SURROGATE
+  }
 
   private def outcome(who: LeaveWire.Service, code: String): LeaveWire.Outcome =
     val leave = byCode(code).filter(_.service == who).getOrElse(throw notOpen)
