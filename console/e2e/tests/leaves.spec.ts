@@ -120,3 +120,22 @@ test("a service's history names the service that acted for a person", async ({ p
   await signIn(page, "member", `/projects/${project}/services/smith/history`);
   await expect(page.getByRole("table")).toContainText(`Ada via smith of ${project} (meeting-42)`);
 });
+
+test("another page cannot frame the page that gives a leave", async ({ page, target, signIn, unique }) => {
+  const { code, leave } = smith(target, unique);
+  await signIn(page, "member", `/leaves/answer?code=${code}`);
+  const refused: string[] = [];
+  page.on("console", (message) => refused.push(message.text()));
+  // On the console's own origin, where the session cookie is certain to be sent with the frame.
+  const address = `${target.url}/leaves/answer?code=${code}`;
+  await page.route("**/framing", (route) =>
+    route.fulfill({ contentType: "text/html", body: `<iframe src="${address}" width="800" height="600"></iframe>` }));
+  const framed = page.waitForResponse(address);
+  await page.goto(`${target.url}/framing`);
+  const headers = (await framed).headers();
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  await expect.poll(() => refused.join()).toContain("frame-ancestors");
+  await expect(page.frameLocator("iframe").getByRole("button", { name: "Give leave" })).toHaveCount(0);
+  expect(leave.state).toBe("asked");
+});

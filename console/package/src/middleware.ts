@@ -1,7 +1,7 @@
 /**
  * The console's middleware, installed on the host's root route. It builds the request's context,
- * refuses a state-changing request from another site, forbids caching of anything a signed-in person
- * sees, writes back a session that changed while the request was served, and logs one line.
+ * refuses a state-changing request from another site, forbids caching and framing of anything a
+ * signed-in person sees, writes back a session that changed while the request was served, and logs one line.
  */
 import type { MiddlewareFunction } from "react-router";
 import { consoleContext, createConsoleContext } from "./context.ts";
@@ -21,6 +21,17 @@ export function crossSite(request: Request, publicOrigin: string): boolean {
   const origin = request.headers.get("origin");
   if (!origin || origin === "null") return origin === "null";
   return origin !== new URL(publicOrigin).origin && origin !== new URL(request.url).origin;
+}
+
+/**
+ * No page frames the console. A service answers on a hostname beside the console's, so the session
+ * cookie goes with a frame it draws, and a button under a transparent one gives a leave, or deletes
+ * a service, with the person's own click. A policy the host set stands beside this one: a browser
+ * holds a page to every policy it is sent.
+ */
+function refuseFraming(headers: Headers): void {
+  headers.append("content-security-policy", "frame-ancestors 'none'");
+  headers.set("x-frame-options", "DENY");
 }
 
 export function consoleMiddleware(options: ConsoleOptions | (() => ConsoleOptions)): MiddlewareFunction<Response> {
@@ -44,6 +55,7 @@ export function consoleMiddleware(options: ConsoleOptions | (() => ConsoleOption
     // Nothing a signed-in person was shown may be kept by any cache, including the browser's back
     // button after sign-out.
     response.headers.set("cache-control", "no-store");
+    refuseFraming(response.headers);
     rt.log({
       at: new Date().toISOString(),
       method: request.method,
