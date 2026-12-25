@@ -335,6 +335,14 @@ may call) and reads each service's completion from it. Its routes are `/projects
   is in the suites that enumerate the routes, or they fail.
 - **Reads under a leave are counted by the server's answer observer**, one upsert before the answer is written
   (`LeaveReads`). An observer that throws fails the answer: a read that could not be counted is not given.
+- **An organization's refusal ends its own services' leaves, by `LeaveRefusals`**, a consumer of the organization's events, and
+  the token route and `openTo` ask `refuses(organization)` as well, so nothing is issued while the consumer is behind. Admitting
+  again brings none back.
+- **A token under a leave is read only from the service it names** (`LeaveTokens.sentBy`, compared with the caller's
+  certificate). A suite that sends one sends it as that service; a local caller, which has no certificate, passes.
+- **What a service writes in a request is shown to a person who consents**: `LeaveTerms.problem` refuses control and format
+  characters, `LeaveDesk` holds the same rules in its own copy (`LeaveContractSuite` runs both), and the CLI prints through
+  `LeavesCommand.plain`.
 - **A limited member is refused by omission and by `404`, never told of what they cannot see.** The organization's quota is
   left out of their answer, whether or not one is set.
 
