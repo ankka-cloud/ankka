@@ -672,3 +672,8 @@ until it restarted. The suites were all shorter than ten seconds. `JournalFollow
 event and runs a failed stream again from where it was, and both indexes use it.
 `JournalFollowerSuite` holds both: with the deploy token index as it was, its case failed. A deploy
 token revoked on one instance of the control plane had stayed good on the others.
+
+### An organization says whether it refuses acting for people (T088)
+
+The contract gives the console's organization page the answer and no route a field for it.
+`GET /organizations` and `GET /organizations/{id}` carry `actingRefused`, `false` unless an owner refused.

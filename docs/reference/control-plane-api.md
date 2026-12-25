@@ -81,6 +81,9 @@ A caller's permissions come from their role in an organization, which the contro
 
 - A **member** reads the organization, its projects and services, creates projects, and applies, pauses,
   resumes, restarts, exposes, unexposes and deletes services in them.
+- A **member of named projects** does what a member does in the projects an owner named, and only there.
+  Every other project of the organization answers them as one that does not exist, and the
+  organization's members, tokens, machines, grants and settings refuse them with `403`.
 - An **owner** can also rename and delete the organization and manage its members and invitations. The
   last owner cannot be removed or demoted.
 - A **platform administrator** holds the `platform-admin` role in the identity provider. They can read
@@ -109,6 +112,9 @@ The table is generated from the control plane's own route declarations.
 | `POST` | `/organizations/{organizationId}/members` | |
 | `DELETE` | `/organizations/{organizationId}/members/{subject}` | |
 | `PUT` | `/organizations/{organizationId}/members/{subject}/role` | |
+| `PUT` | `/organizations/{organizationId}/members/{subject}/projects` | |
+| `DELETE` | `/organizations/{organizationId}/members/{subject}/projects` | |
+| `PUT` | `/organizations/{organizationId}/acting` | |
 | `DELETE` | `/organizations/{organizationId}/invitations/{email}` | |
 | `POST` | `/organizations/{organizationId}/members/{subject}/repair` | |
 | `GET` | `/organizations/{organizationId}/grants` | |
@@ -135,6 +141,7 @@ The table is generated from the control plane's own route declarations.
 | `GET` | `/projects/{projectId}/erasures/{rid}/certificate` | |
 | `GET` | `/projects` | |
 | `GET` | `/projects/{projectId}` | |
+| `GET` | `/projects/{projectId}/readers/{subject}` | |
 | `POST` | `/projects/{projectId}` | |
 | `PUT` | `/projects/{projectId}/name` | |
 | `DELETE` | `/projects/{projectId}` | |
@@ -211,6 +218,7 @@ The table is generated from the control plane's own route declarations.
 | `POST` | `/leaves/answer/{code}/decline` | |
 | `GET` | `/leaves` | |
 | `POST` | `/leaves/{leaveId}/end` | |
+| `GET` | `/leaves/{leaveId}/reads` | |
 | `GET` | `/auth` | |
 <!-- generated:end control-plane-routes -->
 
@@ -279,6 +287,8 @@ with a token may read it. Response:
 | `erasure` | object, optional | Whether erasure is on (`enabled`, from `ANKKA_ERASURE`) and how many keyring instances hold its keys (`keyringInstances`); absent from an older control plane. See [Erasure on the platform](../platform/erasure.md). |
 | `database` | object, optional | Where project databases are made: `backend` (`cluster` or `managed`), `ownHosts`, whether an owner may ask for a database host of a project's own, and `sharedClass`, the shared host's. Absent from an older control plane. See [Managed databases](../platform/databases.md#managed-databases). |
 | `requestLimits` | object, optional | The request limits at the installation's gateway, for each client address: `default`, what a service that states none is held to, and `ceiling`, the most a descriptor may state, each `{ "requests": 1200, "per": "minute" }`. Absent from an older control plane. See [Limit and close a service at the gateway](../deploy/protect.md). |
+| `actingForPeople` | string, optional | Whether a service here may ask a person for a [leave](#leaves): `admitted` or `refused`, from `ANKKA_ACTING_FOR_PEOPLE`. Absent from an older control plane. |
+| `leaveBound` | number, optional | The longest a leave may last, in seconds, from `ANKKA_LEAVE_BOUND`. Absent from an older control plane. |
 | `backups` | object | Where the installation's backups go, and how safely. |
 
 A fact the control plane cannot read is absent rather than guessed, so a requirement that names one
@@ -317,6 +327,11 @@ a limit absent from it is unlimited. `usage` is what the organization records as
 service's `minInstances` as its instances, and is absent when every count is zero. `projects` is the
 listing's count of the organization's projects; `usage.projects` is the organization's own record, and the
 two differ only for an organization created before the installation had quotas and not yet given one.
+`actingRefused` is `true` when an owner has refused acting for people in the organization, and is absent
+otherwise.
+
+A member of named projects is told of their own projects only: `projects` and `usage` count those, and
+`quota` is left out whether or not one is set, so an absent quota does not tell them there is none.
 
 ### `GET /organizations`
 
@@ -372,11 +387,17 @@ Members and pending invitations. Members only. Response:
 }
 ```
 
+A member or an invitation limited to named projects carries `projects`, their ids; one without it is of
+every project. A member of named projects is refused this route with `403`.
+
 ### `POST /organizations/{organizationId}/members`
 
 Invites an email address. Body: `{ "email": "bob@example.com", "role": "member" }`, where `role`
 defaults to `member`. Owners only. The invitation becomes a membership the first time a token carrying
 that email address, verified by the identity provider, reaches the control plane. Answers `204`.
+
+`projects`, a list of project ids, invites a member of those projects only. An owner cannot be limited to
+projects, and a project the organization does not have is refused with `404`.
 
 ### `DELETE /organizations/{organizationId}/members/{subject}`
 
@@ -386,6 +407,24 @@ Answers `204`.
 ### `PUT /organizations/{organizationId}/members/{subject}/role`
 
 Changes a member's role. Body: `{ "role": "owner" }`. Owners only. Answers `204`.
+
+### `PUT /organizations/{organizationId}/members/{subject}/projects`
+
+Limits a member to named projects. Body: `{ "projects": ["checkout"] }`, which replaces any limit they
+had. Owners only. It holds from the member's next request. Answers `204`; `409` for an owner, who is a
+member of every project; `404` for a project the organization does not have.
+
+### `DELETE /organizations/{organizationId}/members/{subject}/projects`
+
+Removes the limit: the member is of every project again. Owners only. Answers `204`.
+
+### `PUT /organizations/{organizationId}/acting`
+
+Admits or refuses acting for people in the organization. Body: `{ "admitted": false }`. Owners only; an
+organization admits it until an owner refuses. While it refuses, none of its services may ask for a
+leave, the leaves its services hold are ended, and a token under any leave is refused in it with `403`,
+`organization '<id>' refuses acting for people`. Admitting it again brings back no ended leave. Answers
+`204`.
 
 ### `DELETE /organizations/{organizationId}/invitations/{email}`
 
@@ -970,6 +1009,13 @@ Ends a grant from the grantor's side: a pending grant is withdrawn and an accept
 the project's organization, or a deploy token created for this project. Answers `204`; `404` for a grant the project does not hold, `409` for
 one that has already ended. An ended grant is never reopened; granting the same again makes a new one.
 
+### `GET /projects/{projectId}/readers/{subject}`
+
+Whether a person may read the project: `{ "subject": "3f1c…", "mayRead": true }`. For a service that
+holds something about a project and is asked for it by somebody. Anyone who may read the project may ask; to
+anyone else it is `404`. The answer is of membership alone: a platform administrator who is not a member
+reads `false`, though they may read every project, and a subject nobody knows reads `false` too.
+
 ## Erasure requests
 
 A project's requests to erase a data subject's personal fields. See
@@ -1086,6 +1132,13 @@ Ends a leave, asked by its service or by the person who gave it. Answers `204`, 
 ended. No token is issued under it afterwards, and the control plane refuses those already issued. `404` to
 anybody else.
 
+### `GET /leaves/{leaveId}/reads`
+
+What was read of the control plane under a leave, asked by its service or by the person who gave it:
+`{ "leave": "…", "readings": [ { "reading": "GET /projects/checkout", "answered": 3, "refused": 0, "first":
+"…", "last": "…" } ] }`. A refused read is counted as well as an answered one. Reads of other services
+are not here: the control plane does not see them. `404` to anybody else.
+
 ## Installation
 
 ### `GET /installation/restore`
@@ -1193,6 +1246,8 @@ Every service route answers with a service status, except where noted:
 | `exposed` | boolean | Whether the service has been exposed. |
 | `suspended` | boolean | Whether its organization is disabled. |
 | `paused` | boolean | Whether its members paused it. |
+| `since` | string, optional | When the service entered its lifecycle state. A report that changes only its instances or detail does not move it. Absent for a service whose state has not changed since before the control plane recorded it. |
+| `actsForPeople` | boolean, optional | `true` when its descriptor declares [`actsForPeople`](service-descriptor.md); absent otherwise. |
 | `hosting` | string | `embedded` or `process`. |
 | `protocol` | string, optional | The sidecar protocol a process-hosted service declared. |
 | `topicSources` | list, optional | Each topic source of the service, from its running instances: `kind`, `component`, `topic`, `group`, `start`, `version`, `recordedVersion`, `behind`, `broker`, `contract`, `lag` (messages past the last one handled, summed over the instances, as of their last poll) and `failing` (the reason of the change being delivered again). Absent when no instance answered, and on a listing row. |
@@ -1407,7 +1462,8 @@ Who did what to the service, newest first. Members only. Each entry is
 `storage-credential-reissued`, `storage-moved`, `storage-settings-reapplied` or `switched`; a
 `switched` entry's `detail` names the database clusters it moved from and to, and a hostname's
 entry carries `hostname`, the name it added or removed. `administrative` is `true` when the platform administrator role
-is what allowed the action. Entries recorded before actors were tracked have no `actor` or `at`.
+is what allowed the action. Entries recorded before actors were tracked have no `actor` or `at`. An act a
+service made for a person carries `acting` in its `actor`: `project`, `service`, `reference` and `leave`.
 
 An `applied` or `rolled-back` entry also carries `image`, the image of the descriptor it recorded, and
 `digest`, 64 hexadecimal characters that two entries share exactly when their descriptors state the same

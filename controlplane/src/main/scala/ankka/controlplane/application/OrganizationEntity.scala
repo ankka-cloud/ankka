@@ -419,7 +419,8 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
           currentState.name,
           currentState.disabled,
           currentState.quota,
-          currentState.usage
+          currentState.usage,
+          currentState.actingRefused
         )
       )
 

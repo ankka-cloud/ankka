@@ -175,6 +175,7 @@ export const organizationDetailSchema = z.object({
   disabled: z.boolean().default(false),
   quota: optional(quotaSchema),
   usage: usageSchema.default(zeroUsage),
+  actingRefused: z.boolean().default(false),
 });
 export type OrganizationDetail = z.infer<typeof organizationDetailSchema>;
 
@@ -186,6 +187,8 @@ export const organizationSummarySchema = z.object({
   role: optional(roleSchema),
   quota: optional(quotaSchema),
   usage: usageSchema.default(zeroUsage),
+  /** Whether an owner has refused acting for people here (feature 073). */
+  actingRefused: z.boolean().default(false),
 });
 export type OrganizationSummary = z.infer<typeof organizationSummarySchema>;
 

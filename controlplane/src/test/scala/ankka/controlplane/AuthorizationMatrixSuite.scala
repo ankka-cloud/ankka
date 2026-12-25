@@ -698,7 +698,10 @@ class AuthorizationMatrixSuite extends munit.FunSuite with LogCapturing:
     ("POST", "/organizations/{organizationId}")         -> """{"name":"X"}""",
     ("PUT", "/organizations/{organizationId}/name")     -> """{"name":"Acme"}""",
     ("POST", "/organizations/{organizationId}/members") -> """{"email":"x@example.test"}""",
-    ("PUT", "/organizations/{organizationId}/members/{subject}/role")    -> """{"role":"owner"}""",
+    ("PUT", "/organizations/{organizationId}/members/{subject}/role")     -> """{"role":"owner"}""",
+    ("PUT", "/organizations/{organizationId}/members/{subject}/projects") ->
+      """{"projects":["orders"]}""",
+    ("PUT", "/organizations/{organizationId}/acting")                    -> """{"admitted":true}""",
     ("POST", "/organizations/{organizationId}/members/{subject}/repair") -> "{}",
     ("POST", "/organizations/{organizationId}/machines")                 -> """{"name":"walker"}""",
     ("PUT", "/organizations/{organizationId}/machines/{name}/byte-rates") ->
@@ -783,6 +786,60 @@ class AuthorizationMatrixSuite extends munit.FunSuite with LogCapturing:
       )
     }
     assert(leaked.isEmpty, leaked.mkString("\n"))
+  }
+
+  test(
+    "15b. walking every route, a member of named projects is a member in theirs and nothing above"
+  ) {
+    val nina = identity.token("nina", Some("nina@example.test"), expiresIn = 2.hours)
+    val omar = identity.token("omar", Some("omar@example.test"), expiresIn = 2.hours)
+    for (email, projects) <- Vector(
+        "nina@example.test" -> ""","projects":["orders"]""",
+        "omar@example.test" -> ""
+      )
+    do
+      assertEquals(
+        send(
+          "POST",
+          "/organizations/acme/members",
+          alice,
+          Some(s"""{"email":"$email"$projects}""")
+        )._1,
+        204
+      )
+    // Seated by their first request each, as a member of every project and of one.
+    assertEquals(send("GET", "/projects/billing", omar)._1, 200)
+    assertEquals(send("GET", "/projects/orders", nina)._1, 200)
+    assertEquals(send("GET", "/projects/billing", nina)._1, 404)
+
+    // Reading the organization itself is the one thing above a project they may.
+    def aboveTheProject(method: String, template: String) =
+      (template.startsWith("/organizations/{organizationId}") &&
+        (method, template) != ("GET", "/organizations/{organizationId}") &&
+        (method, template) != ("POST", "/organizations/{organizationId}")) ||
+        (method == "POST" && template == "/projects/{projectId}")
+
+    val asMember = walk(omar, "orders").map(r => (r._1, r._2) -> r).toMap
+    val wrong    = walk(nina, "orders").flatMap { (method, template, code, body) =>
+      val (_, _, memberCode, memberBody) = asMember((method, template))
+      val expected = aboveTheProject(method, template) || refused(memberCode, memberBody)
+      Option.when(refused(code, body) != expected)(
+        s"$method $template: $code ${body.take(160)} (expected refused=$expected; member $memberCode)"
+      )
+    }
+    assert(wrong.isEmpty, wrong.mkString("\n"))
+
+    val leaked = walk(nina, "billing").flatMap { (method, template, code, body) =>
+      val underAProject = template.startsWith("/projects/{projectId}") ||
+        template.startsWith("/services/{projectId}")
+      Option.when(underAProject && !refused(code, body))(
+        s"$method $template: $code ${body.take(160)}"
+      )
+    }
+    assert(leaked.isEmpty, leaked.mkString("\n"))
+    Vector("nina", "omar").foreach(who =>
+      assertEquals(send("DELETE", s"/organizations/acme/members/$who", alice)._1, 204)
+    )
   }
 
   test(

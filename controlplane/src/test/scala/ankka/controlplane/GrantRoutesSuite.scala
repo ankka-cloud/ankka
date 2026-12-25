@@ -252,3 +252,38 @@ class GrantRoutesSuite extends munit.FunSuite with LogCapturing:
     cp.projector.sweepNow()
     assertEquals(written, Vector(grant.id))
   }
+
+  test("an organization's refusal of acting for people is on its projects' resources, and stays") {
+    cp.organization("quiet", "quinn")
+    cp.project("hush", "quiet", owner = "quinn")
+    assertEquals(
+      cp.send(
+        "PUT",
+        "/services/hush/books",
+        Some("""{"name":"books","service":{"image":"books:1"}}"""),
+        as = "quinn"
+      )._1,
+      200
+    )
+    val namespace                 = s"${cp.deployConfig.namespacePrefix}-hush"
+    def written                   = cp.cluster.project(namespace, "hush").flatMap(_.acting)
+    def refuse(admitted: Boolean) =
+      cp.send("PUT", "/organizations/quiet/acting", Some(s"""{"admitted":$admitted}"""), "quinn")
+    cp.eventually("the organization is on the project's resource") {
+      Option.when(written.contains(ankka.crd.ProjectActing("quiet", refused = false)))(())
+    }
+    // The trigger finds the organization's projects in the listing, so the project is in it first.
+    cp.eventually("the project is listed") {
+      Option.when(cp.send("GET", "/projects", as = "quinn")._2.contains("hush"))(())
+    }
+    assertEquals(refuse(false)._1, 204)
+    cp.eventually("the refusal is on the project's resource") {
+      Option.when(written.contains(ankka.crd.ProjectActing("quiet", refused = true)))(())
+    }
+    cp.projector.sweepNow()
+    assertEquals(written, Some(ankka.crd.ProjectActing("quiet", refused = true)))
+    assertEquals(refuse(true)._1, 204)
+    cp.eventually("and is taken off it") {
+      Option.when(written.contains(ankka.crd.ProjectActing("quiet", refused = false)))(())
+    }
+  }

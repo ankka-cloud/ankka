@@ -207,8 +207,23 @@ export class ControlPlaneClient {
     return this.#call("GET", `/organizations/${segment(id)}/members`, { schema: membersResponseSchema });
   }
 
-  invite(id: string, email: string, role: Role): Promise<void> {
-    return this.#call("POST", `/organizations/${segment(id)}/members`, { body: { email, role } });
+  /** `projects` limits the person to them (feature 073); none makes them a member of every one. */
+  invite(id: string, email: string, role: Role, projects: string[] = []): Promise<void> {
+    return this.#call("POST", `/organizations/${segment(id)}/members`, { body: { email, role, ...(projects.length > 0 ? { projects } : {}) } });
+  }
+
+  /** Makes a member of every project a member of these, and of no other. */
+  limitMember(id: string, subject: string, projects: string[]): Promise<void> {
+    return this.#call("PUT", `/organizations/${segment(id)}/members/${segment(subject)}/projects`, { body: { projects } });
+  }
+
+  unlimitMember(id: string, subject: string): Promise<void> {
+    return this.#call("DELETE", `/organizations/${segment(id)}/members/${segment(subject)}/projects`);
+  }
+
+  /** Admits or refuses services acting for people in an organization (feature 073). */
+  setActing(id: string, admitted: boolean): Promise<void> {
+    return this.#call("PUT", `/organizations/${segment(id)}/acting`, { body: { admitted } });
   }
 
   removeMember(id: string, subject: string): Promise<void> {

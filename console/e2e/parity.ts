@@ -31,6 +31,8 @@ const notThroughTheConsole = new Set([
   "POST /leaves",
   "GET /leaves/requests/{code}",
   "POST /leaves/{leaveId}/token",
+  // A service or a script asks whether a person may read a project; `ankka projects readers` does.
+  "GET /projects/{projectId}/readers/{subject}",
 ]);
 
 export default async function parity() {

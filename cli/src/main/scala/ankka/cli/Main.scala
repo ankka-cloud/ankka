@@ -147,6 +147,15 @@ object Main:
           .fold(Validated.invalidNel(s"unknown role '$text'; owner or member"))(Validated.valid)
       )
 
+    // `--project` here names the projects a member is held to, so a configured default never does.
+    val namedProjects = Opts.options[String](
+      "project",
+      "A project the member is limited to; repeat it for more. A configured default is not used.",
+      short = "p"
+    )
+    def of(projects: List[String]): String =
+      if projects.isEmpty then "" else s", limited to ${projects.mkString(", ")}"
+
     val members = Opts.subcommand("members", "Who belongs to an organization.") {
       val list = Opts.subcommand("list", "List members and pending invitations.") {
         (Opts.argument[String]("organization"), contextOpt).mapN { (org, ctx) => () =>
@@ -161,10 +170,11 @@ object Main:
           Opts.argument[String]("organization"),
           Opts.option[String]("email", "The address to invite."),
           roleOpt.withDefault(Role.Member),
-          contextOpt
-        ).mapN { (org, email, role, ctx) => () =>
-          ctx.client.invite(org, email, role)
-          s"invited $email to '$org' as ${Role.name(role)}"
+          namedProjects.orEmpty,
+          contextWithoutProject
+        ).mapN { (org, email, role, projects, ctx) => () =>
+          ctx.client.invite(org, email, role, projects.toVector)
+          s"invited $email to '$org' as ${Role.name(role)}${of(projects)}"
         }
       }
       val remove = Opts.subcommand("remove", "Remove a member.") {
@@ -197,7 +207,54 @@ object Main:
             s"added $subject to '$org' as ${Role.name(role)}"
           }
         }
-      list.orElse(add).orElse(remove).orElse(role).orElse(repair)
+      val limit = Opts.subcommand(
+        "limit",
+        "Limit a member to named projects; the organization's others are to them as if they never existed."
+      ) {
+        (
+          Opts.argument[String]("organization"),
+          Opts.argument[String]("subject"),
+          namedProjects,
+          contextWithoutProject
+        ).mapN { (org, subject, projects, ctx) => () =>
+          ctx.client.limitMember(org, subject, projects.toList.toVector)
+          s"$subject is a member of '$org'${of(projects.toList)}"
+        }
+      }
+      val unlimit = Opts.subcommand("unlimit", "Make a limited member a member of every project.") {
+        (Opts.argument[String]("organization"), Opts.argument[String]("subject"), contextOpt).mapN {
+          (org, subject, ctx) => () =>
+            ctx.client.unlimitMember(org, subject)
+            s"$subject is a member of every project of '$org'"
+        }
+      }
+      list.orElse(add).orElse(remove).orElse(role).orElse(limit).orElse(unlimit).orElse(repair)
+    }
+
+    val acting = Opts.subcommand(
+      "acting",
+      "Whether services acting for people may reach an organization. Owners only."
+    ) {
+      def answer(name: String, help: String, admitted: Boolean, said: String) =
+        Opts.subcommand(name, help) {
+          (Opts.argument[String]("organization"), contextOpt).mapN { (org, ctx) => () =>
+            ctx.client.setActing(org, admitted)
+            s"'$org' $said"
+          }
+        }
+      answer(
+        "admit",
+        "Admit services acting for its members.",
+        admitted = true,
+        "admits acting for people"
+      ).orElse(
+        answer(
+          "refuse",
+          "Refuse every service acting for a person, whatever leave the person gave.",
+          admitted = false,
+          "refuses acting for people; its services learn of it within two minutes"
+        )
+      )
     }
 
     val tokens = Opts.subcommand("tokens", "Deploy tokens: credentials a machine can hold.") {
@@ -424,6 +481,7 @@ object Main:
       .orElse(rename)
       .orElse(delete)
       .orElse(members)
+      .orElse(acting)
       .orElse(tokens)
       .orElse(machines)
       .orElse(grants)
@@ -454,6 +512,15 @@ object Main:
     ) {
       (Opts.argument[String]("id"), contextOpt).mapN { (id, ctx) => () =>
         Output.projectStatus(ctx.client.projectStatus(id), ctx.format)
+      }
+    }
+
+    val readers = Opts.subcommand(
+      "readers",
+      "Say whether a person may read the project, without reading it as them."
+    ) {
+      (Opts.argument[String]("subject"), contextOpt).mapN { (subject, ctx) => () =>
+        Output.mayRead(ctx.client.mayRead(ctx.project, subject), ctx.format)
       }
     }
 
@@ -1105,6 +1172,7 @@ object Main:
     list
       .orElse(get)
       .orElse(status)
+      .orElse(readers)
       .orElse(restore)
       .orElse(restores)
       .orElse(history)

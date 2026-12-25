@@ -20,7 +20,12 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
   const id = params.organizationId!;
   return guard(ctx, async () => {
     const [organization, members, projects, page] = await Promise.all([ctx.client.getOrganization(id), ctx.client.members(id), ctx.client.listProjects(), pageData(ctx)]);
-    return { console: organizationShell(page, organization, projects, "members", [{ label: "Members" }]), organization, ...members };
+    return {
+      console: organizationShell(page, organization, projects, "members", [{ label: "Members" }]),
+      organization,
+      projects: projects.filter((p) => p.organizationId === id),
+      ...members,
+    };
   });
 }
 
@@ -35,10 +40,16 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
   return act(ctx, intent, form, async () => {
     switch (intent) {
       case "invite":
-        await ctx.client.invite(id, text(form, "email"), role(form));
+        await ctx.client.invite(id, text(form, "email"), role(form), named(form));
         return redirect(self);
       case "role":
         await ctx.client.changeRole(id, text(form, "subject"), role(form));
+        return redirect(self);
+      case "limit":
+        await ctx.client.limitMember(id, text(form, "subject"), named(form));
+        return redirect(self);
+      case "unlimit":
+        await ctx.client.unlimitMember(id, text(form, "subject"));
         return redirect(self);
       case "remove":
         await ctx.client.removeMember(id, text(form, "subject"));
@@ -52,10 +63,30 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
   });
 }
 
+/** The projects a form ticked; none ticked is no limit asked for. */
+const named = (form: FormData) => form.getAll("projects").map(String);
+
+/** A tick for each project, and what ticking none means where the form stands. */
+function ProjectChoice({ projects, legend, held = [] }: { projects: { id: string; name: string }[]; legend: string; held?: string[] }) {
+  if (projects.length === 0) return null;
+  return (
+    <fieldset className="ac-choice">
+      <legend>{legend}</legend>
+      {projects.map((p) => (
+        <label key={p.id}>
+          <input type="checkbox" name="projects" value={p.id} defaultChecked={held.includes(p.id)} /> {p.name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+const memberOf = (projects: string[] | undefined) => (projects === undefined ? "Every project" : projects.length === 0 ? "None" : projects.join(", "));
+
 const roleWord = (r: Role) => (r === "owner" ? "Owner" : "Member");
 
 export default function Members() {
-  const { organization: o, members, invitations, console: page } = useLoaderData<typeof loader>();
+  const { organization: o, projects, members, invitations, console: page } = useLoaderData<typeof loader>();
   const { shows } = useConsole();
   const owner = o.role === "owner" || (page.principal?.platformAdmin ?? false);
   const inviteRefusal = useRefusal("invite");
@@ -72,6 +103,7 @@ export default function Members() {
             <option value="member">Member</option>
             <option value="owner">Owner</option>
           </Select>
+          <ProjectChoice projects={projects} legend="Limit a member to these projects (none ticked: every project)" />
           <Submit intent="invite" primary>
             Invite
           </Submit>
@@ -93,6 +125,7 @@ export default function Members() {
             <tr>
               <th scope="col">Who</th>
               <th scope="col">Role</th>
+              <th scope="col">Projects</th>
               <th scope="col">Since</th>
               <th scope="col">Added by</th>
               {owner ? <th scope="col">Change</th> : null}
@@ -110,6 +143,7 @@ export default function Members() {
                     <div className="ac-hint">{m.subject}</div>
                   </td>
                   <td>{roleWord(m.role)}</td>
+                  <td>{memberOf(m.projects)}</td>
                   <td>{when(m.since)}</td>
                   <td>{m.addedBy ?? "—"}</td>
                   {owner ? (
@@ -123,6 +157,22 @@ export default function Members() {
                               <input type="hidden" name="subject" value={m.subject} />
                               <input type="hidden" name="role" value={m.role === "owner" ? "member" : "owner"} />
                               <Submit intent="role" className="ac-button ac-button-small">{m.role === "owner" ? "Make member" : "Make owner"}</Submit>
+                            </ConsoleForm>
+                          ) : null}
+                          {shows("member.projects") && m.role !== "owner" && projects.length > 0 ? (
+                            <details className="ac-more">
+                              <summary>Limit to projects</summary>
+                              <ConsoleForm intent="limit">
+                                <input type="hidden" name="subject" value={m.subject} />
+                                <ProjectChoice projects={projects} legend={`Projects of ${m.display ?? m.email ?? m.subject}`} held={m.projects} />
+                                <Submit intent="limit" className="ac-button ac-button-small">Limit</Submit>
+                              </ConsoleForm>
+                            </details>
+                          ) : null}
+                          {shows("member.projects") && m.projects !== undefined ? (
+                            <ConsoleForm intent="unlimit">
+                              <input type="hidden" name="subject" value={m.subject} />
+                              <Submit intent="unlimit" className="ac-button ac-button-small">Remove limit</Submit>
                             </ConsoleForm>
                           ) : null}
                           {shows("member.remove") ? (
@@ -144,6 +194,8 @@ export default function Members() {
         </table>
       </div>
       <Refused intent="role" />
+      <Refused intent="limit" />
+      <Refused intent="unlimit" />
       <Refused intent="remove" />
 
       <section className="ac-card" aria-labelledby="invitations">
@@ -158,6 +210,7 @@ export default function Members() {
               <tr>
                 <th scope="col">Email</th>
                 <th scope="col">Role</th>
+                <th scope="col">Projects</th>
                 <th scope="col">Invited</th>
                 {owner ? <th scope="col">Change</th> : null}
               </tr>
@@ -167,6 +220,7 @@ export default function Members() {
                 <tr key={i.email} data-invitation={i.email}>
                   <td>{i.email}</td>
                   <td>{roleWord(i.role)}</td>
+                  <td>{memberOf(i.projects)}</td>
                   <td>
                     {when(i.invitedAt)}
                     {i.invitedBy ? ` by ${i.invitedBy}` : ""}

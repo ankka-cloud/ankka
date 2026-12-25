@@ -72,7 +72,8 @@ object Output:
               row.usage.instances.toString,
               row.quota.fold("-")(quotaCell),
               row.role.fold("-")(Role.name),
-              if row.disabled then "disabled" else "active"
+              (if row.disabled then "disabled" else "active") +
+                (if row.actingRefused then ", refuses acting for people" else "")
             )
           )
         )
@@ -825,15 +826,19 @@ object Output:
         // A single service is shown as fields rather than a one-row table: `detail` is
         // the reason a deployment is stuck, and it does not fit in a column.
         val fields = Vector(
-          "name"       -> row.name,
-          "project"    -> row.projectId,
-          "status"     -> status(row),
+          "name"    -> row.name,
+          "project" -> row.projectId,
+          "status"  -> status(row)
+        ) ++ row.since.map(
+          "since" -> _.truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString
+        ) ++ Vector(
           "instances"  -> s"${row.readyInstances}/${row.desiredInstances}",
           "generation" -> row.generation.toString,
           "image"      -> row.image,
           "hosting"    -> row.hosting,
           "hostname"   -> hostname(row)
-        ) ++ row.protocol.map("protocol" -> _) ++ row.database.map("database" -> _) ++
+        ) ++ Option.when(row.actsForPeople)("acts for people" -> "yes") ++
+          row.protocol.map("protocol" -> _) ++ row.database.map("database" -> _) ++
           row.broker.map("broker" -> _) ++
           row.undeclaredTopics
             .filter(_.nonEmpty)
@@ -995,16 +1000,22 @@ object Output:
   def descriptor(value: ServiceDescriptor): String =
     writeToString(value, WriterConfig.withIndentionStep(2))
 
+  def mayRead(answer: MayRead, format: Format): String =
+    format match
+      case Format.Json  => writeToString(answer)
+      case Format.Table => if answer.mayRead then "yes" else "no"
+
   def members(response: MembersResponse, format: Format): String =
     format match
       case Format.Json  => writeToString(response)
       case Format.Table =>
         val members = table(
-          Vector("SUBJECT", "ROLE", "EMAIL", "SINCE", "ADDED BY"),
+          Vector("SUBJECT", "ROLE", "PROJECTS", "EMAIL", "SINCE", "ADDED BY"),
           response.members.map(m =>
             Vector(
               m.subject,
               Role.name(m.role),
+              m.projects.fold("every")(_.mkString(", ")),
               m.email.getOrElse("-"),
               m.since.fold("-")(_.toString),
               m.addedBy.getOrElse("-")
@@ -1015,11 +1026,12 @@ object Output:
           if response.invitations.isEmpty then "no pending invitations"
           else
             table(
-              Vector("EMAIL", "ROLE", "INVITED", "BY"),
+              Vector("EMAIL", "ROLE", "PROJECTS", "INVITED", "BY"),
               response.invitations.map(i =>
                 Vector(
                   i.email,
                   Role.name(i.role),
+                  i.projects.fold("every")(_.mkString(", ")),
                   i.invitedAt.fold("-")(_.toString),
                   i.invitedBy.getOrElse("-")
                 )
@@ -1172,9 +1184,14 @@ object Output:
         val limits = "limits" -> installation.requestLimits.fold(NotStated)(l =>
           s"${l.default} by default, ${l.ceiling.requests} at most, for each client address"
         )
+        // Feature 073: whether services may act for people here, and how long a leave can last.
+        val acting = installation.actingForPeople.map { said =>
+          val bound = installation.leaveBound.filter(_ => said == "admitted")
+          "acting" -> (said + bound.fold("")(s => s", a leave lasts at most ${lasting(s)}"))
+        }
         val fields =
           (("platform" -> installation.platformVersion) +:
-            (cloud ++ database ++ secrets ++ broker ++ retention :+ limits))
+            ((cloud ++ database ++ secrets ++ broker ++ retention :+ limits) ++ acting))
             .map((label, value) => f"$label%-10s $value")
             .mkString("\n")
         fields + "\n" + models(installation.models)
@@ -1188,6 +1205,12 @@ object Output:
    *   no-such-model:1b failed   pull model manifest: file does not exist
    * }}}
    */
+  /** Seconds as a setting would say them: `12h`, `90m`, `45s`. */
+  private def lasting(seconds: Long): String =
+    if seconds % 3600 == 0 then s"${seconds / 3600}h"
+    else if seconds % 60 == 0 then s"${seconds / 60}m"
+    else s"${seconds}s"
+
   /** What `ankka installation` prints for a fact the control plane did not state. */
   val NotStated = "not stated"
 

@@ -915,6 +915,36 @@ replacements:
   - source:
       kind: ConfigMap
       name: ankka-platform
+      fieldPath: data.actingForPeople
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_ACTING_FOR_PEOPLE].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.leaveBound
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_LEAVE_BOUND].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.actingOwnServices
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_ACTING_OWN_SERVICES].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
       fieldPath: data.requestLimitDefault
     targets:
       - select:

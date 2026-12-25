@@ -1442,7 +1442,10 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
     "deniedRanges"  -> "198.51.100.0/24",
     // Numbers: the gateway's policy takes one, so the quotes ankka-platform needs must not arrive.
     "requestLimitDefault" -> "777",
-    "requestLimitCeiling" -> "8888"
+    "requestLimitCeiling" -> "8888",
+    "actingForPeople"     -> "refused",
+    "leaveBound"          -> "2h",
+    "actingOwnServices"   -> "meetings/smith"
   )
   private lazy val edgeRenders =
     Vector("local", "cloud").map(o => o -> renderWith(o, edgeValues))
@@ -1492,6 +1495,16 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       eachFamily(1200)
     )
     assertEquals(containerEnv(remote, "ankka-controlplane")("ANKKA_REQUEST_LIMIT_CEILING"), "12000")
+  }
+
+  test("acting for people is written once and reaches the control plane, in both (feature 073)") {
+    def said(render: String) =
+      val env = containerEnv(render, "ankka-controlplane")
+      Vector("ANKKA_ACTING_FOR_PEOPLE", "ANKKA_LEAVE_BOUND", "ANKKA_ACTING_OWN_SERVICES").map(env)
+    for (overlay, render) <- edgeRenders do
+      assertEquals(said(render), Vector("refused", "2h", "meetings/smith"), overlay)
+    // As shipped: admitted, for a working day, and no service is the installation's own.
+    for render <- Vector(local, remote) do assertEquals(said(render), Vector("admitted", "8h", ""))
   }
 
   test("a local platform has a default request limit no developer's own use reaches") {

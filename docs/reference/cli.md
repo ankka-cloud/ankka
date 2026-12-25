@@ -574,6 +574,7 @@ Usage:
     ankka organizations rename
     ankka organizations delete
     ankka organizations members
+    ankka organizations acting
     ankka organizations tokens
     ankka organizations machines
     ankka organizations grants
@@ -601,6 +602,8 @@ Subcommands:
         Delete an organization. It must have no projects.
     members
         Who belongs to an organization.
+    acting
+        Whether services acting for people may reach an organization. Owners only.
     tokens
         Deploy tokens: credentials a machine can hold.
     machines
@@ -735,6 +738,8 @@ Usage:
     ankka organizations members add
     ankka organizations members remove
     ankka organizations members role
+    ankka organizations members limit
+    ankka organizations members unlimit
     ankka organizations members repair
 
 Who belongs to an organization.
@@ -752,6 +757,10 @@ Subcommands:
         Remove a member.
     role
         Change a member's role.
+    limit
+        Limit a member to named projects; the organization's others are to them as if they never existed.
+    unlimit
+        Make a limited member a member of every project.
     repair
         Add a member directly (platform administrators only).
 ```
@@ -779,7 +788,7 @@ Options and flags:
 ### `ankka organizations members add`
 
 ```text
-Usage: ankka organizations members add --email <string> [--role <string>] [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
+Usage: ankka organizations members add --email <string> [--role <string>] [--project <string>]... [--url <string>] [--token <string>] [--output <string>] <organization>
 
 Invite an email address; membership starts on their first verified login.
 
@@ -790,12 +799,12 @@ Options and flags:
         The address to invite.
     --role <string>
         owner or member.
+    --project <string>, -p <string>
+        A project the member is limited to; repeat it for more. A configured default is not used.
     --url <string>
         Control plane base URL. Defaults to the configured value.
     --token <string>
         Bearer token. Prefer ANKKA_TOKEN or the config file.
-    --project <string>, -p <string>
-        Project id. Defaults to the configured project.
     --output <string>, -o <string>
         Output format: table or json.
 ```
@@ -842,6 +851,46 @@ Options and flags:
         Output format: table or json.
 ```
 
+### `ankka organizations members limit`
+
+```text
+Usage: ankka organizations members limit --project <string> [--project <string>]... [--url <string>] [--token <string>] [--output <string>] <organization> <subject>
+
+Limit a member to named projects; the organization's others are to them as if they never existed.
+
+Options and flags:
+    --help
+        Display this help text.
+    --project <string>, -p <string>
+        A project the member is limited to; repeat it for more. A configured default is not used.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka organizations members unlimit`
+
+```text
+Usage: ankka organizations members unlimit [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization> <subject>
+
+Make a limited member a member of every project.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
 ### `ankka organizations members repair`
 
 ```text
@@ -856,6 +905,66 @@ Options and flags:
         The user's subject id, as `ankka whoami` shows it.
     --role <string>
         owner or member.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka organizations acting`
+
+```text
+Usage:
+    ankka organizations acting admit
+    ankka organizations acting refuse
+
+Whether services acting for people may reach an organization. Owners only.
+
+Options and flags:
+    --help
+        Display this help text.
+
+Subcommands:
+    admit
+        Admit services acting for its members.
+    refuse
+        Refuse every service acting for a person, whatever leave the person gave.
+```
+
+### `ankka organizations acting admit`
+
+```text
+Usage: ankka organizations acting admit [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
+
+Admit services acting for its members.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka organizations acting refuse`
+
+```text
+Usage: ankka organizations acting refuse [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
+
+Refuse every service acting for a person, whatever leave the person gave.
+
+Options and flags:
+    --help
+        Display this help text.
     --url <string>
         Control plane base URL. Defaults to the configured value.
     --token <string>
@@ -1322,6 +1431,7 @@ Usage:
     ankka projects list
     ankka projects get
     ankka projects status
+    ankka projects readers
     ankka projects restore
     ankka projects restores
     ankka projects history
@@ -1354,6 +1464,8 @@ Subcommands:
         Show one project.
     status
         Show whether a project is backed up, how far back it can be restored, and its database.
+    readers
+        Say whether a person may read the project, without reading it as them.
     restore
         Restore a project's database to a moment, into a new cluster beside the current one.
     restores
@@ -1440,6 +1552,26 @@ Options and flags:
 Usage: ankka projects status [--url <string>] [--token <string>] [--project <string>] [--output <string>] <id>
 
 Show whether a project is backed up, how far back it can be restored, and its database.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --project <string>, -p <string>
+        Project id. Defaults to the configured project.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka projects readers`
+
+```text
+Usage: ankka projects readers [--url <string>] [--token <string>] [--project <string>] [--output <string>] <subject>
+
+Say whether a person may read the project, without reading it as them.
 
 Options and flags:
     --help
@@ -3194,6 +3326,9 @@ Options and flags:
 Usage:
     ankka leaves give
     ankka leaves decline
+    ankka leaves list
+    ankka leaves end
+    ankka leaves reads
 
 Leaves: a service acting for you, for a while, because you said it may.
 
@@ -3206,6 +3341,12 @@ Subcommands:
         Show what a service asks under a code, then give it leave to act as you.
     decline
         Decline what a service asks under a code.
+    list
+        List the leaves you have given, those ended within ninety days among them.
+    end
+        End a leave you gave: its service takes no new token under it.
+    reads
+        Show what a service read of the control plane under a leave you gave, answered and refused.
 ```
 
 ### `ankka leaves give`
@@ -3234,6 +3375,60 @@ Options and flags:
 Usage: ankka leaves decline [--url <string>] [--token <string>] [--output <string>] <code>
 
 Decline what a service asks under a code.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka leaves list`
+
+```text
+Usage: ankka leaves list [--url <string>] [--token <string>] [--output <string>]
+
+List the leaves you have given, those ended within ninety days among them.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka leaves end`
+
+```text
+Usage: ankka leaves end [--url <string>] [--token <string>] [--output <string>] <leave>
+
+End a leave you gave: its service takes no new token under it.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka leaves reads`
+
+```text
+Usage: ankka leaves reads [--url <string>] [--token <string>] [--output <string>] <leave>
+
+Show what a service read of the control plane under a leave you gave, answered and refused.
 
 Options and flags:
     --help

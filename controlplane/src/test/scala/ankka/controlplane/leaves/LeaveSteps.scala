@@ -75,9 +75,9 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
   protected def ownerOfService(service: String): String =
     ownerOf(organizationOfProject(projectOf(service)))
 
-  protected def organization(name: String): Unit =
+  protected def organization(name: String, ownedBy: Option[String] = None): Unit =
     if !organizations.contains(name) then
-      val owner = id(s"owner-of-$name")
+      val owner = id(ownedBy.getOrElse(s"owner-of-$name"))
       cp.organization(id(name), owner)
       organizations += name -> owner
 
@@ -297,6 +297,23 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
   protected def remember(what: String, value: String): Unit = before += what -> value
   protected def remembered(what: String): String            =
     before.getOrElse(what, fail(s"nothing was remembered of $what"))
+
+  /** What was journalled of one entity, oldest first, as an auditor of the journal reads it. */
+  protected def journal(component: String, entity: String): Vector[ankka.runtime.JournalRecord] =
+    import org.apache.pekko.persistence.query.PersistenceQuery
+    import org.apache.pekko.persistence.r2dbc.query.scaladsl.R2dbcReadJournal
+    given org.apache.pekko.actor.typed.ActorSystem[?] = cp.system
+    scala.concurrent.Await
+      .result(
+        PersistenceQuery(cp.system)
+          .readJournalFor[R2dbcReadJournal](R2dbcReadJournal.Identifier)
+          .currentEventsByPersistenceId(s"$component|$entity", 0L, Long.MaxValue)
+          .runWith(org.apache.pekko.stream.scaladsl.Sink.seq),
+        30.seconds
+      )
+      .map(_.event)
+      .collect { case record: ankka.runtime.JournalRecord => record }
+      .toVector
 
   protected def now: Instant = world.clock.instant()
 

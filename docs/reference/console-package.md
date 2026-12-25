@@ -247,7 +247,7 @@ export const extensions: ConsoleExtensions = {
 
 The operations, by name: `organization.create`, `organization.rename`, `organization.delete`,
 `organization.disable`, `organization.enable`, `organization.quota.set`, `organization.quota.clear`,
-`member.invite`, `member.role`, `member.remove`, `invitation.withdraw`, `member.repair`, `token.create`,
+`organization.acting`, `member.invite`, `member.role`, `member.projects`, `member.remove`, `invitation.withdraw`, `member.repair`, `token.create`,
 `token.revoke`, `project.create`, `project.rename`, `project.delete`, `registry.set`, `registry.clear`,
 `project-secret.set`, `project-secret.unset`, `service.apply`, `service.pause`, `service.resume`, `service.restart`, `service.rollback`, `service.expose`, `service.unexpose`,
 `service-hostname.add`, `service-hostname.remove`, `service.delete`, `service.logs`,

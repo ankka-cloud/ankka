@@ -168,13 +168,13 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `*LeaveDeclaringFeatures`, and the cluster suite's 120-second scenario.
 
-- [ ] T067 [P] [US6] `CPT/TenancyEntitySuite.scala`: red cases for `refuse-acting` and `admit-acting` (owner only at the endpoint; idempotent; in the history), then `CP/domain/{model,events}.scala`, `CP/application/OrganizationEntity.scala` (`actingRefused`, the two commands, `role-of` answering it) and `PUT /organizations/{organizationId}/acting` in `CP/api/OrganizationEndpoint.scala`
-- [ ] T068 [US6] `Authorization`: a principal with `acting` is refused an organization that refuses, with the words of contracts/control-plane.md; `LeaveEndpoint` refuses a leave request from a service of such an organization; `ServiceEndpoint` refuses a descriptor declaring `actsForPeople` when the installation refuses, naming `ANKKA_ACTING_FOR_PEOPLE`; `ServiceStatus.actsForPeople` set; the start-up pass of a refusing installation ends every standing leave with `refused`
-- [ ] T069 [P] [US6] `CRD/AnkkaProject.scala` (`acting: Option[ProjectActing]`) and `KUST/components/crd/ankkaproject.yaml`, held by `CrdSchemaSuite`; `CP/deploy/Projection.scala` `projectSpecOf` writes it, with a consumer that reprojects an organization's projects on `ActingRefused` and `ActingAdmitted`; `GrantRoutesSuite`'s sweep case asserts the sweep keeps `acting`
-- [ ] T070 [P] [US6] `OP/ProjectConfig.scala` renders `acting.json` into the `ankka-project` ConfigMap, and `machines.json` whenever the machine issuer is set (verify-first 12); cases in `OPT/ProjectConfigSuite.scala` and the rendering golden suites that no pod template changed
-- [ ] T071 [US6] `KUST/overlays/{local,cloud}/platform-configmap.yaml` (`actingForPeople`, `leaveBound`, `actingOwnServices`), the env entries in `KUST/components/controlplane/deployment.yaml` and the replacements; `CPT/RemoteOverlaySuite.scala`; `GET /installation` gains the two fields
-- [ ] T072 [US6] `LeaveDeclaringFeatures` (`GherkinSuite("../features/leaves/declaring.feature")`): implement the steps and run until green, `ranElsewhere` naming `LeavesClusterFeatures` for "…is refused a route to a token under a leave within "120" seconds"
-- [ ] T073 [P] [US6] `ankka organizations acting admit|refuse`, `ankka services get` showing `acts for people`, `ankka installation` showing the setting and the bound; the console's organization page and service page; their tests
+- [X] T067 [P] [US6] `CPT/TenancyEntitySuite.scala`: red cases for `refuse-acting` and `admit-acting` (owner only at the endpoint; idempotent; in the history), then `CP/domain/{model,events}.scala`, `CP/application/OrganizationEntity.scala` (`actingRefused`, the two commands, `role-of` answering it) and `PUT /organizations/{organizationId}/acting` in `CP/api/OrganizationEndpoint.scala`
+- [X] T068 [US6] `Authorization`: a principal with `acting` is refused an organization that refuses, with the words of contracts/control-plane.md; `LeaveEndpoint` refuses a leave request from a service of such an organization; `ServiceEndpoint` refuses a descriptor declaring `actsForPeople` when the installation refuses, naming `ANKKA_ACTING_FOR_PEOPLE`; `ServiceStatus.actsForPeople` set; the start-up pass of a refusing installation ends every standing leave with `refused`
+- [X] T069 [P] [US6] `CRD/AnkkaProject.scala` (`acting: Option[ProjectActing]`) and `KUST/components/crd/ankkaproject.yaml`, held by `CrdSchemaSuite`; `CP/deploy/Projection.scala` `projectSpecOf` writes it, with a consumer that reprojects an organization's projects on `ActingRefused` and `ActingAdmitted`; `GrantRoutesSuite`'s sweep case asserts the sweep keeps `acting`
+- [X] T070 [P] [US6] `OP/ProjectConfig.scala` renders `acting.json` into the `ankka-project` ConfigMap, and `machines.json` whenever the machine issuer is set (verify-first 12); cases in `OPT/ProjectConfigSuite.scala` and the rendering golden suites that no pod template changed
+- [X] T071 [US6] `KUST/overlays/{local,cloud}/platform-configmap.yaml` (`actingForPeople`, `leaveBound`, `actingOwnServices`), the env entries in `KUST/components/controlplane/deployment.yaml` and the replacements; `CPT/RemoteOverlaySuite.scala`; `GET /installation` gains the two fields
+- [X] T072 [US6] `LeaveDeclaringFeatures` (`GherkinSuite("../features/leaves/declaring.feature")`): implement the steps and run until green, `ranElsewhere` naming `LeavesClusterFeatures` for "…is refused a route to a token under a leave within "120" seconds"
+- [X] T073 [P] [US6] `ankka organizations acting admit|refuse`, `ankka services get` showing `acts for people`, `ankka installation` showing the setting and the bound; the console's organization page and service page; their tests
 
 ---
 
@@ -205,12 +205,12 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `*ProjectMembersFeatures`.
 
-- [ ] T083 [P] [US9] `CPT/TenancyEntitySuite.scala`: red cases for R17 (limit, unlimit, invite to projects and claim, an owner refused, a role change to owner clearing the set, a released project taken out of every set and every invitation, old events decoding)
-- [ ] T084 [US9] `CP/domain/{model,events}.scala` and `CP/application/OrganizationEntity.scala` (wire names `invite-to-projects`, `limit-member`, `unlimit-member`; `role-of` answering `projects`), until T083 is green; `CPT/EventCompatibilitySuite.scala` fixtures
-- [ ] T085 [US9] `CP/auth/Authorization.scala`: the limit in `project(…)`, `refuseLimited`, `visible`; each call site of verify-first 2 given its rule (`ProjectEndpoint` making and listing, `ErasuresEndpoint`, the organization's grants, `OrganizationSummary`); `CPT/AuthorizationMatrixSuite.scala` gains a member of named projects as a row across every route (SC-011)
-- [ ] T086 [US9] `CP/api/OrganizationEndpoint.scala`: the two `…/members/{subject}/projects` routes, `Invite.projects`, `MemberSummary.projects`; `CP/application/OrganizationRows.scala` so listings and `whoami` show only the member's projects
-- [ ] T087 [US9] `ProjectMembersFeatures` (`GherkinSuite("../features/organizations/project-members.feature")`) over `LeavesHarness`: implement the steps and run until all nine scenarios are green
-- [ ] T088 [P] [US9] `ankka organizations members limit|unlimit`, `members add --project`, the members listing's column; the console's members page (each member's projects, limit and unlimit, the invitation form); their tests
+- [X] T083 [P] [US9] `CPT/TenancyEntitySuite.scala`: red cases for R17 (limit, unlimit, invite to projects and claim, an owner refused, a role change to owner clearing the set, a released project taken out of every set and every invitation, old events decoding)
+- [X] T084 [US9] `CP/domain/{model,events}.scala` and `CP/application/OrganizationEntity.scala` (wire names `invite-to-projects`, `limit-member`, `unlimit-member`; `role-of` answering `projects`), until T083 is green; `CPT/EventCompatibilitySuite.scala` fixtures
+- [X] T085 [US9] `CP/auth/Authorization.scala`: the limit in `project(…)`, `refuseLimited`, `visible`; each call site of verify-first 2 given its rule (`ProjectEndpoint` making and listing, `ErasuresEndpoint`, the organization's grants, `OrganizationSummary`); `CPT/AuthorizationMatrixSuite.scala` gains a member of named projects as a row across every route (SC-011)
+- [X] T086 [US9] `CP/api/OrganizationEndpoint.scala`: the two `…/members/{subject}/projects` routes, `Invite.projects`, `MemberSummary.projects`; `CP/application/OrganizationRows.scala` so listings and `whoami` show only the member's projects
+- [X] T087 [US9] `ProjectMembersFeatures` (`GherkinSuite("../features/organizations/project-members.feature")`) over `LeavesHarness`: implement the steps and run until all nine scenarios are green
+- [X] T088 [P] [US9] `ankka organizations members limit|unlimit`, `members add --project`, the members listing's column; the console's members page (each member's projects, limit and unlimit, the invitation form); their tests
 
 ---
 
@@ -218,8 +218,8 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `*MayReadFeatures`.
 
-- [ ] T089 [US10] `MayReadFeatures` (`GherkinSuite("../features/organizations/may-read.feature")`) with steps pending; `GET /projects/{projectId}/readers/{subject}` in `CP/api/ProjectEndpoint.scala` (R18), until all six scenarios are green, including that nothing is recorded, claimed or counted for the person asked about
-- [ ] T090 [P] [US10] `ankka projects readers <subject> -p <project>` and the client call; `CLIT`; the console's project page lists the route in `notThroughTheConsole` or shows it
+- [X] T089 [US10] `MayReadFeatures` (`GherkinSuite("../features/organizations/may-read.feature")`) with steps pending; `GET /projects/{projectId}/readers/{subject}` in `CP/api/ProjectEndpoint.scala` (R18), until all six scenarios are green, including that nothing is recorded, claimed or counted for the person asked about
+- [X] T090 [P] [US10] `ankka projects readers <subject> -p <project>` and the client call; `CLIT`; the console's project page lists the route in `notThroughTheConsole` or shows it
 
 ---
 
@@ -227,8 +227,8 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `sbt 'controlPlane/testOnly *ServiceEntitySuite'`.
 
-- [ ] T091 [US11] Three tests in `CPT/ServiceEntitySuite.scala` named for the three scenarios added to `FEAT/deploying/status.feature`, red; then `ServiceObserved.at`, `Service.since` set in the fold only where the lifecycle word changes (`CP/domain/{model,events}.scala`), `CP/application/ServiceEntity.scala` setting `at`, `ServiceRows` applying the same rule, `ServiceStatus.since`; a case that an observation restating the state records nothing, as before
-- [ ] T092 [P] [US11] `ankka services get` prints `since`, `-o json` carries it; the console's service page; the MCP tool `get_service` passes it through; their tests
+- [X] T091 [US11] Three tests in `CPT/ServiceEntitySuite.scala` named for the three scenarios added to `FEAT/deploying/status.feature`, red; then `ServiceObserved.at`, `Service.since` set in the fold only where the lifecycle word changes (`CP/domain/{model,events}.scala`), `CP/application/ServiceEntity.scala` setting `at`, `ServiceRows` applying the same rule, `ServiceStatus.since`; a case that an observation restating the state records nothing, as before
+- [X] T092 [P] [US11] `ankka services get` prints `since`, `-o json` carries it; the console's service page; the MCP tool `get_service` passes it through; their tests
 
 ---
 

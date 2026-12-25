@@ -41,7 +41,8 @@ final case class OrganizationRow(
     invitedTo: Map[String, Set[String]] = Map.empty,
     actingRefused: Boolean = false
 ):
-  def detail: OrganizationDetail = OrganizationDetail(id, name, disabled, quota, record.usage)
+  def detail: OrganizationDetail =
+    OrganizationDetail(id, name, disabled, quota, record.usage, actingRefused)
 
   /** The projects `subject` is a member of, when they are not a member of every one. */
   def limitOf(subject: String): Option[Set[String]] = limits.get(subject)

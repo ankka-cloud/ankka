@@ -49,12 +49,15 @@ interface Member {
   display?: string;
   since: string;
   addedBy?: string;
+  /** The projects a member is limited to (feature 073); absent for a member of every one. */
+  projects?: string[];
 }
 
 interface Invitation {
   role: Role;
   invitedAt: string;
   invitedBy?: string;
+  projects?: string[];
 }
 
 interface Org {
@@ -65,6 +68,8 @@ interface Org {
   members: Map<string, Member>;
   invitations: Map<string, Invitation>;
   hidden: boolean;
+  /** An owner has refused acting for people here (feature 073). */
+  actingRefused?: boolean;
 }
 
 interface Registry {
@@ -630,15 +635,19 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
 
   const orgSummary = (org: Org, caller: Caller) => {
     const member = org.members.get(caller.subject);
-    const projectCount = [...projects.values()].filter((p) => p.organizationId === org.id).length;
-    const svc = [...services.values()].filter((s) => projects.get(s.projectId)?.organizationId === org.id);
+    // A member of named projects is shown the organization counted over them, and no quota.
+    const limit = caller.admin ? undefined : member?.projects;
+    const own = (id: string) => projects.get(id)?.organizationId === org.id && (limit === undefined || limit.includes(id));
+    const projectCount = [...projects.values()].filter((p) => own(p.id)).length;
+    const svc = [...services.values()].filter((s) => own(s.projectId));
     return {
       id: org.id,
       name: org.name,
       projects: projectCount,
       disabled: org.disabled,
       role: member?.role ?? null,
-      quota: org.quota ?? null,
+      quota: limit === undefined ? (org.quota ?? null) : null,
+      actingRefused: org.actingRefused ?? false,
       usage: {
         projects: projectCount,
         services: svc.length,
@@ -785,7 +794,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     for (const org of organizations.values()) {
       const inv = org.invitations.get(c.email);
       if (inv && !org.members.has(c.subject)) {
-        org.members.set(c.subject, { role: inv.role, email: c.email, display: c.name, since: now(), addedBy: inv.invitedBy });
+        org.members.set(c.subject, { role: inv.role, email: c.email, display: c.name, since: now(), addedBy: inv.invitedBy, projects: inv.projects });
         org.invitations.delete(c.email);
       }
     }
@@ -825,6 +834,23 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     if (org.disabled) throw new HttpError(409, `organization '${org.id}' is disabled`);
   }
 
+  /** A member of named projects may do nothing above a project but read the organization. */
+  function requireWhole(c: Caller, id: string): Org {
+    const { org } = requireOrg(c, id);
+    if (!isAdmin(c) && org.members.get(c.subject)?.projects) throw new HttpError(403, `a member of named projects may not act on organization '${id}'`);
+    return org;
+  }
+
+  const mayReadProject = (subject: string, project: Project) => {
+    const member = organizations.get(project.organizationId)?.members.get(subject);
+    return member !== undefined && (member.projects === undefined || member.projects.includes(project.id));
+  };
+
+  /** Every named project is one of the organization's, as the control plane checks. */
+  function requireOwn(org: Org, named: string[]) {
+    for (const id of named) if (projects.get(id)?.organizationId !== org.id) throw new HttpError(404, `no such project '${id}'`);
+  }
+
   function requireOwner(c: Caller, id: string): Org {
     const { org, role } = requireOrg(c, id);
     if (role !== "owner" && !isAdmin(c)) throw new HttpError(403, `owner role required in organization '${id}'`);
@@ -835,7 +861,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     const project = projects.get(id);
     if (!project) throw new HttpError(404, `project '${id}' not found`);
     const org = organizations.get(project.organizationId);
-    if (!org || (!org.members.has(c.subject) && !isAdmin(c))) throw new HttpError(404, `project '${id}' not found`);
+    if (!org || (!mayReadProject(c.subject, project) && !isAdmin(c))) throw new HttpError(404, `project '${id}' not found`);
     return { project, org };
   }
 
@@ -973,20 +999,56 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
   });
 
   route("GET", "/organizations/{organizationId}/members", (c, p) => {
-    const { org } = requireOrg(c, p.organizationId);
+    const org = requireWhole(c, p.organizationId);
     return {
-      members: [...org.members.entries()].map(([subject, m]) => ({ subject, role: m.role, email: m.email ?? null, display: m.display ?? null, since: m.since, addedBy: m.addedBy ?? null })),
-      invitations: [...org.invitations.entries()].map(([email, i]) => ({ email, role: i.role, invitedAt: i.invitedAt, invitedBy: i.invitedBy ?? null })),
+      members: [...org.members.entries()].map(([subject, m]) => ({ subject, role: m.role, email: m.email ?? null, display: m.display ?? null, since: m.since, addedBy: m.addedBy ?? null, projects: m.projects ?? null })),
+      invitations: [...org.invitations.entries()].map(([email, i]) => ({ email, role: i.role, invitedAt: i.invitedAt, invitedBy: i.invitedBy ?? null, projects: i.projects ?? null })),
     };
   });
 
   route("POST", "/organizations/{organizationId}/members", (c, p, body) => {
     const org = requireOwner(c, p.organizationId);
     requireWrite(org);
-    const b = body as { email?: string; role?: Role };
+    const b = body as { email?: string; role?: Role; projects?: string[] };
+    if (b.projects && b.role === "owner") throw new HttpError(409, "an owner is a member of every project");
+    requireOwn(org, b.projects ?? []);
     if (!b.email || !b.email.includes("@")) throw new HttpError(400, `'${b.email ?? ""}' is not an email address`);
-    org.invitations.set(b.email, { role: b.role ?? "member", invitedAt: now(), invitedBy: c.name ?? c.subject });
+    org.invitations.set(b.email, { role: b.role ?? "member", invitedAt: now(), invitedBy: c.name ?? c.subject, projects: b.projects });
     return "done";
+  });
+
+  route("PUT", "/organizations/{organizationId}/acting", (c, p, body) => {
+    const org = requireOwner(c, p.organizationId);
+    requireWrite(org);
+    org.actingRefused = !(body as { admitted: boolean }).admitted;
+    return "done";
+  });
+
+  route("PUT", "/organizations/{organizationId}/members/{subject}/projects", (c, p, body) => {
+    const org = requireOwner(c, p.organizationId);
+    requireWrite(org);
+    const m = org.members.get(p.subject);
+    if (!m) throw new HttpError(404, `'${p.subject}' is not a member of organization '${org.id}'`);
+    if (m.role === "owner") throw new HttpError(409, "an owner is a member of every project");
+    const named = (body as { projects?: string[] }).projects ?? [];
+    if (named.length === 0) throw new HttpError(400, "name at least one project");
+    requireOwn(org, named);
+    m.projects = named;
+    return "done";
+  });
+
+  route("DELETE", "/organizations/{organizationId}/members/{subject}/projects", (c, p) => {
+    const org = requireOwner(c, p.organizationId);
+    requireWrite(org);
+    const m = org.members.get(p.subject);
+    if (!m) throw new HttpError(404, `'${p.subject}' is not a member of organization '${org.id}'`);
+    m.projects = undefined;
+    return "done";
+  });
+
+  route("GET", "/projects/{projectId}/readers/{subject}", (c, p) => {
+    const { project } = requireProject(c, p.projectId);
+    return { subject: p.subject, mayRead: mayReadProject(p.subject, project) };
   });
 
   const owners = (org: Org) => [...org.members.values()].filter((m) => m.role === "owner").length;
@@ -1009,6 +1071,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     const role = (body as { role: Role }).role;
     if (m.role === "owner" && role !== "owner" && owners(org) === 1) throw new HttpError(409, `'${p.subject}' is the last owner of organization '${org.id}'`);
     m.role = role;
+    if (role === "owner") m.projects = undefined;
     return "done";
   });
 
@@ -1110,7 +1173,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
       .filter((p) => !p.hidden)
       .filter((p) => {
         const org = organizations.get(p.organizationId);
-        return org && (isAdmin(c) || org.members.has(c.subject));
+        return org && (isAdmin(c) || mayReadProject(c.subject, p));
       })
       .map((p) => ({
         id: p.id,
@@ -1128,7 +1191,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
 
   route("POST", "/projects/{projectId}", (c, p, body) => {
     const b = body as { name?: string; organizationId?: string };
-    const { org } = requireOrg(c, b.organizationId ?? "");
+    const org = requireWhole(c, b.organizationId ?? "");
     requireWrite(org);
     const id = p.projectId;
     if (!NameRule.test(id)) throw new HttpError(400, `project id '${id}' is invalid: lowercase letters, digits and '-', starting with a letter`);
@@ -2134,7 +2197,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
   }
 
   route("GET", "/organizations/{organizationId}/grants", (c, p) => {
-    const { org } = requireOrg(c, p.organizationId);
+    const org = requireWhole(c, p.organizationId);
     return offeredTo(org).map(receivedDetail);
   });
 
@@ -2179,7 +2242,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
   });
 
   route("GET", "/organizations/{organizationId}/machines", (c, p) => {
-    const { org } = requireOrg(c, p.organizationId);
+    const org = requireWhole(c, p.organizationId);
     return [...machines.values()]
       .filter((m) => m.organizationId === org.id && !m.hidden)
       .sort((a, b) => a.name.localeCompare(b.name))

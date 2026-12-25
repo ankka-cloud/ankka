@@ -1420,3 +1420,12 @@
     box-shadow: 0 0 0 0.6rem transparent;
   }
 }
+
+/* A tick for each of several things, under one legend. */
+.ac-choice {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}

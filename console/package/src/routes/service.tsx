@@ -6,7 +6,7 @@
 import { redirect, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { act, applyPrimary, guard, pageData, projectShell, text, useConsoleContext } from "../context.ts";
 import { ConsoleErrorBoundary } from "../ui/errors.tsx";
-import { ConsoleForm, Field, Submit, useConsole } from "../ui/console.tsx";
+import { ConsoleForm, Field, Submit, useConsole, when } from "../ui/console.tsx";
 import { Select } from "../ui/primitives/select.tsx";
 import type { CustomHostname, DnsRecord, ServiceStatus } from "../client/schemas.ts";
 import { Page, SectionTitle, ServiceSections } from "../ui/shell.tsx";
@@ -323,6 +323,12 @@ export default function Service() {
           <dd>
             {s.readyInstances} ready of {s.desiredInstances}
           </dd>
+          {s.since ? (
+            <>
+              <dt>Since</dt>
+              <dd>{when(s.since)}</dd>
+            </>
+          ) : null}
           <dt>Image</dt>
           <dd>{s.image}</dd>
           <dt>Generation</dt>
@@ -529,6 +535,12 @@ export default function Service() {
           ) : null}
           <dt>Runs as</dt>
           <dd>{runsAs(s)}</dd>
+          {s.actsForPeople ? (
+            <>
+              <dt>Acts for people</dt>
+              <dd>Yes, for a person who has given it leave</dd>
+            </>
+          ) : null}
           {s.hosting === "web" ? (
             <>
               <dt>Admits</dt>

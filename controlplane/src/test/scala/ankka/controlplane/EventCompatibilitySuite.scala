@@ -94,6 +94,38 @@ class EventCompatibilitySuite extends munit.FunSuite with LogCapturing:
     assertEquals(String(ServiceEntity.eventSerializer.toBytes(decoded), "UTF-8"), json)
   }
 
+  test("members of named projects and a refusal have pinned shapes; without them, none (073)") {
+    def read(json: String) = OrganizationEntity.eventSerializer.fromBytes(json.getBytes("UTF-8"))
+    def write(event: OrganizationEvent) =
+      String(OrganizationEntity.eventSerializer.toBytes(event), "UTF-8")
+    val member = ankka.controlplane.api.Role.Member
+    // As the release before wrote them, and as this one still writes them for every project.
+    val before = Vector(
+      """{"type":"MemberInvited","email":"bob@example.test","role":"member"}""" ->
+        OrganizationEvent.MemberInvited("bob@example.test", member),
+      """{"type":"InvitationClaimed","email":"bob@example.test","subject":"bob"}""" ->
+        OrganizationEvent.InvitationClaimed("bob@example.test", "bob")
+    )
+    val since = Vector(
+      """{"type":"MemberInvited","email":"bob@example.test","role":"member","projects":["shop"]}""" ->
+        OrganizationEvent
+          .MemberInvited("bob@example.test", member, projects = Some(Set("shop"))),
+      """{"type":"InvitationClaimed","email":"b@example.test","subject":"bob","projects":["shop"]}""" ->
+        OrganizationEvent
+          .InvitationClaimed("b@example.test", "bob", projects = Some(Set("shop"))),
+      """{"type":"MemberLimited","subject":"bob","projects":["shop"]}""" ->
+        OrganizationEvent.MemberLimited("bob", Set("shop")),
+      """{"type":"MemberLimitRemoved","subject":"bob"}""" ->
+        OrganizationEvent.MemberLimitRemoved("bob"),
+      """{"type":"ActingRefused"}"""  -> OrganizationEvent.ActingRefused(),
+      """{"type":"ActingAdmitted"}""" -> OrganizationEvent.ActingAdmitted()
+    )
+    (before ++ since).foreach { (json, event) =>
+      assertEquals(read(json), event)
+      assertEquals(write(event), json)
+    }
+  }
+
   test("project events from before the feature decode as unattributed") {
     val decoded = samples("project-event").map(ProjectEntity.eventSerializer.fromBytes)
     assertEquals(decoded.size, 3)

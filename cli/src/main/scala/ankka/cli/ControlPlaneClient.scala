@@ -72,11 +72,12 @@ final class ControlPlaneClient(settings: Settings):
   def listMembers(id: String): MembersResponse =
     get[MembersResponse](s"/organizations/${segment(id)}/members")
 
-  def invite(id: String, email: String, role: Role): Unit =
+  /** `projects`, when there are any, limits the person to them (feature 073). */
+  def invite(id: String, email: String, role: Role, projects: Vector[String] = Vector.empty): Unit =
     send(
       "POST",
       s"/organizations/${segment(id)}/members",
-      Some(writeToString(Invite(email, role)))
+      Some(writeToString(Invite(email, role, Option.when(projects.nonEmpty)(projects))))
     ): Unit
 
   def removeMember(id: String, subject: String): Unit =
@@ -88,6 +89,33 @@ final class ControlPlaneClient(settings: Settings):
       s"/organizations/${segment(id)}/members/${segment(subject)}/role",
       Some(writeToString(RoleChange(role)))
     ): Unit
+
+  /** Makes a member of every project a member of these, and of no other (feature 073). */
+  def limitMember(id: String, subject: String, projects: Vector[String]): Unit =
+    send(
+      "PUT",
+      s"/organizations/${segment(id)}/members/${segment(subject)}/projects",
+      Some(writeToString(MemberProjects(projects)))
+    ): Unit
+
+  def unlimitMember(id: String, subject: String): Unit =
+    send(
+      "DELETE",
+      s"/organizations/${segment(id)}/members/${segment(subject)}/projects",
+      None
+    ): Unit
+
+  /** Admits or refuses services acting for people in an organization (feature 073). */
+  def setActing(id: String, admitted: Boolean): Unit =
+    send(
+      "PUT",
+      s"/organizations/${segment(id)}/acting",
+      Some(writeToString(OrganizationActing(admitted)))
+    ): Unit
+
+  /** Whether a person may read a project, asked without reading it as them (feature 073). */
+  def mayRead(projectId: String, subject: String): MayRead =
+    get[MayRead](s"/projects/${segment(projectId)}/readers/${segment(subject)}")
 
   def revokeInvitation(id: String, email: String): Unit =
     send("DELETE", s"/organizations/${segment(id)}/invitations/${segment(email)}", None): Unit

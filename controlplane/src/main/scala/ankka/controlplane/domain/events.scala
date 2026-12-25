@@ -599,7 +599,12 @@ enum ServiceEvent:
        * `accepted`, `pending` or `rejected: <reason>`. `None` for a service that states none or is
        * not exposed, and for events from before it existed.
        */
-      edge: Option[String] = None
+      edge: Option[String] = None,
+      /**
+       * When the control plane recorded it (feature 073), so a status can say since when it has
+       * been what it is. `None` for events from before it existed.
+       */
+      at: Option[Instant] = None
   )
 
   case ServiceDeleted(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -686,7 +691,9 @@ final case class ServiceObservation(
     hostnames: Vector[HostnameReport] = Vector.empty,
     buckets: Vector[BucketReport] = Vector.empty,
     databaseManaged: Boolean = false,
-    edge: Option[String] = None
+    edge: Option[String] = None,
+    /** When the reconciler saw it (feature 073). It never makes an observation worth recording. */
+    at: Option[Instant] = None
 )
 
 /**

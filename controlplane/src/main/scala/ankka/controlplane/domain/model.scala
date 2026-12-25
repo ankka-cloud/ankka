@@ -1043,7 +1043,12 @@ final case class Service(
      * The gateway's last word on the protection as it now stands (feature 070). Forgotten whenever
      * what is asked for changes, so a member is never shown an acceptance of something else.
      */
-    edgeReport: Option[String] = None
+    edgeReport: Option[String] = None,
+    /**
+     * When the lifecycle became what it is (feature 073). `None` for a state folded from a journal
+     * written before the control plane kept it, until the lifecycle next changes.
+     */
+    since: Option[Instant] = None
 ):
   def name: String      = key.name
   def projectId: String = key.projectId
@@ -1364,6 +1369,7 @@ final case class Service(
       callers = descriptor.toVector.flatMap(_.service.callers),
       processPort = descriptor.flatMap(_.service.resolvedProcessPort),
       broker = broker.map(Service.brokerPhrase),
+      since = since,
       actsForPeople = descriptor.exists(_.service.actsForPeople),
       objectStorage = objectStorage.map(Service.objectStoragePhrase),
       // Feature 039: a bucket in Google Cloud Storage is named and placed by the cloud provider, so
@@ -1512,6 +1518,33 @@ object Service:
    * reproduces the state applies the same one rather than a second copy of it.
    */
   def fold(current: Service, event: ServiceEvent): Service =
+    val next = folded(current, event)
+    if next.lifecycle == current.lifecycle then next
+    else next.copy(since = recordedAt(event))
+
+  /** When an event was recorded, whatever it says; `None` where its journal did not keep it. */
+  def recordedAt(event: ServiceEvent): Option[Instant] =
+    import ServiceEvent.*
+    event match
+      case e: ServiceApplied             => e.at
+      case e: ServiceRestarted           => e.at
+      case e: ServicePaused              => e.at
+      case e: ServiceResumed             => e.at
+      case e: ServiceExposed             => e.at
+      case e: ServiceUnexposed           => e.at
+      case e: CustomHostnameAdded        => e.at
+      case e: CustomHostnameRemoved      => e.at
+      case e: ServiceObserved            => e.at
+      case e: ServiceDeleted             => e.at
+      case e: ServiceSuspended           => e.at
+      case e: ServiceReinstated          => e.at
+      case e: StorageCredentialReissued  => e.at
+      case e: DatabaseCredentialReissued => e.at
+      case e: StorageMoveRequested       => e.at
+      case e: StorageSettingsReapplied   => e.at
+      case e: ServiceSwitched            => e.at
+
+  private def folded(current: Service, event: ServiceEvent): Service =
     import ServiceEvent.*
     event match
       case ServiceApplied(_, descriptor, generation, actor, at, rolledBackTo) =>

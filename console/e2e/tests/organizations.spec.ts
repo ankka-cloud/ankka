@@ -120,3 +120,24 @@ test("US2-8 where only administrators create organizations, the refusal names th
     target.controlPlane!.policy("open");
   }
 });
+
+test("073 an owner refuses acting for people and admits it again; a member only sees which", async ({ page, target, signIn, unique, audit }) => {
+  test.skip(target.kind !== "fake", "seeded memberships need the fake");
+  const org = unique("acting-org");
+  seedTenancy(target, { org, project: unique("p") });
+  await signIn(page, "owner", `/organizations/${org}`);
+  await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "admitted");
+  await page.getByRole("button", { name: "Refuse acting for people" }).click();
+  await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "refused");
+  await audit(page);
+
+  await page.context().clearCookies();
+  await signIn(page, "member", `/organizations/${org}`);
+  await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "refused");
+  await expect(page.getByRole("button", { name: /acting for people/ })).toHaveCount(0);
+
+  await page.context().clearCookies();
+  await signIn(page, "owner", `/organizations/${org}`);
+  await page.getByRole("button", { name: "Admit acting for people" }).click();
+  await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "admitted");
+});

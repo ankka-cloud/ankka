@@ -692,7 +692,9 @@ private[deploy] final class Projection(
     try
       val service = entity(key).call(ServiceEntity.desiredState).invoke()
       service.foreach { current =>
-        val _ = entity(key).call(ServiceEntity.observe).invoke(StatusIngest.observe(current, view))
+        val _ = entity(key)
+          .call(ServiceEntity.observe)
+          .invoke(StatusIngest.observe(current, view).copy(at = Some(java.time.Instant.now())))
       }
     catch
       case NonFatal(failure) =>
