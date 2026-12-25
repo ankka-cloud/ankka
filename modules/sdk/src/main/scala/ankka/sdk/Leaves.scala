@@ -93,7 +93,9 @@ enum LeaveOutcome:
   /** Nobody answered in time. */
   case Lapsed
 
-final case class LeaveToken(value: String, expiresAt: Instant)
+final case class LeaveToken(value: String, expiresAt: Instant):
+  /** Without the value, which opens what the leave opens for whoever reads a log. */
+  override def toString: String = s"LeaveToken(***,$expiresAt)"
 
 /** One thing read under a leave: `GET /projects/shop`, and how often it was answered or refused. */
 final case class LeaveReading(reading: String, answered: Long, refused: Long)
