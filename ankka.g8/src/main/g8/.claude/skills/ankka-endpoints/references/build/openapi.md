@@ -84,6 +84,16 @@ described({
 }
 ```
 
+Two marks say how a route behaves, for a reader deciding what to call:
+
+| In the document | From | Says |
+|---|---|---|
+| `x-ankka-reads: true` | `onlyReading { … }` around the route, `@OnlyReads` in Java | the route changes nothing, and a read-only [leave](acting-for-a-person.md#what-a-read-only-leave-opens) opens it whatever its method |
+| `x-ankka-answers-for-caller: true` | `described(_.answersForCaller)`, `@AnswersForCaller` in Java | what the route answers depends on who asks |
+
+Neither key is written for a route without its mark, a plain `GET` included, and neither a tag nor a summary sets one.
+Unlike the rest of a description, the first is also held to when a request arrives.
+
 In Java the same words are annotations on the handler method: `@Summary`, `@BodyShape`, `@Answers`,
 `@Refuses`, `@RefusalShape`, `@ReadsQuery` and `@Tag`. `@Refuses`, `@RefusalShape`, `@ReadsQuery`
 and `@Tag` on the endpoint class apply to every route in it. In Kotlin, `described({ … }) { … }` wraps
@@ -269,6 +279,7 @@ thrown from a handler is not in the document until `refuses(404, …)` (or `@Ref
 
 ## What is left out
 
+- A `GET` route also answers `HEAD`, which the document does not list.
 - Socket routes, MCP tools and gRPC methods are not in the document; it describes request and
   server-sent event routes only.
 - A shape describes an answer. It does not validate a request: a body the codec cannot read is

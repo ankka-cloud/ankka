@@ -64,6 +64,9 @@ A member of an organization has one of two roles:
 | `member` | read the organization; create projects; register a project's registry credential; apply, pause, resume, restart, expose, unexpose and delete services in its projects |
 | `owner` | everything a member may, and also invite, remove and change the role of members, rename the organization and delete it |
 
+A `member` may be made a member of named projects only; see
+[Members of named projects](#members-of-named-projects).
+
 An organization always has at least one owner: the last owner cannot be removed or made a member.
 
 A person who is not a member of an organization gets exactly the answer they would get for one that does
@@ -103,6 +106,31 @@ ankka organizations members remove acme 3f2c9a1e-...
 ```
 
 A subject never changes, unlike an email address or a display name, which is why it is the key.
+
+## Members of named projects
+
+A person can be a member of some projects of an organization and of nothing else in it:
+
+```bash
+ankka organizations members add acme --email dana@example.com --project shop --project returns
+ankka organizations members limit acme 3f2c9a1e-... --project shop      # change which
+ankka organizations members unlimit acme 3f2c9a1e-...                   # every project again
+```
+
+In those projects they do what any member does. Every other project of the organization answers them `404`, as it
+does an outsider, and is left out of every listing. They may read the organization itself, with its projects and
+usage counted over their own projects only, and are not shown its quota: for them, an answer with no quota does not
+mean that there is none. An apply that would exceed it is still refused, and says so. They may not create a project
+or read the organization's members, tokens or settings.
+
+An owner is always a member of every project, so an owner cannot be limited and someone limited is not made an owner
+until the limit is lifted. A project that is deleted leaves the limit; someone whose last named project is gone is
+still a member, of nothing.
+
+## Services acting for members
+
+A service can act for a member who gives it leave, and reads what that member may read. An owner can refuse this for
+the whole organization with `ankka organizations acting refuse acme`; see [Acting for people](acting-for-people.md).
 
 ## Platform administrators
 

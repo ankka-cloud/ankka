@@ -55,7 +55,7 @@ of an organization:
 
 ```text
 \$ ankka installation
-platform   0.21.0
+platform   0.22.0
 provider   gcp
 account    acme-production
 location   europe-west2

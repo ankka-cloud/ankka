@@ -677,3 +677,27 @@ token revoked on one instance of the control plane had stayed good on the others
 
 The contract gives the console's organization page the answer and no route a field for it.
 `GET /organizations` and `GET /organizations/{id}` carry `actingRefused`, `false` unless an owner refused.
+
+### A signing key was used before every instance published it (T094)
+
+The first run of the leaves suite against a control plane of two instances had half of all requests
+under a leave refused, and every one at a service. A signing key is written to a Secret and used at
+once by the instance that made it, while the others see it only when the kubelet next projects the
+Secret, up to two minutes later: until then they publish a key set without it. Machine tokens had
+the fault since feature 040, on a new installation and at every rotation.
+
+A mounted key now signs once it is five minutes old; before any is, every instance signs with the
+oldest it holds. The first key is made when the control plane starts. A key is dropped only when its
+successor has been held for an hour, so a rotation that came late refuses nothing alive.
+
+What remains: a verifier fetches the key set again when a token names a key it does not hold, without
+holding up the request that named it. The first token a service instance sees after a rotation is
+therefore still refused, once, as it was.
+
+### A new leave's first token waits for the other instances (T094)
+
+Each instance of the control plane admits a token by its own index, which hears of a leave another
+instance was given at the journal's next poll. A service that read the control plane at once was
+refused by the other instance for part of a second. The token route now holds a token until four
+polls (two seconds) after the leave was given. What admits a token is unchanged, as the contract
+has it. A control plane with no mounted keys has one instance and waits for nothing.

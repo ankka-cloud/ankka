@@ -32,7 +32,7 @@ the service descriptor's validation, and depends on `ankka-core` alone. See
 [Control plane HTTP API](control-plane-api.md#from-scala).
 
 ```scala
-val ankkaVersion = "0.21.0"
+val ankkaVersion = "0.22.0"
 
 resolvers += "ankka" at "https://maven.ankka.cloud"
 
@@ -278,6 +278,9 @@ See [Autonomous agents](../build/autonomous-agents.md).
 | In a handler | `request` (`header`, `query`, `caller`), `query` (`required`, `optional`, `all`, `flag`), `principal`, `caller` (`Caller.Gateway`, `Caller.Service(project, name)`, `Caller.Local`) |
 | ACLs | `Acl.DenyAll`, `Acl.AllowAll`, `Acl.AllowIf(ctx => …)`, `Acl.Authenticate(ctx => AuthDecision…)`, `Acl.allowCallers(Callers.internet, Callers.service("orders"), Callers.service(project, name), Callers.anyInProject, Callers.self, Callers.granted)`; a handler reads `caller`: `Caller.Gateway`, `Caller.Service(project, name)`, `Caller.Machine(organization, name)` or `Caller.Local` |
 | Other services | `clients.services(name)` or `clients.services(project, name)`: `get[R]`, `getText`, `post[B, R]`, `put[B, R]`, `delete`, `request`; the same `services` on a workflow's, a consumer's, a timed action's and an agent's context. Errors `ServiceUnresolvable`, `ServiceIdentityMismatch`, `ServiceUnanswered`, `ServiceCallFailed` ([Calling other services](../build/calling-services.md)) |
+| A service acting for a person | `principal.acting: Option[Acting]`: `project`, `service`, `leave`, `reference`, `allows` |
+| What a leave opens | `onlyReading { routes }` or `onlyReads` on the endpoint; `refusingActingServices { routes }` or `refusesActing` on the endpoint; `described(_.answersForCaller) { routes }` for the document. A `GrpcEndpoint` has the first two for its methods |
+| Acting for a person | `clients.leaves`, and `leaves` on a workflow's, a consumer's, a timed action's and an agent's context: `ask(LeaveTerms)`, `outcome(code)`, `token(leave)`, `end(leave)`, `reads(leave)`, `acting(leave)`, whose `service(name)` and `controlPlane.get(path)` call as the person. Errors `LeaveRefused`, `LeavesUnavailable` ([Acting for a person](../build/acting-for-a-person.md)) |
 | Testing a caller | `testKit.asCaller(caller)` gives the header that makes a request arrive as that caller |
 | Errors | throw `HttpProblem(status, message)` or `HttpProblem.badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict` |
 | Serving | `HttpServer.of(clients => Endpoint(clients.componentClient))`, `HttpServer.at(interface, port)(…)` |
@@ -335,6 +338,8 @@ val service = Ankka.service
 | `TestTransport` | A `ComponentClient` whose calls are stubbed, for testing a component that calls others. |
 | `HeldToDocument` | A running server held to its OpenAPI document: `HeldToDocument.server(server)` checks every answer, body and query parameter read; `violations` lists what the document does not allow and `assertHeld` fails on it. Mixed into a suite, it asserts after each test. |
 | `AnkkaTestKit.start(descriptors…)` | The whole service against a throwaway database of its own, in one Postgres container that every kit in the test JVM shares. `restartService()` drops every entity from memory. |
+| `testKit.asPerson(subject)`, `testKit.asActing(person, project, service, reference)` | The header that makes a request arrive from a person, or from a service acting for one. |
+| `testKit.leaves` | The person's side of a leave the service asks for: `next()`, `give(code, person)`, `decline(code)`, `end(leave)`. |
 | `AnkkaTestKit.installations(names*)` | A group of installations of one service, each on its own database, replicating through the runtime's own transport; `start(name, descriptors)` starts one, and `transport` pauses, resumes and blocks what reaches it. |
 | `TestModelProvider` | A scripted model that fails when its script runs out. |
 

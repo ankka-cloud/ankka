@@ -133,10 +133,22 @@ Owners invite people by email, change roles and remove members; an organization 
 owner. An invited person becomes a member the first time they sign in with that address, once the identity
 provider has verified it.
 
+An owner may limit a member to named projects when inviting them or afterwards. Someone so limited sees those projects and
+no others, and not the organization's members or quota.
+
+An owner also decides, on the organization's page, whether services acting for people may reach the organization.
+
 A deploy token is a credential for a machine, such as a CI job, and appears as a member of the organization.
 Owners create and revoke them on the deploy tokens page. **A new token is shown once**, on the page you land on
 after creating it; reloading the page does not show it again and does not create a second one. A token lives
 90 days unless you choose another lifetime, up to 365 days, or 0 for one that never expires.
+
+## Leaves
+
+A service that asks to act for you gives you the address of a page here, and a code. The page asks you to sign in, says which
+service asks, what for, where it would reach and until when, and lets you give the leave or decline it. Your leaves
+page lists those you have given, what each service has read under them, and ends one at once. See
+[Acting for people](../platform/acting-for-people.md).
 
 ## Platform administration
 

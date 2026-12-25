@@ -1,0 +1,926 @@
+# Acting for a person
+
+> Let a service read what a person may read, as that person, with their leave — ask for a leave, take tokens under it, call other services and the control plane, and say on a route what a service acting for someone may open.
+
+Source: https://docs.ankka.cloud/build/acting-for-a-person/
+A service calls other services as itself. When what it needs is *a person's* to read, such as their own orders or
+the projects they are a member of, it can act for them instead, if they give it **leave**. An assistant that sits in on
+a meeting asks the person who invited it, and for as long as the meeting lasts it reads what that person may
+read, never more.
+
+A leave is one service's, from one person, for a while. It only ever reads. The person can end it at any moment,
+and everything done under it names both: the person as who it was for, and the service as who did it.
+
+## Declare that the service acts for people
+
+A service may ask for a leave only when its descriptor says so:
+
+```json title="service.json"
+{ "name": "assistant", "service": { "image": "assistant:1.0.0", "actsForPeople": true } }
+```
+
+Nothing else is made or configured: no client in an identity provider, no secret. The service is known by the
+certificate the platform issues it. Whether an installation or an organization admits acting for people at all is
+decided by its operator and its owners; see [Acting for people](../platform/acting-for-people.md).
+
+## Ask, and act
+
+The service asks for a leave and is given a **code**, which it shows the person. The person answers the code where
+they are signed in: in the installation's console, at the address that comes with the code, or with
+`ankka leaves give <code>`. A code is open for ten minutes. Once it is given, the leave has an id, which every
+other call names:
+
+**Scala**
+
+```scala
+final class AssistantEndpoint(
+    leaves: Leaves,
+    ordersOf: ActingClients => ServiceClient = _.service("orders")
+) extends HttpEndpoint("/assistant"):
+
+  val acl: Acl = Acl.AllowAll
+
+  // Asks for a leave for one conversation, and answers the code to show the person.
+  post("/{conversation}/leave") { (conversation: String) =>
+    leaves.ask(LeaveTerms(conversation, lasts = Some(1.hour))).code
+  }
+
+  // What became of it: the leave's id once it is given, which every other call names.
+  get("/leaves/{code}") { (code: String) =>
+    leaves.outcome(code) match
+      case LeaveOutcome.Given(leave, _, _) => leave
+      case LeaveOutcome.Open               => "not answered yet"
+      case LeaveOutcome.Declined           => "declined"
+      case LeaveOutcome.Lapsed             => "nobody answered in time"
+  }
+
+  // Reads the person's orders from another service, as the person.
+  get("/orders/{leave}") { (leave: String) =>
+    try ordersOf(leaves.acting(leave)).getText("/customer/orders")
+    catch case refused: LeaveRefused => throw HttpProblem(403, refused.reason) // they ended it, say
+  }
+
+  // Ends the leave when the conversation is over.
+  post("/leaves/{leave}/end") { (leave: String) =>
+    leaves.end(leave)
+    Done: Done
+  }
+```
+
+**Java**
+
+```java
+public class AssistantEndpoint extends HttpEndpoint {
+
+  @Override
+  protected Acl acl() {
+    return Acl.allowAll();
+  }
+
+  /** Asks for a leave for one conversation, and answers the code to show the person. */
+  @Post("/assistant/{conversation}/leave")
+  public String ask(String conversation) {
+    var terms = LeaveTerms.of(conversation).withLasts(Duration.ofHours(1));
+    return leaves().ask(terms).code();
+  }
+
+  /** What became of it: the leave's id once it is given, which every other call names. */
+  @Get("/assistant/leaves/{code}")
+  public String outcome(String code) {
+    return switch (leaves().outcome(code)) {
+      case LeaveOutcome.Given given -> given.leave();
+      case LeaveOutcome.Open open -> "not answered yet";
+      case LeaveOutcome.Declined declined -> "declined";
+      case LeaveOutcome.Lapsed lapsed -> "nobody answered in time";
+    };
+  }
+
+  /** Reads the person's orders from another service, as the person. */
+  @Get("/assistant/orders/{leave}")
+  public String orders(String leave) {
+    try {
+      return leaves().acting(leave).service("orders").getText("/customer/orders");
+    } catch (LeaveRefused refused) {
+      throw new ProblemException(refused.problem()); // the person ended it, say
+    }
+  }
+
+  /** Ends the leave when the conversation is over. */
+  @Post("/assistant/leaves/{leave}/end")
+  public Done end(String leave) {
+    leaves().end(leave);
+    return Done.done();
+  }
+}
+```
+
+**Kotlin**
+
+```kotlin
+/** An assistant that reads a customer's orders for them, once they give it leave to. */
+class AssistantEndpoint : HttpEndpoint() {
+
+    override fun acl(): Acl = Acl.allowAll()
+
+    /** Asks for a leave for one conversation, and answers the code to show the person. */
+    @Post("/assistant/{conversation}/leave")
+    fun ask(conversation: String): String =
+        leaves().ask(LeaveTerms.of(conversation).withLasts(Duration.ofHours(1))).code
+
+    /** What became of it: the leave's id once it is given, which every other call names. */
+    @Get("/assistant/leaves/{code}")
+    fun outcome(code: String): String =
+        when (val outcome = leaves().outcome(code)) {
+            is LeaveOutcome.Given -> outcome.leave
+            is LeaveOutcome.Open -> "not answered yet"
+            is LeaveOutcome.Declined -> "declined"
+            is LeaveOutcome.Lapsed -> "nobody answered in time"
+        }
+
+    /** Reads the person's orders from another service, as the person. */
+    @Get("/assistant/orders/{leave}")
+    fun orders(leave: String): String =
+        try {
+            leaves().acting(leave).service("orders").getText("/customer/orders")
+        } catch (refused: LeaveRefused) {
+            throw ProblemException(refused.problem()) // the person ended it, say
+        }
+
+    /** Ends the leave when the conversation is over. */
+    @Post("/assistant/leaves/{leave}/end")
+    fun end(leave: String): Done {
+        leaves().end(leave)
+        return Done.DONE
+    }
+}
+```
+
+**Python**
+
+```python
+@post("/{meeting}/leave")
+async def ask(self, meeting: str) -> str:
+    """Asks for a leave. The person is shown the code, and answers it where they are signed in."""
+    asked = await self.leaves.ask(meeting)
+    return asked.code
+
+@get("/leaves/{code}")
+async def outcome(self, code: str) -> str:
+    outcome = await self.leaves.outcome(code)
+    match outcome:
+        case LeaveGiven(leave, person, bound):
+            return f"{person.subject} gave {leave}, until {bound:%H:%M}"
+        case LeaveDeclined():
+            return "declined"
+        case LeaveLapsed():
+            return "nobody answered in time"
+        case _:
+            return "not answered yet"
+
+@get("/orders/{leave}")
+async def orders(self, leave: str) -> str:
+    """The person's orders, as the orders service answers them to the person."""
+    try:
+        return await self.leaves.acting(leave).service("orders").get_text("/orders/")
+    except LeaveRefused as refused:  # the leave has ended: ``reason`` says how
+        raise HttpProblem(409, refused.reason) from refused
+
+@post("/leaves/{leave}/end")
+async def end(self, leave: str) -> str:
+    await self.leaves.end(leave)
+    return "ended"
+```
+
+**TypeScript**
+
+```typescript
+/** Reads a person's orders for a meeting, with their leave, and ends the leave with the meeting. */
+export class MeetingsEndpoint extends Endpoint {
+  static readonly prefix = "/meetings"
+  static readonly acl = Acl.allowAll
+
+  static readonly routes = {
+    /** Asks for the leave; the person is shown the code, and gives the leave with it. */
+    ask: post("/{meeting}/leave", s.string, async (ep: MeetingsEndpoint, req) => (await ep.leaves.ask({ reference: req.params.meeting })).code),
+
+    /** What became of the request: `given` carries the leave, which every other call names. */
+    outcome: get("/leave/{code}", s.string, async (ep: MeetingsEndpoint, req) => {
+      const outcome = await ep.leaves.outcome(req.params.code)
+      return outcome.kind === "given" ? outcome.leave : outcome.kind
+    }),
+
+    /** Calls the orders service as the person: the request carries a token under the leave. */
+    orders: get("/orders/{leave}", s.string, async (ep: MeetingsEndpoint, req) => {
+      try {
+        return await ep.leaves.acting(req.params.leave).service("orders").getText("/history/")
+      } catch (e) {
+        // The leave has ended, or was never this service's; the reason says which.
+        if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)
+        throw e
+      }
+    }),
+
+    end: post("/orders/{leave}/end", s.string, async (ep: MeetingsEndpoint, req) => {
+      await ep.leaves.end(req.params.leave)
+      return "ended"
+    }),
+  }
+}
+```
+
+**Rust**
+
+```rust
+fn leaves(request: &Request) -> Result<Leaves, HttpProblem> {
+    let leaves = request.context().leaves();
+    leaves.ok_or_else(|| HttpProblem::new(500, "a route may act for a person"))
+}
+
+/// What the control plane refuses is a 409 in its words.
+fn refused(error: LeaveError) -> HttpProblem {
+    match error {
+        LeaveError::Refused(refusal) => HttpProblem::new(409, refusal.message),
+        LeaveError::Unavailable(reason) => HttpProblem::new(503, reason),
+    }
+}
+
+/// Asks for a leave. The person is shown the code, and answers it.
+async fn ask(request: &Request, reference: String) -> Result<String, HttpProblem> {
+    let asked = leaves(request)?.ask(LeaveTerms::new(reference)).await;
+    Ok(json!({ "code": asked.map_err(refused)?.code }).to_string())
+}
+
+/// What became of the request.
+async fn outcome(request: &Request) -> Result<String, HttpProblem> {
+    let outcome = leaves(request)?.outcome(request.path("code")).await;
+    let said = match outcome.map_err(refused)? {
+        LeaveOutcome::Open => json!({ "state": "open" }),
+        LeaveOutcome::Declined => json!({ "state": "declined" }),
+        LeaveOutcome::Lapsed => json!({ "state": "lapsed" }),
+        LeaveOutcome::Given {
+            leave,
+            person,
+            bound,
+        } => json!({
+            "state": "given",
+            "leave": leave,
+            "person": person.subject,
+            "boundMillis": bound.epoch_millis(),
+        }),
+    };
+    Ok(said.to_string())
+}
+
+/// Calls another service as the person who gave the leave: the client takes a token under it and
+/// sends it.
+async fn call(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let service = request.query("service").unwrap_or("orders");
+    let path = request.query("path").unwrap_or("/orders");
+    let acting = leaves(request)?.acting(request.path("leave"));
+    match acting.service(service).get_text(path).await {
+        Ok(answer) => Ok(answer),
+        // No token was given under the leave, and nothing was sent.
+        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
+        Err(e) => Err(HttpProblem::new(502, e.to_string())),
+    }
+}
+
+/// Ends the leave: no token is given under it from now on.
+async fn end(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let ended = leaves(request)?.end(request.path("leave")).await;
+    ended.map(|()| "ended".to_string()).map_err(refused)
+}
+```
+
+**Go**
+
+```go
+// Ask for a leave, and show the person the code to answer. The reference is this service's own
+// word for what the leave is for.
+ankka.Post("/{meeting}/leave", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
+	asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{Reference: req.Param("meeting"), Lasts: time.Hour})
+	if err != nil {
+		return "", err
+	}
+	return asked.Code, nil
+}),
+// What became of it: the leave, once the person has given it.
+ankka.Get("/leaves/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+	standing, err := ankka.LeaveOutcome(ctx, req.Param("code"))
+	if err != nil {
+		return "", err
+	}
+	if standing.State != ankka.LeaveGiven {
+		return string(standing.State), nil
+	}
+	return standing.Leave, nil
+}),
+// Call another service as the person. A leave that has ended is refused, saying how it ended.
+ankka.Get("/orders/{leave}", func(ctx context.Context, req *ankka.Request) (string, error) {
+	answer, err := ankka.CallServiceUnder(ctx, req.Param("leave"), "orders",
+		ankka.ServiceRequest{Method: http.MethodGet, Path: "/orders/"})
+	var refused *ankka.LeaveRefusedError
+	if errors.As(err, &refused) {
+		return "", &ankka.HttpProblem{Status: http.StatusConflict, Message: refused.Message}
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(answer.Body), nil
+}),
+// End it when the work is done, rather than leave it to its bound.
+ankka.Delete("/leaves/{leave}", func(ctx context.Context, req *ankka.Request) (ankka.Done, error) {
+	return ankka.Done{}, ankka.EndLeave(ctx, req.Param("leave"))
+}),
+```
+
+A leave is asked for with a **reference**: the service's own word for what it is for, up to 200 characters. The
+person is shown it, and everything done under the leave carries it, so make it one that finds the conversation or the
+job again. A leave may also be asked for with:
+
+- **the organizations it reaches**, by id. Without them it reaches every organization the person is a member of. In
+  Python, TypeScript, Rust and Go an empty list is refused, because it would reach every organization;
+- **how long it lasts**, up to the installation's bound, eight hours unless its operator says otherwise. Without it,
+  the leave lasts as long as the bound.
+
+Keep the leave's id with the conversation it belongs to, in an entity or a workflow, and end the leave when the
+work is done rather than leave it to its bound. A request to the leave client blocks as any call to another service
+does, and is available wherever a component may [call another service](calling-services.md): an endpoint, a workflow's
+step, a consumer, a timed action and an agent's tool, but not an entity or a view.
+
+`acting(leave)` gives two kinds of client:
+
+- **another service**, by name, in this project or another. The request carries a token for the person. A route that
+  authenticates people admits it as the person, so a service of another project needs no
+  [grant](../platform/cross-project-access.md) for it;
+- **the control plane**, for any `GET` route the person may read: `/projects/shop`, say. A route that changes
+  something is refused, and so is anything outside the organizations the leave reaches.
+
+The person's own rights are the limit throughout: what they may not read, the service may not read for them, and
+someone who leaves an organization takes every leave's reach into it with them. A leave from a platform administrator
+reaches the organizations they are a member of, and carries none of their administrator's standing.
+
+### Tokens
+
+Behind `acting(leave)` is a token that lives five minutes. The runtime takes one when it is needed and keeps it until
+about a minute before its life ends. `token(leave)` answers the same one, for a call made some other way. A token
+is a secret: never log it, store it or send it anywhere but to the platform's services.
+
+When the service ends a leave, it hands out no token from that moment. When the *person* ends it, the control
+plane refuses its tokens within seconds, and other services admit one already taken until its life ends: at most
+six minutes, the five it lives and the minute their clocks may differ by.
+
+### When it is refused
+
+A refusal is an error of its own, `LeaveRefused` (`LeaveRefusedError` in Go), whose reason is a sentence to show:
+`the leave was ended by the person`, or `at its bound`, `by the service`, `with its service` or `by a refusal of
+acting for people`. Handle it: a leave can end between any two calls. Left to escape a route in Scala, Java or
+Kotlin it is answered `500`. `LeavesUnavailable` means that no control plane answered, and trying again may help.
+
+`reads(leave)` says how often each thing was read on the control plane under the leave, answered and refused apart,
+which lets a service show what it based an answer on. It does not count requests to other services.
+
+## What a route sees
+
+A route that authenticates its users (see
+[Verify your users' tokens](http-endpoints.md#verify-your-users-tokens)) and lists the installation's issuer needs no
+change to be read this way. Its principal is the person, as ever. Beside it is the **acting service**, absent when the
+person sent the request themselves:
+
+**Scala**
+
+```scala
+// The principal is the person either way; `acting` is the service that asked for them.
+get("/orders") { () =>
+  principal.acting match
+    case Some(service) =>
+      s"the orders of \${principal.subject}, read by \${service.project}/\${service.service} " +
+        s"for \${service.reference}"
+    case None => s"the orders of \${principal.subject}"
+}
+```
+
+**Java**
+
+```java
+/** The principal is the person either way; {@code acting} is the service that asked for them. */
+@Get("/customer/orders")
+public String orders() {
+  var person = principal().orElseThrow();
+  return person
+      .acting()
+      .map(
+          service ->
+              "the orders of "
+                  + person.subject()
+                  + ", read by "
+                  + service.project()
+                  + "/"
+                  + service.service()
+                  + " for "
+                  + service.reference())
+      .orElse("the orders of " + person.subject());
+}
+```
+
+**Kotlin**
+
+```kotlin
+/** The principal is the person either way; `acting` is the service that asked for them. */
+@Get("/customer/orders")
+fun orders(): String {
+    val person = checkNotNull(principal().orNull())
+    val service = person.actingOrNull ?: return "the orders of \${person.subject}"
+    return "the orders of \${person.subject}, read by \${service.project}/\${service.service} for \${service.reference}"
+}
+```
+
+**Python**
+
+```python
+@get("/")
+def orders(self) -> str:
+    """The person is the principal either way; ``acting`` is the service that asked for them."""
+    person = self.request.principal
+    assert person is not None, "an authenticated route is handed its principal"
+    if person.acting is None:
+        return f"orders of {person.subject}"
+    acting = person.acting
+    return f"orders of {person.subject}, read by {acting.project}/{acting.service} for {acting.reference}"
+```
+
+**TypeScript**
+
+```typescript
+/** A person's orders, read by the person or by a service they gave leave to act for them. */
+export class HistoryEndpoint extends Endpoint {
+  static readonly prefix = "/history"
+  static readonly acl = Acl.authenticated
+
+  static readonly routes = {
+    orders: get("/", s.string, (_ep: HistoryEndpoint, req) => {
+      const person = req.principal!
+      const by = person.acting
+      return by === null ? `\${person.subject}'s orders` : `\${person.subject}'s orders, read by \${by.service} for \${by.reference}`
+    }),
+  }
+}
+```
+
+**Rust**
+
+```rust
+/// Who asks: the person, and the service acting for them under their leave. There is none when the
+/// person sent their own token.
+async fn who(request: &Request) -> Result<String, HttpProblem> {
+    let person = request
+        .principal()
+        .ok_or_else(|| HttpProblem::new(401, "an authenticated route is handed its principal"))?;
+    let acting = person.acting().map(|acting| {
+        json!({
+            "project": acting.project,
+            "service": acting.service,
+            "leave": acting.leave,
+            "reference": acting.reference,
+            "allows": acting.allows,
+        })
+    });
+    Ok(json!({ "subject": person.subject, "acting": acting }).to_string())
+}
+```
+
+**Go**
+
+```go
+// The principal is the person whoever sent the request; Acting is the service that sent it for
+// them, and nil when they sent it themselves.
+ankka.Get("/", func(_ context.Context, req *ankka.Request) (string, error) {
+	person := req.Principal
+	if by := person.Acting; by != nil {
+		return fmt.Sprintf("the orders of %s, for %s/%s (%s)",
+			person.Subject, by.Project, by.Service, by.Reference), nil
+	}
+	return "the orders of " + person.Subject, nil
+}),
+```
+
+The acting service has its `project` and `service`, the `leave`, the leave's `reference` and what it `allows`, which is
+always `read`. The principal has the person's subject and name and no roles: a token under a leave carries none, so a
+route that decides by role refuses it. A route that must know more about the person looks it up by subject.
+
+The issuer the person signed in with must be one the service lists. A token under a leave from anyone else is
+answered `401`, `issuer not accepted`.
+
+## What a read-only leave opens
+
+A leave is read only, and the runtime holds every route to that before a handler runs. It opens a plain `GET` route,
+by `GET` or by `HEAD`, and nothing else, unless the route's author says that the route only reads. A search that takes
+its question in a `POST` is the usual case. A route can also refuse a service acting for a person altogether:
+
+**Scala**
+
+```scala
+// A search that is a POST: it changes nothing, so a read-only leave opens it.
+onlyReading {
+  described(_.answersForCaller) {
+    postBody("/orders/search")((text: String) => s"\${principal.subject}'s orders of \$text")
+  }
+}
+
+// Answered to the person's own token, and to no service acting for them.
+refusingActingServices {
+  get("/addresses")(() => "1 Analytical Row")
+}
+```
+
+**Java**
+
+```java
+/** A search that is a POST: it changes nothing, so a read-only leave opens it. */
+@Post("/customer/orders/search")
+@OnlyReads
+@AnswersForCaller
+public List<String> search(@Body String text) {
+  return List.of(principal().orElseThrow().subject() + "'s order of " + text);
+}
+
+/** Answered to the person's own token, and to no service acting for them. */
+@Get("/customer/addresses")
+@RefusesActingServices
+public List<String> addresses() {
+  return List.of("1 Analytical Row");
+}
+```
+
+**Kotlin**
+
+```kotlin
+override fun routes() = routes {
+    // A search that is a POST: it changes nothing, so a read-only leave opens it.
+    onlyReading {
+        described({ answersForCaller(); answers<FoundOrders>() }) {
+            post<String>("/customer/orders/search") { text ->
+                FoundOrders(listOf("\${request.principal().get().subject}'s order of \$text"))
+            }
+        }
+    }
+    // Answered to the person's own token, and to no service acting for them.
+    refusingActingServices {
+        get("/customer/addresses") { Address("1 Analytical Row") }
+    }
+}
+```
+
+**Python**
+
+```python
+# A read-only leave opens every GET. It opens a route of another method only when the route says
+# that it changes nothing.
+@post("/search", only_reads=True)
+def search(self, words: str) -> str:
+    return f"orders matching {words}"
+
+# For the person alone: a service acting for them is refused, whatever its leave allows.
+@get("/payment-methods", refuses_acting=True)
+def payment_methods(self) -> str:
+    return "visa"
+```
+
+**TypeScript**
+
+```typescript
+/** What each route is to a service acting for a person under a read-only leave. */
+export class AccountOrdersEndpoint extends Endpoint {
+  static readonly prefix = "/account-orders"
+  static readonly acl = Acl.authenticated
+
+  static readonly routes = {
+    // A GET only reads, so the leave opens it. A POST is refused, unless its author says it only reads.
+    list: get("/", s.string, () => "every order"),
+    place: post("/", s.string, () => "placed"),
+    search: post("/search", s.string, s.string, (_ep: AccountOrdersEndpoint, _req, text) => `orders with \${text}`, { onlyReads: true }),
+    // Answered to the person, and to no service acting for them.
+    card: get("/card", s.string, () => "the card on file", { refusesActing: true }),
+  }
+}
+
+/** The same marks on the endpoint are every route's, unless a route states its own. */
+export class ReportsEndpoint extends Endpoint {
+  static readonly prefix = "/reports"
+  static readonly acl = Acl.authenticated
+  static readonly onlyReads = true
+
+  static readonly routes = {
+    run: post("/run", s.string, () => "the report"),
+    schedule: post("/schedule", s.string, () => "scheduled", { onlyReads: false }),
+  }
+}
+```
+
+**Rust**
+
+```rust
+fn orders(routes: Routes<PrivateEndpoint>) -> Routes<PrivateEndpoint> {
+    routes
+        // Answered to the person and to nobody acting for them.
+        .get("/mine", async |_: &Request| Ok("mine".to_string()))
+        .refusing_acting()
+        // A read-only leave opens a GET, and a route of another method only when it is marked.
+        .post("/orders", async |_: &Request, (): ()| {
+            Ok("placed".to_string())
+        })
+        .post("/orders/search", async |_: &Request, (): ()| {
+            Ok("found".to_string())
+        })
+        .only_reads()
+        // Marked by its author, though it records that the order was viewed.
+        .post("/orders/{id}/viewed", viewed)
+        .only_reads()
+}
+```
+
+**Go**
+
+```go
+// A read-only leave opens a GET. This POST only reads, and says so, so a leave opens it too.
+ankka.Post("/search", func(_ context.Context, req *ankka.Request, term string) (string, error) {
+	return req.Principal.Subject + "'s orders of " + term, nil
+}).OnlyReads(),
+// Answered to the person alone: a service acting for them is refused, and no handler runs.
+ankka.Get("/addresses", func(_ context.Context, req *ankka.Request) (string, error) {
+	return "the addresses of " + req.Principal.Subject, nil
+}).RefusesActing(),
+```
+
+| Mark | Does |
+|---|---|
+| only reads | A read-only leave opens the route, whatever its method. It is the author's word: nothing checks that the handler changes nothing. |
+| refuses acting services | A service acting for a person is refused, `403`, whatever its leave allows. The person's own token is admitted as before. |
+| answers for its caller | Written in the route's [OpenAPI document](openapi.md#describing-what-the-types-do-not-say), for a reader deciding what to call: what the route answers depends on who asks. It changes nothing the route does. |
+
+The first two can be put on a whole endpoint as well as on a route. The third belongs to Scala, Java and Kotlin, the
+languages an OpenAPI document is written for. A gRPC endpoint in Scala, Java or Kotlin has the first two for its methods; without the
+mark, a read-only leave opens none of them. A read-only leave never opens a [socket](http-endpoints.md#sockets) or an
+MCP tool, marked or not, and `@OnlyReads` on an MCP endpoint in Java or Kotlin is refused when the service starts.
+
+A stream answered to a service acting for a person ends when the token it was opened with does.
+
+A refusal is `403`, says which rule it was, and is recorded as refused, never as failed:
+
+| Answer | Because |
+|---|---|
+| `the leave is read only` | the route is neither a plain `GET` nor marked as only reading |
+| `this route admits no service acting for a person` | the route refuses acting services |
+| `this organization refuses acting for people` | an owner of the organization the service belongs to said so |
+| `the leave does not reach this organization` | the leave names organizations, and this service's is not among them |
+
+A route that admits both people and services by their certificates, `Acl.anyOf` in Scala, refuses here too: the calling
+service is not then admitted as itself.
+
+## Who did it
+
+Everything recorded because of a request made under a leave names the acting service beside the person: the
+[attribution](event-sourced-entities.md) of an event, the entry span's `acting` and `leave` in a
+[trace](../operate/telemetry.md), and the control plane's own history.
+
+## Test it
+
+A test calls a route as a person, or as a service acting for one, with no issuer and no token:
+
+**Scala**
+
+```scala
+// The person may do both; the service acting for them may only read.
+val ada    = testKit.asPerson("ada")
+val acting = testKit.asActing("ada", "support", "assistant", "chat-7")
+
+val (_, read) = send(orders, "GET", "/customer/orders", Some(acting))
+assertEquals(read, "the orders of ada, read by support/assistant for chat-7")
+assertEquals(send(orders, "POST", "/customer/orders", Some(ada))._1, 200)
+assertEquals(send(orders, "POST", "/customer/orders", Some(acting))._1, 403)
+```
+
+**Java**
+
+```java
+/** The person may do both; the service acting for them may only read. */
+public static void personAndActingService(AnkkaTestKit kit) throws Exception {
+  var ada = kit.asPerson("ada");
+  var assistant = kit.asActing("ada", "support", "assistant", "chat-7");
+
+  var read = send(kit, "GET", "/customer/orders", assistant);
+  check(read.body().equals("the orders of ada, read by support/assistant for chat-7"), read);
+  var placed = send(kit, "POST", "/customer/orders", ada);
+  check(placed.statusCode() == 200, placed);
+  var refused = send(kit, "POST", "/customer/orders", assistant);
+  check(refused.statusCode() == 403, refused);
+}
+
+/** The service asks, the test answers for the person, and the service has its leave. */
+public static String givenLeave(AnkkaTestKit kit) throws Exception {
+  send(kit, "POST", "/assistant/chat-7/leave", null);
+  var asked = kit.leaves().next();
+  var leave = kit.leaves().give(asked.code(), "ada");
+
+  var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), null);
+  check(outcome.body().equals(leave), outcome);
+  return leave;
+}
+```
+
+**Kotlin**
+
+```kotlin
+/** The person may do both; the service acting for them may only read. */
+@Test
+fun `a person places an order, and a service acting for them only reads`() {
+    val ada = mapOf(kit.asPerson("ada").toPair())
+    val assistant = mapOf(kit.asActing("ada", "support", "assistant", "chat-7").toPair())
+
+    val read = kit.get("/customer/orders", assistant)
+    assertEquals("the orders of ada, read by support/assistant for chat-7", read.body)
+    assertEquals(200, kit.send("POST", "/customer/orders", headers = ada).status)
+    assertEquals(403, kit.send("POST", "/customer/orders", headers = assistant).status)
+}
+
+/** The service asks, the test answers for the person, and the service has its leave. */
+private fun givenLeave(): String {
+    kit.send("POST", "/assistant/chat-7/leave")
+    val asked = kit.leaves().next()
+    val leave = kit.leaves().give(asked.code, "ada")
+    assertEquals(leave, kit.get("/assistant/leaves/\${asked.code}").body)
+    return leave
+}
+```
+
+**Python**
+
+```python
+ada = kit.person_headers("ada")
+smith = kit.acting_headers("ada", "meetings", "smith", "meeting-42")
+orders = await kit.http.get("/orders/", headers=ada)
+assert orders.text == "orders of ada"
+orders = await kit.http.get("/orders/", headers=smith)
+assert orders.text == "orders of ada, read by meetings/smith for meeting-42"
+# The sidecar holds the leave to what it allows, as it would in a cluster.
+assert (await kit.http.post("/orders/", headers=smith)).status_code == 403
+
+# The service under test asks for a leave, and the test answers for the person.
+code = (await kit.http.post("/meetings/meeting-42/leave", headers=ada)).text
+asked = await kit.leaves.next()
+assert (asked.code, asked.reference) == (code, "meeting-42")
+leave = await kit.leaves.give(code, "ada")
+assert (await kit.http.get(f"/meetings/leaves/{code}", headers=ada)).text.startswith("ada gave")
+await kit.leaves.end(leave)
+refused = await kit.http.get(f"/meetings/orders/{leave}", headers=ada)
+assert (refused.status_code, refused.text) == (409, "the leave was ended by the person")
+```
+
+**TypeScript**
+
+```typescript
+test("the test kit is a person and an acting service in every language", async () => {
+  const service = Ankka.service().register(HistoryEndpoint).register(AccountOrdersEndpoint)
+  const kit = await AnkkaTestKit.start(service)
+  try {
+    const ada = kit.personHeaders("ada")
+    const smith = kit.actingHeaders("ada", { project: "meetings", service: "smith", reference: "meeting-42" })
+    assert.equal((await kit.http.get("/history/", ada)).text(), "ada's orders")
+    assert.equal((await kit.http.get("/history/", smith)).text(), "ada's orders, read by smith for meeting-42")
+    // The sidecar holds the acting service to the marks: a read-only leave places no order.
+    assert.equal((await kit.http.post("/account-orders/search", "ink", smith)).text(), "orders with ink")
+    assert.equal((await kit.http.post("/account-orders/", undefined, smith)).status, 403)
+    assert.equal((await kit.http.get("/account-orders/card", smith)).status, 403)
+    assert.equal((await kit.http.get("/account-orders/card", ada)).status, 200)
+  } finally {
+    await kit.stop()
+  }
+})
+
+test("the test gives the leave the service asks for", async () => {
+  const orders = await standInForOrders()
+  const kit = await AnkkaTestKit.start(Ankka.service().register(MeetingsEndpoint), { env: orders.env })
+  try {
+    await kit.http.post("/meetings/meeting-42/leave")
+    const asked = await kit.leaves.next()
+    assert.equal(asked.reference, "meeting-42")
+    const leave = await kit.leaves.give(asked.code, "ada")
+    assert.equal((await kit.http.get(`/meetings/leave/\${asked.code}`)).text(), leave)
+    assert.equal((await kit.http.get(`/meetings/orders/\${leave}`)).text(), "ada's orders")
+  } finally {
+    await kit.stop()
+    await orders.stop()
+  }
+})
+```
+
+**Rust**
+
+```rust
+#[test]
+fn the_test_kit_is_a_person_and_an_acting_service_in_every_language() {
+    let kit = AnkkaTestKit::start(Process::of(build)).unwrap();
+    let person = kit.person_header("ada");
+    let acting = kit.acting_header("ada", "meetings", "smith", "meeting-42");
+    let send = |method: &str, path: &str, header: &(String, String)| {
+        let request = kit.http().request(method, path);
+        request.header(&header.0, &header.1).send().unwrap()
+    };
+
+    // The person themselves.
+    let who = json_of(send("GET", "/private/acting", &person));
+    assert_eq!(who, json!({ "subject": "ada", "acting": null }));
+    assert_eq!(send("GET", "/private/mine", &person).status, 200);
+
+    // A service acting for them, under a read-only leave: what the marks say is applied.
+    let who = json_of(send("GET", "/private/acting", &acting));
+    assert_eq!(who["subject"], "ada");
+    assert_eq!(who["acting"]["service"], "smith");
+    assert_eq!(send("GET", "/private/mine", &acting).status, 403);
+    assert_eq!(send("POST", "/private/orders", &acting).status, 403);
+    assert_eq!(send("POST", "/private/orders/search", &acting).status, 200);
+
+    // The service asks for a leave, and the test answers for the person asked.
+    let ask = |reference: &str| {
+        let request = kit.http().post("/private/leaves");
+        let asked = request.header(&person.0, &person.1).text(reference).send();
+        assert_eq!(asked.unwrap().status, 200);
+        let asked = kit.leaves().next().unwrap();
+        assert_eq!(asked.reference, reference);
+        asked.code
+    };
+    let given = ask("meeting-42");
+    let leave = kit.leaves().give(&given, "ada").unwrap();
+    let outcome = |code: &str| {
+        let path = format!("/private/leaves/requests/{code}");
+        json_of(send("GET", &path, &person))
+    };
+    assert_eq!(outcome(&given)["leave"], leave.as_str());
+
+    let declined = ask("meeting-43");
+    kit.leaves().decline(&declined).unwrap();
+    assert_eq!(outcome(&declined)["state"], "declined");
+
+    // Ended by the person: no token is given under it. One taken before serves out its life.
+    let token = format!("/private/leaves/{leave}/token");
+    kit.leaves().end(&leave).unwrap();
+    assert_eq!(send("POST", &token, &person).status, 409);
+}
+```
+
+**Go**
+
+```go
+func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
+	// The issuer is listed and never asked: the kit's headers stand in for its tokens.
+	kit := testkit.StartT(t, ankka.NewService(OrdersEndpoint, MeetingsEndpoint), testkit.Env(map[string]string{
+		"ANKKA_AUTH_ISSUERS":       "corp",
+		"ANKKA_AUTH_CORP_ISSUER":   "https://corp.invalid",
+		"ANKKA_AUTH_CORP_JWKS_URL": "https://corp.invalid/jwks.json",
+		"ANKKA_AUTH_CORP_AUDIENCE": "orders",
+	}))
+	ctx := t.Context()
+	ada := kit.PersonHeader("ada", "corp")
+	smith := kit.ActingHeader("ada", "corp", "meetings", "smith", "meeting-42")
+
+	for _, c := range []struct {
+		who          http.Header
+		method, path string
+		status       int
+	}{
+		{ada, "GET", "/orders/", 200},
+		{smith, "GET", "/orders/", 200},
+		{smith, "POST", "/orders/search", 200},
+		{ada, "GET", "/orders/addresses", 200},
+		{smith, "GET", "/orders/addresses", 403},
+	} {
+		r, err := kit.HTTP().Do(ctx, c.method, c.path, "pens", c.who)
+		if err != nil || r.Status != c.status {
+			t.Fatalf("%s %s answered %+v, %v", c.method, c.path, r, err)
+		}
+	}
+
+	// A leave the service asks for is given by the test, as the person would.
+	if _, err := kit.HTTP().Post(ctx, "/meetings/meeting-42/leave", nil); err != nil {
+		t.Fatal(err)
+	}
+	asked, err := kit.Leaves().Next(ctx)
+	if err != nil || asked.Reference != "meeting-42" {
+		t.Fatalf("the service asked for %+v, %v", asked, err)
+	}
+	leave, err := kit.Leaves().Give(ctx, asked.Code, "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := kit.HTTP().Get(ctx, "/meetings/leaves/"+asked.Code); err != nil || r.Text() != leave {
+		t.Fatalf("the service learned %+v, %v", r, err)
+	}
+}
+```
+
+The kit also answers for the person when the service under test asks for a leave: it lists what was asked for, gives
+or declines it, and ends it. In Python, TypeScript and Rust the kit lists an issuer of its own when the test names
+none, so an authenticated route starts; in Go, name one in the kit's `Env`. See [Testing](testing.md#as-a-person-and-as-a-service-acting-for-one).
+
+On a developer's machine, `ankka local up` stands in for the control plane, and
+[`ankka local leaves give`](local-projects.md#people-and-leaves) answers for a person named in `local.json`.

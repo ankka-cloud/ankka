@@ -224,6 +224,7 @@ nav:
       - HTTP endpoints: build/http-endpoints.md
       - OpenAPI documents: build/openapi.md
       - Calling other services: build/calling-services.md
+      - Acting for a person: build/acting-for-a-person.md
       - Build a project of several services: build/projects.md
       - Run a whole project on one machine: build/local-projects.md
       - gRPC endpoints: build/grpc-endpoints.md
@@ -271,6 +272,7 @@ nav:
       - Secrets on the platform: platform/secrets.md
       - Erasure on the platform: platform/erasure.md
       - Cross-project access: platform/cross-project-access.md
+      - Acting for people: platform/acting-for-people.md
       - Networking and TLS: platform/networking.md
   - Reference:
       - CLI: reference/cli.md

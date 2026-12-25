@@ -469,6 +469,10 @@ declared, applies the ACL, opens the request's trace, and forwards each request 
 | `POST`, as server-sent events | `sseBody(template) { … }` | one |
 | `GET`, opening a socket | `socket(template) { … }` | none; see [Sockets](#sockets) |
 
+A `GET` route also answers `HEAD`, in every language and with nothing declared: the same access rule and handler run, and the
+answer has the `GET`'s status and headers, its `Content-Length` among them, and no body. A stream, a server-sent
+event route and a socket do not answer it, and a path with no `GET` route answers `405`.
+
 A template is relative to the prefix and names its path parameters in braces: `"/{cartId}/items/{productId}"`.
 A handler takes every path parameter its template names, however many, in template order, followed by
 the body for the `…Body` forms and by the `Socket` for `socket`. **Annotate every handler parameter
@@ -1380,6 +1384,10 @@ arrives when an issuer's keys cannot be fetched, and none are held, is answered 
 fetches nothing when it starts. The issuers are a named set of `ANKKA_AUTH_` variables, described in
 [Identity and machine accounts](../platform/identity.md#a-services-own-users). A service that declares
 the rule and lists no issuer does not start, and says which variable to set.
+
+A service can call such a route for a person who gave it leave. The principal is the person, `acting` is the service that
+asked, and a read-only leave opens only what reads. A route may be marked as only reading, or refuse acting services
+altogether; see [Acting for a person](acting-for-a-person.md#what-a-route-sees).
 
 ### Name who may call
 

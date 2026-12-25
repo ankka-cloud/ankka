@@ -46,6 +46,7 @@ The table is generated from the runtime's configuration files.
 <!-- generated:start configuration -->
 | Variable | Configuration key | Default | Applies in |
 |---|---|---|---|
+| `ANKKA_CONTROLPLANE_URL` | `ankka.controlplane.url` | `""` | every service |
 | `ANKKA_SERVICE_NAME` | `ankka.service.name` | `""` | every service |
 | `ANKKA_INSTALLATION` | `ankka.replication.installation` | `""` | every service |
 | `ANKKA_INSTALLATIONS` | `ankka.replication.named` | `""` | every service |
@@ -96,7 +97,7 @@ The table is generated from the runtime's configuration files.
 | `ANKKA_CLUSTER_SEED_NODES` | `ankka.cluster.seed-nodes` | `""` | local mode |
 | `ANKKA_CLUSTER_PORT` | `pekko.remote.artery.canonical.port` | `0` | local mode |
 | `POD_IP` | `pekko.remote.artery.canonical.hostname` | required, set by the platform | kubernetes mode |
-| `ANKKA_SECRET_RECORDS_URL` | `ankka.secrets.records-url` | `"https://ankka-controlplane.ankka-controlplane.svc:9000"` | kubernetes mode |
+| `ANKKA_SECRET_RECORDS_URL` | `ankka.secrets.records-url` | `${ankka.controlplane.url}` | kubernetes mode |
 | `POD_IP` | `pekko.management.http.hostname` | required, set by the platform | kubernetes mode |
 | `ANKKA_CLUSTER_SERVICE` | `pekko.management.cluster.bootstrap.contact-point-discovery.service-name` | required, set by the platform | kubernetes mode |
 | `ANKKA_CLUSTER_CONTACT_POINTS` | `pekko.management.cluster.bootstrap.contact-point-discovery.required-contact-point-nr` | required, set by the platform | kubernetes mode |
@@ -176,6 +177,7 @@ Settings with no environment variable, overridable in the service's own `applica
 | `ankka.tls.service-directory` | `"/var/run/secrets/ankka/service"` | kubernetes mode |
 | `ankka.http.tls.enabled` | `on` | kubernetes mode |
 | `ankka.probe.enabled` | `on` | kubernetes mode |
+| `ankka.controlplane.url` | `"https://ankka-controlplane.ankka-controlplane.svc:9000"` | kubernetes mode |
 | `ankka.observability.observe.enabled` | `on` | kubernetes mode |
 <!-- generated:end configuration -->
 
@@ -536,6 +538,10 @@ as the descriptor says. See [The installation's broker](../platform/broker.md).
   valid token from that issuer is that machine. Unset, the runtime reads `machines.json` beside the
   declarations file, which is where the platform writes them, so the platform sets none of the three; with
   neither, no token is verified and a bearer leaves the caller as it was.
+  The same keys verify a token under a leave, which a service [acting for a person](../build/acting-for-a-person.md) sends.
+- `ANKKA_CONTROLPLANE_URL` is where the runtime reaches the control plane: to ask for a leave, take a token under one and read
+  the control plane as a person. In a cluster it is the control plane's own service, so the platform sets nothing. Empty
+  everywhere else, where asking for a leave fails with `LeavesUnavailable`; `ankka local up` sets it to the project's desk.
 - `ANKKA_TOPIC_BROKER_<NAME>_BOOTSTRAP_SERVERS`, `ANKKA_TOPIC_BROKER_<NAME>_SHAPE`,
   `ANKKA_TOPIC_BROKER_<NAME>_SECRET_DIRECTORY` and `ANKKA_TOPIC_BROKER_<NAME>_NAME` are a broker the
   project declares, one set per broker with its name upper-cased and `-` as `_`: its address, the shape

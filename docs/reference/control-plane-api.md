@@ -69,7 +69,7 @@ for the JVM, under the Scala 3 artifact name; this is its sbt coordinate:
 
 <!-- languages: scala; the library is a JVM artifact and the line is its sbt coordinate -->
 ```scala
-libraryDependencies += "cloud.ankka" %% "ankka-controlplane-api" % "0.21.0"
+libraryDependencies += "cloud.ankka" %% "ankka-controlplane-api" % "0.22.0"
 ```
 
 The CLI is built on the same library, so a client using it reads every answer the CLI can read and
@@ -1109,11 +1109,12 @@ request is open to you under that code`. `429` when one person enters more than 
 ### `POST /leaves/answer/{code}/give`
 
 Gives the leave, which lasts from now. Answers with the leave: `id`, `service`, `allows`, `reference`,
-`person`, `givenAt`, `bound` and `organizations`. `404` as above. It claims no pending invitation.
+`person`, `givenAt`, `bound` and `organizations`. `404` when no such request is open to the caller. It claims no pending invitation.
 
 ### `POST /leaves/answer/{code}/decline`
 
-Declines, and answers `204`. The service learns that its request was declined, and not by whom. `404` as above.
+Declines, and answers `204`. The service learns that its request was declined, and not by whom.
+`404` when no such request is open to the caller.
 
 ### `POST /leaves/{leaveId}/token`
 
@@ -1222,7 +1223,7 @@ Where a verifier finds the rest: `{ "issuer", "jwks_uri", "token_endpoint" }`. P
 
 ### `POST /platform/machine-keys/rotate`
 
-Adds a signing key, which signs every token from then on; the key it replaces stays in the key set.
+Adds a signing key, which signs every token from five minutes later, once every instance publishes it; the key it replaces stays in the key set.
 Platform administrators only. Answers the new key's id. The control plane also rotates every thirty days
 on its own, and drops a key thirty-one days old that is not the newest.
 
