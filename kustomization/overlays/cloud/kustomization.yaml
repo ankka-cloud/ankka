@@ -910,8 +910,7 @@ replacements:
           name: ankka-operator
         fieldPaths:
           - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DENIED_RANGES].value
-  # The installation's request limits: what the gateway holds every route to, as a number in its
-  # policy, and what the control plane reports and holds a descriptor to.
+  # Whether services act for people here, how long a leave may last, and the installation's own services.
   - source:
       kind: ConfigMap
       name: ankka-platform
@@ -942,6 +941,8 @@ replacements:
           name: ankka-controlplane
         fieldPaths:
           - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_ACTING_OWN_SERVICES].value
+  # The installation's request limits: what the gateway holds every route to, as a number in its
+  # policy, and what the control plane reports and holds a descriptor to.
   - source:
       kind: ConfigMap
       name: ankka-platform
