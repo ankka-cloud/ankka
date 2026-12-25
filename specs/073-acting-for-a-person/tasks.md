@@ -244,7 +244,7 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 - [ ] T094 Create `CPT/LeavesClusterFeatures.scala` (k3s; reads `ankka.cluster.tests`; images by `BuildInfo.imageTag`) running the scenarios `ranElsewhere` sent it: a service asks by its certificate and takes a token; a route of another project is read with no grant; an organization's refusal refused on a running instance within 120 seconds while the person's own token is served; the per-address limit; add a line to `.github/cluster-suites.py` `SHARDS` only if the suite is split
 - [ ] T095 Run `gh workflow run cluster --ref 073-acting-for-a-person -f suite=LeavesClusterFeatures` and the suites that deploy a project resource (`CrossProjectRouteGrantsFeatures`, `EndToEndClusterSuite`) until green; fix what they find
-- [ ] T096 [P] Docs samples, Scala: the acting service on a principal, the three marks, asking for and using a leave, the test kit as a person and as an acting service, in `samples/` with `// docs:start` regions and tests
+- [X] T096 [P] Docs samples, Scala: the acting service on a principal, the three marks, asking for and using a leave, the test kit as a person and as an acting service, in `samples/` with `// docs:start` regions and tests
 - [X] T097 [P] Docs samples, Java: the same, in `samples/shopping-cart-java`
 - [X] T098 [P] Docs samples, Kotlin: the same, in `sdks/kotlin/samples`
 - [X] T099 [P] Docs samples, Python: the same without the answers-for-its-caller mark, in `sdks/python/examples`

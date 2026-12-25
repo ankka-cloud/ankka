@@ -175,6 +175,18 @@ import scala.concurrent.duration.DurationInt
   val report = Option.when(sys.env.get("ANKKA_AUTH_ISSUERS").exists(_.trim.nonEmpty))(
     ankka.auth.oidc.Oidc.authenticate()
   )
+
+  /**
+   * `CART_ACTING=on` adds an assistant that acts for a customer who gave it leave, and, when the
+   * descriptor lists issuers, the customer's orders it reads (feature 073). `CART_ORDERS_SERVICE`
+   * names the service the orders are read from, `<project>/<service>`; without it, `orders` of this
+   * project.
+   */
+  val acting = sys.env.get("CART_ACTING").contains("on")
+  val orders = sys.env.get("CART_ORDERS_SERVICE").map(_.split('/')).collect {
+    case Array(project, service) => (project, service)
+  }
+
   // `CART_REMINDERS=on` adds a timer a caller sets and reads: how the platform's suites see one of
   // a deployed service's timers fire.
   val reminders = sys.env.get("CART_REMINDERS").contains("on")
@@ -222,7 +234,13 @@ import scala.concurrent.duration.DurationInt
           Option.when(reminders)(clients =>
             shoppingcart.api.RemindersEndpoint(clients.componentClient, () => timers.timerScheduler)
           ) ++
-          Option.when(wallet)(_ => shoppingcart.api.AffiliatesEndpoint(report))*
+          Option.when(wallet)(_ => shoppingcart.api.AffiliatesEndpoint(report)) ++
+          Option.when(acting)(clients =>
+            orders.fold(shoppingcart.api.AssistantEndpoint(clients.leaves)) { (project, service) =>
+              shoppingcart.api.AssistantEndpoint(clients.leaves, _.service(project, service))
+            }
+          ) ++
+          report.filter(_ => acting).map(acl => _ => shoppingcart.api.CustomerOrdersEndpoint(acl))*
       )
     )
     .withExtension(grpcClients)
