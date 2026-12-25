@@ -76,6 +76,16 @@ abstract class LeaveContract extends FunSuite with LogCapturing:
     do refused(ask(terms), 400, words)
   }
 
+  test("terms a person may well write are asked for, and an id of any path's letters") {
+    for terms <- Vector(
+        LeaveTerms(reference =
+          "\ud83d\udc69\u200d\ud83d\udcbb \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+        ),
+        LeaveTerms(reference = "m", organizations = Some(Vector("acme:eu", "a@b", "caf%C3%A9")))
+      )
+    do assertEquals(ask(terms)._1, 201)
+  }
+
   test("a leave given is learned with its id, its person and its bound, by its own service alone") {
     val code  = asked().code
     val leave = give(code)

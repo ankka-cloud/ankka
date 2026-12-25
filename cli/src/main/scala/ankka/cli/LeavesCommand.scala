@@ -13,8 +13,8 @@ private[cli] object LeavesCommand:
 
   /**
    * Text another party wrote, as itself and nothing more: a character that would move the cursor,
-   * end the line or turn the text round is written as its code. The control plane refuses such
-   * text, and one of an earlier release did not.
+   * end the line or turn the text round is written as its code. The control plane refuses such text
+   * too: what is printed here does not rest on that.
    */
   def plain(text: String): String =
     text.codePoints.toArray

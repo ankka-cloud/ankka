@@ -86,13 +86,19 @@ final class LeaveEnding(
       .foreach(end(_, LeaveEnd.WithService))
 
   /**
-   * Ends what the services of an organization were given before it refused acting for people, and
-   * nothing they were given since it was admitted again.
+   * Ends what the services of an organization hold when it refuses acting for people. While it
+   * refuses that is every leave, one given in the moment the refusal was being written included.
+   * Once it is admitted again, only what was given before the refusal.
    */
   def withRefusal(refused: ActingEnded): Unit =
+    lazy val refuses = service.componentClient
+      .forEventSourcedEntity(EntityId(refused.organization))
+      .call(OrganizationEntity.roleOf)
+      .invoke("")
+      .actingRefused
     rows
       .ask(LeaveRows.standingIn, "organization" -> refused.organization)
-      .filter(_.givenAt.forall(!_.isAfter(refused.at)))
+      .filter(leave => leave.givenAt.forall(!_.isAfter(refused.at)) || refuses)
       .foreach(end(_, LeaveEnd.Refused))
 
   private def service: AnkkaService =

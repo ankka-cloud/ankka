@@ -215,9 +215,10 @@ object EdgeRendering:
     method.fold(matching)(m => new HTTPRouteMatchBuilder(matching).withMethod(m).build())
 
   /**
-   * `rule` with `HEAD` beside `GET`, in one count: a `HEAD` runs the handler of the `GET`, so a
-   * limit on the one that let the other by would limit nothing. Another rule of the path that names
-   * `HEAD` counts it itself.
+   * `rule` with `HEAD` beside `GET`, held to the same limit: a `HEAD` runs the handler of the
+   * `GET`, and would otherwise be let through at the service's own limit. The gateway counts each
+   * method apart, so the two together may reach twice the limit. Another rule of the path that
+   * names `HEAD` limits it itself.
    */
   private def counted(rule: EdgeRuleResource, all: Iterable[EdgeRuleResource]): EdgeRuleResource =
     val named = all.exists(r => r.path == rule.path && r.methods.contains("HEAD"))

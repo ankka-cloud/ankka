@@ -169,6 +169,21 @@ class LeaveLifecycleSuite extends munit.FunSuite with LogCapturing:
     assertEquals(endOfInTime("ada", leave), LeaveEnd.Refused)
   }
 
+  test("a leave given while the organization's refusal was being written is ended too") {
+    cp.organization("hooli", "gavin")
+    cp.project("nucleus", "hooli", "gavin")
+    cp.member("ada", "hooli", "gavin")
+    world.deploy("nucleus", "box", "gavin")
+    val leave = world.granted("nucleus", "box", "ada", "o")
+    listed("ada", leave)
+    // Its time is after the refusal's, as when the two cross or two instances' clocks differ.
+    world.advance(java.time.Duration.ofSeconds(-5))
+    val body = Some("""{"admitted":false}""")
+    assertEquals(cp.send("PUT", "/organizations/hooli/acting", body, as = "gavin")._1, 204)
+    try assertEquals(endOf("ada", leave), LeaveEnd.Refused)
+    finally world.advance(java.time.Duration.ofSeconds(5))
+  }
+
   test("an installation that comes to refuse acting for people ends every standing leave") {
     world.deploy("meetings", "last", "olga")
     val leave = world.granted("meetings", "last", "ada", "i")

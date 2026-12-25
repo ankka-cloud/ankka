@@ -124,8 +124,8 @@ final class PostgresLeaveReads(timeout: FiniteDuration = 10.seconds)
   private def await[A](work: Database => Future[A]): A =
     Await.result(work(database.getOrElse(LeaveReads.closed)), timeout)
 
-  // The rows are counted in the statement that writes one, so two nodes reading at once may each
-  // add one past the bound, and no more than that.
+  // The rows are counted in the statement that writes one, so reads in flight at the bound may
+  // each add one past it, and no more than that.
   def count(leave: String, reading: String, answered: Boolean, at: Instant): Unit =
     val (yes, no) = if answered then (1L, 0L) else (0L, 1L)
     val most      = LeaveReads.MostReadings.toLong

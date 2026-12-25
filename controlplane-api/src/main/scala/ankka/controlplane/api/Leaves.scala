@@ -55,14 +55,19 @@ object LeaveTerms:
   val LongestReference: Int  = 200
   val MostOrganizations: Int = 100
 
-  /** An organization's id is a segment of a path: nothing in it can be anything but itself. */
-  private val OrganizationId = "[A-Za-z0-9._~%-]{1,128}".r
+  /** An organization's id as a path carries it, but for the comma: a token's reach is a list. */
+  private val OrganizationId = "[A-Za-z0-9._~%:@-]{1,128}".r
 
-  /** Whether a character is not seen as itself: it breaks a line, moves a cursor or turns text. */
-  def unprintable(c: Int): Boolean =
+  /**
+   * Whether a character is not seen as itself: it breaks a line, moves a cursor or turns text. The
+   * joiner and the non-joiner are format characters too, and are how some emoji and words are
+   * written.
+   */
+  def unprintable(c: Int): Boolean = c != 0x200c && c != 0x200d && {
     val of = Character.getType(c)
     of == Character.CONTROL || of == Character.FORMAT || of == Character.LINE_SEPARATOR ||
     of == Character.PARAGRAPH_SEPARATOR || of == Character.SURROGATE
+  }
 
 /**
  * The answer to a leave asked for: the code the person answers, and where, when there is a page.

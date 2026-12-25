@@ -132,7 +132,7 @@ final class EdgeRenderingSuite extends munit.FunSuite:
     )
   }
 
-  test("a limit on GET counts HEAD with it, unless another rule of the path names HEAD") {
+  test("a limit on GET holds HEAD to it too, unless another rule of the path names HEAD") {
     val gets = login.copy(methods = List("GET"))
     val both = plan(stating(None, gets)).routes
     assertEquals(
