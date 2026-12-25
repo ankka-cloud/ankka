@@ -409,7 +409,7 @@ fn a_directory_stores_urls_are_answered_by_the_service_and_open_only_what_they_s
 
         // The platform is told of the endpoint when it is new enough to admit it.
         let mut client = services::discovery_client::DiscoveryClient::new(channel.clone());
-        for (version, told) in [("1.24", true), ("1.20", false)] {
+        for (version, told) in [("1.25", true), ("1.20", false)] {
             let info = proto::SidecarInfo {
                 protocol_version: version.into(),
                 ..Default::default()

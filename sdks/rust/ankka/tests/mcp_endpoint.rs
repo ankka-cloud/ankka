@@ -103,6 +103,7 @@ impl McpEndpoint for CountMcp {
                     Ok(serde_json::json!({
                         "cartId": args.cart_id,
                         "subject": request.principal().map(|p| p.subject.clone()),
+                        "acting": request.principal().and_then(|p| p.acting()).map(|a| a.service.clone()),
                     }))
                 },
             )
@@ -172,6 +173,10 @@ fn call(service: &Service, tool: &str, arguments: &str) -> proto::mcp_tool_reply
         principal: Some(proto::Principal {
             subject: "acme".into(),
             claims: [("person".to_string(), "alice".to_string())].into(),
+            acting: Some(proto::Acting {
+                service: "smith".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         }),
         ..Default::default()
@@ -185,7 +190,7 @@ fn discovery_declares_the_endpoint_its_tools_their_schemas_and_acls() {
     let service = service();
     assert!(service.problems().is_empty(), "{:?}", service.problems());
     let spec = discover(&service, "1.20");
-    assert_eq!(spec.protocol_version, "1.24");
+    assert_eq!(spec.protocol_version, "1.25");
     let [endpoint] = spec.mcp_endpoints.as_slice() else {
         panic!("{:?}", spec.mcp_endpoints)
     };
@@ -231,7 +236,10 @@ fn an_object_answer_is_text_and_structured_and_the_principal_reaches_the_tool() 
         panic!("not answered")
     };
     let text: Value = serde_json::from_str(&answer.text).unwrap();
-    assert_eq!(text, serde_json::json!({"cartId": "c1", "subject": "acme"}));
+    assert_eq!(
+        text,
+        serde_json::json!({"cartId": "c1", "subject": "acme", "acting": "smith"})
+    );
     assert_eq!(
         answer.structured_json.as_deref(),
         Some(answer.text.as_str())

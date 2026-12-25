@@ -17,7 +17,7 @@ use crate::components::{ComponentOf, Endpoint, HeldState, Registered, Running};
 use crate::proto;
 
 /// The version of the protocol this library speaks: the one its copy of `protocol/` describes.
-pub const PROTOCOL_VERSION: &str = "1.24";
+pub const PROTOCOL_VERSION: &str = "1.25";
 
 /// Something wrong with a service's declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -290,6 +290,7 @@ impl Service {
             .or_else(|| cross_project_refusal(&components, &info.protocol_version))
             .or_else(|| mcp_refusal(&mcp_endpoints, &info.protocol_version))
             .or_else(|| self.erasure_refusal(&info.protocol_version))
+            .or_else(|| acting_refusal(&endpoints, &info.protocol_version))
         {
             return Err(refusal);
         }
@@ -488,6 +489,30 @@ pub(crate) fn mcp_refusal(
          this crate {PROTOCOL_VERSION}. Run a runtime speaking 1.20 or later.",
         naming.join(", ")
     ))
+}
+
+/// Why a host speaking `host_protocol` cannot serve `endpoints`, if it cannot: one before 1.25 would
+/// read a route's marks as absent, and admit an acting service where the route refuses one.
+pub(crate) fn acting_refusal(endpoints: &[proto::Endpoint], host_protocol: &str) -> Option<String> {
+    if !start_from::older_than_acting(host_protocol) {
+        return None;
+    }
+    let naming: Vec<&str> = endpoints
+        .iter()
+        .filter(|e| {
+            let said = |r: &proto::Route| r.only_reads.is_some() || r.refuses_acting.is_some();
+            e.only_reads || e.refuses_acting || e.routes.iter().any(said)
+        })
+        .map(|e| e.id.as_str())
+        .collect();
+    (!naming.is_empty()).then(|| {
+        format!(
+            "{} mark routes that only read or refuse acting services, which needs protocol 1.25: \
+             the runtime speaks {host_protocol}, and this crate {PROTOCOL_VERSION}. Run a runtime \
+             speaking 1.25 or later.",
+            naming.join(", ")
+        )
+    })
 }
 
 fn not_found(component_id: &str) -> proto::Failure {

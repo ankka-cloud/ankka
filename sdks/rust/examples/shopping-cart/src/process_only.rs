@@ -191,7 +191,7 @@ pub fn callers(routes: Routes<CallersEndpoint>) -> Routes<CallersEndpoint> {
 
 pub fn private(routes: Routes<PrivateEndpoint>) -> Routes<PrivateEndpoint> {
     // Who opened the socket, sent once when it opens.
-    routes.socket("/socket", async |request: &Request, socket: Socket| {
+    crate::acting::private(routes).socket("/socket", async |request: &Request, socket: Socket| {
         let principal = request
             .principal()
             .expect("an authenticated route is handed its principal");

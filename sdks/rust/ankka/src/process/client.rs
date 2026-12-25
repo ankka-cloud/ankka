@@ -272,6 +272,12 @@ pub(crate) fn method_of(import: Import) -> (&'static str, &'static str) {
         Import::ErasureAsk => ("/ankka.protocol.v1.Client/AskErasure", "1.23"),
         Import::Lifecycle => ("/ankka.protocol.v1.Client/Lifecycle", "1.24"),
         Import::Replication => ("/ankka.protocol.v1.Client/Replication", "1.24"),
+        Import::AskLeave => ("/ankka.protocol.v1.Client/AskLeave", "1.25"),
+        Import::LeaveOutcome => ("/ankka.protocol.v1.Client/LeaveOutcome", "1.25"),
+        Import::LeaveToken => ("/ankka.protocol.v1.Client/LeaveToken", "1.25"),
+        Import::EndLeave => ("/ankka.protocol.v1.Client/EndLeave", "1.25"),
+        Import::LeaveReads => ("/ankka.protocol.v1.Client/LeaveReads", "1.25"),
+        Import::ControlPlaneRead => ("/ankka.protocol.v1.Client/ControlPlaneRead", "1.25"),
         // A process reads its own environment, speaks to its own store, seals its own fields and
         // reads a streamed reply as it comes (`live`).
         Import::Config
@@ -424,6 +430,12 @@ mod tests {
             (Import::ErasureAsk, "1.23"),
             (Import::Lifecycle, "1.24"),
             (Import::Replication, "1.24"),
+            (Import::AskLeave, "1.25"),
+            (Import::LeaveOutcome, "1.25"),
+            (Import::LeaveToken, "1.25"),
+            (Import::EndLeave, "1.25"),
+            (Import::LeaveReads, "1.25"),
+            (Import::ControlPlaneRead, "1.25"),
         ] {
             let (_, first) = method_of(import);
             let lacking = Status::unimplemented("unknown method");

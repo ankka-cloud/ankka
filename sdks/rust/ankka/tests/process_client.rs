@@ -44,6 +44,13 @@ impl Endpoint for Api {
                 },
             )
             .get(
+                "/leave",
+                async |r: &Request| -> Result<String, HttpProblem> {
+                    let leaves = r.context().leaves().expect("a route may act for a person");
+                    Ok(leaves.ask(LeaveTerms::new("m-42")).await?.code)
+                },
+            )
+            .get(
                 "/boom",
                 async |_: &Request| -> Result<String, HttpProblem> {
                     tokio::task::yield_now().await;
@@ -114,6 +121,18 @@ fn a_call_the_program_is_too_old_for_says_which_protocol_it_needs() {
         let (status, said) = response(get(channel(serving.address()).await, "/recur", "").await);
         assert_eq!(status, 503, "{said}");
         assert!(said.contains("needs protocol 1.12"), "{said}");
+    });
+}
+
+#[test]
+fn asking_a_leave_of_a_program_too_old_for_it_says_which_protocol_it_needs() {
+    let (listener, address) = listener();
+    let serving = serve(build, &address.to_string());
+    platform().block_on(async {
+        run(StandIn::default(), listener);
+        let (status, said) = response(get(channel(serving.address()).await, "/leave", "").await);
+        assert_eq!(status, 503, "{said}");
+        assert!(said.contains("needs protocol 1.25"), "{said}");
     });
 }
 

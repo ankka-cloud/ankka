@@ -6,11 +6,11 @@ pub use crate::client_keys::{
 pub use crate::codec::time::{Duration, Instant, LocalDate, LocalDateTime};
 pub use crate::codec::{Bytes, Done};
 pub use crate::components::{
-    Acl, Actions, Agent, AgentHandlers, AutonomousAgent, AutonomousSettings, Caller, CallerMatcher,
-    Consumer, DeclaredQuery, Endpoint, EventSourcedEntity, Guardrails, Handlers, KeyValueEntity,
-    KeyValueHandlers, KeyedView, McpEndpoint, McpRequest, McpTools, Principal, Recovery, Request,
-    Routes, Schema, Source, Stage, Steps, TaskAcceptance, TaskType, TimedAction, Tools, Verdict,
-    View, Workflow, WorkflowHandlers, WorkflowSettings,
+    Acl, Acting, Actions, Agent, AgentHandlers, AutonomousAgent, AutonomousSettings, Caller,
+    CallerMatcher, Consumer, DeclaredQuery, Endpoint, EventSourcedEntity, Guardrails, Handlers,
+    KeyValueEntity, KeyValueHandlers, KeyedView, McpEndpoint, McpRequest, McpTools, Principal,
+    Recovery, Request, Routes, Schema, Source, Stage, Steps, TaskAcceptance, TaskType, TimedAction,
+    Tools, Verdict, View, Workflow, WorkflowHandlers, WorkflowSettings,
 };
 pub use crate::components::{Publication, Sources, TopicSource, query, table_of};
 pub use crate::config::config;
@@ -28,6 +28,7 @@ pub use crate::effects::{
 pub use crate::erasure::{ErasureReport, Finality};
 pub use crate::erasures::{AskErasure, ErasureAsked, Erasures};
 pub use crate::graph::{self, GraphConsumer, GraphEffect};
+pub use crate::leaves::{LeaveError, LeaveOutcome, LeaveTerms, Leaves};
 pub use crate::live::{
     ApprovalRequest, Decision, EventSink, Live, McpServer, Notification, ObjectStream, RowChange,
     Socket, TextSink, Token,

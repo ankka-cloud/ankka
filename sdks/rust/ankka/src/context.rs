@@ -356,6 +356,14 @@ impl Context {
             .then(|| crate::erasures::Erasures::with_metadata(self.metadata.clone()))
     }
 
+    /// Acting for a person, with their leave (protocol 1.25), or `None` where
+    /// [`services`](Context::services) is: each call waits for the control plane, and the runtime
+    /// serves it only where it serves a call to another service.
+    pub fn leaves(&self) -> Option<crate::leaves::Leaves> {
+        self.services
+            .then(|| crate::leaves::Leaves::with_metadata(self.metadata.clone()))
+    }
+
     /// The service's secret store, or `None` in an entity, a view and a workflow's command handler.
     /// A read there would put a database call on a single-writer path, and a value read there is
     /// one line away from an event or a state.
