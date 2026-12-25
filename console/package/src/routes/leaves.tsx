@@ -11,11 +11,14 @@ import { Refused } from "../ui/refused.tsx";
 
 export const meta: MetaFunction = () => [{ title: "Your leaves · ankka" }];
 
-export async function loader({ context }: LoaderFunctionArgs) {
+export async function loader({ request, context }: LoaderFunctionArgs) {
   const ctx = useConsoleContext(context);
   return guard(ctx, async () => {
     const [leaves, page] = await Promise.all([ctx.client.leaves(), pageData(ctx)]);
-    return { console: withShell(page, { area: "leaves", crumbs: [{ label: "Leaves" }] }), leaves };
+    // One leave's counts are read when the page names it, never every leave's.
+    const asked = new URL(request.url).searchParams.get("reads");
+    const reads = asked && leaves.some((l) => l.id === asked) ? await ctx.client.leaveReads(asked) : null;
+    return { console: withShell(page, { area: "leaves", crumbs: [{ label: "Leaves" }] }), leaves, reads };
   });
 }
 
@@ -40,7 +43,8 @@ const endings: Record<string, string> = {
 };
 
 export default function Leaves() {
-  const { leaves } = useLoaderData<typeof loader>();
+  const { leaves, reads } = useLoaderData<typeof loader>();
+  const read = leaves.find((l) => l.id === reads?.leave);
   const { shows } = useConsole();
   return (
     <Page>
@@ -62,6 +66,7 @@ export default function Leaves() {
                   <th scope="col">Allows</th>
                   <th scope="col">Given</th>
                   <th scope="col">Until</th>
+                  <th scope="col">What it read</th>
                   <th scope="col">End</th>
                 </tr>
               </thead>
@@ -78,6 +83,11 @@ export default function Leaves() {
                     </td>
                     <td>{when(l.givenAt)}</td>
                     <td>{l.ended ? `Ended ${endings[l.ended.how] ?? l.ended.how}, ${when(l.ended.at)}` : when(l.bound)}</td>
+                    <td>
+                      <ConsoleLink to={`leaves?reads=${encodeURIComponent(l.id)}`}>
+                        Show<span className="ac-visually-hidden">{` what ${l.service.name} read for ${l.reference}`}</span>
+                      </ConsoleLink>
+                    </td>
                     <td>
                       {!l.ended && shows("leave.end") ? (
                         <ConsoleForm intent="leave-end">
@@ -96,6 +106,46 @@ export default function Leaves() {
         )}
         <Refused intent="leave-end" />
       </section>
+      {reads && read ? (
+        <section className="ac-card" aria-labelledby="reads" data-reads={read.id}>
+          <h2 id="reads">
+            What {read.service.name} read for {read.reference}
+          </h2>
+          {reads.readings.length === 0 ? (
+            <p className="ac-empty">It has read nothing of the control plane under this leave.</p>
+          ) : (
+            <div className="ac-table-wrap">
+              <table className="ac-table">
+                <caption className="ac-visually-hidden">What was read under the leave</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Reading</th>
+                    <th scope="col" className="ac-num">
+                      Answered
+                    </th>
+                    <th scope="col" className="ac-num">
+                      Refused
+                    </th>
+                    <th scope="col">Last</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reads.readings.map((r) => (
+                    <tr key={r.reading}>
+                      <td>
+                        <code>{r.reading}</code>
+                      </td>
+                      <td className="ac-num">{r.answered}</td>
+                      <td className="ac-num">{r.refused}</td>
+                      <td>{when(r.last)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
     </Page>
   );
 }

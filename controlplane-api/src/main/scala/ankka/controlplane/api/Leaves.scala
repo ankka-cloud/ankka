@@ -147,4 +147,6 @@ final case class OrganizationActing(admitted: Boolean)
 final case class MemberProjects(projects: Vector[String])
 
 /** The service that acted for the person an act is recorded under. */
-final case class ActingService(project: String, service: String, reference: String, leave: String)
+final case class ActingService(project: String, service: String, reference: String, leave: String):
+  /** As a history says it, after "via": `smith of meetings (meeting-42)`. */
+  def shown: String = s"$service of $project ($reference)"

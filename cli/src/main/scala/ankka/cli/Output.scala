@@ -18,6 +18,45 @@ enum Format:
  */
 object Output:
 
+  /** The leaves the signed-in person has given (feature 073), and how each ended. */
+  def leaves(rows: Vector[LeaveView], format: Format): String =
+    format match
+      case Format.Json  => writeToString(rows)
+      case Format.Table =>
+        table(
+          Vector("LEAVE", "SERVICE", "PROJECT", "ALLOWS", "REFERENCE", "GIVEN", "UNTIL", "STATE"),
+          rows.map(l =>
+            Vector(
+              l.id,
+              l.service.name,
+              l.service.project,
+              l.allows + l.organizations.fold("")(named => s" in ${named.mkString(", ")}"),
+              l.reference,
+              l.givenAt.toString,
+              l.bound.toString,
+              l.ended.fold("standing")(e => s"ended ${LeavesCommand.ended(e.how)}, ${e.at}")
+            )
+          )
+        )
+
+  /** What was read of the control plane under one leave, answered and refused apart. */
+  def leaveReads(counts: LeaveReadCounts, format: Format): String =
+    format match
+      case Format.Json  => writeToString(counts)
+      case Format.Table =>
+        table(
+          Vector("READING", "ANSWERED", "REFUSED", "FIRST", "LAST"),
+          counts.readings.map(r =>
+            Vector(
+              r.reading,
+              r.answered.toString,
+              r.refused.toString,
+              r.first.fold("-")(_.toString),
+              r.last.fold("-")(_.toString)
+            )
+          )
+        )
+
   def organizations(rows: Vector[OrganizationSummary], format: Format): String =
     format match
       case Format.Json  => writeToString(rows)
@@ -932,7 +971,8 @@ object Output:
               e.image.getOrElse("-"),
               e.digest.fold("-")(_.take(DigestShown)),
               e.actor.fold("-")(a =>
-                a.display.getOrElse(a.subject) + (if a.administrative then " (admin)" else "")
+                a.display.getOrElse(a.subject) + (if a.administrative then " (admin)" else "") +
+                  a.acting.fold("")(s => s" via ${s.shown}")
               )
             )
           )

@@ -1,0 +1,89 @@
+package ankka.controlplane.leaves
+
+import ankka.controlplane.api.*
+import ankka.controlplane.api.Wire.given
+import ankka.testkit.LogCapturing
+
+import java.time.Duration
+import scala.concurrent.duration.DurationInt
+
+/**
+ * What a person who enters a code is told, and how often they may (feature 073, FR-005, FR-006).
+ */
+class LeaveEndpointSuite extends munit.FunSuite with LogCapturing:
+
+  override val munitTimeout = 2.minutes
+
+  private val world = LeavesHarness()
+  import world.cp
+
+  override def beforeAll(): Unit =
+    cp.start()
+    cp.organization("acme", "olga")
+    cp.project("meetings", "acme", "olga")
+    cp.member("ada", "acme", "olga")
+    world.deploy("meetings", "smith", "olga")
+    cp.organization("globex", "gil")
+    cp.project("elsewhere", "globex", "gil")
+    world.deploy("elsewhere", "stranger", "gil")
+  override def afterAll(): Unit = cp.stop()
+
+  // Each case begins with a full allowance.
+  override def beforeEach(context: BeforeEach): Unit = world.advance(Duration.ofMinutes(2))
+
+  private def asked(project: String = "meetings", service: String = "smith"): String =
+    world
+      .read[LeaveRequested](
+        world.ask(project, service, LeaveTerms(reference = "secret-reference")),
+        201
+      )
+      .code
+
+  test("a code that is not open to a person has one answer, byte for byte, whatever is wrong") {
+    val answered = asked()
+    assertEquals(world.give("ada", answered)._1, 200)
+    val declined = asked()
+    assertEquals(world.decline("ada", declined)._1, 204)
+    val lapsed = asked()
+    world.advance(Duration.ofMinutes(11))
+    val codes = Vector(
+      "never issued"                           -> "BBBB-BBBB",
+      "not a code"                             -> "hello",
+      "answered"                               -> answered,
+      "declined"                               -> declined,
+      "lapsed"                                 -> lapsed,
+      "a service of no organization of theirs" -> asked("elsewhere", "stranger")
+    )
+    for (what, code) <- codes do
+      world.advance(Duration.ofSeconds(30))
+      Vector(world.shown("ada", code), world.give("ada", code), world.decline("ada", code))
+        .foreach { answer =>
+          assertEquals(answer, world.shown("ada", "BBBB-BBBB"), what)
+          assertEquals(answer._1, 404, what)
+          assert(answer._2.contains("no leave request is open to you under that code"), answer._2)
+          assert(!answer._2.contains("secret-reference"), answer._2)
+        }
+  }
+
+  test("a person enters twenty codes a minute, open or not, and another person's are their own") {
+    val open = asked()
+    (1 to 20).foreach(n => assertEquals(world.shown("ada", "BBBB-BBBB")._1, 404, s"entry $n"))
+    // The open one is slowed as well, so a slowed answer says nothing of the code.
+    assertEquals(world.shown("ada", open)._1, 429)
+    assertEquals(world.give("ada", open)._1, 429)
+    assertEquals(world.shown("olga", open)._1, 200)
+    world.advance(Duration.ofMinutes(1))
+    assertEquals(world.give("ada", open)._1, 200)
+  }
+
+  test("a token under a leave gives, declines, ends and lists none") {
+    val token = world.tokenUnder(world.granted("meetings", "smith", "ada", "m"))
+    val open  = asked()
+    Vector(
+      "GET"  -> "/leaves",
+      "GET"  -> s"/leaves/answer/$open",
+      "POST" -> s"/leaves/answer/$open/give",
+      "POST" -> s"/leaves/answer/$open/decline"
+    ).foreach((method, path) => assertEquals(world.under(token, method, path)._1, 403, path))
+    assertEquals(world.shown("ada", open)._1, 200)
+  }

@@ -10,6 +10,7 @@ import ankka.controlplane.domain.{
   ClaimInvitation,
   ConfigureRegistry,
   CreateForOwner,
+  LimitMember,
   Organization,
   OrganizationEvent,
   Project,
@@ -227,6 +228,157 @@ class TenancyEntitySuite extends munit.FunSuite with LogCapturing:
     assertEquals(kit.call(OrganizationEntity.enable, carol.metadata).replyValue, Done)
     assertEquals(kit.call(OrganizationEntity.rename, alice.metadata)("Acme Ltd").replyValue, Done)
     assertEquals(kit.call(OrganizationEntity.enable, carol.metadata).error.code, ErrorCode.Conflict)
+  }
+
+  // ── members of named projects, and acting for people (feature 073) ─────────
+
+  private def withBob =
+    val kit = acme
+    val _   = kit.call(OrganizationEntity.invite, alice.metadata)(Invite("bob@example.test"))
+    val _   = kit.call(OrganizationEntity.claimInvitation, bob.metadata)(
+      ClaimInvitation("bob", "bob@example.test")
+    )
+    kit
+
+  test("an owner limits a member to named projects, replaces them, and removes the limit") {
+    val kit      = withBob
+    def projects = kit.call(OrganizationEntity.roleOf)("bob").replyValue.projects
+    assertEquals(projects, None)
+    val limited =
+      kit.call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("bob", Set("shop")))
+    assertEquals(limited.replyValue, Done)
+    assertEquals(
+      limited.events,
+      Vector(OrganizationEvent.MemberLimited("bob", Set("shop"), Some(alice.actor), Some(now)))
+    )
+    assertEquals(projects, Some(Set("shop")))
+    assertEquals(
+      kit
+        .call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("bob", Set("shop")))
+        .events,
+      Vector.empty,
+      "the same limit again records nothing"
+    )
+    val _ =
+      kit.call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("bob", Set("lab")))
+    assertEquals(projects, Some(Set("lab")))
+    assertEquals(
+      kit.call(OrganizationEntity.members).replyValue.members.map(m => m.subject -> m.projects),
+      Vector("bob" -> Some(Vector("lab")), "alice" -> None)
+    )
+    assertEquals(kit.call(OrganizationEntity.unlimitMember, alice.metadata)("bob").replyValue, Done)
+    assertEquals(projects, None)
+    assertEquals(
+      kit.call(OrganizationEntity.unlimitMember, alice.metadata)("bob").events,
+      Vector.empty
+    )
+  }
+
+  test("an owner, a stranger and an empty list are refused a limit") {
+    val kit   = withBob
+    val owner =
+      kit.call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("alice", Set("shop")))
+    assertEquals(owner.error.code, ErrorCode.Conflict)
+    assertEquals(owner.error.message, "an owner is a member of every project")
+    assertEquals(
+      kit
+        .call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("nobody", Set("shop")))
+        .error
+        .code,
+      ErrorCode.NotFound
+    )
+    assertEquals(
+      kit
+        .call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("bob", Set.empty))
+        .error
+        .code,
+      ErrorCode.BadRequest
+    )
+    assertEquals(
+      kit
+        .call(OrganizationEntity.inviteToProjects, alice.metadata)(
+          Invite("carol@example.test", Role.Owner, Some(Vector("shop")))
+        )
+        .error
+        .code,
+      ErrorCode.Conflict
+    )
+  }
+
+  test("an invitation to named projects makes its claimant a member of those and no other") {
+    val kit = acme
+    val _   = kit.call(OrganizationEntity.inviteToProjects, alice.metadata)(
+      Invite("bob@example.test", projects = Some(Vector("shop", "lab")))
+    )
+    assertEquals(
+      kit.call(OrganizationEntity.members).replyValue.invitations.map(_.projects),
+      Vector(Some(Vector("lab", "shop")))
+    )
+    val claimed = kit.call(OrganizationEntity.claimInvitation, bob.metadata)(
+      ClaimInvitation("bob", "bob@example.test")
+    )
+    assertEquals(claimed.replyValue, Some(Role.Member))
+    assertEquals(
+      kit.call(OrganizationEntity.roleOf)("bob").replyValue.projects,
+      Some(Set("shop", "lab"))
+    )
+  }
+
+  test("a member made an owner is limited no longer, and stays so when made a member again") {
+    val kit = withBob
+    val _   =
+      kit.call(OrganizationEntity.limitMember, alice.metadata)(LimitMember("bob", Set("shop")))
+    val _ = kit.call(OrganizationEntity.changeRole, alice.metadata)(ChangeRole("bob", Role.Owner))
+    assertEquals(kit.call(OrganizationEntity.roleOf)("bob").replyValue.projects, None)
+    val _ = kit.call(OrganizationEntity.changeRole, alice.metadata)(ChangeRole("bob", Role.Member))
+    assertEquals(kit.call(OrganizationEntity.roleOf)("bob").replyValue.projects, None)
+  }
+
+  test("a project that is gone is taken out of every limit, and an emptied limit is still one") {
+    val kit = withBob
+    val _   = kit.call(OrganizationEntity.limitMember, alice.metadata)(
+      LimitMember("bob", Set("shop", "store"))
+    )
+    val _ = kit.call(OrganizationEntity.inviteToProjects, alice.metadata)(
+      Invite("carol@example.test", projects = Some(Vector("store")))
+    )
+    // The organization's usage never named it, as for a project from before usage was recorded.
+    assertEquals(
+      kit.call(OrganizationEntity.releaseProject, alice.metadata)("store").replyValue,
+      Done
+    )
+    assertEquals(
+      kit.call(OrganizationEntity.roleOf)("bob").replyValue.projects,
+      Some(Set("shop"))
+    )
+    assertEquals(
+      kit.call(OrganizationEntity.members).replyValue.invitations.map(_.projects),
+      Vector(Some(Vector.empty))
+    )
+    val _ = kit.call(OrganizationEntity.releaseProject, alice.metadata)("shop")
+    assertEquals(
+      kit.call(OrganizationEntity.roleOf)("bob").replyValue.projects,
+      Some(Set.empty[String]),
+      "a member of no project, and never of every one"
+    )
+  }
+
+  test("an owner refuses acting for people and admits it again, each recorded once") {
+    val kit     = acme
+    def refused = kit.call(OrganizationEntity.roleOf)("alice").replyValue.actingRefused
+    assert(!refused, "admitted until someone refuses it")
+    assertEquals(
+      kit.call(OrganizationEntity.refuseActing, alice.metadata).events,
+      Vector(OrganizationEvent.ActingRefused(Some(alice.actor), Some(now)))
+    )
+    assert(refused)
+    assertEquals(kit.call(OrganizationEntity.refuseActing, alice.metadata).events, Vector.empty)
+    assertEquals(
+      kit.call(OrganizationEntity.admitActing, alice.metadata).events,
+      Vector(OrganizationEvent.ActingAdmitted(Some(alice.actor), Some(now)))
+    )
+    assert(!refused)
+    assertEquals(kit.call(OrganizationEntity.admitActing, alice.metadata).events, Vector.empty)
   }
 
   test("deleting an organization lets go of its members and invitations") {

@@ -60,6 +60,40 @@ class EventCompatibilitySuite extends munit.FunSuite with LogCapturing:
     assert(written.contains(""""owner":{"subject":"alice""""), written)
   }
 
+  test("an actor from before a service could act for a person has nobody acting (feature 073)") {
+    val before =
+      """{"type":"ServicePaused","actor":{"subject":"ada","display":"Ada"},"at":"2026-11-01T09:00:00Z"}"""
+    ServiceEntity.eventSerializer.fromBytes(before.getBytes("UTF-8")) match
+      case paused: ServiceEvent.ServicePaused =>
+        assertEquals(paused.actor, Some(Actor("ada", Some("Ada"))))
+        assertEquals(paused.actor.flatMap(_.acting), None)
+        // And it is written as it was, so a control plane of the release before reads it.
+        assertEquals(String(ServiceEntity.eventSerializer.toBytes(paused), "UTF-8"), before)
+      case other => fail(other.toString)
+  }
+
+  test("an actor with a service acting for them has a pinned shape (feature 073)") {
+    val json =
+      """{"type":"ServicePaused","actor":{"subject":"ada","display":"Ada","acting":""" +
+        """{"project":"meetings","service":"smith","reference":"meeting-42","leave":"l1"}},""" +
+        """"at":"2026-12-24T09:00:00Z"}"""
+    val decoded = ServiceEntity.eventSerializer.fromBytes(json.getBytes("UTF-8"))
+    assertEquals(
+      decoded,
+      ServiceEvent.ServicePaused(
+        Some(
+          Actor(
+            "ada",
+            Some("Ada"),
+            acting = Some(ActingRecord("meetings", "smith", "meeting-42", "l1"))
+          )
+        ),
+        Some(java.time.Instant.parse("2026-12-24T09:00:00Z"))
+      )
+    )
+    assertEquals(String(ServiceEntity.eventSerializer.toBytes(decoded), "UTF-8"), json)
+  }
+
   test("project events from before the feature decode as unattributed") {
     val decoded = samples("project-event").map(ProjectEntity.eventSerializer.fromBytes)
     assertEquals(decoded.size, 3)

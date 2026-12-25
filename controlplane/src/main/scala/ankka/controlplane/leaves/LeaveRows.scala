@@ -30,6 +30,11 @@ object LeaveRows
       "ORDER BY payload::jsonb->>'givenAt' DESC"
   )
 
+  /** Every leave that nothing has ended. */
+  val standing = query("standing")(
+    s"SELECT payload FROM $table WHERE payload::jsonb->>'state' = 'given'"
+  )
+
   /** The leaves given to a service that nothing has ended. */
   val standingOf = query("standing-of")(
     s"SELECT payload FROM $table WHERE payload::jsonb->>'state' = 'given' " +

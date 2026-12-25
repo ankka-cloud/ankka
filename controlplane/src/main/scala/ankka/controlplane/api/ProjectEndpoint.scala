@@ -135,14 +135,16 @@ final class ProjectEndpoint(
    * organizations yields an empty list rather than a refusal, for the reason a read of one does.
    */
   get("/") { () =>
-    val mine      = authz.visible(principal).map(_.id).toSet
+    val mine      = authz.visible(principal).map(row => row.id -> row).toMap
     val scope     = authz.scopedTo(principal)
     val condition = request.query.optional[String]("organization") match
       case Some(organizationId) => jsonText("organizationId") ++ sql" = $organizationId"
       case None                 => SqlFragment.empty
     projects
       .ordered(condition, order = jsonText("name"))
-      .filter(detail => mine.contains(detail.organizationId))
+      .filter(detail =>
+        mine.get(detail.organizationId).exists(row => authz.shows(principal, row, detail.id))
+      )
       .filter(detail => scope.forall(_ == detail.id))
       .map(detail => ProjectSummary.of(detail, serviceCount(detail.id)))
   }
@@ -151,6 +153,17 @@ final class ProjectEndpoint(
     authz.project(principal, projectId, write = false)
     val detail = entity(projectId).call(ProjectEntity.get).invoke()
     ProjectSummary.of(detail, serviceCount(detail.id))
+  }
+
+  /**
+   * Whether a person may read the project (feature 073), asked by someone who may. Answered from
+   * the project's organization alone: nothing is read for the person, and nothing recorded or
+   * claimed. That a person is a platform administrator is not known from their subject, so it is
+   * not part of the answer.
+   */
+  get("/{projectId}/readers/{subject}") { (projectId: String, subject: String) =>
+    authz.project(principal, projectId, write = false): Unit
+    MayRead(subject, authz.mayRead(subject, projectId))
   }
 
   /**
@@ -868,7 +881,7 @@ final class ProjectEndpoint(
       .map(e =>
         ProjectHistoryView(
           e.kind,
-          e.actor.flatMap(a => a.display.orElse(Some(a.subject))),
+          e.actor.map(_.shown),
           e.at,
           e.detail,
           e.topic,

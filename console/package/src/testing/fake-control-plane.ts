@@ -144,12 +144,13 @@ interface LeaveRecord {
   givenAt?: string;
   bound?: string;
   ended?: { how: string; at: string };
+  readings?: { reading: string; answered: number; refused: number; first: string; last: string }[];
 }
 
 interface ProjectHistoryRecord {
   kind: string;
   topic: string;
-  actor?: { subject: string; display?: string; administrative: boolean };
+  actor?: { subject: string; display?: string; administrative: boolean; acting?: { project: string; service: string; reference: string; leave: string } };
   at?: string;
   changes: { setting: string; from: string; to: string }[];
 }
@@ -338,7 +339,7 @@ interface Service {
   history: {
     kind: string;
     generation: number;
-    actor?: { subject: string; display?: string; administrative: boolean };
+    actor?: { subject: string; display?: string; administrative: boolean; acting?: { project: string; service: string; reference: string; leave: string } };
     at: string;
     image?: string;
     digest?: string;
@@ -1909,6 +1910,12 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     if (!leave || leave.person?.subject !== c.subject) throw new HttpError(404, "no such leave");
     if (leave.state === "given") Object.assign(leave, { state: "ended", ended: { how: "person", at: now() } });
     return "done";
+  });
+
+  route("GET", "/leaves/{leaveId}/reads", (c, p) => {
+    const leave = leaves.get(p.leaveId);
+    if (!leave || leave.person?.subject !== c.subject) throw new HttpError(404, "no such leave");
+    return { leave: leave.id, readings: leave.readings ?? [] };
   });
 
   function grantProject(c: Caller, id: string, owner: boolean): { project: Project; org: Org } {

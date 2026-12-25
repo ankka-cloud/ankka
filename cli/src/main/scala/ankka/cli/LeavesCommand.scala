@@ -1,6 +1,6 @@
 package ankka.cli
 
-import ankka.controlplane.api.{LeaveAsked, LeaveView}
+import ankka.controlplane.api.{LeaveAsked, LeaveEnd, LeaveView}
 
 import java.io.{BufferedReader, PrintStream}
 import java.time.temporal.ChronoUnit
@@ -27,6 +27,14 @@ private[cli] object LeavesCommand:
   def allowed(allows: String): String = allows match
     case "read" => "reading only; it changes nothing"
     case other  => other
+
+  /** How a leave ended, to the person who gave it. */
+  def ended(how: LeaveEnd): String = how match
+    case LeaveEnd.ByService   => "by the service"
+    case LeaveEnd.ByPerson    => "by you"
+    case LeaveEnd.AtBound     => "at its bound"
+    case LeaveEnd.WithService => "with its service"
+    case LeaveEnd.Refused     => "by a refusal of acting for people"
 
   /**
    * Shows the terms, asks, and gives the leave. `yes` answers the question beforehand, for a

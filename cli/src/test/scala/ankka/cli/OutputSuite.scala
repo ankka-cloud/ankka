@@ -821,6 +821,24 @@ class OutputSuite extends munit.FunSuite:
     assert(json.contains("\"kind\":\"rolled-back\""), json)
   }
 
+  // features/leaves/record.feature: "an actor that acted under a leave is shown with the acting
+  // service and the reference".
+  test("the history names the service that acted for the person, and what for (feature 073)") {
+    val ada     = HistoryActor("ada", Some("Ada"))
+    val entries = Vector(
+      HistoryEntry(
+        "paused",
+        2,
+        Some(ada.copy(acting = Some(ActingService("meetings", "smith", "meeting-42", "9f86"))))
+      ),
+      HistoryEntry("applied", 1, Some(ada))
+    )
+    val lines = Output.history(entries, Format.Table).linesIterator.toVector
+    assert(lines(1).endsWith("Ada via smith of meetings (meeting-42)"), lines(1))
+    assert(lines(2).endsWith("Ada"), lines(2))
+    assert(Output.history(entries, Format.Json).contains("\"leave\":\"9f86\""))
+  }
+
   // features/installation-models/serving.feature: "the status of the installation lists the
   // models its model server serves".
   test("the installation lists its model server's models, or says it has none (feature 053)") {

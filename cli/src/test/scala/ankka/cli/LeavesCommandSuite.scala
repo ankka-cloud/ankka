@@ -60,7 +60,26 @@ final class LeavesCommandSuite extends FunSuite:
           case "GET /leaves/answer/WDJBMJHT"          => Some(writeToString(asked))
           case "POST /leaves/answer/WDJBMJHT/give"    => Some(writeToString(granted))
           case "POST /leaves/answer/WDJBMJHT/decline" => None
-          case _                                      =>
+          case "GET /leaves"                          =>
+            Some(
+              writeToString(
+                Vector(
+                  granted,
+                  granted.copy(id = "77de68da", ended = Some(LeaveEnded(LeaveEnd.AtBound, until)))
+                )
+              )
+            )
+          case "POST /leaves/9f86d081/end"  => None
+          case "GET /leaves/9f86d081/reads" =>
+            Some(
+              writeToString(
+                LeaveReadCounts(
+                  "9f86d081",
+                  Vector(LeaveReading("GET /projects/shop", 3, 1, Some(until), Some(until)))
+                )
+              )
+            )
+          case _ =>
             Some("""{"status":404,"error":"no leave request is open to you under that code"}""")
         answer match
           case Some(json) =>
@@ -141,4 +160,29 @@ final class LeavesCommandSuite extends FunSuite:
   test("a leave that names no organization reaches every one of the person's, in words") {
     val words = LeavesCommand.terms(asked.copy(organizations = None))
     assert(words.contains("every organization you are a member of"), words)
+  }
+
+  test("list shows what each leave is for, and how one that ended ended") {
+    val (code, out, err) = run("", "list")
+    assertEquals(code, 0, err)
+    val lines = out.linesIterator.toVector
+    assert(lines(1).contains("meeting-42") && lines(1).endsWith("standing"), out)
+    assert(lines(2).startsWith("77de68da") && lines(2).contains("ended at its bound"), out)
+    val (_, json, _) = run("", "list", "-o", "json")
+    assert(json.contains("\"how\":\"bound\""), json)
+  }
+
+  test("end ends the leave named") {
+    val (code, out, err) = run("", "end", "9f86d081")
+    assertEquals(code, 0, err)
+    assertEquals(seen.toVector, Vector("POST /leaves/9f86d081/end"))
+    assert(out.contains("ended leave 9f86d081"), out)
+    assertEquals(run("", "end", "0000")._1, 1)
+  }
+
+  test("reads shows each reading, answered and refused apart") {
+    val (code, out, err) = run("", "reads", "9f86d081")
+    assertEquals(code, 0, err)
+    assert(out.linesIterator.toVector(1).matches("GET /projects/shop +3 +1 +.*"), out)
+    assert(run("", "reads", "9f86d081", "-o", "json")._2.contains("\"answered\":3"))
   }

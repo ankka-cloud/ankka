@@ -96,3 +96,27 @@ test("the person who gave a leave lists it and ends it", async ({ page, target, 
   await expect(row.getByRole("button")).toHaveCount(0);
   expect(leave.ended?.how).toBe("person");
 });
+
+test("the person who gave a leave reads what was read under it, answered and refused apart", async ({ page, target, signIn, unique, audit }) => {
+  const { leave } = smith(target, unique, "member");
+  const at = new Date().toISOString();
+  leave.readings = [{ reading: "GET /projects/shop", answered: 3, refused: 1, first: at, last: at }];
+  await signIn(page, "member", "/leaves");
+  await body(page).getByRole("link", { name: "What smith read for meeting-42" }).first().click();
+  const reads = body(page).locator(`[data-reads="${leave.id}"]`);
+  await expect(reads.getByRole("row").nth(1).getByRole("cell")).toContainText(["GET /projects/shop", "3", "1"]);
+  await audit(page);
+});
+
+test("a service's history names the service that acted for a person", async ({ page, target, signIn, unique }) => {
+  const { project, leave } = smith(target, unique, "member");
+  const service = [...target.controlPlane!.state.services.values()].find((s) => s.projectId === project)!;
+  service.history.push({
+    kind: "paused",
+    generation: 1,
+    actor: { subject: "member", display: "Ada", administrative: false, acting: { project, service: "smith", reference: "meeting-42", leave: leave.id } },
+    at: new Date().toISOString(),
+  });
+  await signIn(page, "member", `/projects/${project}/services/smith/history`);
+  await expect(page.getByRole("table")).toContainText(`Ada via smith of ${project} (meeting-42)`);
+});

@@ -1242,7 +1242,8 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
       acting = Some(Acting("meetings", "smith", "leave-1", "meeting-42"))
     )
   )
-  private val herself: (String, String) = LocalPrincipals.header(Principal("ada", issuer = Some("test")))
+  private val herself: (String, String) =
+    LocalPrincipals.header(Principal("ada", issuer = Some("test")))
 
   private def readOnly(r: Reply): Unit =
     assertEquals(r.status, 403, r.toString)

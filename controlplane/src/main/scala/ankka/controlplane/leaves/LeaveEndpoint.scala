@@ -27,6 +27,7 @@ final class LeaveEndpoint(
     settings: => LeaveSettings,
     tokens: LeaveSigner,
     index: Option[LeaveIndex],
+    reads: LeaveReads,
     clock: Clock = Clock.systemUTC()
 ) extends HttpEndpoint("/leaves"):
 
@@ -50,6 +51,8 @@ final class LeaveEndpoint(
     val organization = organizationOf(project).getOrElse(
       throw forbidden(s"service '$name' does not declare that it acts for people")
     )
+    if refuses(organization) then
+      throw forbidden(ankka.controlplane.auth.Authorization.actingRefused(organization))
     terms.problems.headOption.foreach(problem => throw CommandError(problem))
     if terms.lasts.exists(_ > settings.bound.toSeconds) then
       throw CommandError(s"a leave lasts at most ${settings.boundText}")
@@ -92,6 +95,11 @@ final class LeaveEndpoint(
     val leave = entity(leaveId)
       .call(LeaveEntity.standing)
       .invoke(StandingAsk(project, name, clock.instant()))
+    // The installation refuses, or its service no longer declares it, and what ends leaves for that
+    // has not reached this one yet.
+    if !settings.admitted then throw CommandError(LeaveEnd.Refused.sentence, ErrorCode.Conflict)
+    if !declares(project, name) then
+      throw CommandError(LeaveEnd.WithService.sentence, ErrorCode.Conflict)
     issued.take(leaveId).foreach(wait => throw tooMany("tokens asked for under this leave", wait))
     Respond(tokens.issue(leave), 200, Vector("Cache-Control" -> "no-store"))
   }
@@ -157,6 +165,11 @@ final class LeaveEndpoint(
     entity(leaveId).call(LeaveEntity.end).withMetadata(as).invoke(how): Unit
     index.foreach(_.evict(leaveId))
     Done: Done
+  }
+
+  get("/{leaveId}/reads") { (leaveId: String) =>
+    val leave = mine(leaveId)
+    LeaveReadCounts(leave.id, reads.of(leave.id))
   }
 
   // ── who asks ──────────────────────────────────────────────────────────────
@@ -227,6 +240,14 @@ final class LeaveEndpoint(
     LeaveCodes.leaveOf(code.replace("%20", " ")).flatMap(find)
 
   /** Whether the service exists and its descriptor declares that it acts for people. */
+  /** Whether an owner of the organization refused acting for people for it. */
+  private def refuses(organization: String): Boolean =
+    clients.componentClient
+      .forEventSourcedEntity(EntityId(organization))
+      .call(OrganizationEntity.roleOf)
+      .invoke("")
+      .actingRefused
+
   private def declares(project: String, name: String): Boolean =
     clients.componentClient
       .forEventSourcedEntity(EntityId(ServiceKey(project, name).id))

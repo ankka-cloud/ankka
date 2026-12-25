@@ -74,25 +74,37 @@ object ControlPlane:
   def componentsWith(projector: ServiceProjector): Seq[ComponentDescriptor] =
     components :+ ProjectionTrigger.companion(projector).descriptor :+
       SuspensionTrigger.companion(projector).descriptor :+
+      ActingTrigger.companion(projector).descriptor :+
       ProjectTopicsTrigger.companion(projector).descriptor :+
       MachineLifecycleTrigger.companion(projector).descriptor
 
-  /** What keeps each leave's timer and runs it (feature 073), beside the runtime of timers. */
-  def leaveTimers(timers: TimerRuntime): Seq[ComponentDescriptor] =
+  /**
+   * What keeps each leave's timer and runs it, and ends a service's leaves with it (feature 073),
+   * beside the runtime of timers.
+   */
+  def leaveKeepers(
+      timers: TimerRuntime,
+      reads: LeaveReads,
+      ending: LeaveEnding
+  ): Seq[ComponentDescriptor] =
     Seq(
-      LeaveTimers.descriptor,
-      LeaveDeadlines.companion(() => timers.timerScheduler, () => timers.clock).descriptor
+      LeaveTimersHost(reads, ending).descriptor,
+      LeaveDeadlines.companion(() => timers.timerScheduler, () => timers.clock).descriptor,
+      LeaveLifecycle
+        .companion(ending, () => timers.timerScheduler, () => timers.clock)
+        .descriptor
     )
 
   /**
    * `server` as the control plane serves (feature 073): it verifies the tokens it signed itself
    * with the keys it holds, and holds every organization to a leave itself, in `Authorization`,
-   * since it answers for all of them.
+   * since it answers for all of them. What it answers under a leave is counted in `reads` first.
    */
   def serving(
       server: HttpServer,
       keys: MachineKeys,
       machines: MachineSettings,
+      reads: LeaveReads,
       clock: java.time.Clock = java.time.Clock.systemUTC()
   ): HttpServer =
     server
@@ -106,6 +118,7 @@ object ControlPlane:
         )
       )
       .withActing(ActingSource.everyOrganization)
+      .withAnswerObserver(LeaveReads.observer(reads, clock))
 
   /**
    * The endpoints, all but one sharing the ACL. The service endpoint also needs the deployment
@@ -212,7 +225,9 @@ object ControlPlane:
       /** Whether and how services act for people (feature 073). */
       leaves: => LeaveSettings = LeaveSettings.default,
       /** This node's standing leaves, so one given or ended here is known here at once. */
-      leaveIndex: Option[LeaveIndex] = None
+      leaveIndex: Option[LeaveIndex] = None,
+      /** What was read under each leave, by reading; none answers that it is not open. */
+      leaveReads: LeaveReads = LeaveReads.none
   ): Seq[
     ankka.http.EndpointClients => ankka.http.HttpEndpoint
   ] =
@@ -269,7 +284,8 @@ object ControlPlane:
               topicPolicy = topicPolicy,
               proofs = lookup,
               erasure = erasure,
-              edge = edge
+              edge = edge,
+              leaves = leaves
             )
           case None =>
             ServiceEndpoint(
@@ -282,7 +298,8 @@ object ControlPlane:
               topicPolicy = topicPolicy,
               proofs = lookup,
               erasure = erasure,
-              edge = edge
+              edge = edge,
+              leaves = leaves
             ),
       clients => WhoamiEndpoint(clients, acl, clock),
 
@@ -302,7 +319,8 @@ object ControlPlane:
           brokerFacts,
           erasure,
           databases,
-          edge
+          edge,
+          leaves
         ),
       // Feature 071: the shared database host's restore, a platform administrator's alone.
       clients => InstallationDatabaseEndpoint(clients, acl, topics, clock)
@@ -323,6 +341,7 @@ object ControlPlane:
             leaves,
             LeaveSigner(keys, machineSettings, clock),
             leaveIndex,
+            leaveReads,
             clock
           )
       )
@@ -383,9 +402,11 @@ object ControlPlane:
       ankka.controlplane.tenancy.BrokerFacts.from(config)
     val erasure =
       ankka.controlplane.tenancy.ErasureSettings.from(config)
-    val edge   = ankka.controlplane.tenancy.EdgeSettings.from(config)
-    val leaves = LeaveSettings.from(config)
-    val timers = TimerRuntime()
+    val edge        = ankka.controlplane.tenancy.EdgeSettings.from(config)
+    val leaves      = LeaveSettings.from(config)
+    val timers      = TimerRuntime()
+    val leaveReads  = PostgresLeaveReads()
+    val leaveEnding = LeaveEnding(leaves, index = leaveIndex)
     // Feature 042: the log and the keyring an erasure request is applied through.
     val erasurePlane = ankka.controlplane.erasure.ErasurePlane(
       if erasure.enabled then ankka.controlplane.erasure.KeyringAdmin.fromEnvironment()
@@ -456,7 +477,8 @@ object ControlPlane:
             erasures = Some(erasurePlane),
             databases = databases,
             leaves = leaves,
-            leaveIndex = leaveIndex
+            leaveIndex = leaveIndex,
+            leaveReads = leaveReads
           )*
         )
       case _ =>
@@ -488,11 +510,12 @@ object ControlPlane:
             erasures = Some(erasurePlane),
             databases = databases,
             leaves = leaves,
-            leaveIndex = leaveIndex
+            leaveIndex = leaveIndex,
+            leaveReads = leaveReads
           )*
         )
     val served = Ankka.service
-      .registerAll(componentsWith(projector) ++ leaveTimers(timers))
+      .registerAll(componentsWith(projector) ++ leaveKeepers(timers, leaveReads, leaveEnding))
       .withExtension(hold)
       // Feature 042: after the hold, so a held control plane is known before anything is applied.
       .withExtension(
@@ -507,7 +530,9 @@ object ControlPlane:
       .withExtension(projector)
       .withExtension(records)
       .withExtension(erasurePlane)
-      .withExtension(serving(server, keys, machines))
+      .withExtension(leaveReads)
+      .withExtension(leaveEnding)
+      .withExtension(serving(server, keys, machines, leaveReads))
       // Feature 043: fill the settings of topics declared before topics stated them.
       .withExtension(
         ankka.controlplane.application.TopicSettingsSweep(topicPolicy)

@@ -49,7 +49,10 @@ final class InstallationEndpoint(
     databases: => DatabaseConfig = DatabaseConfig.default,
     /** The request limits at the installation's gateway (feature 070). */
     edge: => ankka.controlplane.tenancy.EdgeSettings =
-      ankka.controlplane.tenancy.EdgeSettings.default
+      ankka.controlplane.tenancy.EdgeSettings.default,
+    /** Whether and how services act for people (feature 073). */
+    leaves: => ankka.controlplane.leaves.LeaveSettings =
+      ankka.controlplane.leaves.LeaveSettings.default
 ) extends HttpEndpoint("/installation"):
 
   private val authz = ankka.controlplane.auth.Authorization(clients, clock)
@@ -95,7 +98,9 @@ final class InstallationEndpoint(
       // Feature 042: on or off as the keyring's component set it, never left unstated.
       erasure = Some(InstallationErasure(erasure.enabled, erasure.keyringInstances)),
       database = Some(databases.view),
-      requestLimits = Some(edge.limits)
+      requestLimits = Some(edge.limits),
+      actingForPeople = Some(if leaves.admitted then "admitted" else "refused"),
+      leaveBound = Some(leaves.bound.toSeconds)
     )
   }
 

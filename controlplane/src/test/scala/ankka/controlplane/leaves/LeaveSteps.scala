@@ -243,6 +243,24 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
   Given("{string} has taken a token under the leave")((_: String) => takeToken(theLeave))
   When("{string} takes a token under the leave")((_: String) => takeToken(theLeave))
 
+  Given("{string} is a member of {string} and not of {string}") {
+    (person: String, one: String, not: String) =>
+      member(person, one)
+      organization(not)
+  }
+  Given("{string} is an owner of {string}")((person: String, org: String) =>
+    member(person, org, "owner")
+  )
+  Given("{string} has ended the leave")((who: String) => ends(who))
+
+  /** The leave ended by the service it was given to, or by the person who gave it. */
+  protected def ends(who: String): Unit =
+    val leave = theLeave
+    val sent  =
+      if services.contains(who) then world.endAsService(id(projectOf(who)), who, leave.id)
+      else world.end(id(who), leave.id)
+    assertEquals(sent._1, 204, sent._2)
+
   // ═══ what is answered ═════════════════════════════════════════════════════
 
   Then("{string} is refused") { (_: String) =>

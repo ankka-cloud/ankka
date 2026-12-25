@@ -1,5 +1,8 @@
 package ankka.cli
 
+import ankka.controlplane.api.{ActingService, HistoryActor, HistoryEntry}
+import ankka.controlplane.api.Wire.given
+import com.github.plokhotnyuk.jsoniter_scala.core.writeToString
 import com.sun.net.httpserver.HttpServer
 import ankka.cli.mcp.{AnkkaTools, Json, McpServer, ReleaseStatus}
 import munit.FunSuite
@@ -57,6 +60,21 @@ final class McpServerSuite extends FunSuite:
             201 -> """{"id":"01J","project":"checkout","subject":"player/8c1f","state":"held","askedBy":"ada"}"""
           case "/projects/checkout/erasures/01J/override" =>
             403 -> """{"status":403,"error":"owner role required in organization 'acme'"}"""
+          case "/services/checkout/cart/history" =>
+            200 -> writeToString(
+              Vector(
+                HistoryEntry(
+                  "paused",
+                  2,
+                  Some(
+                    HistoryActor(
+                      "ada",
+                      acting = Some(ActingService("meetings", "smith", "meeting-42", "9f86"))
+                    )
+                  )
+                )
+              )
+            )
           case _ => 404 -> """{"message":"no such thing"}"""
         val bytes = body.getBytes(StandardCharsets.UTF_8)
         exchange.getResponseHeaders.add("Content-Type", "application/json")
@@ -267,6 +285,12 @@ final class McpServerSuite extends FunSuite:
     assert(text(result).contains("\"lag\": 60"), text(result))
     assert(text(result).contains("\"topicChecks\""), text(result))
     assertEquals(requests.toVector, Vector("GET /services/checkout/cart"))
+  }
+
+  test("service_history names the service that acted for a person (feature 073)") {
+    val answered = text(call("service_history", """{"name":"cart"}"""))
+    assert(answered.contains("\"service\": \"smith\""), answered)
+    assert(answered.contains("\"reference\": \"meeting-42\""), answered)
   }
 
   test("a control plane refusal is a tool error the model can read, not a protocol error") {

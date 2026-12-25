@@ -304,6 +304,17 @@ spec:
                         description: A consume grant whose grantee may decrypt personal fields.
                       grantedAt:
                         type: string
+                acting:
+                  type: object
+                  description: >-
+                    The project's organization, and whether its owner refused acting for people:
+                    rendered into the file every service of the project judges a token under a leave
+                    by. Absent from a resource an older control plane wrote.
+                  properties:
+                    organization:
+                      type: string
+                    refused:
+                      type: boolean
             status:
               type: object
               properties:

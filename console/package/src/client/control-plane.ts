@@ -82,8 +82,10 @@ import {
   type ErasureRequestSummary,
   type ErasureRequestView,
   leaveAskedSchema,
+  leaveReadCountsSchema,
   leaveViewSchema,
   type LeaveAsked,
+  type LeaveReadCounts,
   type LeaveView,
 } from "./schemas.ts";
 
@@ -247,6 +249,11 @@ export class ControlPlaneClient {
 
   declineLeave(code: string): Promise<void> {
     return this.#call("POST", `/leaves/answer/${segment(code)}/decline`);
+  }
+
+  /** What was read of the control plane under a leave, answered and refused apart. */
+  leaveReads(id: string): Promise<LeaveReadCounts> {
+    return this.#call("GET", `/leaves/${segment(id)}/reads`, { schema: leaveReadCountsSchema });
   }
 
   endLeave(id: string): Promise<void> {

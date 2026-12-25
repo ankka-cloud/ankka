@@ -1159,7 +1159,35 @@ object Main:
       }
     }
 
-    give.orElse(decline)
+    val leave = Opts.argument[String]("leave")
+
+    val list = Opts.subcommand(
+      "list",
+      "List the leaves you have given, those ended within ninety days among them."
+    ) {
+      contextWithoutProject.map(ctx => () => Output.leaves(ctx.client.listLeaves(), ctx.format))
+    }
+
+    val end = Opts.subcommand(
+      "end",
+      "End a leave you gave: its service takes no new token under it."
+    ) {
+      (leave, contextWithoutProject).mapN { (leave, ctx) => () =>
+        ctx.client.endLeave(leave)
+        s"ended leave $leave"
+      }
+    }
+
+    val reads = Opts.subcommand(
+      "reads",
+      "Show what a service read of the control plane under a leave you gave, answered and refused."
+    ) {
+      (leave, contextWithoutProject).mapN { (leave, ctx) => () =>
+        Output.leaveReads(ctx.client.leaveReads(leave), ctx.format)
+      }
+    }
+
+    give.orElse(decline).orElse(list).orElse(end).orElse(reads)
   }
 
   // ── services ──────────────────────────────────────────────────────────────

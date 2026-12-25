@@ -4,6 +4,7 @@ import ankka.controlplane.api.{GrantState, GrantTarget, ProjectSecretSummary}
 import ankka.controlplane.domain.{DeclaredBroker, DeclaredTopic, Grant, Restore}
 import ankka.crd.{
   AnkkaProjectSpec,
+  ProjectActing,
   ProjectBrokerEntry,
   ProjectGrantEntry,
   ProjectSecretEntry,
@@ -38,7 +39,9 @@ object ProjectProjection:
       rehearsals: Map[String, ankka.controlplane.domain.Rehearsal] = Map.empty,
       /** How many times the project's backup credential was issued again; none renders nothing. */
       backupCredentialGeneration: Int = 0,
-      grants: Iterable[Grant] = Nil
+      grants: Iterable[Grant] = Nil,
+      /** The project's organization and its refusal of acting for people (feature 073). */
+      acting: Option[ProjectActing] = None
   ): AnkkaProjectSpec =
     val sortedSecrets = secrets.sortBy(_.name).map(s => s.copy(entries = s.entries.sorted))
     AnkkaProjectSpec(
@@ -115,7 +118,8 @@ object ProjectProjection:
       ),
       // Accepted grants only (feature 040): a pending or ended grant is not in the cluster at all,
       // so nothing there can open what an organization has not agreed to.
-      grants = grants.toList.filter(_.state == GrantState.Accepted).sortBy(_.id).map(entry)
+      grants = grants.toList.filter(_.state == GrantState.Accepted).sortBy(_.id).map(entry),
+      acting = acting
     )
 
   def entry(grant: Grant): ProjectGrantEntry =

@@ -43,8 +43,17 @@ final case class AnkkaProjectSpec(
      * The project's accepted grants (feature 040), and only those: a pending grant is never here,
      * so a grant opens nothing in the cluster until it is accepted.
      */
-    grants: List[ProjectGrantEntry] = Nil
+    grants: List[ProjectGrantEntry] = Nil,
+    /**
+     * Feature 073: the project's organization, and whether its owner refused acting for people.
+     * Absent from a resource written before the feature.
+     */
+    acting: Option[ProjectActing] = None
 )
+
+/** What a service of the project needs to judge a token under a leave (feature 073). */
+@JsonInclude(JsonInclude.Include.NON_ABSENT)
+final case class ProjectActing(organization: String = "", refused: Boolean = false)
 
 /**
  * A project database's settings (feature 041), set by a member on the project, never a service.

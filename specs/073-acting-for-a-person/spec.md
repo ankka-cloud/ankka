@@ -84,6 +84,15 @@ change" has a place to go; in this feature only a read-only leave can be asked f
   (asked while planning) → A: Adds it: every GET route answers HEAD, in every language, and a
   read-only leave opens it.
 
+### Session 2026-12-25 (while building)
+
+- Q: The contract put inviting a person to named projects on a route and a command that do not
+  exist. Where does it go? → A: On the ones that do: `POST /organizations/{id}/members` and
+  `ankka organizations members add --project`. There is one way to invite.
+- Q: A member of named projects may read the organization itself. Are they shown its quota? → A: No.
+  It is left out of what they are answered, and the documentation says that for them an absent
+  quota does not mean there is none.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A service reads the control plane as a person, and no further (Priority: P1)

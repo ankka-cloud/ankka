@@ -131,12 +131,12 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `*LeaveEndingFeatures`.
 
-- [ ] T051 [US3] `LeaveEndingFeatures` (`GherkinSuite("../features/leaves/ending.feature")`) with every step pending; `ranElsewhere` names `LeavesClusterFeatures` for nothing here: all ten run offline
-- [ ] T052 [US3] `LeaveEndpoint`: `POST /leaves/{leaveId}/end` (the service or the person; again is 204), `GET /leaves` (standing, and ended within 90 days), the token route's refusal saying how the leave ended; the index evicted on the node that ended it
-- [ ] T053 [US3] Create `CP/leaves/LeaveLifecycle.scala`: a consumer that ends a service's standing leaves with `with-service` on `ServiceDeleted` and on an apply whose descriptor no longer declares `actsForPeople`, registered in `ControlPlane.componentsWith`; `CPT/leaves/LeaveLifecycleSuite.scala` including that a service applied again holds none
-- [ ] T054 [US3] The bound and the sweep: the entity's timer records `LeaveEnded(bound)`; a daily pass removes leaves and `leave_reads` rows ended more than 90 days ago; cases with the harness's clock
-- [ ] T055 [US3] Implement the steps of `FEAT/leaves/ending.feature` and run until all ten scenarios are green; "a token issued before its leave ended…" presents the token to the control plane and to an in-JVM service's authenticated route; a case that a request admitted before its leave was ended is answered and the next is refused
-- [ ] T056 [P] [US3] `ankka leaves list` and `end` in `CLI/LeavesCommand.scala` and `CLI/Output.scala`, with `-o json`; `CLIT/LeavesCommandSuite.scala`
+- [X] T051 [US3] `LeaveEndingFeatures` (`GherkinSuite("../features/leaves/ending.feature")`) with every step pending; `ranElsewhere` names `LeavesClusterFeatures` for nothing here: all ten run offline
+- [X] T052 [US3] `LeaveEndpoint`: `POST /leaves/{leaveId}/end` (the service or the person; again is 204), `GET /leaves` (standing, and ended within 90 days), the token route's refusal saying how the leave ended; the index evicted on the node that ended it
+- [X] T053 [US3] Create `CP/leaves/LeaveLifecycle.scala`: a consumer that ends a service's standing leaves with `with-service` on `ServiceDeleted` and on an apply whose descriptor no longer declares `actsForPeople`, registered in `ControlPlane.componentsWith`; `CPT/leaves/LeaveLifecycleSuite.scala` including that a service applied again holds none
+- [X] T054 [US3] The bound and the sweep: the entity's timer records `LeaveEnded(bound)`; a daily pass removes leaves and `leave_reads` rows ended more than 90 days ago; cases with the harness's clock
+- [X] T055 [US3] Implement the steps of `FEAT/leaves/ending.feature` and run until all ten scenarios are green; "a token issued before its leave ended…" presents the token to the control plane and to an in-JVM service's authenticated route; a case that a request admitted before its leave was ended is answered and the next is refused
+- [X] T056 [P] [US3] `ankka leaves list` and `end` in `CLI/LeavesCommand.scala` and `CLI/Output.scala`, with `-o json`; `CLIT/LeavesCommandSuite.scala`
 - [X] T057 [P] [US3] Console: `CON/routes/leaves.tsx` (the person's leaves, an end button, scripts off), rail entry, fake and Playwright cases in `console/e2e/tests/leaves.spec.ts`
 
 ---
@@ -145,10 +145,10 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: the four code scenarios of `giving.feature`.
 
-- [ ] T058 [US4] `LeaveEndpoint`: the answer by code is the same 404, `no leave request is open to you under that code`, for a code never issued, answered, lapsed or of a service this person may not give leave; `TokenBucket` per person on `/leaves/answer/`; cases in `CPT/leaves/LeaveEndpointSuite.scala` that the four answers are byte for byte equal
-- [ ] T059 [US4] The gateway's request limit for `/leaves/answer/` per client address, beside the `/oauth/token` one found in T004 (`KUST/components/controlplane`), with a case in the overlay suite that renders it
+- [X] T058 [US4] `LeaveEndpoint`: the answer by code is the same 404, `no leave request is open to you under that code`, for a code never issued, answered, lapsed or of a service this person may not give leave; `TokenBucket` per person on `/leaves/answer/`; cases in `CPT/leaves/LeaveEndpointSuite.scala` that the four answers are byte for byte equal
+- [X] T059 [US4] The gateway's request limit for `/leaves/answer/` per client address, beside the `/oauth/token` one found in T004 (`KUST/components/controlplane`), with a case in the overlay suite that renders it
 - [X] T060 [US4] Console: `/leaves/answer` with no `code` shows a field for it and returns to the same code after sign-in; Playwright case "a person with only the link and the code gives the leave in a browser on any machine"
-- [ ] T061 [US4] Implement the remaining steps of `giving.feature` (the link and the code; a code that names no request; a code good for one answer; guessing slowed, with `ranElsewhere` naming the cluster suite for the per-address half) and run `LeaveGivingFeatures` whole until green
+- [X] T061 [US4] Implement the remaining steps of `giving.feature` (the link and the code; a code that names no request; a code good for one answer; guessing slowed, with `ranElsewhere` naming the cluster suite for the per-address half) and run `LeaveGivingFeatures` whole until green
 
 ---
 
@@ -156,11 +156,11 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `*LeaveRecordFeatures`.
 
-- [ ] T062 [P] [US5] `CPT/leaves/LeaveReadsSuite.scala`: red cases against Postgres and the in-memory twin: one statement per read; answered and refused apart; a 5xx counted as neither; two nodes' concurrent reads of one reading add up exactly; the table made at start
-- [ ] T063 [US5] Create `CP/leaves/LeaveReads.scala` (the table made by code as `ReadRecordStore`'s, the upsert, `InMemoryLeaveReads`) and register the answer observer in `CP/ControlPlane.scala` (R10), until T062 is green; `GET /leaves/{leaveId}/reads` in `LeaveEndpoint`
-- [ ] T064 [US5] `Actor.acting` (R11): `CP/domain/model.scala`, the metadata keys in `Attribution`, `CP/api/Attributing.scala`, `HistoryActor.acting` set in `Service.remember` (the protocol library's type, so every reader of it has the field, the MCP tools `service_history` and `project_history` included, with a case in their suite); `CPT/EventCompatibilitySuite.scala` pins that an event without it decodes and adds a fixture with it; `CLI/Output.scala` `history` and `CON/routes/service-history.tsx` render `via <service> of <project> (<reference>)`
-- [ ] T065 [US5] `LeaveRecordFeatures` (`GherkinSuite("../features/leaves/record.feature")`): implement the steps and run until all six scenarios are green; the counts are asserted against the scenario's scripted reads, refusals included (SC-008)
-- [ ] T066 [P] [US5] `ankka leaves reads <leave>` in the CLI and the counts on the console's `/leaves` page, with their tests
+- [X] T062 [P] [US5] `CPT/leaves/LeaveReadsSuite.scala`: red cases against Postgres and the in-memory twin: one statement per read; answered and refused apart; a 5xx counted as neither; two nodes' concurrent reads of one reading add up exactly; the table made at start
+- [X] T063 [US5] Create `CP/leaves/LeaveReads.scala` (the table made by code as `ReadRecordStore`'s, the upsert, `InMemoryLeaveReads`) and register the answer observer in `CP/ControlPlane.scala` (R10), until T062 is green; `GET /leaves/{leaveId}/reads` in `LeaveEndpoint`
+- [X] T064 [US5] `Actor.acting` (R11): `CP/domain/model.scala`, the metadata keys in `Attribution`, `CP/api/Attributing.scala`, `HistoryActor.acting` set in `Service.remember` (the protocol library's type, so every reader of it has the field, the MCP tools `service_history` and `project_history` included, with a case in their suite); `CPT/EventCompatibilitySuite.scala` pins that an event without it decodes and adds a fixture with it; `CLI/Output.scala` `history` and `CON/routes/service-history.tsx` render `via <service> of <project> (<reference>)`
+- [X] T065 [US5] `LeaveRecordFeatures` (`GherkinSuite("../features/leaves/record.feature")`): implement the steps and run until all six scenarios are green; the counts are asserted against the scenario's scripted reads, refusals included (SC-008)
+- [X] T066 [P] [US5] `ankka leaves reads <leave>` in the CLI and the counts on the console's `/leaves` page, with their tests
 
 ---
 
@@ -210,7 +210,7 @@ and a service in each asks for, uses and ends a leave against the desk.
 - [ ] T085 [US9] `CP/auth/Authorization.scala`: the limit in `project(…)`, `refuseLimited`, `visible`; each call site of verify-first 2 given its rule (`ProjectEndpoint` making and listing, `ErasuresEndpoint`, the organization's grants, `OrganizationSummary`); `CPT/AuthorizationMatrixSuite.scala` gains a member of named projects as a row across every route (SC-011)
 - [ ] T086 [US9] `CP/api/OrganizationEndpoint.scala`: the two `…/members/{subject}/projects` routes, `Invite.projects`, `MemberSummary.projects`; `CP/application/OrganizationRows.scala` so listings and `whoami` show only the member's projects
 - [ ] T087 [US9] `ProjectMembersFeatures` (`GherkinSuite("../features/organizations/project-members.feature")`) over `LeavesHarness`: implement the steps and run until all nine scenarios are green
-- [ ] T088 [P] [US9] `ankka organizations members limit|unlimit`, `invitations create --project`, the members listing's column; the console's members page (each member's projects, limit and unlimit, the invitation form); their tests
+- [ ] T088 [P] [US9] `ankka organizations members limit|unlimit`, `members add --project`, the members listing's column; the console's members page (each member's projects, limit and unlimit, the invitation form); their tests
 
 ---
 

@@ -1547,11 +1547,14 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
         assertEquals(at(items(header).head, "value"), port: Any, s"$name's forwarded port")
   }
 
-  test("sign-in posts and the token route are limited to 120 a minute, in both overlays") {
+  test(
+    "sign-in posts, the token route and leave codes are limited to 120 a minute, in both overlays"
+  ) {
     for render <- Vector(remote, local) do
       for (policy, route) <- Vector(
-          "ankka-sign-in-limit" -> "ankka-keycloak-sign-in",
-          "ankka-token-limit"   -> "ankka-controlplane-token"
+          "ankka-sign-in-limit"      -> "ankka-keycloak-sign-in",
+          "ankka-token-limit"        -> "ankka-controlplane-token",
+          "ankka-leave-answer-limit" -> "ankka-controlplane-leave-answer"
         )
       do
         val rendered = edgeDocument(render, "BackendTrafficPolicy", policy)
@@ -1559,10 +1562,14 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
         assertEquals(at(items(at(rendered, "spec", "targetRefs")).head, "name"), route: Any)
       val token = edgeDocument(render, "HTTPRoute", "ankka-controlplane-token")
       assertEquals(matches(token), Set[(Any, Any, Any)](("Exact", "/oauth/token", "POST")))
-      assertEquals(
-        items(at(token, "spec", "hostnames")),
-        items(at(edgeDocument(render, "HTTPRoute", "ankka-controlplane"), "spec", "hostnames"))
-      )
+      // Shown, given and declined alike: each says whether a code is open.
+      val answer = edgeDocument(render, "HTTPRoute", "ankka-controlplane-leave-answer")
+      assertEquals(matches(answer), Set[(Any, Any, Any)](("PathPrefix", "/leaves/answer", "*")))
+      for route <- Vector(token, answer) do
+        assertEquals(
+          items(at(route, "spec", "hostnames")),
+          items(at(edgeDocument(render, "HTTPRoute", "ankka-controlplane"), "spec", "hostnames"))
+        )
   }
 
   test("no shipped policy states its rules, and every one that closes a route says who fills it") {

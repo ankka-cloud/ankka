@@ -44,6 +44,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 mounts = descriptor.service.mounts.map(m => MountStatus(m.path, m.service)),
                 callers = descriptor.service.callers,
                 processPort = descriptor.service.resolvedProcessPort,
+                actsForPeople = descriptor.service.actsForPeople,
                 bucket = Service.bucketOf(row.projectId, row.name, Some(descriptor)),
                 bucketAddress = Service.bucketPathOf(row.projectId, row.name, Some(descriptor)),
                 edge = Some(Service.protection(descriptor.service.edge, row.exposed, None)),

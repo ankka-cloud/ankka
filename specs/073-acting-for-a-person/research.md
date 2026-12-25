@@ -651,3 +651,24 @@ declares that it acts for people.
 contracts/local.md has a test list no issuer. A sidecar refuses an authenticated route when none is
 configured, which is feature 022's rule and stays, so the process kits list a placeholder
 themselves unless the test names issuers of its own. No token is verified against it.
+
+### Two answers the person gave while building (T085, T086)
+
+Both change the design that was signed off, so the pull request is held for a person until it is
+signed again.
+
+- **Inviting to named projects is on the existing route and command**: `POST
+  /organizations/{organizationId}/members` and `ankka organizations members add --project`. The
+  contract had named an `/invitations` route and an `invitations create` command that do not exist.
+- **A member of named projects is not shown the organization's quota.** `GET /organizations/{id}`
+  leaves `quota` out for them, set or not, and counts `projects` and `usage` over their projects.
+
+### An index that reads the journal stopped hearing it (T052)
+
+`LeaveIndex` was built as `DeployTokenIndex` is, and took its fault with it. The live query looks
+back over recent events some ten seconds after them, and what it finds then carries no event;
+reading `envelope.event` threw, the stream ended, and the node heard of no later revocation or end
+until it restarted. The suites were all shorter than ten seconds. `JournalFollower` loads such an
+event and runs a failed stream again from where it was, and both indexes use it.
+`JournalFollowerSuite` holds both: with the deploy token index as it was, its case failed. A deploy
+token revoked on one instance of the control plane had stayed good on the others.

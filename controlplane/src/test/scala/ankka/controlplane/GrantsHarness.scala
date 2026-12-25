@@ -42,6 +42,9 @@ final class GrantsHarness(
   val projector      = ServiceProjector.withClient(deployConfig, cluster)
   private val tokens = new DeployTokenIndex(identity.clock)
 
+  /** The deploy tokens this node knows, as its acl reads them. */
+  def deployTokens: DeployTokenIndex = tokens
+
   /**
    * The keys machine tokens are signed with, held in memory as a local control plane holds them.
    */
@@ -51,6 +54,11 @@ final class GrantsHarness(
   /** The standing leaves the acl admits tokens by, and the timers that end them, on one clock. */
   val leaveIndex     = new ankka.controlplane.leaves.LeaveIndex(identity.clock)
   private val timers = ankka.runtime.TimerRuntime(200.millis, clock = identity.clock)
+
+  /** What was read under each leave, kept as an installation keeps it, and what ends leaves. */
+  val leaveReads  = ankka.controlplane.leaves.PostgresLeaveReads()
+  val leaveEnding =
+    ankka.controlplane.leaves.LeaveEnding(leaves(), identity.clock, Some(leaveIndex))
 
   private var kit: AnkkaTestKit = null
   private var bound: String     = ""
@@ -77,14 +85,20 @@ final class GrantsHarness(
         erasure = erasure(),
         erasures = erasurePlane,
         leaves = leaves(),
-        leaveIndex = Some(leaveIndex)
+        leaveIndex = Some(leaveIndex),
+        leaveReads = leaveReads
       )*
     )
-    val served = ControlPlane.serving(server, machineKeys, machineSettings, identity.clock)
+    val served =
+      ControlPlane.serving(server, machineKeys, machineSettings, leaveReads, identity.clock)
     kit = AnkkaTestKit.start(
-      ControlPlane.componentsWith(projector) ++ ControlPlane.leaveTimers(timers),
+      ControlPlane.componentsWith(projector) ++ ControlPlane.leaveKeepers(
+        timers,
+        leaveReads,
+        leaveEnding
+      ),
       Seq(timers, ProjectionRuntime(), projector) ++ erasurePlane.toSeq ++
-        Seq(served, tokens, leaveIndex),
+        Seq(leaveReads, leaveEnding, served, tokens, leaveIndex),
       keyring = keyring
     )
     bound = s"http://127.0.0.1:${served.boundPort.getOrElse(sys.error("server did not bind"))}"
@@ -114,6 +128,9 @@ final class GrantsHarness(
         expiresIn = 2.hours
       )
     )
+
+  /** The actor system the control plane runs in, for a suite that reads its journal. */
+  def system: org.apache.pekko.actor.typed.ActorSystem[?] = kit.service.system
 
   /** A client of the control plane's own components, for what no route answers. */
   def components: ankka.sdk.ComponentClient = kit.componentClient

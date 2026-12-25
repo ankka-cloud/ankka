@@ -1,5 +1,6 @@
 package ankka.controlplane.leaves
 
+import ankka.controlplane.auth.JournalFollower
 import ankka.http.VerifiedLeave
 import ankka.runtime.{AnkkaService, JournalRecord, RuntimeExtension}
 import org.apache.pekko.actor.typed.ActorSystem
@@ -81,7 +82,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
         case scala.util.Success(resume) =>
           caughtUp = true
           log.info("leave index caught up with {} given leave(s)", live.size)
-          follow(journal, maxSlice, resume)
+          follow(journal, resume)
         case scala.util.Failure(failure) =>
           log.error("leave index could not replay; this node will not become ready", failure)
       }
@@ -93,11 +94,11 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
     asked.clear()
     ended.clear()
 
-  private def follow(journal: R2dbcReadJournal, maxSlice: Int, from: Offset)(using
+  private def follow(journal: R2dbcReadJournal, from: Offset)(using
       system: ActorSystem[?]
   ): Unit =
-    val (killSwitch, done) = journal
-      .eventsBySlices[JournalRecord](EntityType, 0, maxSlice, from)
+    val (killSwitch, done) = JournalFollower
+      .follow(journal, EntityType, from)
       .viaMat(KillSwitches.single)(Keep.right)
       .toMat(Sink.foreach(envelope => apply(envelope): Unit))(Keep.both)
       .run()

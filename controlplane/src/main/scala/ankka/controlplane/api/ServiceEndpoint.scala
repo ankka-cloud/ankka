@@ -55,7 +55,10 @@ final class ServiceEndpoint(
      * Feature 070: the installation's default request limit and the most a descriptor may state.
      */
     edge: => ankka.controlplane.tenancy.EdgeSettings =
-      ankka.controlplane.tenancy.EdgeSettings.default
+      ankka.controlplane.tenancy.EdgeSettings.default,
+    /** Feature 073: whether services act for people here. */
+    leaves: => ankka.controlplane.leaves.LeaveSettings =
+      ankka.controlplane.leaves.LeaveSettings.default
 ) extends HttpEndpoint("/services")
     with Attributing:
 
@@ -174,6 +177,7 @@ final class ServiceEndpoint(
       val problems = descriptor.problems ++
         ServiceProjection.objectStorageProblems(projectId, name, descriptor.service, deploy) ++
         ServiceEndpoint.erasureProblems(descriptor.service, erasure) ++
+        ServiceEndpoint.actingProblems(descriptor.service, leaves) ++
         overCeiling(descriptor)
       if problems.nonEmpty then
         throw CommandError(
@@ -698,6 +702,16 @@ object ServiceEndpoint:
       "the service declares personal fields, and this installation's erasure is off " +
         "(ANKKA_ERASURE): it runs no keyring to hold their keys"
     ).filter(_ => service.personal && !erasure.enabled)
+
+  /** A service that acts for people is refused where the installation refuses that, by name. */
+  def actingProblems(
+      service: ServiceSpec,
+      leaves: ankka.controlplane.leaves.LeaveSettings
+  ): Vector[String] =
+    Vector(
+      s"the service declares that it acts for people, and ${ankka.controlplane.leaves.LeaveSettings.Refusal} " +
+        "(ANKKA_ACTING_FOR_PEOPLE)"
+    ).filter(_ => service.actsForPeople && !leaves.admitted)
 
   /** The entries a supplied bucket's project secret must have (feature 055). */
   val SuppliedEntries: Vector[String] = Vector("access-key", "secret-key")

@@ -1,5 +1,6 @@
 package ankka.controlplane.auth
 
+import ankka.controlplane.domain.{ActingRecord, Actor}
 import ankka.http.Principal
 
 /**
@@ -17,3 +18,14 @@ object Principals:
   /** Email, else name, else the subject — a label for listings, never a key. */
   def display(principal: Principal): String =
     principal.email.orElse(principal.name).getOrElse(principal.subject)
+
+  /**
+   * Who did something, for the record: the person, and the service that acted for them if one did.
+   */
+  def actor(principal: Principal, administrative: Boolean = false): Actor =
+    Actor(
+      principal.subject,
+      Some(display(principal)),
+      administrative,
+      principal.acting.map(a => ActingRecord(a.project, a.service, a.reference, a.leave))
+    )

@@ -300,6 +300,14 @@ replacements:
         options:
           delimiter: "."
           index: 1
+      - select:
+          kind: HTTPRoute
+          name: ankka-controlplane-leave-answer
+        fieldPaths:
+          - spec.hostnames.0
+        options:
+          delimiter: "."
+          index: 1
       # The identity provider's route and its own idea of its hostname — the latter is what every
       # token's issuer names, and the control plane derives the same string from ANKKA_BASE_DOMAIN.
       - select:

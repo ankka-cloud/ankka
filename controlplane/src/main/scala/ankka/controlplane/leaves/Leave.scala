@@ -73,6 +73,14 @@ final case class Leave(
     case Some(LeaveState.Given) => bound
     case _                      => None
 
+  /** Until when a leave that is over is kept, with what was read under it; none for one in hand. */
+  def keptUntil: Option[Instant] =
+    val over = state match
+      case Some(LeaveState.Ended)                        => ended.map(_.at)
+      case Some(LeaveState.Declined | LeaveState.Lapsed) => openUntil
+      case _                                             => None
+    over.map(_.plus(Leave.KeptFor))
+
   /** The leave as its person lists it; none for one never given. */
   def view: Option[LeaveView] =
     for

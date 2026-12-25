@@ -1,0 +1,21 @@
+# How often one client address may enter a leave request's code: the figure the token route has. A code
+# is one of 25,600,000,000 and open for ten minutes.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: ankka-leave-answer-limit
+  namespace: ankka-controlplane
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ankka-controlplane-leave-answer
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: 0.0.0.0/0 }
+          limit: { requests: 120, unit: Minute }
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: "::/0" }
+          limit: { requests: 120, unit: Minute }

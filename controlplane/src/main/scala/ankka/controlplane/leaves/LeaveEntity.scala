@@ -4,6 +4,7 @@ import ankka.controlplane.api.{LeaveEnd, LeaveTerms}
 import ankka.controlplane.domain.{Actor, Attribution}
 import ankka.controlplane.leaves.LeaveEvent.*
 import ankka.core.*
+import ankka.core.Serializers.given
 import ankka.sdk.*
 
 import java.time.Instant
@@ -68,6 +69,13 @@ final class LeaveEntity(context: EventSourcedEntityContext)
     if !currentState.exists then effects.error(Leave.NoSuchLeave, ErrorCode.NotFound)
     else settled
 
+  /** The timer's, last: a leave over for as long as one is kept is deleted, and no other is. */
+  def forget: Effect[Done] =
+    if !currentState.exists then effects.reply(Done)
+    else if currentState.keptUntil.exists(!_.isAfter(now)) then
+      effects.deleteEntity().thenReply(_ => Done)
+    else effects.reply(Done)
+
   def get: ReadOnlyEffect[Leave] =
     if !currentState.exists then effects.error(Leave.NoSuchLeave, ErrorCode.NotFound)
     else effects.reply(currentState)
@@ -130,6 +138,7 @@ object LeaveEntity
   val decline  = command("decline")(_.decline)
   val end      = command("end")(_.end)
   val lapse    = command("lapse")(_.lapse)
+  val forget   = command("forget")(_.forget)
   val get      = query("get")(_.get)
   val standing = query("standing")(_.standing)
 

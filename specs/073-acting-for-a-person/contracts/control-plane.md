@@ -33,7 +33,7 @@ header `asCaller` writes, as `ErasureRoutes` does.
 | `PUT /organizations/{organizationId}/acting` | owner | `{admitted: Boolean}`; recorded in the organization's history; 403 for a member |
 | `PUT /organizations/{organizationId}/members/{subject}/projects` | owner | `{projects: [id]}` limits the member; 409 `an owner is a member of every project`; 404 a project the organization does not have |
 | `DELETE /organizations/{organizationId}/members/{subject}/projects` | owner | removes the limit |
-| `POST /organizations/{organizationId}/invitations` | owner | `Invite` gains `projects?` |
+| `POST /organizations/{organizationId}/members` | owner | `Invite` gains `projects?` |
 | `GET /organizations/{organizationId}/members` | owner or member, not a limited member | `MemberSummary` gains `projects?` |
 | `GET /projects/{projectId}/readers/{subject}` | anyone who may read the project | → `{subject, mayRead}`; 404 `no such project` otherwise |
 | `PUT /services/{project}/{name}` | member | refuses a descriptor declaring `actsForPeople` on an installation that refuses it: 400 naming `ANKKA_ACTING_FOR_PEOPLE` |
@@ -57,7 +57,7 @@ header `asCaller` writes, as `ErasureRoutes` does.
 - Organization routes (members, invitations, tokens, machines, grants, quota, rename, delete,
   acting, making a project): 403, the words a project token is given.
 - `GET /organizations/{id}`, `GET /projects`, `whoami`: the organization, with their projects
-  only.
+  only: `projects` and `usage` are counted over them, and `quota` is left out, set or not.
 
 ## Command line
 
@@ -70,7 +70,7 @@ ankka leaves reads <leave> [-o json]
 ankka organizations acting admit|refuse <organization>
 ankka organizations members limit <organization> <subject> --project <id> [--project <id>…]
 ankka organizations members unlimit <organization> <subject>
-ankka organizations invitations create … [--project <id>…]
+ankka organizations members add <organization> --email <address> [--project <id>…]
 ankka projects readers <subject> -p <project>      # prints yes or no; exit 0 either way
 ankka services get        # gains "since" and "acts for people"
 ankka services history    # BY gains "via <service> of <project> (<reference>)"

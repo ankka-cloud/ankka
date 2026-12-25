@@ -191,6 +191,30 @@ class LeaveEntitySuite extends munit.FunSuite with LogCapturing:
     assertEquals(standing(k, start, "meetings", "scribe").error.code, ErrorCode.NotFound)
   }
 
+  test("a leave that is over is forgotten ninety days after, and no other is") {
+    val kept                        = Leave.KeptFor
+    def forget(k: Kit, at: Instant) = k.call(LeaveEntity.forget, by("platform", at))
+    val over                        = Vector(
+      { val k = granted(); end(k, LeaveEnd.ByPerson, start.plusSeconds(60)): Unit; k } ->
+        start.plusSeconds(60),
+      { val k = asked(); decline(k): Unit; k }       -> lapses,
+      { val k = asked(); lapse(k, lapses): Unit; k } -> lapses
+    )
+    over.foreach { (k, ended) =>
+      assertEquals(k.currentState.keptUntil, Some(ended.plus(kept)))
+      forget(k, ended.plus(kept).minusSeconds(1)): Unit
+      assert(!k.isDeleted, k.currentState.toString)
+      forget(k, ended.plus(kept)): Unit
+      assert(k.isDeleted, k.currentState.toString)
+    }
+    // One in hand is not over, however long ago it was asked for or given: its times decide first.
+    Vector(asked(), granted()).foreach { k =>
+      assertEquals(k.currentState.keptUntil, None)
+      forget(k, start.plus(kept).plus(kept)): Unit
+      assert(!k.isDeleted, k.currentState.toString)
+    }
+  }
+
   test("two leaves of one person to one service are two leaves, each ended alone") {
     val first  = granted()
     val second = kit("BCDF-GHJK")

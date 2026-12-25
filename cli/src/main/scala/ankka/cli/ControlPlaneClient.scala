@@ -313,6 +313,15 @@ final class ControlPlaneClient(settings: Settings):
   def declineLeave(code: String): Unit =
     send("POST", s"/leaves/answer/${typed(code)}/decline", None): Unit
 
+  /** The leaves the signed-in person has given, those ended within ninety days among them. */
+  def listLeaves(): Vector[LeaveView] = get[Vector[LeaveView]]("/leaves")
+
+  def endLeave(leave: String): Unit =
+    send("POST", s"/leaves/${segment(leave)}/end", None): Unit
+
+  def leaveReads(leave: String): LeaveReadCounts =
+    get[LeaveReadCounts](s"/leaves/${segment(leave)}/reads")
+
   /** A code as it is sent: the spaces a person may type in it say nothing. */
   private def typed(code: String): String = segment(code.filterNot(_.isWhitespace))
 
