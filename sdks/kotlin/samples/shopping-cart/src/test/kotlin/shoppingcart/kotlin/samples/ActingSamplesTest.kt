@@ -63,11 +63,12 @@ class ActingSamplesTest {
 
     /** The service asks, the test answers for the person, and the service has its leave. */
     private fun givenLeave(): String {
-        kit.send("POST", "/assistant/chat-7/leave")
+        val ada = mapOf(kit.asPerson("ada").toPair())
+        kit.send("POST", "/assistant/chat-7/leave", headers = ada)
         val asked = kit.leaves().next()
-        val leave = kit.leaves().give(asked.code, "ada")
-        assertEquals(leave, kit.get("/assistant/leaves/${asked.code}").body)
-        return leave
+        kit.leaves().give(asked.code, "ada")
+        assertEquals("given", kit.get("/assistant/leaves/${asked.code}", ada).body)
+        return asked.code
     }
     // docs:end acting-kit
 
@@ -85,11 +86,17 @@ class ActingSamplesTest {
     fun `a leave is asked for, given, used and ended`() {
         val orders = kit.service("orders")
         orders.answer { ServiceResponse(200, "text/plain", "two".toByteArray(), listOf()) }
-        val leave = givenLeave()
-        assertEquals("two", kit.get("/assistant/orders/$leave").body)
+        val code = givenLeave()
+        val ada = mapOf(kit.asPerson("ada").toPair())
+        // Another person who learned the code reads nothing of hers, and ends nothing.
+        val bob = mapOf(kit.asPerson("bob").toPair())
+        assertEquals(403, kit.get("/assistant/orders/$code", bob).status)
+        assertEquals(403, kit.send("POST", "/assistant/leaves/$code/end", headers = bob).status)
+        assertEquals(0, orders.requests().size)
+        assertEquals("two", kit.get("/assistant/orders/$code", ada).body)
         assertTrue(orders.requests()[0].headers.toString().contains("Bearer "), "${orders.requests()}")
-        assertEquals(204, kit.send("POST", "/assistant/leaves/$leave/end").status)
-        val refused = kit.get("/assistant/orders/$leave").body
+        assertEquals(204, kit.send("POST", "/assistant/leaves/$code/end", headers = ada).status)
+        val refused = kit.get("/assistant/orders/$code", ada).body
         assertTrue(refused.contains("the leave was ended by the service"), refused)
     }
 }

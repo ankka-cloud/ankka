@@ -40,18 +40,17 @@ func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
 	}
 
 	// A leave the service asks for is given by the test, as the person would.
-	if _, err := kit.HTTP().Post(ctx, "/meetings/meeting-42/leave", nil); err != nil {
+	if _, err := kit.HTTP().Do(ctx, "POST", "/meetings/meeting-42/leave", nil, ada); err != nil {
 		t.Fatal(err)
 	}
 	asked, err := kit.Leaves().Next(ctx)
 	if err != nil || asked.Reference != "meeting-42" {
 		t.Fatalf("the service asked for %+v, %v", asked, err)
 	}
-	leave, err := kit.Leaves().Give(ctx, asked.Code, "ada")
-	if err != nil {
+	if _, err := kit.Leaves().Give(ctx, asked.Code, "ada"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := kit.HTTP().Get(ctx, "/meetings/leaves/"+asked.Code); err != nil || r.Text() != leave {
+	if r, err := kit.HTTP().Do(ctx, "GET", "/meetings/leaves/"+asked.Code, nil, ada); err != nil || r.Text() != "given" {
 		t.Fatalf("the service learned %+v, %v", r, err)
 	}
 }

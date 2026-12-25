@@ -177,8 +177,8 @@ import scala.concurrent.duration.DurationInt
   )
 
   /**
-   * `CART_ACTING=on` adds an assistant that acts for a customer who gave it leave, and, when the
-   * descriptor lists issuers, the customer's orders it reads (feature 073). `CART_ORDERS_SERVICE`
+   * `CART_ACTING=on` adds, when the descriptor lists issuers, an assistant that acts for a customer
+   * who gave it leave, and the customer's orders it reads (feature 073). `CART_ORDERS_SERVICE`
    * names the service the orders are read from, `<project>/<service>`; without it, `orders` of this
    * project.
    */
@@ -235,11 +235,12 @@ import scala.concurrent.duration.DurationInt
             shoppingcart.api.RemindersEndpoint(clients.componentClient, () => timers.timerScheduler)
           ) ++
           Option.when(wallet)(_ => shoppingcart.api.AffiliatesEndpoint(report)) ++
-          Option.when(acting)(clients =>
-            orders.fold(shoppingcart.api.AssistantEndpoint(clients.leaves)) { (project, service) =>
-              shoppingcart.api.AssistantEndpoint(clients.leaves, _.service(project, service))
+          report.filter(_ => acting).map { acl => clients =>
+            orders.fold(shoppingcart.api.AssistantEndpoint(clients.leaves, acl)) {
+              (project, service) =>
+                shoppingcart.api.AssistantEndpoint(clients.leaves, acl, _.service(project, service))
             }
-          ) ++
+          } ++
           report.filter(_ => acting).map(acl => _ => shoppingcart.api.CustomerOrdersEndpoint(acl))*
       )
     )

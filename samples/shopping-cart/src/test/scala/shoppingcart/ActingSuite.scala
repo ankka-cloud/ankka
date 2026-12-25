@@ -25,7 +25,7 @@ class ActingSuite extends munit.FunSuite with LogCapturing:
 
   private val orders    = HttpServer.at("127.0.0.1", 0)(_ => CustomerOrdersEndpoint(authenticate))
   private val assistant =
-    HttpServer.at("127.0.0.1", 0)(clients => AssistantEndpoint(clients.leaves))
+    HttpServer.at("127.0.0.1", 0)(clients => AssistantEndpoint(clients.leaves, authenticate))
 
   private var testKit: AnkkaTestKit = null
   private val http                  = HttpClient.newHttpClient()
@@ -77,15 +77,22 @@ class ActingSuite extends munit.FunSuite with LogCapturing:
   test("the assistant asks for a leave, is given it, and reads nothing once it has ended") {
     // docs:start acting-leave-kit
     // The service asks, the test answers for the person, and the service has its leave.
-    val (_, code) = send(assistant, "POST", "/assistant/chat-7/leave")
+    val ada       = Some(testKit.asPerson("ada"))
+    val (_, code) = send(assistant, "POST", "/assistant/chat-7/leave", ada)
     assertEquals(testKit.leaves.next().reference, "chat-7")
-    assertEquals(send(assistant, "GET", s"/assistant/leaves/$code")._2, "not answered yet")
-    val leave = testKit.leaves.give(code, person = "ada")
-    assertEquals(send(assistant, "GET", s"/assistant/leaves/$code")._2, leave)
+    assertEquals(send(assistant, "GET", s"/assistant/leaves/$code", ada)._2, "not answered yet")
+    testKit.leaves.give(code, person = "ada")
+    assertEquals(send(assistant, "GET", s"/assistant/leaves/$code", ada)._2, "given")
     // docs:end acting-leave-kit
 
-    assertEquals(send(assistant, "POST", s"/assistant/leaves/$leave/end")._1, 204)
-    val (status, said) = send(assistant, "GET", s"/assistant/orders/$leave")
+    // Another person who learned the code reads nothing of hers, and ends nothing.
+    val bob = Some(testKit.asPerson("bob"))
+    assertEquals(send(assistant, "GET", s"/assistant/orders/$code", bob)._1, 403)
+    assertEquals(send(assistant, "POST", s"/assistant/leaves/$code/end", bob)._1, 403)
+    assertEquals(send(assistant, "GET", s"/assistant/orders/$code")._1, 401)
+
+    assertEquals(send(assistant, "POST", s"/assistant/leaves/$code/end", ada)._1, 204)
+    val (status, said) = send(assistant, "GET", s"/assistant/orders/$code", ada)
     assertEquals(status, 403, said)
     assert(said.contains("ended"), said)
   }

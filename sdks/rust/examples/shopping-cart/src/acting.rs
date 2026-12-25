@@ -1,4 +1,4 @@
-//! Acting for a person: the routes of the reference's `/private` endpoint that read the service
+//! Acting for a person: an assistant that reads a person's orders for them, and the routes of the reference's `/private` endpoint that read the service
 //! acting for the principal, say what a leave opens, and ask for a leave and call under one.
 
 use ankka::prelude::*;
@@ -60,6 +60,77 @@ fn orders(routes: Routes<PrivateEndpoint>) -> Routes<PrivateEndpoint> {
 // docs:end acting-marks
 
 // docs:start acting-leaves
+/// An assistant that reads a person's orders during a meeting, once they give it leave to.
+pub struct MeetingsEndpoint;
+
+impl Endpoint for MeetingsEndpoint {
+    const ENDPOINT_ID: &'static str = "MeetingsEndpoint";
+    const PREFIX: &'static str = "/meetings";
+
+    fn acl() -> Acl {
+        Acl::Authenticated
+    }
+
+    fn routes() -> Routes<MeetingsEndpoint> {
+        Routes::new()
+            .post("/{meeting}/leave", ask_for_meeting)
+            .get("/leaves/{code}", what_became)
+            .get("/orders/{code}", orders_of_caller)
+            .post("/leaves/{code}/end", end_of_caller)
+    }
+}
+
+/// Asks for a leave, and answers the code to show the person.
+async fn ask_for_meeting(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let terms = LeaveTerms::new(request.path("meeting"));
+    let asked = leaves(request)?.ask(terms).await;
+    Ok(asked.map_err(refused)?.code)
+}
+
+/// What became of it.
+async fn what_became(request: &Request) -> Result<String, HttpProblem> {
+    let outcome = leaves(request)?.outcome(request.path("code")).await;
+    let said = match outcome.map_err(refused)? {
+        LeaveOutcome::Open => "not answered yet",
+        LeaveOutcome::Declined => "declined",
+        LeaveOutcome::Lapsed => "nobody answered in time",
+        LeaveOutcome::Given { .. } => "given",
+    };
+    Ok(said.to_string())
+}
+
+/// The leave given under a code, to the person who gave it and to nobody else.
+async fn given_by_caller(request: &Request) -> Result<String, HttpProblem> {
+    let outcome = leaves(request)?.outcome(request.path("code")).await;
+    let caller = request.principal().map(|p| p.subject.as_str());
+    match outcome.map_err(refused)? {
+        LeaveOutcome::Given { leave, person, .. } if caller == Some(person.subject.as_str()) => {
+            Ok(leave)
+        }
+        _ => Err(HttpProblem::new(403, "you gave no leave under this code")),
+    }
+}
+
+/// Reads the person's orders from another service, as the person: the client takes a token under
+/// the leave and sends it.
+async fn orders_of_caller(request: &Request) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let acting = leaves(request)?.acting(&leave);
+    match acting.service("orders").get_text("/orders/").await {
+        Ok(answer) => Ok(answer),
+        // The leave has ended: no token was given under it, and nothing was sent.
+        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
+        Err(e) => Err(HttpProblem::new(502, e.to_string())),
+    }
+}
+
+/// Ends the leave when the meeting is over.
+async fn end_of_caller(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let ended = leaves(request)?.end(&leave).await;
+    ended.map(|()| "ended".to_string()).map_err(refused)
+}
+
 fn leaves(request: &Request) -> Result<Leaves, HttpProblem> {
     let leaves = request.context().leaves();
     leaves.ok_or_else(|| HttpProblem::new(500, "a route may act for a person"))
@@ -72,6 +143,7 @@ fn refused(error: LeaveError) -> HttpProblem {
         LeaveError::Unavailable(reason) => HttpProblem::new(503, reason),
     }
 }
+// docs:end acting-leaves
 
 /// Asks for a leave. The person is shown the code, and answers it.
 async fn ask(request: &Request, reference: String) -> Result<String, HttpProblem> {
@@ -119,7 +191,6 @@ async fn end(request: &Request, (): ()) -> Result<String, HttpProblem> {
     let ended = leaves(request)?.end(request.path("leave")).await;
     ended.map(|()| "ended".to_string()).map_err(refused)
 }
-// docs:end acting-leaves
 
 async fn token(request: &Request, (): ()) -> Result<String, HttpProblem> {
     let token = leaves(request)?.token(request.path("leave")).await;

@@ -46,13 +46,14 @@ public final class ActingChecks {
 
   /** The service asks, the test answers for the person, and the service has its leave. */
   public static String givenLeave(AnkkaTestKit kit) throws Exception {
-    send(kit, "POST", "/assistant/chat-7/leave", null);
+    var ada = kit.asPerson("ada");
+    send(kit, "POST", "/assistant/chat-7/leave", ada);
     var asked = kit.leaves().next();
-    var leave = kit.leaves().give(asked.code(), "ada");
+    kit.leaves().give(asked.code(), "ada");
 
-    var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), null);
-    check(outcome.body().equals(leave), outcome);
-    return leave;
+    var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), ada);
+    check(outcome.body().equals("given"), outcome);
+    return asked.code();
   }
   // docs:end acting-kit
 }

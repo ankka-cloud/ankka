@@ -55,13 +55,23 @@ class ActingSamplesSuite extends munit.FunSuite with LogCapturing:
   test("a leave is asked for, given, used and ended") {
     val orders = kit.service("orders")
     orders.answer(_ => ServiceResponse(200, "text/plain", "two".getBytes, java.util.List.of()))
-    val leave = ActingChecks.givenLeave(kit)
-    assertEquals(ActingChecks.send(kit, "GET", s"/assistant/orders/$leave", null).body, "two")
+    val code = ActingChecks.givenLeave(kit)
+    val ada  = kit.asPerson("ada")
+    def send(method: String, path: String, as: java.util.Map.Entry[String, String] = ada) =
+      ActingChecks.send(kit, method, path, as)
+    // Another person who learned the code reads nothing of hers, and ends nothing.
+    val bob = kit.asPerson("bob")
+    assertEquals(send("GET", s"/assistant/orders/$code", bob).statusCode, 403)
+    assertEquals(send("POST", s"/assistant/leaves/$code/end", bob).statusCode, 403)
+    assertEquals(orders.requests.size, 0)
+    assertEquals(send("GET", s"/assistant/orders/$code").body, "two")
     assert(orders.requests.get(0).headers.toString.contains("Bearer "), orders.requests.toString)
-    assertEquals(
-      ActingChecks.send(kit, "POST", s"/assistant/leaves/$leave/end", null).statusCode,
-      204
-    )
-    val refused = ActingChecks.send(kit, "GET", s"/assistant/orders/$leave", null)
+    assertEquals(send("POST", s"/assistant/leaves/$code/end").statusCode, 204)
+    val refused = send("GET", s"/assistant/orders/$code")
     assert(refused.body.contains("the leave was ended by the service"), refused.body)
+  }
+
+  test("a token is printed without its value") {
+    val token = ankka.javasdk.leaves.LeaveToken("secret", java.time.Instant.EPOCH)
+    assertEquals(token.toString, "LeaveToken[value=***, expiresAt=1970-01-01T00:00:00Z]")
   }

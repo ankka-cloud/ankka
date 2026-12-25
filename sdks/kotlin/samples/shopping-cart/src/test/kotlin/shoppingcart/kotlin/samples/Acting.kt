@@ -5,6 +5,7 @@ import ankka.javasdk.annotations.Get
 import ankka.javasdk.annotations.Post
 import ankka.javasdk.http.Acl
 import ankka.javasdk.http.HttpEndpoint
+import ankka.javasdk.http.Problem
 import ankka.javasdk.http.ProblemException
 import ankka.javasdk.leaves.LeaveOutcome
 import ankka.javasdk.leaves.LeaveRefused
@@ -65,36 +66,48 @@ class CustomerOrdersEndpoint : HttpEndpoint(), RouteRegistrar {
 /** An assistant that reads a customer's orders for them, once they give it leave to. */
 class AssistantEndpoint : HttpEndpoint() {
 
-    override fun acl(): Acl = Acl.allowAll()
+    /** Only somebody signed in asks: what is read for a person is answered to that person. */
+    override fun acl(): Acl = CustomerOrdersEndpoint.rule()
 
     /** Asks for a leave for one conversation, and answers the code to show the person. */
     @Post("/assistant/{conversation}/leave")
     fun ask(conversation: String): String =
         leaves().ask(LeaveTerms.of(conversation).withLasts(Duration.ofHours(1))).code
 
-    /** What became of it: the leave's id once it is given, which every other call names. */
+    /** What became of it. Once given, the outcome names the leave and the person it is from. */
     @Get("/assistant/leaves/{code}")
     fun outcome(code: String): String =
-        when (val outcome = leaves().outcome(code)) {
-            is LeaveOutcome.Given -> outcome.leave
+        when (leaves().outcome(code)) {
+            is LeaveOutcome.Given -> "given"
             is LeaveOutcome.Open -> "not answered yet"
             is LeaveOutcome.Declined -> "declined"
             is LeaveOutcome.Lapsed -> "nobody answered in time"
         }
 
+    /** The leave given under a code, to the person who gave it and to nobody else. */
+    private fun givenByCaller(code: String): String {
+        val given = leaves().outcome(code) as? LeaveOutcome.Given
+        if (given == null || given.person.subject != principal().orNull()?.subject) {
+            throw ProblemException(Problem.forbidden("you gave no leave under this code"))
+        }
+        return given.leave
+    }
+
     /** Reads the person's orders from another service, as the person. */
-    @Get("/assistant/orders/{leave}")
-    fun orders(leave: String): String =
-        try {
+    @Get("/assistant/orders/{code}")
+    fun orders(code: String): String {
+        val leave = givenByCaller(code)
+        return try {
             leaves().acting(leave).service("orders").getText("/customer/orders")
         } catch (refused: LeaveRefused) {
             throw ProblemException(refused.problem()) // the person ended it, say
         }
+    }
 
     /** Ends the leave when the conversation is over. */
-    @Post("/assistant/leaves/{leave}/end")
-    fun end(leave: String): Done {
-        leaves().end(leave)
+    @Post("/assistant/leaves/{code}/end")
+    fun end(code: String): Done {
+        leaves().end(givenByCaller(code))
         return Done.DONE
     }
 }

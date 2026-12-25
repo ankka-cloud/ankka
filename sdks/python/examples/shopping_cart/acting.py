@@ -66,8 +66,8 @@ class MeetingsEndpoint(Endpoint):
     async def outcome(self, code: str) -> str:
         outcome = await self.leaves.outcome(code)
         match outcome:
-            case LeaveGiven(leave, person, bound):
-                return f"{person.subject} gave {leave}, until {bound:%H:%M}"
+            case LeaveGiven(_, person, bound):
+                return f"{person.subject} gave it, until {bound:%H:%M}"
             case LeaveDeclined():
                 return "declined"
             case LeaveLapsed():
@@ -75,16 +75,25 @@ class MeetingsEndpoint(Endpoint):
             case _:
                 return "not answered yet"
 
-    @get("/orders/{leave}")
-    async def orders(self, leave: str) -> str:
+    async def _given_by_caller(self, code: str) -> str:
+        """The leave given under a code, to the person who gave it and to nobody else."""
+        outcome = await self.leaves.outcome(code)
+        caller = self.request.principal
+        if isinstance(outcome, LeaveGiven) and caller and outcome.person.subject == caller.subject:
+            return outcome.leave
+        raise HttpProblem(403, "you gave no leave under this code")
+
+    @get("/orders/{code}")
+    async def orders(self, code: str) -> str:
         """The person's orders, as the orders service answers them to the person."""
+        leave = await self._given_by_caller(code)
         try:
             return await self.leaves.acting(leave).service("orders").get_text("/orders/")
         except LeaveRefused as refused:  # the leave has ended: ``reason`` says how
             raise HttpProblem(409, refused.reason) from refused
 
-    @post("/leaves/{leave}/end")
-    async def end(self, leave: str) -> str:
-        await self.leaves.end(leave)
+    @post("/leaves/{code}/end")
+    async def end(self, code: str) -> str:
+        await self.leaves.end(await self._given_by_caller(code))
         return "ended"
     # docs:end acting-leaves

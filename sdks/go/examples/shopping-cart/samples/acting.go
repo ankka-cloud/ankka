@@ -38,9 +38,22 @@ var OrdersEndpoint = ankka.NewEndpoint("/orders", ankka.Authenticate(ankka.Issue
 	// docs:end acting-marks
 )
 
+// docs:start acting-leaves
+
+// givenByCaller is the leave given under a code, to the person who gave it and to nobody else.
+func givenByCaller(ctx context.Context, req *ankka.Request) (string, error) {
+	standing, err := ankka.LeaveOutcome(ctx, req.Param("code"))
+	if err != nil {
+		return "", err
+	}
+	if standing.State != ankka.LeaveGiven || standing.Person.Subject != req.Principal.Subject {
+		return "", &ankka.HttpProblem{Status: http.StatusForbidden, Message: "you gave no leave under this code"}
+	}
+	return standing.Leave, nil
+}
+
 // MeetingsEndpoint is an assistant's, which reads a person's orders during a meeting.
-var MeetingsEndpoint = ankka.NewEndpoint("/meetings", ankka.AllowAll(),
-	// docs:start acting-leaves
+var MeetingsEndpoint = ankka.NewEndpoint("/meetings", ankka.Authenticate(ankka.Issuer("corp")),
 	// Ask for a leave, and show the person the code to answer. The reference is this service's own
 	// word for what the leave is for.
 	ankka.Post("/{meeting}/leave", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
@@ -50,20 +63,18 @@ var MeetingsEndpoint = ankka.NewEndpoint("/meetings", ankka.AllowAll(),
 		}
 		return asked.Code, nil
 	}),
-	// What became of it: the leave, once the person has given it.
+	// What became of it: given, once the person has answered it.
 	ankka.Get("/leaves/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
 		standing, err := ankka.LeaveOutcome(ctx, req.Param("code"))
+		return string(standing.State), err
+	}),
+	// Call another service as the person. A leave that has ended is refused, saying how it ended.
+	ankka.Get("/orders/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+		leave, err := givenByCaller(ctx, req)
 		if err != nil {
 			return "", err
 		}
-		if standing.State != ankka.LeaveGiven {
-			return string(standing.State), nil
-		}
-		return standing.Leave, nil
-	}),
-	// Call another service as the person. A leave that has ended is refused, saying how it ended.
-	ankka.Get("/orders/{leave}", func(ctx context.Context, req *ankka.Request) (string, error) {
-		answer, err := ankka.CallServiceUnder(ctx, req.Param("leave"), "orders",
+		answer, err := ankka.CallServiceUnder(ctx, leave, "orders",
 			ankka.ServiceRequest{Method: http.MethodGet, Path: "/orders/"})
 		var refused *ankka.LeaveRefusedError
 		if errors.As(err, &refused) {
@@ -75,8 +86,13 @@ var MeetingsEndpoint = ankka.NewEndpoint("/meetings", ankka.AllowAll(),
 		return string(answer.Body), nil
 	}),
 	// End it when the work is done, rather than leave it to its bound.
-	ankka.Delete("/leaves/{leave}", func(ctx context.Context, req *ankka.Request) (ankka.Done, error) {
-		return ankka.Done{}, ankka.EndLeave(ctx, req.Param("leave"))
+	ankka.Delete("/leaves/{code}", func(ctx context.Context, req *ankka.Request) (ankka.Done, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return ankka.Done{}, err
+		}
+		return ankka.Done{}, ankka.EndLeave(ctx, leave)
 	}),
-	// docs:end acting-leaves
 )
+
+// docs:end acting-leaves

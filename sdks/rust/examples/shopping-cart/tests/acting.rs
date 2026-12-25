@@ -2,7 +2,9 @@
 //! (`--features slow`, Docker), the kit as a person and as an acting service: the Rust row of "the
 //! test kit is a person and an acting service in every language" in features/leaves/local.feature.
 
+use ankka::prelude::*;
 use ankka::testkit::{EndpointTestKit, ScriptedLeaves, ScriptedServices, with_leaves};
+use shopping_cart::acting::MeetingsEndpoint;
 use shopping_cart::conformance::PrivateEndpoint;
 
 #[test]
@@ -31,6 +33,38 @@ fn a_leave_is_asked_for_given_called_under_and_ended() {
                 (refused.status, refused.text().as_str()),
                 (409, "the leave was ended by the service")
             );
+        })
+    });
+}
+
+#[test]
+fn an_assistant_reads_for_the_person_who_gave_the_leave_and_for_nobody_else() {
+    let people = ScriptedLeaves::new();
+    let services = ScriptedServices::new();
+    services.answer("orders", |_| ScriptedServices::text("ada's orders"));
+    let kit = EndpointTestKit::<MeetingsEndpoint>::new();
+    with_leaves(&people, || {
+        services.run(|| {
+            let send = |who: &str, method: &str, path: &str| {
+                let request = kit.request(method, path);
+                let answer = request.principal(Principal::new(who)).send();
+                (answer.status, answer.text())
+            };
+            let (_, code) = send("ada", "POST", "/meetings/meeting-42/leave");
+            let became = format!("/meetings/leaves/{code}");
+            assert_eq!(send("ada", "GET", &became).1, "not answered yet");
+            people.give(&code, "ada");
+            assert_eq!(send("ada", "GET", &became).1, "given");
+
+            // Another person who learned the code reads nothing of hers, and ends nothing.
+            let orders = format!("/meetings/orders/{code}");
+            let end = format!("/meetings/leaves/{code}/end");
+            assert_eq!(send("bob", "GET", &orders).0, 403);
+            assert_eq!(send("bob", "POST", &end).0, 403);
+            assert_eq!(send("ada", "GET", &orders).1, "ada's orders");
+            assert_eq!(send("ada", "POST", &end).1, "ended");
+            let refused = (409, "the leave was ended by the service".to_string());
+            assert_eq!(send("ada", "GET", &orders), refused);
         })
     });
 }

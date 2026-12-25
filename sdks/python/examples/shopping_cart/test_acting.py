@@ -30,15 +30,21 @@ def test_a_leave_is_asked_for_used_and_ended() -> None:
 
     code = kit.post("/meetings/meeting-42/leave", principal=ADA).text()
     assert [a.reference for a in leaves.asked] == ["meeting-42"]
-    assert kit.get(f"/meetings/leaves/{code}").text() == "not answered yet"
+    assert kit.get(f"/meetings/leaves/{code}", principal=ADA).text() == "not answered yet"
     leave = leaves.give(code, "ada")
-    assert kit.get(f"/meetings/leaves/{code}").text().startswith(f"ada gave {leave}, until ")
+    assert kit.get(f"/meetings/leaves/{code}", principal=ADA).text().startswith("ada gave it, until ")
 
-    assert kit.get(f"/meetings/orders/{leave}").text() == "orders of ada"
+    # Another person who learned the code reads nothing of hers, and ends nothing.
+    bob = Principal("bob")
+    assert kit.get(f"/meetings/orders/{code}", principal=bob).status == 403
+    assert kit.post(f"/meetings/leaves/{code}/end", principal=bob).status == 403
+    assert services.requests == []
+
+    assert kit.get(f"/meetings/orders/{code}", principal=ADA).text() == "orders of ada"
     assert services.requests[0].headers == (("Authorization", f"Bearer token-{leave}"),)
 
-    assert kit.post(f"/meetings/leaves/{leave}/end").text() == "ended"
-    refused = kit.get(f"/meetings/orders/{leave}")
+    assert kit.post(f"/meetings/leaves/{code}/end", principal=ADA).text() == "ended"
+    refused = kit.get(f"/meetings/orders/{code}", principal=ADA)
     assert (refused.status, refused.text()) == (409, "the leave was ended by the service")
 
 
@@ -63,7 +69,7 @@ async def test_the_test_kit_is_a_person_and_an_acting_service_in_every_language(
         leave = await kit.leaves.give(code, "ada")
         assert (await kit.http.get(f"/meetings/leaves/{code}", headers=ada)).text.startswith("ada gave")
         await kit.leaves.end(leave)
-        refused = await kit.http.get(f"/meetings/orders/{leave}", headers=ada)
+        refused = await kit.http.get(f"/meetings/orders/{code}", headers=ada)
         assert (refused.status_code, refused.text) == (409, "the leave was ended by the person")
         # docs:end acting-kit
 
