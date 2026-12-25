@@ -322,6 +322,10 @@ may call) and reads each service's completion from it. Its routes are `/projects
   seconds after them, and what it finds then carries no event: reading `envelope.event` throws ("Event was not loaded"),
   the stream ends, and the node hears of no later revocation. `DeployTokenIndex` had this fault from the start and every
   suite was shorter than ten seconds. `JournalFollowerSuite` holds both indexes.
+- **A key or a leave one instance has just made, the others do not know yet**, and a suite of one instance cannot show it.
+  A mounted signing key signs only once it is five minutes old (`MachineKeys.SettleFor`: a kubelet takes up to two to
+  show a Secret), and a leave's first token waits four journal polls (`LeaveEndpoint.unheard`). `LeavesClusterFeatures`
+  runs two instances and reads forty times for this.
 - **An entity sets no timer.** `LeaveDeadlines`, a consumer of the leave's events, keeps the one timer a leave has: its code's
   end, then its bound, then ninety days after it is over, when it removes the read counts and the leave.
 - **What ends a service's leaves reads a listing that trails the leaves**, so it looks again a minute later and ends only

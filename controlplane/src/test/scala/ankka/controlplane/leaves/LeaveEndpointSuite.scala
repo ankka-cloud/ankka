@@ -65,6 +65,20 @@ class LeaveEndpointSuite extends munit.FunSuite with LogCapturing:
         }
   }
 
+  test("a first token waits only while another instance may not have heard of the leave") {
+    val given_ = java.time.Instant.parse("2026-12-25T10:00:00Z")
+    val two    = Duration.ofSeconds(2)
+    def after(millis: Long, within: Duration = two) =
+      LeaveEndpoint.unheard(Some(given_), given_.plusMillis(millis), within).toMillis
+    assertEquals(after(0), 2000L)
+    assertEquals(after(1500), 500L)
+    assertEquals(after(2000), 0L)
+    assertEquals(after(60000), 0L)
+    assertEquals(after(-60000), 2000L, "a clock behind the giver's waits no longer than that")
+    assertEquals(after(0, Duration.ZERO), 0L, "one instance knows its own leaves at once")
+    assertEquals(LeaveEndpoint.unheard(None, given_, two), Duration.ZERO)
+  }
+
   test("a person enters twenty codes a minute, open or not, and another person's are their own") {
     val open = asked()
     (1 to 20).foreach(n => assertEquals(world.shown("ada", "BBBB-BBBB")._1, 404, s"entry $n"))

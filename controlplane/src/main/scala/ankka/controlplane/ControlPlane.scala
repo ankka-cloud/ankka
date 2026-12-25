@@ -227,7 +227,9 @@ object ControlPlane:
       /** This node's standing leaves, so one given or ended here is known here at once. */
       leaveIndex: Option[LeaveIndex] = None,
       /** What was read under each leave, by reading; none answers that it is not open. */
-      leaveReads: LeaveReads = LeaveReads.none
+      leaveReads: LeaveReads = LeaveReads.none,
+      /** How soon every instance knows a leave one of them was given; nothing for a single one. */
+      leavesHeardWithin: java.time.Duration = java.time.Duration.ZERO
   ): Seq[
     ankka.http.EndpointClients => ankka.http.HttpEndpoint
   ] =
@@ -342,7 +344,8 @@ object ControlPlane:
             LeaveSigner(keys, machineSettings, clock),
             leaveIndex,
             leaveReads,
-            clock
+            clock,
+            leavesHeardWithin
           )
       )
     } ++ auth.map(config => (_: ankka.http.EndpointClients) => AuthDiscoveryEndpoint(config))
@@ -442,6 +445,10 @@ object ControlPlane:
         projector.machineKeyWriter(machines.namespace, machines.keysSecret)
       )
     )
+    // Four polls of the journal (`refresh-interval`), where there can be a second instance.
+    val heardWithin =
+      if machines.keysDirectory.isEmpty then java.time.Duration.ZERO
+      else config.getDuration("pekko.persistence.r2dbc.refresh-interval").multipliedBy(4)
     // Where a project secret's entries go: the project's Secret in the cluster, or Secret Manager.
     val projectSecrets: ProjectSecretWriter = backend.backend match
       case ankka.runtime.secrets.SecretBackend.Postgres      => projector
@@ -478,7 +485,8 @@ object ControlPlane:
             databases = databases,
             leaves = leaves,
             leaveIndex = leaveIndex,
-            leaveReads = leaveReads
+            leaveReads = leaveReads,
+            leavesHeardWithin = heardWithin
           )*
         )
       case _ =>
@@ -511,7 +519,8 @@ object ControlPlane:
             databases = databases,
             leaves = leaves,
             leaveIndex = leaveIndex,
-            leaveReads = leaveReads
+            leaveReads = leaveReads,
+            leavesHeardWithin = heardWithin
           )*
         )
     val served = Ankka.service

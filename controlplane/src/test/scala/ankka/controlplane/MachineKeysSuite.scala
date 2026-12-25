@@ -117,6 +117,63 @@ class MachineKeysSuite extends munit.FunSuite:
     assertEquals(keys.keys.map(_.kid), Vector(kid))
   }
 
+  test("a rotated key signs once every instance has had time to publish it") {
+    val clock  = AtomicReference(Instant.parse("2026-10-09T10:00:00Z"))
+    val mine   = Files.createTempDirectory("machine-keys")
+    val theirs = Files.createTempDirectory("machine-keys")
+    val made   = MachineKeys.inMemory()
+    made.sign(claims(clock.get)): Unit
+    for dir <- Seq(mine, theirs) do
+      write(dir, "20260909100000aaaa", made.keys.head, Instant.parse("2026-09-09T10:00:00Z"))
+    val writer = Recording()
+    val here   = MachineKeys.mounted(mine, writer, ticking(clock))
+    val there  = MachineKeys.mounted(theirs, Recording(), ticking(clock))
+    val kid    = here.rotate()
+
+    // The other instance's mount does not show the key yet, and it answers the key set too.
+    val meanwhile = here.sign(claims(clock.get))
+    assertEquals(verified(there, meanwhile, clock.get), Right(machine))
+    assert(here.keys.exists(_.kid == kid), "published here from the start")
+
+    clock.set(clock.get.plus(MachineKeys.SettleFor))
+    Files.writeString(theirs.resolve(s"$kid.pem"), writer.written.get.head._2): Unit
+    val settled = here.sign(claims(clock.get))
+    assert(settled.split('.')(0) != meanwhile.split('.')(0), "the new key signs")
+    assertEquals(verified(there, settled, clock.get), Right(machine))
+  }
+
+  test("two instances that each made a first key sign with one of them once both show both") {
+    val clock  = AtomicReference(Instant.parse("2026-10-09T10:00:00Z"))
+    val dirs   = Seq.fill(2)(Files.createTempDirectory("machine-keys"))
+    val writer = Recording()
+    val nodes  = dirs.map(MachineKeys.mounted(_, writer, ticking(clock)))
+    nodes.foreach { node =>
+      node.prepare()
+      clock.set(clock.get.plusSeconds(1))
+    }
+    assertEquals(writer.written.get.size, 2, "made before any token asked for one")
+    for dir <- dirs; (kid, pem) <- writer.written.get do
+      Files.writeString(dir.resolve(s"$kid.pem"), pem): Unit
+    val signedWith = nodes.map(_.sign(claims(clock.get)).split('.')(0)).toSet
+    assertEquals(signedWith.size, 1)
+    nodes.foreach(_.prepare())
+    assertEquals(writer.written.get.size, 2, "nothing is made where a key is held")
+  }
+
+  test("a key a late rotation replaced is kept while a token it signed can be alive") {
+    val clock = AtomicReference(Instant.parse("2026-08-01T00:00:00Z"))
+    val keys  =
+      MachineKeys.mounted(Files.createTempDirectory("machine-keys"), Recording(), ticking(clock))
+    val first = keys.rotate()
+    clock.set(Instant.parse("2026-10-01T00:00:00Z"))
+    val token = keys.sign(claims(clock.get))
+    keys.rotate(): Unit
+    assertEquals(keys.sweep(), Vector.empty)
+    assertEquals(verified(keys, token, clock.get), Right(machine))
+    clock.set(clock.get.plus(MachineKeys.SucceedAfter))
+    assertEquals(keys.sweep(), Vector(first))
+  }
+
   test("a sweep drops every key over 31 days old but the newest, and nothing younger") {
     val clock  = AtomicReference(Instant.parse("2026-08-01T00:00:00Z"))
     val writer = Recording()

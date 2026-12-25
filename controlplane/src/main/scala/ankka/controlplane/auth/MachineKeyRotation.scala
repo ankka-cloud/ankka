@@ -28,8 +28,16 @@ final class MachineKeyRotation(keys: MachineKeys, everyMinutes: Long = 60) exten
       t.setDaemon(true)
       t
     )
+    s.execute(() => prepare())
     s.scheduleAtFixedRate(() => check(), everyMinutes, everyMinutes, TimeUnit.MINUTES): Unit
     scheduler = Some(s)
+
+  /** An installation's first key, made off the start's way: a Secret that cannot be written yet. */
+  private def prepare(): Unit =
+    try keys.prepare()
+    catch
+      case NonFatal(e) =>
+        log.warn("the first signing key could not be made; a token will: {}", e.toString)
 
   /** One look: a rotation when one is due, then the sweep. */
   def check(): Unit =

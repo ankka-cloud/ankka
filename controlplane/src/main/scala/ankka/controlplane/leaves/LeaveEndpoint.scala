@@ -9,7 +9,7 @@ import ankka.core.{CommandError, Done, EntityId, ErrorCode, Metadata}
 import ankka.http.*
 import ankka.runtime.leaves.LeaveCodes
 
-import java.time.Clock
+import java.time.{Clock, Duration, Instant}
 
 /**
  * `/leaves` (feature 073, contracts/control-plane.md): a service asks for a leave, a person gives
@@ -28,7 +28,9 @@ final class LeaveEndpoint(
     tokens: LeaveSigner,
     index: Option[LeaveIndex],
     reads: LeaveReads,
-    clock: Clock = Clock.systemUTC()
+    clock: Clock = Clock.systemUTC(),
+    /** How soon every instance has heard of a leave another was given: none, where there is one. */
+    heardWithin: Duration = Duration.ZERO
 ) extends HttpEndpoint("/leaves"):
 
   import LeaveEndpoint.*
@@ -92,9 +94,16 @@ final class LeaveEndpoint(
     if body.trim.nonEmpty then
       throw CommandError("a token is taken under a leave, for the person who gave it: send no body")
     // The leave decides, not this node's index: an end recorded anywhere is final everywhere.
-    val leave = entity(leaveId)
+    def standing = entity(leaveId)
       .call(LeaveEntity.standing)
       .invoke(StandingAsk(project, name, clock.instant()))
+    // A token opens the control plane by the index of the instance it is sent to, which for a leave
+    // given a moment ago may not know it yet. The token waits for that, and nothing refuses it.
+    val leave = unheard(standing.givenAt, clock.instant(), heardWithin) match
+      case Duration.ZERO => standing
+      case wait          =>
+        Thread.sleep(wait)
+        standing
     // The installation refuses, or its service no longer declares it, and what ends leaves for that
     // has not reached this one yet.
     if !settings.admitted then throw CommandError(LeaveEnd.Refused.sentence, ErrorCode.Conflict)
@@ -307,6 +316,20 @@ object LeaveEndpoint:
 
   /** How many tokens may be taken under one leave a minute, on one node. */
   val TokensAMinute: Int = 60
+
+  /** What is left of the time every instance takes to hear of a leave given at `givenAt`. */
+  private[leaves] def unheard(
+      givenAt: Option[Instant],
+      now: Instant,
+      heardWithin: Duration
+  ): Duration =
+    givenAt.fold(Duration.ZERO) { given_ =>
+      val left = Duration.between(now, given_.plus(heardWithin))
+      // Never longer than the whole of it, whatever the instance that recorded it thinks the time is.
+      if left.isNegative then Duration.ZERO
+      else if left.compareTo(heardWithin) > 0 then heardWithin
+      else left
+    }
 
   /** A person's name as a leave holds it: never an email address, though an issuer may send one. */
   private def displayOf(who: Principal): Option[String] =
