@@ -207,7 +207,7 @@ private[cli] final class AnkkaTools(
     Tool(
       "get_service",
       "Get a service",
-      "One service's full status: lifecycle, instances, generation, image, hosting, database, bucket and its object storage phase, broker, the topics it uses that its project has not declared, each topic source with its group, version, lag, what it is failing on and what its topic still holds per partition (topicSources, gap), warnings such as a view over a topic that keeps less than the installation's threshold (warnings), each side it takes on a declared topic's contract (topicChecks), whether its instances read the project's grants (grants), each other project's topic it reads or publishes to and whether that project grants it (crossProjectTopics), each named bucket with its exposure, its name in the store, its address and whether it is kept though no longer named (buckets), hostname if exposed, what holds for it at the gateway: its request limit for each client address, its path rules, and whether the gateway has accepted them (edge), and detail explaining a state that is not Ready. `confirmed: false` means the control plane is restating what it last knew.",
+      "One service's full status: lifecycle and since when it has been so (since, absent when it is not known), instances, whether it asks people for leave to act as them (actsForPeople), generation, image, hosting, database, bucket and its object storage phase, broker, the topics it uses that its project has not declared, each topic source with its group, version, lag, what it is failing on and what its topic still holds per partition (topicSources, gap), warnings such as a view over a topic that keeps less than the installation's threshold (warnings), each side it takes on a declared topic's contract (topicChecks), whether its instances read the project's grants (grants), each other project's topic it reads or publishes to and whether that project grants it (crossProjectTopics), each named bucket with its exposure, its name in the store, its address and whether it is kept though no longer named (buckets), hostname if exposed, what holds for it at the gateway: its request limit for each client address, its path rules, and whether the gateway has accepted them (edge), and detail explaining a state that is not Ready. `confirmed: false` means the control plane is restating what it last knew.",
       schema(Seq("name"), serviceArg, projectArg),
       readOnly = true,
       idempotent = true
@@ -215,7 +215,7 @@ private[cli] final class AnkkaTools(
     Tool(
       "service_history",
       "Service history",
-      "Who did what to a service and when, newest first: every apply, rollback, pause, resume, restart, expose and delete, with the actor. An apply or a rollback also carries the image it ran and a digest of its descriptor; two entries share a digest exactly when their descriptors are the same, and a rollback names the generation it rolled back to.",
+      "Who did what to a service and when, newest first: every apply, rollback, pause, resume, restart, expose and delete, with the actor, and the service that acted for them under a leave (`acting`). An apply or a rollback also carries the image it ran and a digest of its descriptor; two entries share a digest exactly when their descriptors are the same, and a rollback names the generation it rolled back to.",
       schema(Seq("name"), serviceArg, projectArg),
       readOnly = true,
       idempotent = true

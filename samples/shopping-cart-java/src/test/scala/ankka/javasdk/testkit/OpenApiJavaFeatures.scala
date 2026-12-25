@@ -5,7 +5,7 @@ import ankka.core.graph.GraphJson as J
 import ankka.http.{Acl, HttpEndpoint, HttpServer}
 import ankka.javasdk.bridge.JavaServiceBuilder
 import ankka.testkit.{GherkinSuite, LogCapturing}
-import shoppingcart.javasdk.DescribedCartEndpoint
+import shoppingcart.javasdk.{DescribedCartEndpoint, MarkedPlayersEndpoint}
 
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.DurationInt
@@ -114,4 +114,65 @@ class OpenApiJavaFeatures
           ps.filter(_.field("in").contains(J.Str("query"))).flatMap(_.field("name"))
         case _ => Vector.empty
       assert(queries.contains(J.Str(query)), s"$queries")
+  }
+
+/**
+ * `features/openapi-documents/marks.feature` (feature 073): the Scala and Java rows of its last
+ * scenario, the marks said by annotation. `OpenApiFeatures` runs the others.
+ */
+class MarksOpenApiJavaFeatures
+    extends GherkinSuite("../../features/openapi-documents/marks.feature")
+    with LogCapturing:
+
+  override protected lazy val ranElsewhere: Map[String, String] = Map(
+    "a route marked as only reading says so in the document"             -> "OpenApiFeatures",
+    "a route marked as answering for its caller says so in the document" -> "OpenApiFeatures",
+    "a route with neither mark says neither"                             -> "OpenApiFeatures",
+    "a mark stated for an endpoint applies to every route in it"         -> "OpenApiFeatures"
+  )
+
+  private var language            = ""
+  private var document: GraphJson = J.Null
+
+  private final class MarkedPlayers extends HttpEndpoint("/players"):
+    val acl: Acl = Acl.AllowAll
+    described(_.answersForCaller) {
+      onlyReading(post("/me/search")(() => "found"))
+    }
+
+  Given("a service {string} with an HTTP endpoint for the path {string}") {
+    (service: String, path: String) => assertEquals((service, path), ("players", "/players"))
+  }
+
+  Given("the service {string} is written in {string}") { (_: String, written: String) =>
+    assume(
+      written == "scala" || written == "java",
+      s"the $written row is run by the Kotlin cart's OpenApiFeaturesTest"
+    )
+    language = written
+  }
+
+  Given("the route {string} is marked as only reading and as answering for its caller") {
+    (route: String) => assertEquals(route, "POST /players/me/search")
+  }
+
+  When("the developer writes the service's OpenAPI document") { () =>
+    val server = language match
+      case "java" =>
+        JavaServiceBuilder
+          .read(Vector.empty, Map.empty, Vector(classOf[MarkedPlayersEndpoint]))
+          .httpServer(None)
+      case _ => HttpServer.at("127.0.0.1", 0)(_ => MarkedPlayers())
+    document = WrittenDocument.parse(
+      server.openApi(Map.empty).fold(p => fail(p.mkString("\n")), _.render.getBytes("UTF-8"))
+    )
+  }
+
+  Then("the document says that the route {string} only reads and answers for its caller") {
+    (route: String) =>
+      val op = WrittenDocument
+        .operations(document, "/players")
+        .getOrElse(route, fail(s"no $route in ${ankka.core.shape.Shape.write(document)}"))
+      assertEquals(op.field("x-ankka-reads"), Some(J.Bool(true)))
+      assertEquals(op.field("x-ankka-answers-for-caller"), Some(J.Bool(true)))
   }

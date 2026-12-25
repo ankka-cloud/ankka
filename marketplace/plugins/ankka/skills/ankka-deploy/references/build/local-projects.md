@@ -34,7 +34,7 @@ for each service the map names. The command reads:
 | `context-map.json` | the services, and the crossings between them |
 | `services/<name>/service.json` | each service's image, ports, hosting, runtime and variables |
 | `topics.json` | the topics the project's services share |
-| `local.json` | what is true only on a developer's machine: values, commands, companions |
+| `local.json` | what is true only on a developer's machine: values, commands, companions, people |
 
 What it writes, in `.ankka/local/` (which the template's `.gitignore` already ignores), is never
 committed: the compose document it renders and the ports and keys it chose once and keeps, so a
@@ -115,6 +115,40 @@ its `env` may name it with `{{database.host}}`, `.port`, `.name`, `.user`, `.pas
 `.jdbc`. A service's value may name a companion with `{{companion.<name>}}` (its host and port) or
 `{{companion.<name>.url}}`, and is given the address that reaches the companion from where the
 service runs. `ankka local status` and `ankka local logs` list and show a companion by its name.
+
+## People and leaves
+
+An installation has people signed in to it; a developer's machine has those `local.json` names:
+
+```json
+{
+  "people": [
+    {"subject": "ada", "name": "Ada", "email": "ada@example.com"}
+  ]
+}
+```
+
+With people named, or with a service whose descriptor declares `actsForPeople`, `up` also starts a **desk**, a container
+that stands in for the control plane and the identity provider. Every service lists the desk as an issuer named `local`,
+unless the project's values already name an issuer so, and an authenticated route is called with a person's token:
+
+```bash
+curl -H "Authorization: Bearer $(ankka local token --as ada)" localhost:9000/orders
+```
+
+Such a token lives an hour. A service that asks to act for a person, as in
+[Acting for a person](acting-for-a-person.md), is answered here:
+
+```bash
+ankka local leaves list                      # requests and their codes, and the leaves given
+ankka local leaves give BCDF-GHJK --as ada
+ankka local leaves decline BCDF-GHJK --as ada
+ankka local leaves end <leave>
+```
+
+The local console has the same in its **Leaves** panel. The desk knows no organizations: anyone named may give any service
+leave, and a leave reaches every service. It has no projects to read, so a control plane read under a leave is
+refused. It keeps everything in memory: stop it, and every leave is gone.
 
 ## One service from its source
 

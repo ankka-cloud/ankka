@@ -1,6 +1,6 @@
 package ankka.grpc
 
-import ankka.http.Acl
+import ankka.http.{Acl, RouteFacts}
 import io.grpc.*
 import io.grpc.protobuf.services.{ProtoReflectionService, ProtoReflectionServiceV1}
 
@@ -21,6 +21,9 @@ private[grpc] object Reflection:
     Vector(ProtoReflectionServiceV1.newInstance(), ProtoReflectionService.newInstance())
       .map(service => ServerInterceptors.intercept(service, Guard(acl, admission)))
 
+  /** Reflection only describes. */
+  private val facts = RouteFacts("reflection", reads = true, refusesActing = false)
+
   private final class Guard(acl: Acl, admission: Admission) extends ServerInterceptor:
     def interceptCall[Q, R](
         call: ServerCall[Q, R],
@@ -31,7 +34,7 @@ private[grpc] object Reflection:
         .contextFor(call, headers, call.getMethodDescriptor.getFullMethodName)
         .left
         .map(_ -> Metadata())
-        .flatMap(admission.decide(acl, _)) match
+        .flatMap(admission.decide(acl, _, facts)) match
         case Left((status, trailers)) =>
           call.close(status, trailers)
           new ServerCall.Listener[Q] {}

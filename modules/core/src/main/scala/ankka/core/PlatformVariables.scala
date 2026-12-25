@@ -262,6 +262,18 @@ private[ankka] object PlatformVariables:
   val LocalEndpointAddress: String = "ANKKA_OBSERVABILITY_ADDRESS"
 
   /**
+   * Whether a service may act for a person at this installation (feature 073), `admitted` or
+   * `refused`; the longest a leave lasts; and the installation's own services, which any person may
+   * give leave to. The control plane's own settings, never a service's.
+   */
+  val ActingForPeople: String   = "ANKKA_ACTING_FOR_PEOPLE"
+  val LeaveBound: String        = "ANKKA_LEAVE_BOUND"
+  val ActingOwnServices: String = "ANKKA_ACTING_OWN_SERVICES"
+
+  /** Where the installation's console is, when it runs one: the control plane's own setting. */
+  val ConsoleUrl: String = "ANKKA_CONSOLE_URL"
+
+  /**
    * Set by the platform alone, by exact name. A descriptor that gives one is refused: the operator
    * sets each of them, and two values for one would leave the pod with whichever came last.
    */
@@ -315,7 +327,13 @@ private[ankka] object PlatformVariables:
     // Whom the installation's gateway admits and refuses: the operator's to read, on no pod.
     TrustedRanges,
     OwnAddresses,
-    DeniedRanges
+    DeniedRanges,
+    // Whether, for how long and for whom a service acts for a person, and where the console is
+    // (feature 073): the control plane's to read, on no pod.
+    ActingForPeople,
+    LeaveBound,
+    ActingOwnServices,
+    ConsoleUrl
   ) ++ SecretStoreSettings
 
   /**

@@ -76,7 +76,36 @@ object Oidc:
         // is the installation's, not one of these issuers', and proves the principal as well.
         case ankka.http.Caller.Machine(organization, name) =>
           AuthDecision.Allow(Oidc.machinePrincipal(organization, name))
-        case _ => fromIssuers(context, verifier, challenge)
+        case _ =>
+          context.leave match
+            case Some(leave) => underLeave(leave, verifier, challenge)
+            case None        => fromIssuers(context, verifier, challenge)
+
+  /**
+   * A token a service sent for a person, under a leave the person gave it (feature 073). The server
+   * verified it as the installation's before any ACL ran; it proves the person to this service when
+   * the issuer they were signed in with is one this service lists, as their own token would. Their
+   * roles stay behind: a leave says who the person is and not what an issuer lets them do.
+   */
+  private def underLeave(
+      leave: ankka.http.VerifiedLeave,
+      verifier: OidcVerifier,
+      challenge: String
+  ): AuthDecision =
+    verifier.configured.find(_.issuer == leave.issuer) match
+      case Some(listed) =>
+        AuthDecision.Allow(
+          ankka.http.Principal(
+            subject = leave.subject,
+            name = leave.name,
+            issuer = Some(listed.name),
+            acting = Some(leave.acting)
+          )
+        )
+      case None =>
+        AuthDecision.Unauthenticated(
+          s"""$challenge, error="invalid_token", error_description="issuer not accepted""""
+        )
 
   /** The principal a registered machine is, at a route that authenticates. */
   def machinePrincipal(

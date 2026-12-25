@@ -15,3 +15,30 @@ resources:
   - service.yaml
   - httproute.yaml
   - zero-trust.yaml
+# The control plane is told where the console is, for the address it gives a service that asks leave
+# to act for a person (feature 073). Here, so an installation without this component states none.
+patches:
+  - target: { kind: Deployment, name: ankka-controlplane }
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ankka-controlplane
+      spec:
+        template:
+          spec:
+            containers:
+              - name: ankka-controlplane
+                env:
+                  - name: ANKKA_CONSOLE_URL
+                    value: "https://CONSOLE_AUTHORITY"
+replacements:
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.consoleAuthority
+    targets:
+      - select: { kind: Deployment, name: ankka-controlplane }
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_CONSOLE_URL].value
+        options: { delimiter: "/", index: 2 }

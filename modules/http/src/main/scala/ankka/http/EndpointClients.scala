@@ -60,6 +60,13 @@ final class EndpointClients private[ankka] (
 ):
 
   /**
+   * Acting for a person with their leave (feature 073): `clients.leaves.ask(...)`, then
+   * `clients.leaves.acting(leave).service("orders")`. The service's descriptor declares
+   * `actsForPeople`.
+   */
+  def leaves: ankka.sdk.Leaves = services.leaves
+
+  /**
    * A wait for a workflow's end as server-sent events, for an `sseEvents` route to return as it is:
    * a `heartbeat` event while the wait goes on — often enough that the service never ends the
    * connection for being quiet — then exactly one `ended` (the state, as JSON), `failed` (the code,

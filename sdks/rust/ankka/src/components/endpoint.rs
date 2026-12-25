@@ -52,6 +52,19 @@ pub trait Endpoint: Sized + 'static {
 
     /// The routes, relative to [`PREFIX`](Endpoint::PREFIX).
     fn routes() -> Routes<Self>;
+
+    /// Whether every route only reads, whatever its method, so that a read-only leave opens it. Say
+    /// it of one route with [`Routes::only_reads`]. Needs a runtime at protocol 1.25.
+    fn only_reads() -> bool {
+        false
+    }
+
+    /// Whether every route refuses a service acting for a person, and so admits a person only by
+    /// their own token. Say it of one route with [`Routes::refusing_acting`]. Needs a runtime at
+    /// protocol 1.25.
+    fn refuses_acting() -> bool {
+        false
+    }
 }
 
 /// Who may call an endpoint or a route. In a cluster the caller is read from the certificate the
@@ -212,6 +225,94 @@ pub struct Principal {
     pub claims: std::collections::BTreeMap<String, String>,
     /// The service's own name for the issuer that verified the token, from `ANKKA_AUTH_ISSUERS`.
     pub issuer: Option<String>,
+    /// The service that sent the request for this person, under a leave of theirs (protocol 1.25).
+    /// `None` when the person sent it themselves, and for a machine or a client key.
+    pub acting: Option<Acting>,
+}
+
+impl Principal {
+    /// A principal of `subject` and nothing else: what a test starts from.
+    pub fn new(subject: impl Into<String>) -> Principal {
+        Principal {
+            subject: subject.into(),
+            name: None,
+            email: None,
+            email_verified: false,
+            roles: Vec::new(),
+            claims: Default::default(),
+            issuer: None,
+            acting: None,
+        }
+    }
+
+    /// This principal, with `acting` sending the request for them.
+    pub fn with_acting(mut self, acting: Acting) -> Principal {
+        self.acting = Some(acting);
+        self
+    }
+
+    /// The service that sent the request for this person; `None` when they sent it themselves.
+    pub fn acting(&self) -> Option<&Acting> {
+        self.acting.as_ref()
+    }
+
+    pub(crate) fn to_proto(&self) -> proto::Principal {
+        proto::Principal {
+            subject: self.subject.clone(),
+            name: self.name.clone(),
+            email: self.email.clone(),
+            email_verified: self.email_verified,
+            roles: self.roles.clone(),
+            claims: self.claims.clone().into_iter().collect(),
+            issuer: self.issuer.clone(),
+            acting: self.acting.as_ref().map(|a| proto::Acting {
+                project: a.project.clone(),
+                service: a.service.clone(),
+                leave: a.leave.clone(),
+                reference: a.reference.clone(),
+                allows: a.allows.clone(),
+            }),
+        }
+    }
+}
+
+/// A service acting for a person under a leave the person gave it (protocol 1.25).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acting {
+    /// The service's project.
+    pub project: String,
+    /// The service's name.
+    pub service: String,
+    /// The leave's id.
+    pub leave: String,
+    /// The service's own word for what the leave is for.
+    pub reference: String,
+    /// What the leave allows: `"read"`.
+    pub allows: String,
+}
+
+impl Acting {
+    /// `service` of `project` acting under a read-only leave for `reference`, whose id is
+    /// `leave-<reference>`: what a test names one with.
+    pub fn reading(
+        project: impl Into<String>,
+        service: impl Into<String>,
+        reference: impl Into<String>,
+    ) -> Acting {
+        let reference = reference.into();
+        Acting {
+            project: project.into(),
+            service: service.into(),
+            leave: format!("leave-{reference}"),
+            reference,
+            allows: "read".to_string(),
+        }
+    }
+
+    /// Whether the leave lets the service read for the person and change nothing.
+    pub fn read_only(&self) -> bool {
+        self.allows == "read"
+    }
 }
 
 /// Which workload sent a request, as the platform established it.
@@ -236,6 +337,25 @@ pub enum Caller {
     },
     /// The local machine, outside a cluster.
     Local,
+}
+
+impl Caller {
+    pub(crate) fn to_proto(&self) -> proto::Caller {
+        use proto::caller::Kind;
+        let kind = match self {
+            Caller::Gateway => Kind::Gateway(proto::Empty {}),
+            Caller::Service { project, name } => Kind::Service(proto::ServiceCaller {
+                project: project.clone(),
+                name: name.clone(),
+            }),
+            Caller::Machine { organization, name } => Kind::Machine(proto::MachineCaller {
+                organization: organization.clone(),
+                name: name.clone(),
+            }),
+            Caller::Local => Kind::Local(proto::Empty {}),
+        };
+        proto::Caller { kind: Some(kind) }
+    }
 }
 
 /// A request forwarded to a route.
@@ -354,6 +474,9 @@ struct RouteEntry {
     names: Vec<String>,
     has_body: bool,
     acl: Option<Acl>,
+    /// What the route says of itself; `None` is the endpoint's.
+    only_reads: Option<bool>,
+    refuses_acting: Option<bool>,
     handler: RouteHandler,
 }
 
@@ -472,11 +595,44 @@ impl<E: Endpoint> Routes<E> {
     }
 
     /// Gives the route declared last its own ACL, replacing the endpoint's for it alone.
-    pub fn with_acl(mut self, acl: Acl) -> Routes<E> {
+    pub fn with_acl(self, acl: Acl) -> Routes<E> {
+        self.of_the_last("gives an acl", |route| route.acl = Some(acl))
+    }
+
+    /// Says that the route declared last only reads, whatever its method, so that a service with a
+    /// read-only leave may ask it. A `GET` needs no mark. Needs a runtime at protocol 1.25.
+    pub fn only_reads(self) -> Routes<E> {
+        self.with_only_reads(true)
+    }
+
+    /// Says whether the route declared last only reads, over what [`Endpoint::only_reads`] says of
+    /// them all.
+    pub fn with_only_reads(self, only_reads: bool) -> Routes<E> {
+        self.of_the_last("says what only reads", |route| {
+            route.only_reads = Some(only_reads);
+        })
+    }
+
+    /// Says that the route declared last refuses a service acting for a person: it admits the person
+    /// only by their own token. Needs a runtime at protocol 1.25.
+    pub fn refusing_acting(self) -> Routes<E> {
+        self.with_refusing_acting(true)
+    }
+
+    /// Says whether the route declared last refuses acting services, over what
+    /// [`Endpoint::refuses_acting`] says of them all.
+    pub fn with_refusing_acting(self, refuses_acting: bool) -> Routes<E> {
+        self.of_the_last("refuses acting services", |route| {
+            route.refuses_acting = Some(refuses_acting);
+        })
+    }
+
+    /// Changes the route declared last; `does` is what the endpoint did, should there be none.
+    fn of_the_last(mut self, does: &str, change: impl FnOnce(&mut RouteEntry)) -> Routes<E> {
         match self.entries.last_mut() {
-            Some(route) => route.acl = Some(acl),
+            Some(route) => change(route),
             None => self.problems.push(format!(
-                "endpoint '{}' gives an acl before declaring any route",
+                "endpoint '{}' {does} before declaring any route",
                 E::ENDPOINT_ID
             )),
         }
@@ -563,6 +719,8 @@ impl<E: Endpoint> Routes<E> {
             names,
             has_body,
             acl: None,
+            only_reads: None,
+            refuses_acting: None,
             handler,
         });
         self
@@ -673,6 +831,8 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
                 // rather than ALLOW_ALL.
                 acl: r.acl.as_ref().map(|a| a.kind() as i32),
                 allow_callers: r.acl.as_ref().map(Acl::callers).unwrap_or_default(),
+                only_reads: r.only_reads,
+                refuses_acting: r.refuses_acting,
             })
             .collect();
         routes.sort_by(|a, b| a.id.cmp(&b.id));
@@ -682,6 +842,8 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
             acl: acl.kind() as i32,
             routes,
             allow_callers: acl.callers(),
+            only_reads: E::only_reads(),
+            refuses_acting: E::refuses_acting(),
         }
     }
 
@@ -788,6 +950,13 @@ pub(crate) fn principal_of(p: proto::Principal) -> Principal {
         roles: p.roles,
         claims: p.claims.into_iter().collect(),
         issuer: p.issuer,
+        acting: p.acting.map(|a| Acting {
+            project: a.project,
+            service: a.service,
+            leave: a.leave,
+            reference: a.reference,
+            allows: a.allows,
+        }),
     }
 }
 
@@ -953,6 +1122,112 @@ mod tests {
         );
         assert_eq!(
             crate::service::cross_project_refusal(&components, "1.15"),
+            None
+        );
+    }
+
+    struct Marked;
+
+    impl Endpoint for Marked {
+        const ENDPOINT_ID: &'static str = "Marked";
+        const PREFIX: &'static str = "/marked";
+
+        fn acl() -> Acl {
+            Acl::Authenticated
+        }
+
+        fn refuses_acting() -> bool {
+            true
+        }
+
+        fn routes() -> Routes<Marked> {
+            Routes::new()
+                .post("/search", async |_: &Request, (): ()| Ok(Done))
+                .only_reads()
+                .post("/report", async |_: &Request, (): ()| Ok(Done))
+                .with_refusing_acting(false)
+                .post("/plain", async |_: &Request, (): ()| Ok(Done))
+        }
+    }
+
+    #[test]
+    fn a_routes_marks_are_its_own_and_one_not_given_is_the_endpoints() {
+        let endpoint = EndpointRegistration::<Marked>::new().to_endpoint();
+        assert_eq!(
+            (endpoint.only_reads, endpoint.refuses_acting),
+            (false, true)
+        );
+        let marks: Vec<(&str, Option<bool>, Option<bool>)> = endpoint
+            .routes
+            .iter()
+            .map(|r| (r.id.as_str(), r.only_reads, r.refuses_acting))
+            .collect();
+        assert_eq!(
+            marks,
+            vec![
+                ("POST /plain", None, None),
+                ("POST /report", None, Some(false)),
+                ("POST /search", Some(true), None),
+            ]
+        );
+        let early = Routes::<Marked>::new().refusing_acting();
+        assert_eq!(
+            early.problems,
+            ["endpoint 'Marked' refuses acting services before declaring any route"]
+        );
+    }
+
+    #[test]
+    fn a_mark_is_refused_by_a_runtime_before_1_25() {
+        let route = |only_reads, refuses_acting| proto::Endpoint {
+            id: "Orders".to_string(),
+            routes: vec![proto::Route {
+                only_reads,
+                refuses_acting,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let of_the_endpoint = |only_reads, refuses_acting| proto::Endpoint {
+            id: "Orders".to_string(),
+            only_reads,
+            refuses_acting,
+            ..Default::default()
+        };
+        for marked in [
+            route(Some(true), None),
+            route(None, Some(true)),
+            of_the_endpoint(true, false),
+            of_the_endpoint(false, true),
+        ] {
+            let marked = [marked];
+            let refused = crate::service::acting_refusal(&marked, "1.24").unwrap_or_default();
+            assert!(
+                refused.contains("Orders mark routes")
+                    && refused.contains("needs protocol 1.25")
+                    && refused.contains("speaks 1.24"),
+                "{refused}"
+            );
+            assert_eq!(crate::service::acting_refusal(&marked, "1.25"), None);
+        }
+        assert_eq!(
+            crate::service::acting_refusal(&[route(None, None)], "1.24"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_principal_is_read_with_the_service_acting_for_it() {
+        let acting =
+            Principal::new("ada").with_acting(Acting::reading("meetings", "smith", "m-42"));
+        assert_eq!(principal_of(acting.to_proto()), acting);
+        let read = acting.acting().expect("a service acts");
+        assert_eq!(
+            (read.leave.as_str(), read.read_only()),
+            ("leave-m-42", true)
+        );
+        assert_eq!(
+            principal_of(Principal::new("ada").to_proto()).acting(),
             None
         );
     }

@@ -243,6 +243,12 @@ stand_in! {
     ask_erasure: AskErasureRequest => AskErasureReply;
     lifecycle: LifecycleRequest => LifecycleReply;
     replication: ReplicationRequest => ReplicationReply;
+    ask_leave: AskLeaveRequest => AskLeaveReply;
+    leave_outcome: LeaveOutcomeRequest => LeaveOutcomeReply;
+    leave_token: LeaveTokenRequest => LeaveTokenReply;
+    end_leave: EndLeaveRequest => EndLeaveReply;
+    leave_reads: LeaveReadsRequest => LeaveReadsReply;
+    control_plane_read: ControlPlaneReadRequest => ControlPlaneReadReply;
 }
 
 impl StandIn {

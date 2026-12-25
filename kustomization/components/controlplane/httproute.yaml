@@ -45,3 +45,27 @@ spec:
       backendRefs:
         - name: ankka-controlplane
           port: 9000
+---
+# Where a person enters the code of a leave request, on a route of its own for the same reason: 120
+# requests a minute from one address (leave-answer-limit.yaml), beside the control plane's own limit
+# for each person, which an address that signs many people in would never reach.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ankka-controlplane-leave-answer
+  namespace: ankka-controlplane
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ankka
+      namespace: ankka-gateway
+      sectionName: https
+  hostnames:
+    - api.BASE_DOMAIN
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /leaves/answer }
+      backendRefs:
+        - name: ankka-controlplane
+          port: 9000

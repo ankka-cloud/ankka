@@ -164,6 +164,15 @@ new sensitive action is asked where its record is.
   each to both, and refuse at validation what they read differently.
 - **ANKKA-12. Is a bound on waiting tried with nothing sent at all?** A timeout often starts at the
   first byte. Test it with a connection that says nothing, beside one that says half of something.
+- **ANKKA-13. Does one request carry two credentials?** A certificate and a bearer token, or a token
+  that names who acts and the caller that sends it. Say which one decides; whether a refusal of one
+  can be admitted by the other, in every server that holds its own copy of the decision (HTTP, gRPC,
+  MCP, the control plane); and whether the two are compared when they name the same party. A token
+  whose sender is not compared works for everyone it is sent to.
+- **ANKKA-14. Can whoever asks for consent change what the person sees?** The page or the prompt where
+  a person agrees must not be framed or overlaid by another site or by a service on a sibling
+  hostname, and text the asker supplied must not redraw it: escape sequences, line breaks and
+  characters that turn the direction of text. Say what stops each.
 
 ## When the change touches a model
 

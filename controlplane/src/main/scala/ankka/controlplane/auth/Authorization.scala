@@ -9,7 +9,14 @@ import ankka.http.{EndpointClients, Principal}
 import java.time.Clock
 
 /** A caller's standing in one organization, resolved and sufficient for what they asked. */
-final case class Authorized(actor: Actor, role: Role, organizationId: String, disabled: Boolean)
+final case class Authorized(
+    actor: Actor,
+    role: Role,
+    organizationId: String,
+    disabled: Boolean,
+    /** The projects a member of named projects is a member of; `None` for every other caller. */
+    projects: Option[Set[String]] = None
+)
 
 /**
  * Who may do what, answered from the entities — never from a view (research R8).
@@ -20,12 +27,30 @@ final case class Authorized(actor: Actor, role: Role, organizationId: String, di
  * (FR-022): an outsider learns nothing about which ids exist. A platform administrator passes every
  * check, and the attribution records that it was the role and not membership that let them through
  * (FR-012).
+ *
+ * Two things narrow a caller below their role (feature 073). A member of named projects is told any
+ * other project of the organization does not exist, and is refused what is the organization's own,
+ * as a deploy token scoped to a project is. A service acting for a person opens nothing of an
+ * organization whose owner refuses it.
  */
 final class Authorization(clients: EndpointClients, clock: Clock):
 
   private val claims = InvitationClaim(clients, clock)
 
-  def isAdmin(principal: Principal): Boolean = Principals.isPlatformAdmin(principal)
+  /** Never a service acting for a person, whoever the person is (feature 073). */
+  def isAdmin(principal: Principal): Boolean =
+    principal.acting.isEmpty && Principals.isPlatformAdmin(principal)
+
+  /**
+   * Whether an organization is within what the principal may ask about at all. A person's own token
+   * reaches every one; a service acting for them, those their leave names, when it names any. The
+   * others are answered as if they had never existed.
+   */
+  private def reaches(principal: Principal, organizationId: String): Boolean =
+    principal.acting.isEmpty ||
+      principal.claims
+        .get(ControlPlaneAcl.ReachClaim)
+        .forall(_.split(',').contains(organizationId))
 
   /**
    * Anyone logged in. What an organization's creator needs. A deploy token scoped to one project
@@ -62,15 +87,24 @@ final class Authorization(clients: EndpointClients, clock: Clock):
 
   /**
    * A route on the organization itself. A deploy token scoped to one project acts on nothing above
-   * its project, so it is refused here whatever the route asks, as beyond what it may do.
+   * its project, and neither does a member of named projects, so both are refused here whatever the
+   * route asks, as beyond what they may do.
    */
   def requireMember(principal: Principal, organizationId: String, write: Boolean): Authorized =
     refuseScoped(principal, organizationId)
-    require(principal, organizationId, Role.Member, write)
+    require(principal, organizationId, Role.Member, write, On.Organization)
 
   def requireOwner(principal: Principal, organizationId: String, write: Boolean): Authorized =
     refuseScoped(principal, organizationId)
-    require(principal, organizationId, Role.Owner, write)
+    require(principal, organizationId, Role.Owner, write, On.Organization)
+
+  /**
+   * Reading the organization itself, which a member of named projects may: what they are shown of
+   * it is `Authorized.projects`' to narrow.
+   */
+  def readOrganization(principal: Principal, organizationId: String): Authorized =
+    refuseScoped(principal, organizationId)
+    require(principal, organizationId, Role.Member, write = false, On.Reading)
 
   /** Platform administrators only. The organization need not be visible to them as a member. */
   def requireAdmin(principal: Principal, organizationId: String): Authorized =
@@ -89,7 +123,7 @@ final class Authorization(clients: EndpointClients, clock: Clock):
   def project(principal: Principal, projectId: String, write: Boolean): Authorized =
     outsideScope(principal, projectId)
     val organizationId = organizationOf(projectId).getOrElse(throw noSuchProject(projectId))
-    try require(principal, organizationId, Role.Member, write)
+    try require(principal, organizationId, Role.Member, write, On.Project(projectId))
     catch
       case failure: CommandError if failure.code == ErrorCode.NotFound =>
         throw noSuchProject(projectId)
@@ -102,7 +136,7 @@ final class Authorization(clients: EndpointClients, clock: Clock):
   def projectOwner(principal: Principal, projectId: String, write: Boolean = true): Authorized =
     outsideScope(principal, projectId)
     val organizationId = organizationOf(projectId).getOrElse(throw noSuchProject(projectId))
-    try require(principal, organizationId, Role.Owner, write)
+    try require(principal, organizationId, Role.Owner, write, On.Project(projectId))
     catch
       case failure: CommandError if failure.code == ErrorCode.NotFound =>
         throw noSuchProject(projectId)
@@ -149,18 +183,38 @@ final class Authorization(clients: EndpointClients, clock: Clock):
       principal: Principal,
       organizationId: String,
       needed: Role,
-      write: Boolean
+      write: Boolean,
+      on: On
   ): Authorized =
+    if !reaches(principal, organizationId) then throw notFound(organizationId)
+    val before = standing(principal, organizationId)
+    if !before.exists then throw notFound(organizationId)
+    // A service acting for a person claims nothing for them. What a claim made of them is asked
+    // again: the invitation may have been to named projects.
     val answer =
-      organization(organizationId).call(OrganizationEntity.roleOf).invoke(principal.subject)
-    if !answer.exists then throw notFound(organizationId)
-    val role       = answer.role.orElse(claims.claimIfPending(principal, organizationId))
-    val sufficient = role.exists(r => r == Role.Owner || needed == Role.Member)
+      if before.role.isEmpty && principal.acting.isEmpty &&
+        claims.claimIfPending(principal, organizationId).isDefined
+      then standing(principal, organizationId)
+      else before
+    val role   = answer.role
+    val within = on match
+      case On.Project(id)  => answer.projects.forall(_.contains(id))
+      case On.Organization => answer.projects.isEmpty
+      case On.Reading      => true
+    val sufficient = within && role.exists(r => r == Role.Owner || needed == Role.Member)
     val admin      = isAdmin(principal)
+    if role.isDefined && principal.acting.isDefined && within && answer.actingRefused then
+      throw CommandError(Authorization.actingRefused(organizationId), ErrorCode.Forbidden)
     if !sufficient && !admin then
-      role match
-        case None    => throw notFound(organizationId)
-        case Some(_) =>
+      (role, on) match
+        case (None, _)                      => throw notFound(organizationId)
+        case (_, On.Project(id)) if !within => throw noSuchProject(id)
+        case (_, _) if !within              =>
+          throw CommandError(
+            s"a member of named projects may not act on organization '$organizationId'",
+            ErrorCode.Forbidden
+          )
+        case _ =>
           throw CommandError(
             s"owner role required in organization '$organizationId'",
             ErrorCode.Forbidden
@@ -171,11 +225,15 @@ final class Authorization(clients: EndpointClients, clock: Clock):
       actor(principal, administrative = admin && !sufficient),
       role.getOrElse(Role.Owner),
       organizationId,
-      answer.disabled
+      answer.disabled,
+      if admin then None else answer.projects
     )
 
+  private def standing(principal: Principal, organizationId: String) =
+    organization(organizationId).call(OrganizationEntity.roleOf).invoke(principal.subject)
+
   private def actor(principal: Principal, administrative: Boolean): Actor =
-    Actor(principal.subject, Some(Principals.display(principal)), administrative)
+    Principals.actor(principal, administrative)
 
   private def attribution(principal: Principal, administrative: Boolean): Metadata =
     Attribution(actor(principal, administrative), clock.instant()).metadata
@@ -189,11 +247,15 @@ final class Authorization(clients: EndpointClients, clock: Clock):
   private def noSuchProject(projectId: String) =
     CommandError(s"no such project '$projectId'", ErrorCode.NotFound)
 
-  /** Organizations the caller may see, from the view — for listings only, never enforcement. */
+  /**
+   * Organizations the caller may see, for listings only, never enforcement. Which ones there are is
+   * the view's, a moment behind; whether one refuses acting for people, and which projects a member
+   * is limited to, are the organization's own answer, since both hold from the next request.
+   */
   def visible(
       principal: Principal
   ): Vector[ankka.controlplane.application.OrganizationRow] =
-    claims.claimAll(principal)
+    if principal.acting.isEmpty then claims.claimAll(principal)
     val rows = clients.viewClient.forView(
       ankka.controlplane.application.OrganizationRows
     )
@@ -203,7 +265,53 @@ final class Authorization(clients: EndpointClients, clock: Clock):
         order = ankka.runtime.SqlSyntax.jsonText("name")
       )
     else
-      rows.ordered(
-        ankka.runtime.SqlSyntax.jsonContains("members", principal.subject),
-        order = ankka.runtime.SqlSyntax.jsonText("name")
-      )
+      rows
+        .ordered(
+          ankka.runtime.SqlSyntax.jsonContains("members", principal.subject),
+          order = ankka.runtime.SqlSyntax.jsonText("name")
+        )
+        .filter(row => reaches(principal, row.id))
+        .flatMap { row =>
+          val answer = standing(principal, row.id)
+          Option.unless(answer.role.isEmpty || principal.acting.isDefined && answer.actingRefused) {
+            row.copy(
+              actingRefused = answer.actingRefused,
+              limits = answer.projects match
+                case Some(named) => row.limits.updated(principal.subject, named)
+                case None        => row.limits - principal.subject
+            )
+          }
+        }
+
+  /**
+   * Whether the principal, shown the organization of `row`, is shown this project of it; for
+   * listings, as `visible` is.
+   */
+  def shows(
+      principal: Principal,
+      row: ankka.controlplane.application.OrganizationRow,
+      projectId: String
+  ): Boolean =
+    isAdmin(principal) || row.limitOf(principal.subject).forall(_.contains(projectId))
+
+  /**
+   * Whether `subject` is a member of the project (feature 073), asked by someone who may read it:
+   * from the organization alone, claiming nothing for them and recording nothing.
+   */
+  def mayRead(subject: String, projectId: String): Boolean =
+    organizationOf(projectId).exists { organizationId =>
+      val answer = organization(organizationId).call(OrganizationEntity.roleOf).invoke(subject)
+      answer.exists && answer.role.isDefined && answer.projects.forall(_.contains(projectId))
+    }
+
+object Authorization:
+
+  /** What an organization whose owner refused it answers to anything asked by an acting service. */
+  def actingRefused(organizationId: String): String =
+    s"organization '$organizationId' refuses acting for people"
+
+/** What a check is about: one project, the organization's own settings, or reading it. */
+private enum On:
+  case Project(id: String)
+  case Organization
+  case Reading

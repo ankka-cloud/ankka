@@ -3,6 +3,7 @@ package ankka.agent.javasdk;
 import ankka.agent.javasdk.bridge.AgentCell;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 
@@ -52,6 +53,11 @@ public abstract class Agent {
   /** Other services, called as this one, for a tool that needs one. */
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   /** The service's secrets, for a tool that needs a credential. */

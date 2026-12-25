@@ -80,6 +80,13 @@ data:
   # share its database, so two keeps a service's notices channel through the loss of one.
   erasure: "off" # SET to "on" with components/keyring
   keyringInstances: "2"
+  # Services acting for people (feature 073): "admitted", or "refused" for an installation where no
+  # service may, which ends every leave that stands. A leave lasts at most leaveBound, from 5m to 24h.
+  # A service in actingOwnServices, as project/service separated by commas, may be given a leave by
+  # anyone signed in; every other only by members of its organization.
+  actingForPeople: "admitted"
+  leaveBound: "8h"
+  actingOwnServices: ""
   # The broker exposed to machines (feature 040): where a machine's client connects, the
   # ClusterIssuer of the certificate it presents, and the caps on connections — per client address
   # on each broker, and new connections a second on the external listener.

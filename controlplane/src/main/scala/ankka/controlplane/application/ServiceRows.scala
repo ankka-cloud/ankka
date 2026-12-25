@@ -34,9 +34,14 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
             desiredInstances = 0
           )
         )
+        // The same rule as the entity's fold: a status began when its lifecycle last changed.
+        def update(next: ServiceStatus) = effects.updateRow(
+          if next.lifecycle == row.lifecycle then next
+          else next.copy(since = Service.recordedAt(event))
+        )
         event match
           case ServiceApplied(_, descriptor, generation, _, _, _) =>
-            effects.updateRow(
+            update(
               row.copy(
                 image = descriptor.service.image,
                 hosting = descriptor.service.hosting,
@@ -44,6 +49,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 mounts = descriptor.service.mounts.map(m => MountStatus(m.path, m.service)),
                 callers = descriptor.service.callers,
                 processPort = descriptor.service.resolvedProcessPort,
+                actsForPeople = descriptor.service.actsForPeople,
                 bucket = Service.bucketOf(row.projectId, row.name, Some(descriptor)),
                 bucketAddress = Service.bucketPathOf(row.projectId, row.name, Some(descriptor)),
                 edge = Some(Service.protection(descriptor.service.edge, row.exposed, None)),
@@ -57,7 +63,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
             )
 
           case ServiceRestarted(generation, _, _) =>
-            effects.updateRow(
+            update(
               row.copy(
                 generation = generation,
                 lifecycle = ServiceLifecycle.UpdateInProgress,
@@ -69,7 +75,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
 
           // A switch rolls the service as a restart does (feature 041).
           case ServiceSwitched(cluster, generation, _, _) =>
-            effects.updateRow(
+            update(
               row.copy(
                 generation = generation,
                 lifecycle = ServiceLifecycle.UpdateInProgress,
@@ -81,7 +87,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
             )
 
           case _: ServicePaused =>
-            effects.updateRow(
+            update(
               row.copy(
                 lifecycle = ServiceLifecycle.Paused,
                 paused = true,
@@ -92,7 +98,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
             )
 
           case _: ServiceResumed =>
-            effects.updateRow(
+            update(
               row.copy(
                 lifecycle =
                   if row.suspended then ServiceLifecycle.Suspended
@@ -108,7 +114,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
           // Custom hostnames (feature 045) follow the entity's own rule: while unexposed each is
           // pending because none is served, and once exposed each waits for the operator's word.
           case _: ServiceExposed =>
-            effects.updateRow(
+            update(
               row.copy(
                 exposed = true,
                 customHostnames = row.customHostnames.map(h => CustomHostname(h.hostname)),
@@ -118,7 +124,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
               )
             )
           case _: ServiceUnexposed =>
-            effects.updateRow(
+            update(
               row.copy(
                 exposed = false,
                 customHostnames = row.customHostnames.map(h =>
@@ -136,10 +142,10 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
               val added =
                 if row.exposed then CustomHostname(hostname)
                 else CustomHostname(hostname, "pending", Some(Service.NotExposedReason))
-              effects.updateRow(row.copy(customHostnames = row.customHostnames :+ added))
+              update(row.copy(customHostnames = row.customHostnames :+ added))
 
           case CustomHostnameRemoved(hostname, _, _, _) =>
-            effects.updateRow(
+            update(
               row.copy(customHostnames = row.customHostnames.filterNot(_.hostname == hostname))
             )
 
@@ -158,14 +164,15 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
                 hostnames,
                 _,
                 _,
-                edge
+                edge,
+                _
               ) =>
             // Same staleness guard as the entity's fold. The view is fed the entity's
             // journal in order, so this only fires for an observation the entity itself
             // recorded — but repeating it keeps the row derivable from the events alone.
             if generation < row.generation then effects.ignore()
             else
-              effects.updateRow(
+              update(
                 row.copy(
                   // The same rule as the entity's fold: what the members and the organization
                   // asked for wins over what the operator reported — and the row carries the
@@ -214,7 +221,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
               )
 
           case _: ServiceSuspended =>
-            effects.updateRow(
+            update(
               row.copy(
                 lifecycle =
                   if row.paused then ServiceLifecycle.Paused else ServiceLifecycle.Suspended,
@@ -226,7 +233,7 @@ final class ServiceRowsView extends View[ServiceEvent, ServiceStatus]:
             )
 
           case _: ServiceReinstated =>
-            effects.updateRow(
+            update(
               row.copy(
                 lifecycle =
                   if row.paused then ServiceLifecycle.Paused else ServiceLifecycle.UpdateInProgress,

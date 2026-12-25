@@ -1,0 +1,156 @@
+package ankka.grpc
+
+import ankka.fixtures.v1.cart.*
+import ankka.http.*
+import com.typesafe.config.ConfigFactory
+import io.grpc.stub.MetadataUtils
+import io.grpc.{ClientInterceptors, Metadata, Status}
+
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import scala.util.Try
+
+/**
+ * A service acting for a person at a gRPC method (feature 073): the method is refused under a
+ * read-only leave unless its author marked it as only reading, in the words an HTTP route uses.
+ */
+class ActingAdmissionSuite extends munit.FunSuite:
+
+  private val issuer = "https://api.example.test"
+  private val signer = MachineTokenSigner()
+  private val seen   = AtomicReference[Option[Principal]](None)
+
+  private val people =
+    Acl.Authenticate(c => AuthDecision.Allow(Principal("ada", acting = c.leave.map(_.acting))))
+
+  private final class Carts extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    onlyReading {
+      unary(CartServiceGrpc.METHOD_GET_CART) { request =>
+        seen.set(call.principal)
+        Cart(request.cartId)
+      }
+    }
+    unary(CartServiceGrpc.METHOD_ADD_ITEM)(request => Cart(request.cartId))
+
+  /** Every method refuses an acting service, by the endpoint's own word. */
+  private final class Orders extends GrpcEndpoint(OrderServiceGrpc.SERVICE):
+    val acl: Acl                        = people
+    override def onlyReads: Boolean     = true
+    override def refusesActing: Boolean = true
+    unary(OrderServiceGrpc.METHOD_GET_ORDER)(_ => Order())
+
+  private def outcome(
+      headers: Seq[(String, String)],
+      standing: ActingStanding = ActingStanding()
+  )(call: io.grpc.Channel => Any): (Status.Code, String) =
+    val server = GrpcServer
+      .at("127.0.0.1", 0)()
+      .withMachines(MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey)))
+      .withActing(ActingSource.fixed(standing))
+    server.serve(Vector(new Carts, new Orders), "127.0.0.1", 0, ConfigFactory.load())
+    val channel = GrpcChannels.plaintext(server.boundPort.getOrElse(fail("not bound")))
+    try
+      val metadata = Metadata()
+      headers.foreach((k, v) =>
+        metadata.put(Metadata.Key.of(k, Metadata.ASCII_STRING_MARSHALLER), v)
+      )
+      val carrying =
+        ClientInterceptors.intercept(channel, MetadataUtils.newAttachHeadersInterceptor(metadata))
+      Try(call(carrying)).fold(
+        failure =>
+          val status = Status.fromThrowable(failure)
+          (status.getCode, Option(status.getDescription).getOrElse(""))
+        ,
+        _ => (Status.Code.OK, "")
+      )
+    finally
+      channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS): Unit
+      server.stop()
+
+  private def get(carrying: io.grpc.Channel) =
+    CartServiceGrpc.blockingStub(carrying).getCart(GetCartRequest("c1"))
+  private def add(carrying: io.grpc.Channel) =
+    CartServiceGrpc.blockingStub(carrying).addItem(AddItemRequest("c1"))
+  private def order(carrying: io.grpc.Channel) =
+    OrderServiceGrpc.blockingStub(carrying).getOrder(GetOrderRequest())
+
+  private def bearer(organizations: Option[Vector[String]] = None) =
+    val leave = MachineTokenSigner.leave(organizations = organizations)
+    Seq(
+      "authorization" -> s"Bearer ${signer.sign(signer.leaveClaims(issuer, leave = Some(leave)))}"
+    )
+
+  private val denied = Status.Code.PERMISSION_DENIED
+
+  test("a method marked as only reading is opened under a read-only leave, and says who acts") {
+    seen.set(None)
+    assertEquals(outcome(bearer())(get)._1, Status.Code.OK)
+    assertEquals(
+      seen.get.map(p => (p.subject, p.acting)),
+      Some(("ada", Some(Acting("meetings", "smith", "leave-1", "meeting-42", "read"))))
+    )
+  }
+
+  test("a method that is not marked is refused, saying the leave is read only") {
+    assertEquals(outcome(bearer())(add), (denied, "the leave is read only"))
+    assertEquals(outcome(Nil)(add)._1, Status.Code.OK, "the person's own credential opens it")
+  }
+
+  test("a method that refuses acting services refuses one, and is open to the person") {
+    assertEquals(
+      outcome(bearer())(order),
+      (denied, "this route admits no service acting for a person")
+    )
+    assertEquals(outcome(Nil)(order)._1, Status.Code.OK)
+  }
+
+  test("a refusal of an acting service is final, whatever else the acl admits, in either order") {
+    val leave = VerifiedLeave(
+      "ada",
+      None,
+      "https://auth.example.test",
+      Acting("meetings", "smith", "leave-1", "meeting-42", "read"),
+      None,
+      java.time.Instant.now().plusSeconds(300)
+    )
+    val asks = SimpleRequestContext(
+      "POST",
+      "/carts/add",
+      QueryParams.empty,
+      Vector.empty,
+      None,
+      caller = Caller.Service("meetings", "smith"),
+      leave = Some(leave)
+    )
+    val smith     = Acl.allowCallers(Callers.service("meetings", "smith"))
+    val admission = new ankka.grpc.Admission(
+      tls = false,
+      ankka.runtime.RotatingTls.Identity("shop", "orders")
+    )
+    val writes = RouteFacts("carts/add", reads = false, refusesActing = false)
+    Vector(Acl.anyOf(people, smith), Acl.anyOf(smith, people)).foreach { acl =>
+      assertEquals(
+        admission.decide(acl, asks, writes).left.map(_._1.getDescription),
+        Left("the leave is read only")
+      )
+      // The same workload asking as itself, with no such token.
+      val itself = asks.copy(leave = None)
+      assert(admission.decide(Acl.anyOf(smith, people), itself, writes).isRight)
+    }
+  }
+
+  test("the organization's refusal and the leave's reach hold for a method") {
+    assertEquals(
+      outcome(bearer(), ActingStanding(Some("acme"), refused = true))(get),
+      (denied, "this organization refuses acting for people")
+    )
+    assertEquals(
+      outcome(bearer(Some(Vector("globex"))), ActingStanding(Some("acme")))(get),
+      (denied, "the leave does not reach this organization")
+    )
+    assertEquals(
+      outcome(bearer(Some(Vector("acme"))), ActingStanding(Some("acme")))(get)._1,
+      Status.Code.OK
+    )
+  }

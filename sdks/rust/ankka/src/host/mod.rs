@@ -14,7 +14,8 @@ pub use block_on::block_on;
 pub(crate) use native::stands_in;
 pub use native::{
     NativeHost, call_request, with_native_clock, with_native_erasures, with_native_host,
-    with_native_keyring, with_native_random, with_native_services, with_native_storage,
+    with_native_keyring, with_native_leaves, with_native_random, with_native_services,
+    with_native_storage,
 };
 
 use crate::effects::CommandError;
@@ -67,6 +68,19 @@ pub enum Import {
     Lifecycle,
     /// `replication`: `ReplicationRequest` in, `ReplicationReply` out (protocol 1.24).
     Replication,
+    /// `ask_leave`: `AskLeaveRequest` in, `AskLeaveReply` out (protocol 1.25).
+    AskLeave,
+    /// `leave_outcome`: `LeaveOutcomeRequest` in, `LeaveOutcomeReply` out (protocol 1.25).
+    LeaveOutcome,
+    /// `leave_token`: `LeaveTokenRequest` in, `LeaveTokenReply` out (protocol 1.25).
+    LeaveToken,
+    /// `end_leave`: `EndLeaveRequest` in, `EndLeaveReply` out (protocol 1.25).
+    EndLeave,
+    /// `leave_reads`: `LeaveReadsRequest` in, `LeaveReadsReply` out (protocol 1.25).
+    LeaveReads,
+    /// `control_plane_read`: `ControlPlaneReadRequest` in, `ControlPlaneReadReply` out (protocol
+    /// 1.25).
+    ControlPlaneRead,
 }
 
 /// The level of a log line, as the platform reads it: 0 trace, 1 debug, 2 info, 3 warn, 4 error.
@@ -167,6 +181,14 @@ pub(crate) async fn client_key<T: Message + Default>(
     request: impl Message,
 ) -> Result<T, CommandError> {
     ask(import, request, |r| native::call_client_key(import, r)).await
+}
+
+/// The six by which a service acts for a person.
+pub(crate) async fn leave<T: Message + Default>(
+    import: Import,
+    request: impl Message,
+) -> Result<T, CommandError> {
+    ask(import, request, |r| native::call_leave(import, r)).await
 }
 
 /// A person's decision.

@@ -11,16 +11,20 @@
 #[cfg(feature = "testkit")]
 pub mod integration;
 pub mod kinds;
+pub mod leaves;
 pub mod services;
 pub mod unit;
 
 #[cfg(feature = "testkit")]
-pub use integration::{AnkkaTestKit, DirectoryStore, Http, Process, TestkitError};
+pub use integration::{
+    AnkkaTestKit, AskedLeave, DirectoryStore, Http, Process, TestLeaves, TestkitError,
+};
 pub use kinds::{
     AgentReply, AgentTestKit, Answered, AutonomousAgentTestKit, ConsumerTestKit,
     GraphConsumerTestKit, KeyValueEntityTestKit, KeyValueOutcome, KeyedViewTestKit, Published,
     ScriptedModel, StepNext, TimedActionTestKit, ViewTestKit, WorkflowTestKit,
 };
+pub use leaves::{ScriptedLeaves, with_leaves};
 pub use services::{ScriptedRequest, ScriptedServices, with_clock, with_random};
 pub use unit::{
     CommandOutcome, EndpointTestKit, EventSourcedTestKit, InMemoryKeyring, InMemoryStorage,

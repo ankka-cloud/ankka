@@ -23,6 +23,8 @@ object LocalVariables:
       PlatformVariables.SecretKey,
       PlatformVariables.WebPort,
       PlatformVariables.ServicesUrl,
+      Desk.ControlPlaneUrl,
+      Desk.CallerToken,
       "ANKKA_DATABASE"
     )
 

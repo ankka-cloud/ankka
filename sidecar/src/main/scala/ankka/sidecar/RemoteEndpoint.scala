@@ -15,6 +15,7 @@ import ankka.http.{
   HttpEndpoint,
   HttpProblem,
   PathTemplate,
+  Principal,
   Route,
   Socket,
   SocketClosed,
@@ -25,6 +26,7 @@ import ankka.http.{
 import ankka.runtime.remote.{
   Conversation,
   HttpForward,
+  RemoteActing,
   RemoteCaller,
   RemotePrincipal,
   SocketOutput,
@@ -55,6 +57,11 @@ final class RemoteEndpoint private (
 
   def acl: Acl = RemoteEndpoint.aclOf(spec.acl, spec.allowCallers, authenticated)
 
+  // What the process said of its routes to a service acting for a person (protocol 1.25), enforced
+  // here, before it is asked for anything.
+  override def onlyReads: Boolean     = spec.onlyReads
+  override def refusesActing: Boolean = spec.refusesActing
+
   /**
    * A Python or TypeScript service's directory store, which its SDK declares on a developer's
    * machine so the URLs it signs are answered (feature 055). Discovery admits no other endpoint
@@ -73,7 +80,9 @@ final class RemoteEndpoint private (
         PathTemplate.parse(r.template),
         r.hasBody,
         (args, body) => forward(r, args, body),
-        r.acl.map(RemoteEndpoint.aclOf(_, r.allowCallers, authenticated))
+        r.acl.map(RemoteEndpoint.aclOf(_, r.allowCallers, authenticated)),
+        onlyReads = r.onlyReads,
+        refusesActing = r.refusesActing
       )
     }
 
@@ -88,7 +97,9 @@ final class RemoteEndpoint private (
             case StreamPart.Text(text)        => SseEvent.text(text)
             case StreamPart.Event(name, data) => SseEvent.named(name, data)
           },
-        r.acl.map(RemoteEndpoint.aclOf(_, r.allowCallers, authenticated))
+        r.acl.map(RemoteEndpoint.aclOf(_, r.allowCallers, authenticated)),
+        onlyReads = r.onlyReads,
+        refusesActing = r.refusesActing
       )
     }
 
@@ -184,9 +195,7 @@ final class RemoteEndpoint private (
       headers = ctx.headers,
       contentType = ctx.header("Content-Type").getOrElse(""),
       body = body,
-      principal = ctx.principal.map(p =>
-        RemotePrincipal(p.subject, p.name, p.email, p.emailVerified, p.roles, p.claims, p.issuer)
-      ),
+      principal = ctx.principal.map(RemoteEndpoint.principalOf),
       caller = ctx.caller match
         case Caller.Gateway          => RemoteCaller.Gateway
         case Caller.Service(p, name) => RemoteCaller.Service(p, name)
@@ -215,6 +224,19 @@ final class ProcessSocketFailed(message: String) extends RuntimeException(messag
   override def fillInStackTrace(): Throwable = this
 
 object RemoteEndpoint:
+
+  /** The principal as it crosses to the process, the service acting for them beside it. */
+  private[sidecar] def principalOf(p: Principal): RemotePrincipal =
+    RemotePrincipal(
+      p.subject,
+      p.name,
+      p.email,
+      p.emailVerified,
+      p.roles,
+      p.claims,
+      p.issuer,
+      p.acting.map(a => RemoteActing(a.project, a.service, a.leave, a.reference, a.allows))
+    )
 
   /**
    * The largest frame a socket behind a sidecar may be given. A frame crosses to the process as one

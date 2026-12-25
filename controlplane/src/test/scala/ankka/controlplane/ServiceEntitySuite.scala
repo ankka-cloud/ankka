@@ -1317,3 +1317,47 @@ class ServiceEntitySuite extends munit.FunSuite with LogCapturing:
       Vector(1)
     )
   }
+
+  // ── since when (features/deploying/status.feature, feature 073) ───────────
+
+  private val noon = java.time.Instant.parse("2026-12-25T12:00:00Z")
+
+  private def saw(lifecycle: ServiceLifecycle, minute: Int, ready: Int = 1) =
+    ServiceObservation(1L, lifecycle, ready, 1, at = Some(noon.plusSeconds(minute * 60L)))
+
+  test("the status of a service says since when it has been in its lifecycle state") {
+    val kit = newKit
+    val _   = kit.call(ServiceEntity.applyDescriptor)(applying())
+    val _   = kit.call(ServiceEntity.observe)(saw(ServiceLifecycle.Ready, 0))
+    val _   = kit.call(ServiceEntity.observe)(saw(ServiceLifecycle.Unavailable, 7, ready = 0))
+    val now = kit.call(ServiceEntity.get).replyValue
+    assertEquals(now.lifecycle, ServiceLifecycle.Unavailable)
+    assertEquals(now.since, Some(noon.plusSeconds(7 * 60L)))
+  }
+
+  test(
+    "a report that restates the same lifecycle state does not change when the status began"
+  ) {
+    val kit   = newKit
+    val _     = kit.call(ServiceEntity.applyDescriptor)(applying())
+    val _     = kit.call(ServiceEntity.observe)(saw(ServiceLifecycle.Ready, 0))
+    val again = kit.call(ServiceEntity.observe)(saw(ServiceLifecycle.Ready, 5))
+    assertEquals(again.events, Vector.empty, "a later time alone is nothing to record")
+    // Nor when something else in the report did change, and it is recorded.
+    val scaled = kit.call(ServiceEntity.observe)(saw(ServiceLifecycle.Ready, 9, ready = 2))
+    assertEquals(scaled.events.size, 1)
+    assertEquals(kit.call(ServiceEntity.get).replyValue.since, Some(noon))
+  }
+
+  test(
+    "the status of a service last reported before statuses were timed says no time until its lifecycle state next changes"
+  ) {
+    val before = Vector(
+      """{"type":"ServiceApplied","projectId":"acme","descriptor":{"name":"cart","service":{"image":"cart:1.0"}},"generation":1}""",
+      """{"type":"ServiceObserved","generation":1,"lifecycle":"Ready","readyInstances":1,"desiredInstances":1}"""
+    ).map(json => ServiceEntity.eventSerializer.fromBytes(json.getBytes("UTF-8")))
+    val held = before.foldLeft(newKit.currentState)(Service.fold)
+    assertEquals((held.lifecycle, held.toStatus.since), (ServiceLifecycle.Ready, None))
+    val event = ServiceObserved(1L, ServiceLifecycle.Failed, 0, 1, None, at = Some(noon))
+    assertEquals(Service.fold(held, event).toStatus.since, Some(noon))
+  }

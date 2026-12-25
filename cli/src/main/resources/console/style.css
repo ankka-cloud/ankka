@@ -351,3 +351,19 @@ table.facts th { font-weight: 600; }
 table.facts td { font-family: var(--mono); word-break: break-word; }
 /* A name and a kind are read whole; it is the list of handlers that may run on. */
 table.facts td:nth-child(-n+2), table.facts th:nth-child(-n+2) { white-space: nowrap; }
+
+/* Leaves */
+.leave { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 8px; }
+.leave p { margin: 0 0 6px; }
+.answer {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 3px 8px;
+  margin: 0 6px 6px 0;
+  cursor: pointer;
+}
+.answer:hover { border-color: var(--dim); }

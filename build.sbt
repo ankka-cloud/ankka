@@ -366,7 +366,15 @@ lazy val http = project
  */
 lazy val grpc = project
   .in(file("modules/grpc"))
-  .dependsOn(core, sdk, runtime, http, grpcFixtures % Test, testkit % Test, testPki % Test)
+  .dependsOn(
+    core,
+    sdk,
+    runtime,
+    http         % "compile;test->test",
+    grpcFixtures % Test,
+    testkit      % Test,
+    testPki      % Test
+  )
   .settings(commonSettings)
   .settings(
     name := "ankka-grpc",
@@ -404,7 +412,8 @@ lazy val grpcFixtures = project
  */
 lazy val authOidc = project
   .in(file("modules/auth-oidc"))
-  .dependsOn(http, testPki % Test)
+  // http's tests hold the signer of the platform's tokens (feature 073).
+  .dependsOn(http % "compile;test->test", testPki % Test)
   .settings(commonSettings)
   .settings(
     name := "ankka-auth-oidc",

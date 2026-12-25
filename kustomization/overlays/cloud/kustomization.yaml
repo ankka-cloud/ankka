@@ -300,6 +300,14 @@ replacements:
         options:
           delimiter: "."
           index: 1
+      - select:
+          kind: HTTPRoute
+          name: ankka-controlplane-leave-answer
+        fieldPaths:
+          - spec.hostnames.0
+        options:
+          delimiter: "."
+          index: 1
       # The identity provider's route and its own idea of its hostname — the latter is what every
       # token's issuer names, and the control plane derives the same string from ANKKA_BASE_DOMAIN.
       - select:
@@ -902,6 +910,37 @@ replacements:
           name: ankka-operator
         fieldPaths:
           - spec.template.spec.containers.[name=ankka-operator].env.[name=ANKKA_DENIED_RANGES].value
+  # Whether services act for people here, how long a leave may last, and the installation's own services.
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.actingForPeople
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_ACTING_FOR_PEOPLE].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.leaveBound
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_LEAVE_BOUND].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.actingOwnServices
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_ACTING_OWN_SERVICES].value
   # The installation's request limits: what the gateway holds every route to, as a number in its
   # policy, and what the control plane reports and holds a descriptor to.
   - source:

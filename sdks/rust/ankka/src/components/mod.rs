@@ -30,7 +30,7 @@ pub use autonomous::{
     AutonomousAgent, AutonomousSettings, ResultCheck, TaskAcceptance, TaskType, Verdict,
 };
 pub use consumer::{Consumer, Publication};
-pub use endpoint::{Acl, Caller, CallerMatcher, Endpoint, Principal, Request, Routes};
+pub use endpoint::{Acl, Acting, Caller, CallerMatcher, Endpoint, Principal, Request, Routes};
 pub use event_sourced::{EventSourcedEntity, Handlers};
 pub use key_value::{KeyValueEntity, KeyValueHandlers};
 pub use keyed_view::{KeyedView, Sources};

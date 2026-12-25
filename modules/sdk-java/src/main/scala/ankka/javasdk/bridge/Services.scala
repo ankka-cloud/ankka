@@ -10,6 +10,7 @@ import ankka.javasdk.client.{
   ServiceUnresolvable
 }
 import ankka.javasdk.codec.{RecordCodec, Serializer}
+import ankka.javasdk.leaves.Leaves
 import ankka.sdk
 
 import java.util.Map as JMap
@@ -23,8 +24,17 @@ private[ankka] object Services:
       def of(service: String): ServiceClient = JavaServiceClient(scala(service), serializers)
       def of(project: String, service: String): ServiceClient =
         JavaServiceClient(scala(project, service), serializers)
+      override def leaves(): Leaves = JavaLeaves(scala.leaves, serializers)
 
   val unavailable: ServiceClients = of(sdk.ServiceClients.unavailable, Map.empty)
+
+  def javaResponse(r: sdk.ServiceResponse): ServiceResponse =
+    ServiceResponse(
+      r.status,
+      r.contentType,
+      r.body,
+      r.headers.map((k, v) => JMap.entry(k, v)).asJava
+    )
 
 private final class JavaServiceClient(
     scala: sdk.ServiceClient,
@@ -48,14 +58,10 @@ private final class JavaServiceClient(
       contentType: String,
       headers: JMap[String, String]
   ): ServiceResponse =
-    val r = calling(
-      scala.request(method, path, Option(body), Option(contentType), headers.asScala.toSeq)
-    )
-    ServiceResponse(
-      r.status,
-      r.contentType,
-      r.body,
-      r.headers.map((k, v) => JMap.entry(k, v)).asJava
+    Services.javaResponse(
+      calling(
+        scala.request(method, path, Option(body), Option(contentType), headers.asScala.toSeq)
+      )
     )
 
   def get[R](path: String, reply: Class[R]): R = decoded(send("GET", path, None), reply)
@@ -101,3 +107,5 @@ private final class JavaServiceClient(
       case e: sdk.ServiceIdentityMismatch =>
         throw ServiceIdentityMismatch(e.service, e.getMessage, e)
       case e: sdk.ServiceUnanswered => throw ServiceUnanswered(e.service, e.getMessage, e)
+      // Under a leave, the token is taken as the request is made.
+      case e: (sdk.LeaveRefused | sdk.LeavesUnavailable) => JavaLeaves.javaFailures(throw e)

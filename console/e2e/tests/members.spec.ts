@@ -53,3 +53,52 @@ test("US4-4 a member sees the list and no controls; a machine is shown as one", 
   await expect(page.getByRole("button", { name: /Make|Remove|Invite/ })).toHaveCount(0);
   await expect(page.locator('tr[data-member="token:abc123"]')).toContainText("Deploy token");
 });
+
+test("US9-1 an owner limits a member to a project, and removes the limit", async ({ page, target, signIn, unique, audit }) => {
+  test.skip(target.kind !== "fake", "seeded memberships need the fake");
+  const org = unique("limit-org");
+  const [shop, lab] = [unique("shop"), unique("lab")];
+  target.controlPlane!.seed({
+    organizations: [{ id: org, name: `Org ${org}`, owners: ["owner"], members: ["member"] }],
+    projects: [
+      { id: shop, name: "Shop", organizationId: org },
+      { id: lab, name: "Lab", organizationId: org },
+    ],
+  });
+  await signIn(page, "owner", `/organizations/${org}/members`);
+  const row = page.locator('tr[data-member="member"]');
+  await expect(row).toContainText("Every project");
+  await expect(page.locator('tr[data-member="owner"]').getByText("Limit to projects")).toHaveCount(0);
+  await row.getByText("Limit to projects").click();
+  await audit(page);
+  await row.getByRole("button", { name: "Limit", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("name at least one project");
+  if (!(await row.getByLabel("Shop").isVisible())) await row.getByText("Limit to projects").click();
+  await row.getByLabel("Shop").check();
+  await row.getByRole("button", { name: "Limit", exact: true }).click();
+  await expect(row.getByRole("cell").nth(2)).toHaveText(shop);
+
+  // To the member, the other project is as if it never existed, and the members are not theirs to see.
+  const theirs = await page.context().browser()!.newContext();
+  const other = await theirs.newPage();
+  await signIn(other, "member", `/organizations/${org}`);
+  await expect(other.getByRole("link", { name: "Shop" }).first()).toBeVisible();
+  await expect(other.getByRole("link", { name: "Lab" })).toHaveCount(0);
+  await theirs.close();
+
+  await row.getByRole("button", { name: "Remove limit" }).click();
+  await expect(row).toContainText("Every project");
+});
+
+test("US9-2 an invitation names the projects it is for", async ({ page, target, signIn, unique }) => {
+  test.skip(target.kind !== "fake", "seeded memberships need the fake");
+  const org = unique("limit-inv");
+  const project = unique("only");
+  seedTenancy(target, { org, project });
+  await signIn(page, "owner", `/organizations/${org}/members`);
+  const form = page.locator('section[aria-labelledby="invite"]');
+  await form.getByLabel("Email").fill("new@example.test");
+  await form.getByRole("checkbox").check();
+  await form.getByRole("button", { name: "Invite" }).click();
+  await expect(page.locator('tr[data-invitation="new@example.test"]')).toContainText(project);
+});

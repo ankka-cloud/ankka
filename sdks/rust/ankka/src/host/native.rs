@@ -3,8 +3,8 @@
 //!
 //! The calls go to a [`NativeHost`] the test installs with [`with_native_host`]; with none, a
 //! component call is refused as unavailable, a variable reads as unset, and the secret store, the buckets, the
-//! keyring and the client keys are this thread's own, in memory. A call to another service, the buckets, the keyring and an erasure request each have
-//! a stand-in of their own, which works beside whichever host a test kit installs.
+//! keyring and the client keys are this thread's own, in memory. A call to another service, the
+//! buckets, the keyring, an erasure request and a person's leave each have a stand-in of their own, which works beside whichever host a test kit installs.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -47,6 +47,12 @@ pub(crate) fn stands_in(import: Import) -> bool {
             Import::Storage => STORAGE.with(|s| s.borrow().is_some()),
             Import::KeyringSeal | Import::KeyringOpen => KEYRING.with(|k| k.borrow().is_some()),
             Import::ErasureAsk => ERASURES.with(|e| e.borrow().is_some()),
+            Import::AskLeave
+            | Import::LeaveOutcome
+            | Import::LeaveToken
+            | Import::EndLeave
+            | Import::LeaveReads
+            | Import::ControlPlaneRead => LEAVES.with(|l| l.borrow().is_some()),
             _ => false,
         }
 }
@@ -207,6 +213,62 @@ pub(crate) fn call_erasure_ask(request: &[u8]) -> Vec<u8> {
     .encode_to_vec()
 }
 
+thread_local! {
+    /// What answers the calls about a person's leave on this thread when a test said.
+    static LEAVES: RefCell<Option<Rc<dyn NativeHost>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with `leaves` answering every call about a person's leave made on this thread, then
+/// puts back whatever answered them before.
+pub fn with_native_leaves<T>(leaves: impl NativeHost + 'static, f: impl FnOnce() -> T) -> T {
+    let mut previous = LEAVES.with(|l| l.replace(Some(Rc::new(leaves))));
+    let _restore = Restore(|| LEAVES.with(|l| *l.borrow_mut() = previous.take()));
+    f()
+}
+
+pub(crate) fn call_leave(import: Import, request: &[u8]) -> Vec<u8> {
+    if let Some(leaves) = LEAVES.with(|l| l.borrow().clone()) {
+        return leaves.call(import, request);
+    }
+    let none = proto::Error {
+        message: "acting for a person needs the control plane, and this test gave none: answer it \
+                  with ankka::testkit::with_leaves"
+            .into(),
+        code: proto::ErrorCode::Unavailable as i32,
+        ..Default::default()
+    };
+    leave_refusal(import, none)
+}
+
+/// The reply to `import`, one of the calls about a person's leave, that carries `error`.
+pub(crate) fn leave_refusal(import: Import, error: proto::Error) -> Vec<u8> {
+    match import {
+        Import::AskLeave => proto::AskLeaveReply {
+            reply: Some(proto::ask_leave_reply::Reply::Error(error)),
+        }
+        .encode_to_vec(),
+        Import::LeaveOutcome => proto::LeaveOutcomeReply {
+            reply: Some(proto::leave_outcome_reply::Reply::Error(error)),
+        }
+        .encode_to_vec(),
+        Import::LeaveToken => proto::LeaveTokenReply {
+            reply: Some(proto::leave_token_reply::Reply::Error(error)),
+        }
+        .encode_to_vec(),
+        Import::EndLeave => proto::EndLeaveReply { error: Some(error) }.encode_to_vec(),
+        Import::LeaveReads => proto::LeaveReadsReply {
+            readings: Vec::new(),
+            error: Some(error),
+        }
+        .encode_to_vec(),
+        Import::ControlPlaneRead => proto::ControlPlaneReadReply {
+            reply: Some(proto::control_plane_read_reply::Reply::Error(error)),
+        }
+        .encode_to_vec(),
+        other => panic!("{other:?} is not one of the calls about a person's leave"),
+    }
+}
+
 pub(crate) fn now() -> i64 {
     CLOCK.with(|c| c.get()).unwrap_or_else(|| {
         let since = std::time::SystemTime::now()
@@ -335,6 +397,12 @@ pub(crate) fn call(import: Import, request: &[u8]) -> Vec<u8> {
         Import::Storage => call_storage(request),
         Import::KeyringSeal | Import::KeyringOpen => keyring(import, request),
         Import::ErasureAsk => call_erasure_ask(request),
+        Import::AskLeave
+        | Import::LeaveOutcome
+        | Import::LeaveToken
+        | Import::EndLeave
+        | Import::LeaveReads
+        | Import::ControlPlaneRead => call_leave(import, request),
         Import::Lifecycle => proto::LifecycleReply {
             result: Some(proto::lifecycle_reply::Result::Error(unavailable)),
         }

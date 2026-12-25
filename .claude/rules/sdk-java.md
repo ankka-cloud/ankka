@@ -77,3 +77,11 @@ someone says which.
   `Personal` keeps it; anything that makes a new `Personal` from a read one's value (a mapping
   helper, a defensive copy) silently moves the field under this project's key, where an erasure in
   the producing project no longer reaches it.
+- **A mark on a Java endpoint's class is folded onto each of its routes** (feature 073). Every Java
+  endpoint is served inside one Scala endpoint, so its `onlyReads` and `refusesActing` cannot say one
+  class's mark: `bridge/Routes` puts the class's on each route. A new endpoint-wide property needs the
+  same, and a test with a second, unmarked endpoint in the service.
+- **The test kit's `asPerson` and `asActing` are admitted only where a token would be**: `Acl.oidc()`,
+  or an ACL over a Scala `TokenAuthenticator`, never `Acl.authenticate(...)`. `Acl.oidc()` reads its
+  issuers from the environment, which a test cannot set, so a tested endpoint takes its ACL from
+  somewhere the test can replace (the carts' `CustomerOrdersEndpoint.rule`).

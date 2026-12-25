@@ -39,6 +39,7 @@ pub mod erasures;
 pub mod graph;
 pub mod host;
 pub mod join;
+pub mod leaves;
 pub mod live;
 pub mod personal;
 pub mod prelude;
@@ -64,6 +65,10 @@ pub use contract::Contract;
 pub use erasure::{ErasureReport, Finality};
 pub use erasures::{AskErasure, ErasureAsked, Erasures};
 pub use join::{blocking, join_all};
+pub use leaves::{
+    ActingClients, ActingControlPlane, LeaveError, LeaveOutcome, LeavePerson, LeaveReading,
+    LeaveRequest, LeaveTerms, LeaveToken, Leaves,
+};
 pub use personal::{DataSubject, InvalidSubject, Personal};
 pub use reads::{Lifecycle, ReplicationStatus, WorkflowStatus};
 pub use secrets::Secrets;

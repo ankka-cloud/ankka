@@ -15,7 +15,7 @@ The module is published at the same version as every ankka release, so pin the v
 you deploy to:
 
 ```bash
-go get github.com/ankka-cloud/ankka-go@v0.21.0
+go get github.com/ankka-cloud/ankka-go@v0.22.0
 ```
 
 The floor is Go 1.26. A service runs with the standard toolchain, `go run .`, and builds to one static
@@ -785,6 +785,10 @@ var API = ankka.NewEndpoint("/carts", ankka.AllowAll(),
 The process never binds an HTTP port: the sidecar serves the routes and forwards each request. See
 [HTTP endpoints](../build/http-endpoints.md).
 
+A service acting for a person is `req.Principal.Acting`, a `*ankka.Acting` with `Project`, `Service`, `Leave`, `Reference` and
+`Allows`, or `nil`. `.OnlyReads()` and `.RefusesActing()` after a route mark it, and the options `ankka.EndpointOnlyReads()` and
+`ankka.EndpointRefusesActing()` a whole endpoint. See [Acting for a person](../build/acting-for-a-person.md).
+
 ## MCP endpoint
 
 | Part | API |
@@ -994,6 +998,11 @@ ankka.Tool("ask_scripted", "Asks the scripted service for what is at a path.", f
 
 See [Calling other services](../build/calling-services.md).
 
+A service acts for a person with `ankka.AskLeave(ctx, terms)`, `LeaveOutcome(ctx, code)`, `LeaveToken(ctx, leave)`,
+`EndLeave(ctx, leave)` and `LeaveReads(ctx, leave)`. `ankka.CallServiceUnder(ctx, leave, service, request)` calls another service
+as the person, and `ankka.ReadControlPlane(ctx, leave, path)` reads the control plane. The errors are `*LeaveRefusedError`
+and `*LeavesUnavailableError`. Needs protocol 1.25. See [Acting for a person](../build/acting-for-a-person.md).
+
 ## The storage client
 
 `ankka.StorageFrom(ctx)` is the service's buckets, or nil for an entity's, a view's or a workflow
@@ -1183,6 +1192,10 @@ The component kits need nothing running and still round-trip every value through
 encoding cannot carry fails there. The integration kit starts `ANKKA_SIDECAR_IMAGE` when it is set,
 `ankka-sidecar:latest` for a development build of the SDK, and otherwise the sidecar published under the
 SDK's own version. See [Testing](../build/testing.md).
+
+`kit.PersonHeader(subject, issuer)` and `kit.ActingHeader(subject, issuer, project, service, reference)` make a request to
+the integration kit arrive from a person or from a service acting for one, and `kit.Leaves()` answers for the person when the
+service asks for a leave. In a component kit, `testkit.AnswerLeave(reference, answer)` says what comes of one. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## The version and the development build
 

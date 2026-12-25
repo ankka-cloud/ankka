@@ -62,6 +62,8 @@ export function consoleRoutes(options: ConsoleRoutesOptions = {}): RouteConfigEn
     page("organizations/:organizationId/tokens", "tokens"),
     page("organizations/:organizationId/machines", "machines"),
     page("organizations/:organizationId/projects/new", "project-new"),
+    page("leaves", "leaves"),
+    page("leaves/answer", "leaves.answer"),
     page("projects/:projectId", "project"),
     page("projects/:projectId/erasures/:requestId", "erasure"),
     resource("projects/:projectId/erasures/:requestId/certificate", "erasure.certificate"),

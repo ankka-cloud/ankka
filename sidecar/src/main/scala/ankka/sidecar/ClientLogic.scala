@@ -898,24 +898,130 @@ final class ClientLogic(
       bad(s"a call's path starts with '/': '${request.path}' does not")
     else if request.body.exists(_.size > ClientLogic.MaxBodyBytes) then
       bad(s"a call's body is at most ${ClientLogic.MaxBodyBytes} bytes through the sidecar")
-    else
-      observability.declared.origin(metadata).flatMap { origin =>
-        service.registry.components
-          .find(_.componentId.toString == origin.component)
-          .flatMap { component =>
-            component.kind match
-              case ComponentKind.EventSourcedEntity | ComponentKind.KeyValueEntity =>
-                bad(
-                  s"the ${ClientLogic.kindName(component.kind)} '${origin.component}' may not " +
-                    "call another service: its other commands would wait behind the call"
-                )
-              case ComponentKind.Workflow
-                  if !component.declaredHandlers
-                    .exists(h => h.name == origin.handler && h.kind == HandlerKind.Step) =>
-                bad("a workflow calls another service in a step, not in a command handler")
-              case _ => None
-          }
-      }
+    else notFrom(metadata)
+
+  /** Why the handler that asked may not call another service, if it may not. */
+  private def notFrom(metadata: Metadata): Option[pb.Error] =
+    def bad(message: String) = Some(pb.Error(message, pb.ErrorCode.BAD_REQUEST))
+    observability.declared.origin(metadata).flatMap { origin =>
+      service.registry.components
+        .find(_.componentId.toString == origin.component)
+        .flatMap { component =>
+          component.kind match
+            case ComponentKind.EventSourcedEntity | ComponentKind.KeyValueEntity =>
+              bad(
+                s"the ${ClientLogic.kindName(component.kind)} '${origin.component}' may not " +
+                  "call another service: its other commands would wait behind the call"
+              )
+            case ComponentKind.Workflow
+                if !component.declaredHandlers
+                  .exists(h => h.name == origin.handler && h.kind == HandlerKind.Step) =>
+              bad("a workflow calls another service in a step, not in a command handler")
+            case _ => None
+        }
+    }
+
+  // ── Acting for a person (protocol 1.25, feature 073) ───────────────────────
+  //
+  // The runtime's own `Leaves`, asked as this service: its certificate, or the local caller header
+  // the desk reads. Refused from the handlers a call to another service is refused from, for the
+  // same reason. A token is handed to the process, which sends it on `Request`; nothing else is.
+
+  private def leaves: sdk.Leaves = service.services.leaves
+
+  private def onLeaves[A](
+      from: Option[pb.Metadata]
+  )(work: => A)(refused: pb.Error => A): Future[A] =
+    Future {
+      notFrom(metadata(from)).fold {
+        try work
+        catch
+          case e: sdk.LeaveRefused      => refused(error(CommandError(e.reason, e.code)))
+          case e: sdk.LeavesUnavailable =>
+            refused(error(CommandError(e.reason, ErrorCode.Unavailable)))
+          case e: CommandError             => refused(error(e))
+          case e: IllegalArgumentException =>
+            refused(pb.Error(e.getMessage, pb.ErrorCode.BAD_REQUEST))
+          case e: Throwable => refused(pb.Error(e.toString, pb.ErrorCode.INTERNAL))
+      }(refused)
+    }(using AnkkaExecutors.virtual)
+
+  def askLeave(request: AskLeaveRequest): Future[AskLeaveReply] =
+    onLeaves(request.metadata) {
+      val asked = leaves.ask(
+        sdk.LeaveTerms(
+          request.reference,
+          Option.when(request.organizations.nonEmpty)(request.organizations.toVector),
+          request.lastsSeconds.map(_.seconds),
+          request.allows
+        )
+      )
+      AskLeaveReply(
+        AskLeaveReply.Reply.Asked(
+          LeaveAsked(asked.code, asked.address, asked.openUntil.toEpochMilli)
+        )
+      )
+    }(e => AskLeaveReply(AskLeaveReply.Reply.Error(e)))
+
+  def leaveOutcome(request: LeaveOutcomeRequest): Future[LeaveOutcomeReply] =
+    onLeaves(request.metadata) {
+      val standing = leaves.outcome(request.code) match
+        case sdk.LeaveOutcome.Open     => LeaveStanding(LeaveState.LEAVE_OPEN)
+        case sdk.LeaveOutcome.Declined => LeaveStanding(LeaveState.LEAVE_DECLINED)
+        case sdk.LeaveOutcome.Lapsed   => LeaveStanding(LeaveState.LEAVE_LAPSED)
+        case sdk.LeaveOutcome.Given(leave, person, bound) =>
+          LeaveStanding(
+            LeaveState.LEAVE_GIVEN,
+            Some(leave),
+            Some(LeavePerson(person.subject, person.display)),
+            Some(bound.toEpochMilli)
+          )
+      LeaveOutcomeReply(LeaveOutcomeReply.Reply.Standing(standing))
+    }(e => LeaveOutcomeReply(LeaveOutcomeReply.Reply.Error(e)))
+
+  def leaveToken(request: LeaveTokenRequest): Future[LeaveTokenReply] =
+    onLeaves(request.metadata) {
+      val token = leaves.token(request.leave)
+      LeaveTokenReply(
+        LeaveTokenReply.Reply.Token(TokenUnderLeave(token.value, token.expiresAt.toEpochMilli))
+      )
+    }(e => LeaveTokenReply(LeaveTokenReply.Reply.Error(e)))
+
+  def endLeave(request: EndLeaveRequest): Future[EndLeaveReply] =
+    onLeaves(request.metadata) { leaves.end(request.leave); EndLeaveReply() }(e =>
+      EndLeaveReply(Some(e))
+    )
+
+  def leaveReads(request: LeaveReadsRequest): Future[LeaveReadsReply] =
+    onLeaves(request.metadata) {
+      LeaveReadsReply(
+        leaves
+          .reads(request.leave)
+          .readings
+          .map(r => LeaveReading(r.reading, r.answered, r.refused))
+      )
+    }(e => LeaveReadsReply(error = Some(e)))
+
+  def controlPlaneRead(request: ControlPlaneReadRequest): Future[ControlPlaneReadReply] =
+    onLeaves(request.metadata) {
+      val answer = leaves.acting(request.leave).controlPlane.get(request.path)
+      if answer.body.length > ClientLogic.MaxBodyBytes then
+        throw CommandError(
+          s"the control plane's answer is over ${ClientLogic.MaxBodyBytes} bytes, more than the " +
+            "sidecar carries",
+          ErrorCode.Internal
+        )
+      ControlPlaneReadReply(
+        ControlPlaneReadReply.Reply.Response(
+          PbHttpResponse(
+            answer.status,
+            answer.contentType,
+            ByteString.copyFrom(answer.body),
+            answer.headers.map((name, value) => PbHttpRequest.Pair(name, value))
+          )
+        )
+      )
+    }(e => ControlPlaneReadReply(ControlPlaneReadReply.Reply.Error(e)))
 
   private def call(request: ServiceRequest): ServiceReply =
     val metadata              = this.metadata(request.metadata)

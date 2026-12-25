@@ -89,6 +89,35 @@ impl ServiceResponse {
             .map(|(_, v)| v.as_str())
     }
 
+    pub(crate) fn from_proto(response: proto::HttpResponse) -> ServiceResponse {
+        ServiceResponse {
+            status: response.status as u16,
+            content_type: response.content_type,
+            body: response.body,
+            headers: response
+                .headers
+                .into_iter()
+                .map(|pair| (pair.name, pair.value))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn to_proto(&self) -> proto::HttpResponse {
+        proto::HttpResponse {
+            status: i32::from(self.status),
+            content_type: self.content_type.clone(),
+            body: self.body.clone(),
+            headers: self
+                .headers
+                .iter()
+                .map(|(name, value)| proto::http_request::Pair {
+                    name: name.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
+        }
+    }
+
     fn succeeded(&self) -> bool {
         self.status / 100 == 2
     }
@@ -130,7 +159,9 @@ pub enum ServiceError {
         body: Vec<u8>,
     },
     /// The runtime refused to make the call, or the crate did before asking it: a body over the
-    /// limit, a name that is not one, an answer that does not decode.
+    /// limit, a name that is not one, an answer that does not decode. Of a call made for a person,
+    /// also that no token was given under the leave, in the control plane's words and with its code:
+    /// `Conflict` for a leave that has ended, `Unavailable` where no control plane answered.
     Refused(CommandError),
 }
 
@@ -189,10 +220,12 @@ pub struct ServiceClient {
     target: String,
     metadata: Metadata,
     headers: Vec<(String, String)>,
+    /// The leave its requests are made under, when they are made for a person.
+    leave: Option<String>,
 }
 
 impl ServiceClient {
-    fn new(service: &str, project: Option<&str>, metadata: Metadata) -> ServiceClient {
+    pub(crate) fn new(service: &str, project: Option<&str>, metadata: Metadata) -> ServiceClient {
         ServiceClient {
             service: service.to_string(),
             project: project.map(str::to_string),
@@ -202,7 +235,14 @@ impl ServiceClient {
             },
             metadata,
             headers: Vec::new(),
+            leave: None,
         }
+    }
+
+    /// This client, each of whose requests carries a token under `leave`.
+    pub(crate) fn under(mut self, leave: &str) -> ServiceClient {
+        self.leave = Some(leave.to_string());
+        self
     }
 
     /// The service as it was named: `name`, or `project/name`.
@@ -278,17 +318,29 @@ impl ServiceClient {
                 format!("a call's body is at most {MAX_BODY_BYTES} bytes; this one is {size}"),
             ));
         }
-        let headers = self.headers.iter().chain(options.headers.iter());
+        let mut headers: Vec<(String, String)> = self
+            .headers
+            .iter()
+            .chain(options.headers.iter())
+            .cloned()
+            .collect();
+        if let Some(leave) = &self.leave {
+            // Asked for on every request: the runtime keeps one until it is nearly spent.
+            let token = crate::leaves::Leaves::with_metadata(self.metadata.clone())
+                .token(leave)
+                .await
+                .map_err(|e| ServiceError::Refused(e.into()))?;
+            headers.retain(|(name, _)| !name.eq_ignore_ascii_case("authorization"));
+            headers.push(("Authorization".into(), format!("Bearer {}", token.value)));
+        }
         let request = proto::ServiceRequest {
             service: self.service.clone(),
             project: self.project.clone(),
             method: method.to_string(),
             path: path.to_string(),
             headers: headers
-                .map(|(name, value)| proto::http_request::Pair {
-                    name: name.clone(),
-                    value: value.clone(),
-                })
+                .into_iter()
+                .map(|(name, value)| proto::http_request::Pair { name, value })
                 .collect(),
             content_type: options.content_type,
             body: options.body,
@@ -305,16 +357,7 @@ impl ServiceClient {
         use proto::service_reply::Result as Answer;
         let service = self.target.clone();
         match reply.result {
-            Some(Answer::Response(response)) => Ok(ServiceResponse {
-                status: response.status as u16,
-                content_type: response.content_type,
-                body: response.body,
-                headers: response
-                    .headers
-                    .into_iter()
-                    .map(|pair| (pair.name, pair.value))
-                    .collect(),
-            }),
+            Some(Answer::Response(response)) => Ok(ServiceResponse::from_proto(response)),
             Some(Answer::Failure(failure)) => Err(match Reason::try_from(failure.reason) {
                 Ok(Reason::Unresolvable) => ServiceError::Unresolvable {
                     service,

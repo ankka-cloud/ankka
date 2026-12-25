@@ -76,3 +76,32 @@ final class MachineTokenSigner(val kid: String = "test-key"):
   /** A valid machine token from `issuer`. */
   def token(issuer: String, subject: String = "machine:eitheror/affiliate-network"): String =
     sign(claims(issuer, subject))
+
+  /** The claims of a token under a leave (feature 073); a member set to `None` is left out. */
+  def leaveClaims(
+      issuer: String,
+      subject: String = "ada",
+      now: Instant = Instant.now(),
+      lifetime: Long = 300,
+      act: Option[String] = Some("""{"sub":"service:meetings/smith"}"""),
+      leave: Option[String] = Some(MachineTokenSigner.leave())
+  ): String =
+    Vector(
+      Some(claims(issuer, subject, now, lifetime = lifetime)),
+      Some(""""name":"Ada Owner""""),
+      act.map(a => s""""act":$a"""),
+      leave.map(l => s""""ankka_leave":$l""")
+    ).flatten.mkString(",")
+
+object MachineTokenSigner:
+  /** The URL of the issuer the person of a leave token was signed in with. */
+  val PersonIssuer: String = "https://auth.example.test/realms/ankka"
+
+  def leave(
+      allows: String = "read",
+      organizations: Option[Vector[String]] = None,
+      issuer: String = PersonIssuer
+  ): String =
+    val named =
+      organizations.fold("")(o => s""","organizations":[${o.map(n => s"\"$n\"").mkString(",")}]""")
+    s"""{"id":"leave-1","reference":"meeting-42","allows":"$allows","issuer":"$issuer"$named}"""

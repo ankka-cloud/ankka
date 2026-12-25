@@ -2,6 +2,7 @@ package ankka.javasdk.component;
 
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 import ankka.javasdk.timer.Timers;
@@ -29,6 +30,11 @@ public interface TimerContext {
   ComponentClient componentClient();
 
   ServiceClients services();
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  default Leaves leaves() {
+    return services().leaves();
+  }
 
   SecretStore secrets();
 

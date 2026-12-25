@@ -57,7 +57,7 @@ from ankka.mcp_endpoint import MCP_SINCE, RouteRefused, answer_of
 from ankka.secrets import Secrets
 from ankka.storage import STORAGE_ENDPOINT_ID, STORAGE_SINCE, Buckets, DirectoryBuckets, from_environment, storage_endpoint
 from ankka.services import Services
-from ankka.context import Caller, CommandContext, EventContext, Gateway, LocalCaller, MachineCaller, Metadata, Principal, RequestContext, ServiceCaller
+from ankka.context import Acting, Caller, CommandContext, EventContext, Gateway, LocalCaller, MachineCaller, Metadata, Principal, RequestContext, ServiceCaller
 from ankka.effects.event_sourced import HandOver, SetChange
 from ankka.codec import default_codec_for
 from ankka.effects import consumer as consumer_effects
@@ -105,6 +105,7 @@ class DiscoveryServicer(discovery_pb2_grpc.DiscoveryServicer):
             or replication_refusal(self.registry, request.protocol_version)
             or mcp_refusal(self.registry, request.protocol_version)
             or personal_refusal(self.registry, request.protocol_version)
+            or acting_refusal(self.registry, request.protocol_version)
         )
         if refusal is not None:
             log.error(refusal)
@@ -878,6 +879,32 @@ def grants_refusal(registry: Registry, runtime_protocol: str) -> str | None:
     )
 
 
+ACTING_SINCE = (1, 25)
+"""The protocol version whose runtimes admit a service acting for a person, and hold it to its leave."""
+
+
+def acting_refusal(registry: Registry, runtime_protocol: str) -> str | None:
+    """Why this service cannot be declared to a runtime speaking ``runtime_protocol``, or None. A
+    runtime before 1.25 would read ``only_reads`` and ``refuses_acting`` as absent."""
+    marked = [
+        cls.endpoint_id()
+        for cls in registry.endpoints.values()
+        if cls.only_reads or cls.refuses_acting or any(r.only_reads or r.refuses_acting for r in cls.routes().values())
+    ]
+    if not marked:
+        return None
+    try:
+        major, minor = (int(part) for part in runtime_protocol.split(".")[:2])
+    except ValueError:
+        major, minor = 0, 0
+    if (major, minor) >= ACTING_SINCE:
+        return None
+    return (
+        f"this runtime speaks protocol {runtime_protocol or 'unknown'}; only_reads and refuses_acting "
+        f"need 1.25 ({', '.join(marked)})"
+    )
+
+
 SEVERAL_SINCE = (1, 3)
 """The protocol version whose runtimes accept several messages for one change, and a record key."""
 
@@ -1304,6 +1331,9 @@ def _principal(p: Any) -> Principal:
         frozenset(p.roles),
         MappingProxyType(dict(p.claims)),
         p.issuer if p.HasField("issuer") else None,
+        Acting(p.acting.project, p.acting.service, p.acting.leave, p.acting.reference, p.acting.allows)
+        if p.HasField("acting")
+        else None,
     )
 
 

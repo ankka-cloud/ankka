@@ -11,7 +11,7 @@ import ankka.runtime.{
   SecretKey,
   ServiceIdentity
 }
-import ankka.http.{Caller, LocalCallers}
+import ankka.http.{Acting, Caller, LocalCallers, LocalPrincipals, Principal}
 import ankka.runtime.replication.ReplicationTransportFactory
 import ankka.runtime.storage.MemoryObjectStorage
 import ankka.sdk.{BucketExposure, ComponentClient, ObjectStorage, SecretStore}
@@ -47,7 +47,12 @@ final class AnkkaTestKit private (
      * The keyring the service's personal fields are sealed with (feature 042): the kit's own, in
      * memory, kept across `restartService` as the installation's keyring outlives a restart.
      */
-    val keyring: InMemoryKeyring
+    val keyring: InMemoryKeyring,
+    /**
+     * Whoever answers for a person when the service asks to act as them (feature 073): the desk
+     * that stands in for the control plane, in the test's hands. Kept across `restartService`.
+     */
+    val leaves: TestLeaves
 ):
 
   /** Configuration laid over the kit's for every start from now on, by `restartOn`. */
@@ -162,6 +167,43 @@ final class AnkkaTestKit private (
    * arrives as `Caller.Local`, which every caller-naming ACL admits.
    */
   def asCaller(caller: Caller): (String, String) = LocalCallers.header(caller)
+
+  /**
+   * The header that makes a request to this service arrive signed in as a person, where a route's
+   * ACL admits an issuer's tokens (`Oidc.authenticate()`), with no issuer to mint one (feature
+   * 073). `issuer` is the name the service lists it by. As `asCaller`, it works because the service
+   * and the test kit share a JVM, and never under TLS.
+   */
+  def asPerson(
+      subject: String,
+      name: Option[String] = None,
+      roles: Set[String] = Set.empty,
+      claims: Map[String, String] = Map.empty,
+      issuer: Option[String] = Some("ankka")
+  ): (String, String) =
+    LocalPrincipals.header(
+      Principal(subject, name, roles = roles, claims = claims, issuer = issuer)
+    )
+
+  /**
+   * The header that makes a request arrive from `service` of `project`, acting for `person` under a
+   * leave whose reference is `reference` (feature 073). The route answers it as it would in a
+   * cluster: a leave that allows `"read"` opens a `GET` route and one marked as only reading.
+   */
+  def asActing(
+      person: String,
+      project: String,
+      service: String,
+      reference: String,
+      allows: String = Acting.Read
+  ): (String, String) =
+    LocalPrincipals.header(
+      Principal(
+        person,
+        issuer = Some("ankka"),
+        acting = Some(Acting(project, service, s"leave-$reference", reference, allows))
+      )
+    )
 
   /** JDBC URL of the backing database, for tests that want to inspect it directly. */
   def jdbcUrl: String = database.jdbcUrl
@@ -316,6 +358,7 @@ final class AnkkaTestKit private (
   def stop(): Unit =
     current.terminate()
     memoryStorage.foreach(_.clear())
+    leaves.stop()
     // Dropped once the service has let go of it, not before, or its last writes fail loudly.
     current.whenTerminated.andThen { case _ => SharedPostgres.release(database) }(using
       scala.concurrent.ExecutionContext.parasitic
@@ -438,7 +481,12 @@ object AnkkaTestKit:
     // temp directory they then read, and must keep the one they picked.
     claimRegistryDirectory()
 
+    // The desk is where the service's runtime finds a control plane, and the issuer its HTTP server
+    // knows a token under a leave by: the paths a deployed service takes, on loopback.
+    val leaves = TestLeaves.start()
+
     val config = settings
+      .withFallback(leaves.settings)
       .withFallback(StorageBackendChoice.settings(storage))
       .withFallback(SecretBackendChoice.settings(secretBackend))
       .withFallback(ConfigFactory.parseString("ankka.telemetry.endpoint = \"\""))
@@ -456,6 +504,7 @@ object AnkkaTestKit:
         )
       catch
         case failure: Throwable =>
+          leaves.stop()
           SharedPostgres.release(database)
           throw failure
 
@@ -470,7 +519,8 @@ object AnkkaTestKit:
       secretKey,
       secretBackend,
       memoryStorage,
-      keyring
+      keyring,
+      leaves
     )
 
   /** A fresh secret key, written as `ANKKA_SECRET_KEY` takes it. */

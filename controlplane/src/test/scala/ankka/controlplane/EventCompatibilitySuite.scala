@@ -60,6 +60,72 @@ class EventCompatibilitySuite extends munit.FunSuite with LogCapturing:
     assert(written.contains(""""owner":{"subject":"alice""""), written)
   }
 
+  test("an actor from before a service could act for a person has nobody acting (feature 073)") {
+    val before =
+      """{"type":"ServicePaused","actor":{"subject":"ada","display":"Ada"},"at":"2026-11-01T09:00:00Z"}"""
+    ServiceEntity.eventSerializer.fromBytes(before.getBytes("UTF-8")) match
+      case paused: ServiceEvent.ServicePaused =>
+        assertEquals(paused.actor, Some(Actor("ada", Some("Ada"))))
+        assertEquals(paused.actor.flatMap(_.acting), None)
+        // And it is written as it was, so a control plane of the release before reads it.
+        assertEquals(String(ServiceEntity.eventSerializer.toBytes(paused), "UTF-8"), before)
+      case other => fail(other.toString)
+  }
+
+  test("an actor with a service acting for them has a pinned shape (feature 073)") {
+    val json =
+      """{"type":"ServicePaused","actor":{"subject":"ada","display":"Ada","acting":""" +
+        """{"project":"meetings","service":"smith","reference":"meeting-42","leave":"l1"}},""" +
+        """"at":"2026-12-24T09:00:00Z"}"""
+    val decoded = ServiceEntity.eventSerializer.fromBytes(json.getBytes("UTF-8"))
+    assertEquals(
+      decoded,
+      ServiceEvent.ServicePaused(
+        Some(
+          Actor(
+            "ada",
+            Some("Ada"),
+            acting = Some(ActingRecord("meetings", "smith", "meeting-42", "l1"))
+          )
+        ),
+        Some(java.time.Instant.parse("2026-12-24T09:00:00Z"))
+      )
+    )
+    assertEquals(String(ServiceEntity.eventSerializer.toBytes(decoded), "UTF-8"), json)
+  }
+
+  test("members of named projects and a refusal have pinned shapes; without them, none (073)") {
+    def read(json: String) = OrganizationEntity.eventSerializer.fromBytes(json.getBytes("UTF-8"))
+    def write(event: OrganizationEvent) =
+      String(OrganizationEntity.eventSerializer.toBytes(event), "UTF-8")
+    val member = ankka.controlplane.api.Role.Member
+    // As the release before wrote them, and as this one still writes them for every project.
+    val before = Vector(
+      """{"type":"MemberInvited","email":"bob@example.test","role":"member"}""" ->
+        OrganizationEvent.MemberInvited("bob@example.test", member),
+      """{"type":"InvitationClaimed","email":"bob@example.test","subject":"bob"}""" ->
+        OrganizationEvent.InvitationClaimed("bob@example.test", "bob")
+    )
+    val since = Vector(
+      """{"type":"MemberInvited","email":"bob@example.test","role":"member","projects":["shop"]}""" ->
+        OrganizationEvent
+          .MemberInvited("bob@example.test", member, projects = Some(Set("shop"))),
+      """{"type":"InvitationClaimed","email":"b@example.test","subject":"bob","projects":["shop"]}""" ->
+        OrganizationEvent
+          .InvitationClaimed("b@example.test", "bob", projects = Some(Set("shop"))),
+      """{"type":"MemberLimited","subject":"bob","projects":["shop"]}""" ->
+        OrganizationEvent.MemberLimited("bob", Set("shop")),
+      """{"type":"MemberLimitRemoved","subject":"bob"}""" ->
+        OrganizationEvent.MemberLimitRemoved("bob"),
+      """{"type":"ActingRefused"}"""  -> OrganizationEvent.ActingRefused(),
+      """{"type":"ActingAdmitted"}""" -> OrganizationEvent.ActingAdmitted()
+    )
+    (before ++ since).foreach { (json, event) =>
+      assertEquals(read(json), event)
+      assertEquals(write(event), json)
+    }
+  }
+
   test("project events from before the feature decode as unattributed") {
     val decoded = samples("project-event").map(ProjectEntity.eventSerializer.fromBytes)
     assertEquals(decoded.size, 3)
@@ -902,5 +968,35 @@ class ErasureRequestEventCompatibilitySuite extends munit.FunSuite with LogCaptu
           .getBytes("UTF-8")
       ),
       ProjectEvent.ErasureAskRefused("ankka://casino/players", "player/8c1f")
+    )
+  }
+
+  test("no event of a leave holds its code, a token or an email address (feature 073)") {
+    import ankka.controlplane.api.{LeaveEnd, LeaveTerms}
+    import ankka.controlplane.leaves.*
+    import ankka.controlplane.leaves.LeaveEvent.*
+    import com.fasterxml.jackson.databind.JsonNode
+    val at     = java.time.Instant.parse("2026-12-24T09:00:00Z")
+    val by     = Some(Actor("ada", Some("Ada")))
+    val giver  = LeaveGiver("ada", Some("Ada"), "https://auth.example.test/realms/ankka")
+    val smith  = LeaveService("meetings", "smith", "acme")
+    val events = Vector[LeaveEvent](
+      LeaveAsked(smith, LeaveTerms(reference = "meeting-42"), at, by, Some(at)),
+      LeaveGiven(giver, at, by, Some(at)),
+      LeaveDeclined(giver, by, Some(at)),
+      LeaveLapsed(by, Some(at)),
+      LeaveEnded(LeaveEnd.ByPerson, by, Some(at))
+    )
+    def names(node: JsonNode): Set[String] =
+      node.fieldNames().asScala.toSet ++ node.elements().asScala.flatMap(names)
+    val held = events
+      .map(LeaveEntity.eventSerializer.toBytes)
+      .flatMap(bytes => names(new ObjectMapper().readTree(bytes)))
+      .toSet
+    // Every field any event writes, so one added is looked at here before it is journaled.
+    assertEquals(
+      held,
+      Set("type", "service", "project", "name", "organization", "terms", "reference") ++
+        Set("openUntil", "actor", "subject", "display", "at", "person", "issuer", "bound", "how")
     )
   }

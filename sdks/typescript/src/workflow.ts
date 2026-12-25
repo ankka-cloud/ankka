@@ -13,6 +13,7 @@ import { secretsFor, type ComponentClient, type Secrets } from "./client.ts"
 import { CommandError } from "./effects/common.ts"
 import { StepEffects, WorkflowEffects, type WorkflowSettings } from "./effects/workflow.ts"
 import { servicesFor, type Services } from "./services.ts"
+import { leavesFor, type Leaves } from "./leaves.ts"
 import { processStorage, StorageRefusals, type Buckets } from "./storage.ts"
 
 export abstract class Workflow<S> {
@@ -98,6 +99,21 @@ export abstract class Workflow<S> {
   /** A unit test's in place of the runtime's. */
   set services(services: Services) {
     this.#services = services
+  }
+
+  #leaves: Leaves | undefined
+
+  /** Acting for a person with their leave (1.25), in a step. A command handler is refused, as for `services`. */
+  get leaves(): Leaves {
+    if (!this.#inStep) {
+      throw new CommandError({ message: "a workflow acts for a person in a step, not in a command handler", code: "BAD_REQUEST" })
+    }
+    return this.#leaves ?? leavesFor(this.client, this.services)
+  }
+
+  /** A unit test's in place of the runtime's: `component.leaves = new ScriptedLeaves(services)`. */
+  set leaves(leaves: Leaves) {
+    this.#leaves = leaves
   }
 
   /** @internal The server marks a step's binding, which is how a step is told from a command. */

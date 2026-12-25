@@ -15,6 +15,7 @@ import { processStorage, type Buckets } from "./storage.ts"
 import { currentRequest, requestIfAny, type RequestContext } from "./context.ts"
 import type { Acl, RouteTable } from "./routes.ts"
 import { servicesFor, type Services } from "./services.ts"
+import { leavesFor, type Leaves } from "./leaves.ts"
 import { erasuresFor, type Erasures } from "./erasures.ts"
 
 export abstract class Endpoint {
@@ -68,6 +69,18 @@ export abstract class Endpoint {
     this.#services = services
   }
 
+  #leaves: Leaves | undefined
+
+  /** Acting for a person with their leave (1.25), wherever `services` may be called: `this.leaves.ask(...)`. */
+  get leaves(): Leaves {
+    return this.#leaves ?? leavesFor(this.client, this.services)
+  }
+
+  /** A unit test's in place of the runtime's: `component.leaves = new ScriptedLeaves(services)`. */
+  set leaves(leaves: Leaves) {
+    this.#leaves = leaves
+  }
+
   #erasures: Erasures | undefined
 
   /** Asks for erasure requests as this service (1.23), which needs the project's `erasure` grant. */
@@ -105,5 +118,9 @@ export interface EndpointClass<C extends Endpoint = Endpoint> {
   readonly prefix: string
   /** Who may call, for every route unless a route states its own. */
   readonly acl: Acl
+  /** Every route only reads, whatever its method, so a read-only leave opens it (1.25), unless a route states its own. */
+  readonly onlyReads?: boolean
+  /** Every route admits no service acting for a person (1.25), unless a route states its own. */
+  readonly refusesActing?: boolean
   readonly routes: RouteTable<C>
 }

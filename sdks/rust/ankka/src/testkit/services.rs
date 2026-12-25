@@ -189,19 +189,7 @@ impl Scripts {
             })
         };
         let result = match script {
-            Script::Answer(answer) => {
-                let response = answer(&asked);
-                Answered::Response(proto::HttpResponse {
-                    status: i32::from(response.status),
-                    content_type: response.content_type,
-                    body: response.body,
-                    headers: response
-                        .headers
-                        .into_iter()
-                        .map(|(name, value)| proto::http_request::Pair { name, value })
-                        .collect(),
-                })
-            }
+            Script::Answer(answer) => Answered::Response(answer(&asked).to_proto()),
             Script::Unresolvable => failure(
                 Reason::Unresolvable,
                 format!("no service {target} was found"),

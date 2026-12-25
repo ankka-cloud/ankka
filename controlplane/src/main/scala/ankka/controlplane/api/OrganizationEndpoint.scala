@@ -24,6 +24,7 @@ import ankka.controlplane.domain.{
   ChangeRole,
   CreateForOwner,
   DeployToken,
+  LimitMember,
   Machine,
   RecordDeployToken,
   RegisterMachine,
@@ -75,20 +76,37 @@ final class OrganizationEndpoint(
   get("/") { () =>
     authz
       .visible(principal)
-      .map(row =>
-        OrganizationSummary.of(row.detail, projectCount(row.id), row.roleOf(principal.subject))
-      )
+      .map { row =>
+        val role  = row.roleOf(principal.subject)
+        val limit = if authz.isAdmin(principal) then None else row.limitOf(principal.subject)
+        limit match
+          case Some(named) =>
+            limited(row.detail.copy(usage = row.record.within(named).usage), named, role)
+          case None => OrganizationSummary.of(row.detail, projectCount(row.id), role)
+      }
   }
 
   get("/{organizationId}") { (organizationId: String) =>
-    val access = authz.requireMember(principal, organizationId, write = false)
+    val access = authz.readOrganization(principal, organizationId)
     val detail = entity(organizationId).call(OrganizationEntity.get).invoke()
-    OrganizationSummary.of(
-      detail,
-      projectCount(detail.id),
-      Option.when(!access.actor.administrative)(access.role)
-    )
+    val role   = Option.when(!access.actor.administrative)(access.role)
+    access.projects match
+      case Some(named) =>
+        val usage = entity(organizationId).call(OrganizationEntity.usageWithin).invoke(named)
+        limited(detail.copy(usage = usage), named, role)
+      case None => OrganizationSummary.of(detail, projectCount(detail.id), role)
   }
+
+  /**
+   * The organization as a member of named projects is shown it (feature 073): counted over their
+   * projects, and without its quota, which is the whole organization's.
+   */
+  private def limited(
+      detail: OrganizationDetail,
+      projects: Set[String],
+      role: Option[Role]
+  ): OrganizationSummary =
+    OrganizationSummary.of(detail.copy(quota = None), projects.size, role)
 
   /**
    * Anyone logged in may create one and becomes its first owner (feature 008) — unless the
@@ -159,8 +177,12 @@ final class OrganizationEndpoint(
 
   postBody("/{organizationId}/members") { (organizationId: String, request: Invite) =>
     val access = authz.requireOwner(principal, organizationId, write = true)
+    request.projects.foreach(ofOrganization(organizationId, _))
     entity(organizationId)
-      .call(OrganizationEntity.invite)
+      .call(
+        if request.projects.isEmpty then OrganizationEntity.invite
+        else OrganizationEntity.inviteToProjects
+      )
       .withMetadata(authz.metadata(access))
       .invoke(request): Done
   }
@@ -180,6 +202,50 @@ final class OrganizationEndpoint(
         .call(OrganizationEntity.changeRole)
         .withMetadata(authz.metadata(access))
         .invoke(ChangeRole(subject, request.role)): Done
+  }
+
+  /** Limits a member to named projects (feature 073), replacing whatever limited them before. */
+  putBody("/{organizationId}/members/{subject}/projects") {
+    (organizationId: String, subject: String, request: MemberProjects) =>
+      val access = authz.requireOwner(principal, organizationId, write = true)
+      ofOrganization(organizationId, request.projects)
+      entity(organizationId)
+        .call(OrganizationEntity.limitMember)
+        .withMetadata(authz.metadata(access))
+        .invoke(LimitMember(subject, request.projects.toSet)): Done
+  }
+
+  delete("/{organizationId}/members/{subject}/projects") {
+    (organizationId: String, subject: String) =>
+      val access = authz.requireOwner(principal, organizationId, write = true)
+      entity(organizationId)
+        .call(OrganizationEntity.unlimitMember)
+        .withMetadata(authz.metadata(access))
+        .invoke(subject): Done
+  }
+
+  /**
+   * Refuses a project the organization does not have, as a stranger asking for it is answered: an
+   * owner learns nothing here of another organization's projects.
+   */
+  private def ofOrganization(organizationId: String, projectIds: Vector[String]): Unit =
+    projectIds.distinct.foreach { projectId =>
+      if !authz.organizationOf(projectId).contains(organizationId) then
+        throw CommandError(s"no such project '$projectId'", ErrorCode.NotFound)
+    }
+
+  // ── acting for people (feature 073) ───────────────────────────────────────
+
+  /** Whether a service acting for one of its members may open anything of the organization. */
+  putBody("/{organizationId}/acting") { (organizationId: String, request: OrganizationActing) =>
+    val access = authz.requireOwner(principal, organizationId, write = true)
+    entity(organizationId)
+      .call(
+        if request.admitted then OrganizationEntity.admitActing
+        else OrganizationEntity.refuseActing
+      )
+      .withMetadata(authz.metadata(access))
+      .invoke(): Done
   }
 
   delete("/{organizationId}/invitations/{email}") { (organizationId: String, email: String) =>
@@ -373,10 +439,7 @@ final class OrganizationEndpoint(
     if problems.nonEmpty then throw CommandError(problems.mkString("; "), ErrorCode.BadRequest)
     // A token scoped to one project names a project of this organization. Any other, or one that
     // does not exist, is answered as a stranger asking for it would be.
-    request.project.foreach { projectId =>
-      if !authz.organizationOf(projectId).contains(organizationId) then
-        throw CommandError(s"no such project '$projectId'", ErrorCode.NotFound)
-    }
+    ofOrganization(organizationId, request.project.toVector)
 
     val minted = DeployTokens.mint()
     // The server's clock decides when a lifetime ends; a client sending an instant would be

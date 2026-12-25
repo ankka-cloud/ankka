@@ -35,15 +35,29 @@ object ConsoleServer:
     val (server, port) = bind(preferred, attempts = 20)
     val handler        = Handler(source)
 
-    server.createContext("/", exchange => handler.asset(exchange))
-    server.createContext("/api/services", exchange => handler.services(exchange))
-    server.createContext("/api/service/", exchange => handler.service(exchange))
-    server.createContext("/api/traces/", exchange => handler.traces(exchange))
-    server.createContext("/api/topology/", exchange => handler.topology(exchange))
-    server.createContext("/api/invoke/", exchange => handler.invoke(exchange))
-    server.createContext("/api/session/", exchange => handler.session(exchange))
-    server.createContext("/api/invoke-stream/", exchange => handler.invokeStream(exchange))
-    server.createContext("/api/query/", exchange => handler.query(exchange))
+    // Every request of a page whose own name was made to resolve to this machine names that page in
+    // `Host`: it could read what is shown here and answer for the people of a local project.
+    def serve(path: String, answer: HttpExchange => Unit): Unit =
+      server.createContext(
+        path,
+        exchange =>
+          if loopback(Option(exchange.getRequestHeaders.getFirst("Host"))) then answer(exchange)
+          else
+            exchange.sendResponseHeaders(403, -1)
+            exchange.close()
+      ): Unit
+
+    serve("/", handler.asset(_))
+    serve("/api/services", handler.services(_))
+    serve("/api/service/", handler.service(_))
+    serve("/api/traces/", handler.traces(_))
+    serve("/api/topology/", handler.topology(_))
+    serve("/api/invoke/", handler.invoke(_))
+    serve("/api/session/", handler.session(_))
+    serve("/api/invoke-stream/", handler.invokeStream(_))
+    serve("/api/query/", handler.query(_))
+    serve("/api/desks", handler.desks(_))
+    serve("/api/desk/", handler.desk(_))
     server.setExecutor(null)
     server.start()
 
@@ -51,6 +65,11 @@ object ConsoleServer:
     if preferred != 0 && port != preferred then out.println(s"port $preferred was busy")
     out.println(s"Local console: http://localhost:$port")
     new ConsoleServer(server, port)
+
+  private[console] def loopback(host: Option[String]): Boolean =
+    host.exists(h => Loopback.contains(h.toLowerCase.replaceFirst(":\\d+$", "")))
+
+  private val Loopback = Set("localhost", "127.0.0.1", "[::1]")
 
   private def bind(preferred: Int, attempts: Int): (HttpServer, Int) =
     var port      = preferred
@@ -238,6 +257,46 @@ object ConsoleServer:
             // arrive at the panel as a bare 404 — the reason is the whole value of the refusal.
             case Some(response) => json(exchange, response.status, response.body)
             case None           => notFound(exchange)
+        case _ => notFound(exchange)
+
+    def desks(exchange: HttpExchange): Unit =
+      val json = source
+        .desks()
+        .map(d =>
+          s"""{"project":${quote(d.project)},"people":${d.people
+              .map(quote)
+              .mkString("[", ",", "]")}}"""
+        )
+        .mkString("[", ",", "]")
+      json200(exchange, s"""{"desks":$json}""")
+
+    /**
+     * The Leaves panel's requests to a project's desk: the routes the panel uses and no other.
+     *
+     * Giving a leave lets a service act as somebody, so what changes anything must be sent as JSON:
+     * a page of another origin cannot send that without asking first, and nothing here says yes.
+     */
+    def desk(exchange: HttpExchange): Unit =
+      val method = exchange.getRequestMethod
+      val sent   = Option(exchange.getRequestHeaders.getFirst("Content-Type")).getOrElse("")
+      val body   = String(exchange.getRequestBody.readAllBytes(), StandardCharsets.UTF_8)
+      def forward(project: String, path: String, body: Option[String]): Unit =
+        source.desk(project, method, path, body) match
+          // The panel reads JSON; a 204 may carry none, and is the one status not passed on.
+          case Some(response) if response.body.isEmpty =>
+            json(exchange, if response.status == 204 then 200 else response.status, "{}")
+          case Some(response) => json(exchange, response.status, response.body)
+          case None           => notFound(exchange)
+      val path = exchange.getRequestURI.getRawPath.stripPrefix("/api/desk/").split("/").toList
+      (method, path) match
+        case ("GET", project :: (what @ ("requests" | "leaves")) :: Nil) =>
+          forward(project, s"/$what", None)
+        case ("POST", _) if !sent.startsWith("application/json") =>
+          json(exchange, 415, """{"error":"send this as application/json"}""")
+        case ("POST", project :: "requests" :: code :: (answer @ ("give" | "decline")) :: Nil) =>
+          forward(project, s"/requests/$code/$answer", Some(body))
+        case ("POST", project :: "leaves" :: leave :: "end" :: Nil) =>
+          forward(project, s"/leaves/$leave/end", None)
         case _ => notFound(exchange)
 
     /** The UI itself, read out of the jar. */

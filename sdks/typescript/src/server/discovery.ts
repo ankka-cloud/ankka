@@ -179,7 +179,8 @@ export function discoveryRoutes(router: ConnectRouter, spec: () => Spec, log: (m
         grantsRefusal(answer, info.protocolVersion) ??
         // Last: an older runtime is told the oldest thing it lacks first.
         mcpRefusal(answer, info.protocolVersion) ??
-        personalRefusal(answer, personal?.users() ?? [], info.protocolVersion)
+        personalRefusal(answer, personal?.users() ?? [], info.protocolVersion) ??
+        actingRefusal(answer, info.protocolVersion)
       if (why !== undefined) {
         log(`ankka: ${why}`)
         problems.push(why)
@@ -243,6 +244,21 @@ export function personalRefusal(spec: Spec, users: readonly string[], runtime: s
   const what = [...users, ...(spec.erasureHandler ? ["the erasure handler"] : [])]
   if (what.length === 0 || !olderThan(runtime, PERSONAL_SINCE)) return undefined
   return `personal fields need protocol 1.23: this runtime speaks ${runtime || "unknown"}, and this SDK ${PROTOCOL_VERSION} (${what.join(", ")})`
+}
+
+/** The protocol version whose runtimes hold a service acting for a person to what a route says of it. */
+export const ACTING_SINCE: readonly [number, number] = [1, 25]
+
+/** Why `spec` cannot be declared to a runtime speaking `runtime`, or undefined. A runtime before 1.25
+ * would read `onlyReads` and `refusesActing` as absent, and admit what a route says it refuses. */
+export function actingRefusal(spec: Spec, runtime: string): string | undefined {
+  if (!olderThan(runtime, ACTING_SINCE)) return undefined
+  const marked = spec.endpoints.flatMap((e) => [
+    ...(e.onlyReads || e.refusesActing ? [e.id] : []),
+    ...e.routes.filter((r) => r.onlyReads || r.refusesActing).map((r) => `${e.id}.${r.id}`),
+  ])
+  if (marked.length === 0) return undefined
+  return `this runtime speaks protocol ${runtime || "unknown"}; onlyReads and refusesActing need 1.25 (${marked.join(", ")})`
 }
 
 /** The protocol version whose runtimes serve a process's MCP endpoint. */

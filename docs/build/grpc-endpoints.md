@@ -132,8 +132,11 @@ final class CartGrpcEndpoint(clients: EndpointClients)
     case Some(only) => Acl.allowCallers(Callers.service(only))
     case None       => Acl.allowCallers(Callers.anyInProject, Callers.internet)
 
-  unary(CartServiceGrpc.METHOD_GET_CART) { request =>
-    toProto(cart(request.cartId).call(ShoppingCartEntity.getCart).invoke())
+  // It changes nothing, so a service acting for a person under a read-only leave may call it.
+  onlyReading {
+    unary(CartServiceGrpc.METHOD_GET_CART) { request =>
+      toProto(cart(request.cartId).call(ShoppingCartEntity.getCart).invoke())
+    }
   }
 
   unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
@@ -165,7 +168,12 @@ public class CartGrpc extends GrpcEndpoint {
   public CartGrpc() {
     super(CartApi.SERVICE);
 
-    unary(CartApi.GET_CART, request -> cart(request.cartId()).call(ShoppingCart::getCart).invoke());
+    // It changes nothing, so a service acting for a person under a read-only leave may call it.
+    onlyReading(
+        () ->
+            unary(
+                CartApi.GET_CART,
+                request -> cart(request.cartId()).call(ShoppingCart::getCart).invoke()));
 
     unary(
         CartApi.ADD_ITEM,
@@ -457,6 +465,16 @@ this service's project has granted the method being called. A grant names one me
 `<Service>/<Method>`, such as `WalletService/Deposit`, which opens that method of that service
 definition and no other: a caller granted `Deposit` is refused `GetBalance` with `PERMISSION_DENIED`.
 [Cross-project access](../platform/cross-project-access.md) describes how a project grants a method.
+
+### When a service acts for a person
+
+A method that authenticates people is also called by a service [acting for one](acting-for-a-person.md), with that
+person as its principal and the service in `principal.acting`. A leave only reads, and gRPC has no `GET` to go by, so
+such a call is refused with `PERMISSION_DENIED`, `the leave is read only`, unless the method is declared to only read:
+inside `onlyReading`, as `GetCart` is in the sample, or by an endpoint that says it of all its methods (`onlyReads` in
+Scala, `@OnlyReads` on the class in Java and Kotlin). `refusingActingServices` declares methods that no service acting for a
+person may call. The refusal stands whatever else the ACL admits: in `Acl.anyOf`, the calling service is not then
+admitted by its own certificate.
 
 A handler reads `caller`, `principal`, `metadata` and `call` on its own thread, as an HTTP handler reads
 `caller`, `principal` and `request`. In a cluster the caller is read from the client certificate the

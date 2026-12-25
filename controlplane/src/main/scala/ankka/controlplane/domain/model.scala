@@ -16,8 +16,17 @@ import java.time.Instant
 final case class Actor(
     subject: String,
     display: Option[String] = None,
-    administrative: Boolean = false
-)
+    administrative: Boolean = false,
+    /** The service that acted for this person, under a leave of theirs (feature 073). */
+    acting: Option[ActingRecord] = None
+):
+  /** Who did it, in one line: by their display, and through which service when one acted. */
+  def shown: String = display.getOrElse(subject) + acting.fold("")(a => s" via ${a.shown}")
+
+/** A service acting for a person, as the journal keeps it: which, what for, under which leave. */
+final case class ActingRecord(project: String, service: String, reference: String, leave: String):
+  def shown: String       = wire.shown
+  def wire: ActingService = ActingService(project, service, reference, leave)
 
 /**
  * What every command carries about its caller: who, and when.
@@ -34,13 +43,25 @@ final case class Attribution(actor: Actor, at: Instant):
       .set(Attribution.SubjectKey, actor.subject)
       .set(Attribution.AtKey, at.toString)
       .set(Attribution.AdministrativeKey, actor.administrative.toString)
-    actor.display.fold(base)(display => base.set(Attribution.DisplayKey, display))
+    val named = actor.display.fold(base)(display => base.set(Attribution.DisplayKey, display))
+    actor.acting.fold(named)(a =>
+      named
+        .set(Attribution.ActingProjectKey, a.project)
+        .set(Attribution.ActingServiceKey, a.service)
+        .set(Attribution.ActingReferenceKey, a.reference)
+        .set(Attribution.ActingLeaveKey, a.leave)
+    )
 
 object Attribution:
   val SubjectKey        = "ankka.actor.subject"
   val DisplayKey        = "ankka.actor.display"
   val AdministrativeKey = "ankka.actor.administrative"
   val AtKey             = "ankka.actor.at"
+
+  val ActingProjectKey   = "ankka.actor.acting.project"
+  val ActingServiceKey   = "ankka.actor.acting.service"
+  val ActingReferenceKey = "ankka.actor.acting.reference"
+  val ActingLeaveKey     = "ankka.actor.acting.leave"
 
   /**
    * An event's actor and time as a command's attribution — for acting *on behalf of* that event.
@@ -64,10 +85,19 @@ object Attribution:
       Actor(
         subject,
         metadata.get(DisplayKey),
-        metadata.get(AdministrativeKey).contains("true")
+        metadata.get(AdministrativeKey).contains("true"),
+        acting(metadata)
       ),
       at
     )
+
+  private def acting(metadata: Metadata): Option[ActingRecord] =
+    for
+      project   <- metadata.get(ActingProjectKey)
+      service   <- metadata.get(ActingServiceKey)
+      reference <- metadata.get(ActingReferenceKey)
+      leave     <- metadata.get(ActingLeaveKey)
+    yield ActingRecord(project, service, reference, leave)
 
 /** A member of an organization: their role, and the display claims recorded when they joined. */
 final case class Member(
@@ -75,14 +105,18 @@ final case class Member(
     email: Option[String] = None,
     display: Option[String] = None,
     since: Option[Instant] = None,
-    addedBy: Option[String] = None
+    addedBy: Option[String] = None,
+    /** The projects they are a member of, and of no other (feature 073); `None` is every one. */
+    projects: Option[Set[String]] = None
 )
 
 /** A pending invitation: an email, claimed by whoever first presents it *verified*. */
 final case class Invitation(
     role: Role,
     invitedAt: Option[Instant] = None,
-    invitedBy: Option[String] = None
+    invitedBy: Option[String] = None,
+    /** The projects it makes its claimant a member of (feature 073); `None` is every one. */
+    projects: Option[Set[String]] = None
 )
 
 /**
@@ -101,7 +135,9 @@ final case class Organization(
     quota: Option[Quota] = None,
     record: UsageRecord = UsageRecord(),
     /** What projects granted this organization's machines, by grant id (feature 040). */
-    received: Map[String, ReceivedGrant] = Map.empty
+    received: Map[String, ReceivedGrant] = Map.empty,
+    /** An owner refused acting for people (feature 073): no leave opens anything of it. */
+    actingRefused: Boolean = false
 ):
   def exists: Boolean = name.nonEmpty && !deleted
   def usage: Usage    = record.usage
@@ -178,10 +214,12 @@ final case class Organization(
       email: String,
       role: Role,
       actor: Option[Actor],
-      at: Option[Instant]
+      at: Option[Instant],
+      projects: Option[Set[String]] = None
   ): Organization =
     copy(invitations =
-      invitations + (Organization.key(email) -> Invitation(role, at, actor.flatMap(_.display)))
+      invitations + (Organization.key(email) ->
+        Invitation(role, at, actor.flatMap(_.display), projects))
     )
 
   def onInvitationRevoked(email: String): Organization =
@@ -192,7 +230,8 @@ final case class Organization(
       email: String,
       subject: String,
       display: Option[String],
-      at: Option[Instant]
+      at: Option[Instant],
+      projects: Option[Set[String]] = None
   ): Organization =
     val key = Organization.key(email)
     invitations.get(key) match
@@ -205,7 +244,8 @@ final case class Organization(
             Some(key),
             display,
             at,
-            invitation.invitedBy
+            invitation.invitedBy,
+            projects.orElse(invitation.projects)
           ))
         )
 
@@ -230,7 +270,24 @@ final case class Organization(
   def onMemberRemoved(subject: String): Organization = copy(members = members - subject)
 
   def onRoleChanged(subject: String, role: Role): Organization =
-    members.get(subject).fold(this)(m => copy(members = members + (subject -> m.copy(role = role))))
+    // An owner is a member of every project, so a member made one is limited no longer.
+    changed(subject)(m =>
+      m.copy(role = role, projects = if role == Role.Owner then None else m.projects)
+    )
+
+  def onLimited(subject: String, projects: Set[String]): Organization =
+    changed(subject)(_.copy(projects = Some(projects)))
+  def onLimitRemoved(subject: String): Organization = changed(subject)(_.copy(projects = None))
+
+  private def changed(subject: String)(change: Member => Member): Organization =
+    members.get(subject).fold(this)(m => copy(members = members + (subject -> change(m))))
+
+  /** Whether any member or invitation is limited to projects that include this one. */
+  def limitsTo(projectId: String): Boolean =
+    (members.values.flatMap(_.projects) ++ invitations.values.flatMap(_.projects))
+      .exists(_.contains(projectId))
+
+  def onActing(refused: Boolean): Organization = copy(actingRefused = refused)
 
   def onDisabled: Organization = copy(disabled = true)
   def onEnabled: Organization  = copy(disabled = false)
@@ -239,7 +296,19 @@ final case class Organization(
   def onQuotaCleared: Organization           = copy(quota = None)
 
   /** The usage events, folded through the one function the listing row uses too. */
-  def onUsage(event: OrganizationEvent): Organization = copy(record = record.fold(event))
+  def onUsage(event: OrganizationEvent): Organization =
+    val counted = copy(record = record.fold(event))
+    event match
+      // A project that is gone is nobody's to be limited to. A set left empty stays a limit: a
+      // member of one deleted project is a member of none, never of every one.
+      case OrganizationEvent.ProjectReleased(projectId, _, _) =>
+        counted.copy(
+          members =
+            members.view.mapValues(m => m.copy(projects = m.projects.map(_ - projectId))).toMap,
+          invitations =
+            invitations.view.mapValues(i => i.copy(projects = i.projects.map(_ - projectId))).toMap
+        )
+      case _ => counted
 
 object Organization:
   def empty(id: String): Organization = Organization(id, "")
@@ -262,6 +331,13 @@ final case class UsageRecord(
     services: Map[String, Int] = Map.empty
 ):
   def usage: Usage = Usage(projects.size, services.size, services.values.sum)
+
+  /** What of it is in `named`: what a member of those projects is shown (feature 073). */
+  def within(named: Set[String]): UsageRecord =
+    UsageRecord(
+      projects.intersect(named),
+      services.filter((key, _) => ServiceKey.parse(key).exists(k => named(k.projectId)))
+    )
 
   def fold(event: OrganizationEvent): UsageRecord = event match
     case OrganizationEvent.ProjectReserved(projectId, _, _) => copy(projects = projects + projectId)
@@ -967,7 +1043,12 @@ final case class Service(
      * The gateway's last word on the protection as it now stands (feature 070). Forgotten whenever
      * what is asked for changes, so a member is never shown an acceptance of something else.
      */
-    edgeReport: Option[String] = None
+    edgeReport: Option[String] = None,
+    /**
+     * When the lifecycle became what it is (feature 073). `None` for a state folded from a journal
+     * written before the control plane kept it, until the lifecycle next changes.
+     */
+    since: Option[Instant] = None
 ):
   def name: String      = key.name
   def projectId: String = key.projectId
@@ -996,7 +1077,7 @@ final case class Service(
     val entry = HistoryEntry(
       kind,
       generation,
-      actor.map(a => HistoryActor(a.subject, a.display, a.administrative)),
+      actor.map(a => HistoryActor(a.subject, a.display, a.administrative, a.acting.map(_.wire))),
       at,
       image = recorded.map(_.service.image),
       digest = recorded.map(_.digest),
@@ -1288,6 +1369,8 @@ final case class Service(
       callers = descriptor.toVector.flatMap(_.service.callers),
       processPort = descriptor.flatMap(_.service.resolvedProcessPort),
       broker = broker.map(Service.brokerPhrase),
+      since = since,
+      actsForPeople = descriptor.exists(_.service.actsForPeople),
       objectStorage = objectStorage.map(Service.objectStoragePhrase),
       // Feature 039: a bucket in Google Cloud Storage is named and placed by the cloud provider, so
       // its name and address are what the operator reported; Garage's are derived, as before.
@@ -1435,6 +1518,33 @@ object Service:
    * reproduces the state applies the same one rather than a second copy of it.
    */
   def fold(current: Service, event: ServiceEvent): Service =
+    val next = folded(current, event)
+    if next.lifecycle == current.lifecycle then next
+    else next.copy(since = recordedAt(event))
+
+  /** When an event was recorded, whatever it says; `None` where its journal did not keep it. */
+  def recordedAt(event: ServiceEvent): Option[Instant] =
+    import ServiceEvent.*
+    event match
+      case e: ServiceApplied             => e.at
+      case e: ServiceRestarted           => e.at
+      case e: ServicePaused              => e.at
+      case e: ServiceResumed             => e.at
+      case e: ServiceExposed             => e.at
+      case e: ServiceUnexposed           => e.at
+      case e: CustomHostnameAdded        => e.at
+      case e: CustomHostnameRemoved      => e.at
+      case e: ServiceObserved            => e.at
+      case e: ServiceDeleted             => e.at
+      case e: ServiceSuspended           => e.at
+      case e: ServiceReinstated          => e.at
+      case e: StorageCredentialReissued  => e.at
+      case e: DatabaseCredentialReissued => e.at
+      case e: StorageMoveRequested       => e.at
+      case e: StorageSettingsReapplied   => e.at
+      case e: ServiceSwitched            => e.at
+
+  private def folded(current: Service, event: ServiceEvent): Service =
     import ServiceEvent.*
     event match
       case ServiceApplied(_, descriptor, generation, actor, at, rolledBackTo) =>

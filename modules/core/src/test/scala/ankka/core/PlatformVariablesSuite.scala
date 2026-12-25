@@ -62,7 +62,12 @@ class PlatformVariablesSuite extends munit.FunSuite:
         // Whom the installation's gateway admits and refuses (feature 070).
         "ANKKA_TRUSTED_RANGES",
         "ANKKA_OWN_ADDRESSES",
-        "ANKKA_DENIED_RANGES"
+        "ANKKA_DENIED_RANGES",
+        // Acting for people, and where the console is (feature 073).
+        "ANKKA_ACTING_FOR_PEOPLE",
+        "ANKKA_LEAVE_BOUND",
+        "ANKKA_ACTING_OWN_SERVICES",
+        "ANKKA_CONSOLE_URL"
       )
     )
     assert(PlatformOnly.contains(HttpPort))

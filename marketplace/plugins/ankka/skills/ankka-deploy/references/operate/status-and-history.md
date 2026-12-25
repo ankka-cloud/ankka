@@ -56,6 +56,7 @@ database    provisioned
 | Field | Meaning |
 |---|---|
 | `status` | The lifecycle state, marked `(unconfirmed)` when it is not a current reading. |
+| `since` | When the service's status last became what it is. It is not shown for a service whose status has not changed since the installation began keeping it. |
 | `instances` | Ready over desired. A paused or suspended service desires zero. |
 | `generation` | Increments on every apply and every restart. A report about an older generation is ignored. |
 | `hosting` | `embedded` for a service whose image is an ankka runtime, `process` for one that runs beside a sidecar. |
@@ -132,6 +133,9 @@ Each row is one change, newest first: `applied`, `rolled-back`, `restarted`, `pa
 change, and `BY` is who asked, by display name or subject. `(admin)` marks a change that was allowed by
 the platform-admin role rather than by membership of the organization. A service keeps its last 50
 changes. Reports from the cluster are not changes and do not appear.
+
+A change recorded because of a request a service made for a person who gave it
+[leave](../platform/acting-for-people.md) names both, the person first: `alice@example.com via support/assistant`.
 
 Changes recorded before the platform began attributing them show `-` for who and when.
 

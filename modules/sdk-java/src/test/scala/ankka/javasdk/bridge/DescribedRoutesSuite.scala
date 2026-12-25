@@ -2,7 +2,7 @@ package ankka.javasdk.bridge
 
 import ankka.core.graph.GraphJson
 import ankka.javasdk.problems.ServiceProblems
-import ankka.javasdk.routes.Players
+import ankka.javasdk.routes.{MarkedRoutes, Players}
 import ankka.javasdk.routes.broken.{ReadsBound, SharedSummary}
 
 import scala.jdk.CollectionConverters.*
@@ -132,4 +132,49 @@ class DescribedRoutesSuite extends munit.FunSuite:
       case Right(_)       => fail("the document was written")
       case Left(problems) =>
         assert(problems.exists(_.contains("described for 2 routes at once")), problems)
+  }
+
+  /** Whether the document of `cls` says each of its `POST` routes only reads, and answers. */
+  private def marks(cls: Class[?]): Map[String, (Boolean, Boolean)] =
+    val written = JavaServiceBuilder
+      .read(Vector.empty, Map.empty, Vector(cls))
+      .httpServer(None)
+      .openApi(Map.empty)
+      .fold(p => fail(p.mkString("\n")), _.render)
+    at(GraphJson.parse(written.getBytes("UTF-8")).fold(fail(_), identity), "paths") match
+      case GraphJson.Obj(paths) =>
+        paths.map { (path, ops) =>
+          path -> (
+            has(ops, "post", "x-ankka-reads"),
+            has(
+              ops,
+              "post",
+              "x-ankka-answers-for-caller"
+            )
+          )
+        }.toMap
+      case other => fail(s"paths are $other")
+
+  test("a route's marks are in the document, by annotation and in code (feature 073)") {
+    assertEquals(
+      marks(classOf[MarkedRoutes]),
+      Map(
+        "/marked/search" -> (true, true),
+        "/marked/save"   -> (false, false),
+        "/marked/coded"  -> (true, true),
+        "/marked/plain"  -> (false, false)
+      )
+    )
+  }
+
+  test("a mark on the class is every route's, and @OnlyReads is inherited") {
+    assertEquals(
+      marks(classOf[MarkedRoutes.Whole]),
+      Map(
+        "/whole/save"   -> (true, true),
+        "/marked/coded" -> (true, true),
+        "/marked/plain" -> (true, true)
+      )
+    )
+    assertEquals(marks(classOf[MarkedRoutes.Child])("/child/save"), (true, false))
   }

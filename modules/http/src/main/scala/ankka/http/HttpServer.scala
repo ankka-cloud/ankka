@@ -10,6 +10,7 @@ import ankka.runtime.{
   Traceparent
 }
 import ankka.core.CommandError
+import ankka.sdk.ActingAttribution
 import ankka.runtime.{AnkkaExecutors, AnkkaService, RuntimeExtension}
 import org.apache.pekko.actor.typed.ActorSystem
 import ankka.runtime.RotatingTls
@@ -20,7 +21,7 @@ import org.apache.pekko.http.scaladsl.marshalling.sse.EventStreamMarshalling.*
 import org.apache.pekko.http.scaladsl.marshalling.Marshal
 import org.apache.pekko.http.impl.engine.ws.AnkkaSocketUpgrade
 
-import scala.concurrent.duration.{DurationInt, FiniteDuration}
+import scala.concurrent.duration.{DurationInt, DurationLong, FiniteDuration}
 import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.math.Ordering.Implicits.seqOrdering
 import scala.util.control.NonFatal
@@ -36,68 +37,62 @@ final class HttpServer private (
     factories: Seq[EndpointClients => HttpEndpoint],
     interface: Option[String],
     port: Option[Int],
-    tlsDirectory: Option[java.nio.file.Path] = None,
-    configuredGrants: Option[Grants] = None,
-    configuredMachines: Option[MachineTokens] = None,
-    clientCertificates: Boolean = true,
-    documentCheck: Option[openapi.DocumentCheck] = None,
-    openApiAcl: Option[Acl] = None,
-    documented: Boolean = true
+    options: HttpServer.Options = HttpServer.Options()
 ) extends RuntimeExtension:
+
+  import options.*
+
+  private def having(changed: HttpServer.Options): HttpServer =
+    new HttpServer(factories, interface, port, changed)
 
   /**
    * This server alone serves mutual TLS from `directory`, whatever the configuration says — for a
    * suite that measures one server with TLS beside one without, in one service.
    */
   private[ankka] def withTls(directory: java.nio.file.Path): HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      Some(directory),
-      configuredGrants,
-      configuredMachines,
-      clientCertificates,
-      documentCheck,
-      openApiAcl,
-      documented
-    )
+    having(options.copy(tlsDirectory = Some(directory)))
 
   /**
    * The grants `Callers.granted` reads, in place of the file a deployed service is given (feature
    * 040): how a test presents a caller holding a grant, or one that has just lost it.
    */
   def withGrants(grants: Grants): HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      tlsDirectory,
-      Some(grants),
-      configuredMachines,
-      clientCertificates,
-      documentCheck,
-      openApiAcl,
-      documented
-    )
+    having(options.copy(configuredGrants = Some(grants)))
 
   /**
-   * The verifier of machines' tokens, in place of the one the platform's settings name (feature
-   * 040): how a test presents a machine through the gateway with keys of its own.
+   * The verifier of the platform's tokens, in place of the one the platform's settings name
+   * (feature 040): how a test presents a machine through the gateway, or a service acting for a
+   * person, with keys of its own.
    */
   private[ankka] def withMachines(machines: MachineTokens): HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      tlsDirectory,
-      configuredGrants,
-      Some(machines),
-      clientCertificates,
-      documentCheck,
-      openApiAcl,
-      documented
-    )
+    having(options.copy(configuredMachines = Some(machines)))
+
+  /**
+   * What this service knows of its organization, in place of the file a deployed one is given
+   * (feature 073).
+   */
+  private[ankka] def withActing(source: ActingSource): HttpServer =
+    having(options.copy(configuredActing = Some(source)))
+
+  /**
+   * This server, telling `observer` of each answer's status before anything of it is written
+   * (feature 073): a handler's once it has answered or failed, and admission's when it refuses. Run
+   * on a virtual thread, so it may block, and the answer waits for it. An observer that throws
+   * turns the answer into a `503`: an answer it could not account for is not given. Used by the
+   * control plane, to count what is read under a leave.
+   */
+  private[ankka] def withAnswerObserver(
+      observer: (RequestContext, RouteFacts, Int) => Unit
+  ): HttpServer =
+    having(options.copy(answerObserver = Some(observer)))
+
+  /**
+   * This server, answering `/_ankka/desk/…` with the control routes of a desk hosted beside the
+   * service (feature 073): how a test kit on the other side of a container gives a leave. The desk
+   * holds each request to the local caller token itself.
+   */
+  private[ankka] def withDesk(desk: ankka.runtime.leaves.LeaveDesk): HttpServer =
+    having(options.copy(desk = Some(desk)))
 
   /**
    * Under TLS, serves without asking the client for a certificate (feature 040): for a port whose
@@ -105,36 +100,14 @@ final class HttpServer private (
    * Used by the control plane's `keys` port and nothing else.
    */
   private[ankka] def withoutClientCertificates: HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      tlsDirectory,
-      configuredGrants,
-      configuredMachines,
-      clientCertificates = false,
-      documentCheck,
-      openApiAcl,
-      documented
-    )
+    having(options.copy(clientCertificates = false))
 
   /**
    * This server, reporting every answer and every query parameter its handlers read to `check`
    * (feature 067): how a test holds a service to its OpenAPI document. The check only listens.
    */
   private[ankka] def withDocumentCheck(check: openapi.DocumentCheck): HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      tlsDirectory,
-      configuredGrants,
-      configuredMachines,
-      clientCertificates,
-      Some(check),
-      openApiAcl,
-      documented
-    )
+    having(options.copy(documentCheck = Some(check)))
 
   /**
    * This server, serving its OpenAPI document at `GET /_ankka/openapi.json` to whom `acl` admits
@@ -144,18 +117,7 @@ final class HttpServer private (
    * exists.
    */
   def withOpenApi(acl: Acl): HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      tlsDirectory,
-      configuredGrants,
-      configuredMachines,
-      clientCertificates,
-      documentCheck,
-      Some(acl),
-      documented
-    )
+    having(options.copy(openApiAcl = Some(acl)))
 
   /**
    * This server, saying it has no OpenAPI document (feature 067): the sidecar's, whose routes are a
@@ -163,18 +125,7 @@ final class HttpServer private (
    * declare no path parameter, so it gives none, as `ankka openapi` gives none for the language.
    */
   private[ankka] def undocumented: HttpServer =
-    new HttpServer(
-      factories,
-      interface,
-      port,
-      tlsDirectory,
-      configuredGrants,
-      configuredMachines,
-      clientCertificates,
-      documentCheck,
-      openApiAcl,
-      documented = false
-    )
+    having(options.copy(documented = false))
 
   @volatile private var servedEndpoints: Vector[HttpEndpoint] = Vector.empty
 
@@ -355,9 +306,10 @@ final class HttpServer private (
 
     val tls = serviceTls(config)
     // A machine's token is read only under TLS, where the gateway's certificate says the request
-    // came from outside: the keys are fetched now, so the first token finds them held.
+    // came from outside (`CallerSource`); a token under a leave, on any request. The keys are
+    // fetched now, so the first token finds them held.
     val machines = configuredMachines.orElse(
-      tls.flatMap(t => MachineTokens.fromConfig(config, Some(t.directory)))
+      MachineTokens.fromConfig(config, tls.map(_.directory))
     )
     machines.foreach(_.start())
     val callers = CallerSource(tls, machines, clientCertificates)
@@ -385,7 +337,10 @@ final class HttpServer private (
         maxStreamBytes,
         directoryStorage,
         documentCheck,
-        document
+        document,
+        configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none),
+        answerObserver,
+        desk
       ).handle
 
     val server = Http()(using system).newServerAt(host, bindPort)
@@ -605,6 +560,20 @@ final class HttpServer private (
 
 object HttpServer:
 
+  /** How a server differs from one that reads everything from the configuration. */
+  private final case class Options(
+      tlsDirectory: Option[java.nio.file.Path] = None,
+      configuredGrants: Option[Grants] = None,
+      configuredMachines: Option[MachineTokens] = None,
+      clientCertificates: Boolean = true,
+      documentCheck: Option[openapi.DocumentCheck] = None,
+      openApiAcl: Option[Acl] = None,
+      documented: Boolean = true,
+      configuredActing: Option[ActingSource] = None,
+      answerObserver: Option[(RequestContext, RouteFacts, Int) => Unit] = None,
+      desk: Option[ankka.runtime.leaves.LeaveDesk] = None
+  )
+
   /**
    * Each factory's endpoint, or for each that throws `the endpoint <class> could not be built:
    * <cause>`, the class read from the first frame of the failure that is an endpoint's constructor.
@@ -692,6 +661,32 @@ private enum Matched:
     case Socket(route, _)    => route.acl
     case Root(route, _)      => route.acl
 
+  /** What admission and an observer know of the route, whose endpoint is `endpoint`. */
+  def facts(endpoint: HttpEndpoint): RouteFacts =
+    def of(
+        method: String,
+        template: PathTemplate,
+        reads: Option[Boolean],
+        refuses: Option[Boolean],
+        prefix: String = endpoint.prefix
+    ) =
+      RouteFacts(
+        s"$method $prefix${template.render}",
+        method == "GET" || reads.getOrElse(endpoint.onlyReads),
+        refuses.getOrElse(endpoint.refusesActing)
+      )
+    this match
+      case Plain(r, _)     => of(r.method, r.template, r.onlyReads, r.refusesActing)
+      case Root(r, _)      => of(r.method, r.template, r.onlyReads, r.refusesActing, prefix = "")
+      case Streaming(r, _) => of(r.method, r.template, r.onlyReads, r.refusesActing)
+      // A socket is a conversation, and never a read.
+      case Socket(r, _) =>
+        RouteFacts(
+          s"SOCKET ${endpoint.prefix}${r.template.render}",
+          reads = false,
+          endpoint.refusesActing
+        )
+
   /** The route as its span names it. */
   def describe: String = this match
     case Plain(route, _)     => route.describe
@@ -727,7 +722,10 @@ private final class Router(
     directoryStorage: Option[ankka.runtime.storage.DirectoryObjectStorage] = None,
     check: Option[openapi.DocumentCheck] = None,
     /** The service's OpenAPI document and who may read it, when the service serves it. */
-    openApi: Option[(Acl, Array[Byte])] = None
+    openApi: Option[(Acl, Array[Byte])] = None,
+    acting: ActingSource = ActingSource.none,
+    observer: Option[(RequestContext, RouteFacts, Int) => Unit] = None,
+    desk: Option[ankka.runtime.leaves.LeaveDesk] = None
 ):
 
   private val revocable = java.util.concurrent.ConcurrentHashMap.newKeySet[Revocable]()
@@ -800,6 +798,21 @@ private final class Router(
     // Exempt from ACLs because it reveals nothing: liveness probes need to work before
     // any auth story exists.
     if path == HealthPath then Future.successful(text(200, "ok"))
+    else if desk.isDefined && path.startsWith(Router.DeskPath) then
+      request.entity.toStrict(bodyTimeout).map { body =>
+        val said = desk.get.answer(
+          request.method.value,
+          request.uri.path.toString,
+          name => request.headers.find(_.is(name.toLowerCase(java.util.Locale.ROOT))).map(_.value),
+          body.data.toArray
+        )
+        HttpResponse(
+          StatusCode.int2StatusCode(said.status),
+          entity =
+            if said.json.isEmpty then HttpEntity.Empty
+            else HttpEntity(ContentTypes.`application/json`, said.json)
+        )
+      }
     else if path == Router.OpenApiPath && request.method == HttpMethods.GET && openApi.isDefined
     then
       request.discardEntityBytes(): Unit
@@ -809,14 +822,20 @@ private final class Router(
         case Right(caller) =>
           val target = Some(GrantTarget.Route("GET", s"/${Router.OpenApiPath.mkString("/")}"))
           Future.successful(
-            admitter.decide(acl, contextFor(request, caller), target) match
+            admitter.decide(
+              acl,
+              withLeave(contextFor(request, caller)),
+              target,
+              RouteFacts(s"GET /${Router.OpenApiPath.mkString("/")}", reads = true, false)
+            ) match
               case Right(_) =>
                 HttpResponse(entity = HttpEntity(ContentTypes.`application/json`, bytes))
               case Left(Refusal.Unauthenticated(challenge)) =>
                 problem(HttpProblem.unauthorized("authentication required"))
                   .addHeader(headers.RawHeader("WWW-Authenticate", s"Bearer $challenge"))
-              case Left(Refusal.Forbidden(reason))   => problem(HttpProblem.forbidden(reason))
-              case Left(Refusal.Unavailable(reason)) =>
+              case Left(Refusal.Forbidden(reason))       => problem(HttpProblem.forbidden(reason))
+              case Left(Refusal.ActingForbidden(reason)) => problem(HttpProblem.forbidden(reason))
+              case Left(Refusal.Unavailable(reason))     =>
                 problem(HttpProblem(503, reason)).addHeader(headers.RawHeader("Retry-After", "5"))
           )
     else if path.startsWith(StoragePath) && !(processStorage && storageEndpoint.isEmpty) then
@@ -837,7 +856,7 @@ private final class Router(
       rootRoutes.iterator
         .map((endpoint, route) => (endpoint, route, route.template.matches(path)))
         .collectFirst {
-          case (endpoint, route, Some(args)) if route.method == request.method.value =>
+          case (endpoint, route, Some(args)) if Router.answers(route, request.method.value) =>
             (endpoint, route, args)
         } match
         case Some((endpoint, route, args)) =>
@@ -868,7 +887,9 @@ private final class Router(
         // Where nothing matched there is no route to ask, so the endpoint's ACL decides — which
         // is also what keeps a closed endpoint from disclosing which of its paths exist by
         // answering 404 for some and 403 for the rest.
-        val effective = found.flatMap(_.acl).getOrElse(endpoint.acl)
+        val effective = found match
+          case Some(route) => route.acl.getOrElse(endpoint.acl)
+          case None        => endpoint.unmatchedAcl(remaining)
 
         callers.callerOf(request) match
           case Left(reason)  => Future.successful(problem(HttpProblem.forbidden(reason)))
@@ -895,11 +916,15 @@ private final class Router(
       effective: Acl,
       caller: Caller
   )(using system: ActorSystem[?], ec: ExecutionContext): Future[HttpResponse] =
-    val context = found match
+    val context = withLeave(found match
       case Some(Matched.Socket(_, _)) => forSocket(request, contextFor(request, caller))
-      case _                          => contextFor(request, caller)
+      case _                          => contextFor(request, caller))
     val target = found.map(_.grantTarget(endpoint.prefix))
-    admit(endpoint, effective, context, target) match
+    val facts  = found.fold {
+      // No route to ask: a request that could only have read is told there is none.
+      RouteFacts("", reads = Router.reading(request.method.value), endpoint.refusesActing)
+    }(_.facts(endpoint))
+    admit(endpoint, effective, context, target, facts) match
       case Left(refused) =>
         // A refusal is the callee's answer, not its fault: recorded as one (feature 040), so the
         // topology counts it apart from a failure. Nothing matched has no route to name.
@@ -917,7 +942,7 @@ private final class Router(
           RequestScope.withContext(context)(Tracing.refused(matched.describe, origin))
         }
         request.discardEntityBytes()
-        Future.successful(refused)
+        observed(context, facts, refused)
       case Right(context) =>
         val revoke = target.filter(_ => admittedByGrant(effective, context)).map { t =>
           stillAdmits(effective, context, t)
@@ -925,20 +950,20 @@ private final class Router(
         found match
           case Some(Matched.Plain(route, args)) =>
             val origin = originOf(endpoint, route.method, route.template)
-            dispatch(route, request, context, args, origin, target)
+            dispatch(route, request, context, args, origin, target, facts)
           case Some(Matched.Root(route, args)) =>
             val origin = CallOrigin(
               ServedRoute.endpointId(endpoint.prefix),
               s"${route.method} ${route.template.render}"
             )
-            dispatch(route, request, context, args, origin, target)
+            dispatch(route, request, context, args, origin, target, facts)
           case Some(Matched.Streaming(route, args)) =>
             val origin = originOf(endpoint, route.method, route.template)
-            dispatchStream(route, request, context, args, origin, revoke)
+            dispatchStream(route, request, context, args, origin, revoke, facts)
           case Some(Matched.Socket(route, args)) =>
             val origin = originOf(endpoint, "SOCKET", route.template)
             dispatchSocket(route, request, context, args, origin, revoke)
-          case None => unmatched(endpoint, request, remaining)
+          case None => observed(context, facts, unmatched(endpoint, request, remaining))
 
   /**
    * Who a call made while serving this route is from: the endpoint, as a topology names it, and the
@@ -959,6 +984,17 @@ private final class Router(
    * resolves the same way it did before route ACLs existed.
    */
   private def matched(
+      endpoint: HttpEndpoint,
+      method: String,
+      remaining: Vector[String]
+  ): Option[Matched] =
+    // HEAD asks for a GET's answer without its body, which a stream and a socket have none of: where
+    // one of those answers the GET, the path has no HEAD, whatever plainer route is behind it.
+    if method == "HEAD" then
+      routed(endpoint, "GET", remaining).collect { case plain: Matched.Plain => plain }
+    else routed(endpoint, method, remaining)
+
+  private def routed(
       endpoint: HttpEndpoint,
       method: String,
       remaining: Vector[String]
@@ -992,7 +1028,7 @@ private final class Router(
       endpoint: HttpEndpoint,
       request: HttpRequest,
       remaining: Vector[String]
-  )(using system: ActorSystem[?]): Future[HttpResponse] =
+  )(using system: ActorSystem[?]): HttpResponse =
     // Distinguish "wrong verb" from "no such path" — a 404 for a POST to a GET-only
     // route sends the caller looking for a routing bug that is not there.
     val pathExists = endpoint.routes.exists(_.template.matches(remaining).isDefined) ||
@@ -1001,8 +1037,8 @@ private final class Router(
     val failure =
       if pathExists then HttpProblem(405, s"${request.method.value} not allowed on this path")
       else HttpProblem.notFound(s"no route for ${request.method.value} ${request.uri.path}")
-    request.discardEntityBytes()
-    Future.successful(problem(failure))
+    request.discardEntityBytes(): Unit
+    problem(failure)
 
   /**
    * The request as a handler and an ACL both see it.
@@ -1021,8 +1057,9 @@ private final class Router(
       // attaches as a synthetic header: the caller it names is `caller`.
       headers = request.headers
         .filterNot(h =>
-          h.lowercaseName == LocalCallers.Header.toLowerCase || h
-            .isInstanceOf[headers.`Tls-Session-Info`]
+          h.lowercaseName == LocalCallers.Header.toLowerCase ||
+            h.lowercaseName == LocalPrincipals.Header.toLowerCase ||
+            h.isInstanceOf[headers.`Tls-Session-Info`]
         )
         .map(header => header.name -> header.value)
         .toVector ++
@@ -1030,11 +1067,56 @@ private final class Router(
           .when(!request.entity.isKnownEmpty)("Content-Type" -> request.entity.contentType.value)
           .toVector,
       remoteAddress = None,
-      caller = caller
+      caller = caller,
+      localPrincipal = callers.principalOf(request)
     )
 
+  /**
+   * The request with the leave its bearer proves, if it proves one (feature 073). Read from the
+   * context's own headers, so a socket's token, offered as a subprotocol, is read too.
+   */
+  private def withLeave(context: SimpleRequestContext): SimpleRequestContext =
+    context.copy(leave = callers.leaveOf(context.header("authorization"), context.caller))
+
   /** Decides every ACL this server is asked about; see `Admitter`. */
-  private val admitter = Admitter(callers.self, grants)
+  private val admitter = Admitter(callers.self, grants, acting)
+
+  /** An answer that ran no handler, once an observer has been told of it. */
+  private def observed(context: RequestContext, facts: RouteFacts, response: HttpResponse)(using
+      system: ActorSystem[?]
+  ): Future[HttpResponse] = observer match
+    case None    => Future.successful(response)
+    case Some(_) =>
+      Future {
+        try
+          observe(context, facts, response.status.intValue)
+          response
+        catch case refused: HttpProblem => problem(refused)
+      }(using AnkkaExecutors.virtual)
+
+  /**
+   * A handler, on its own thread, with an observer told what it answered before the answer leaves
+   * it: the status it gave, or the one its failure will be answered with.
+   */
+  private def observing[A](context: RequestContext, facts: RouteFacts)(run: => A)(
+      status: A => Int
+  )(using system: ActorSystem[?]): A = observer match
+    case None    => run
+    case Some(_) =>
+      val answered =
+        try Right(run)
+        catch case NonFatal(failure) => Left(failure)
+      observe(context, facts, answered.fold(Router.problemOf(_).status, status))
+      answered.fold(throw _, identity)
+
+  private def observe(context: RequestContext, facts: RouteFacts, status: Int)(using
+      system: ActorSystem[?]
+  ): Unit =
+    try observer.foreach(_(context, facts, status))
+    catch
+      case NonFatal(failure) =>
+        system.log.error(s"an answer to ${facts.name} could not be accounted for", failure)
+        throw HttpProblem(503, "the answer could not be recorded; try again")
 
   /**
    * Applies the effective ACL: the context to dispatch with (carrying the principal, if the ACL
@@ -1045,9 +1127,10 @@ private final class Router(
       endpoint: HttpEndpoint,
       acl: Acl,
       context: SimpleRequestContext,
-      target: Option[GrantTarget]
+      target: Option[GrantTarget],
+      facts: RouteFacts
   ): Either[HttpResponse, RequestContext] =
-    admitter.decide(acl, context, target).left.map {
+    admitter.decide(acl, context, target, facts).left.map {
       case Refusal.Unauthenticated(challenge) =>
         problem(HttpProblem.unauthorized("authentication required"))
           .addHeader(
@@ -1056,8 +1139,9 @@ private final class Router(
               s"Bearer ${endpoint.challenge(context, challenge)}"
             )
           )
-      case Refusal.Forbidden(reason)   => problem(HttpProblem.forbidden(reason))
-      case Refusal.Unavailable(reason) =>
+      case Refusal.Forbidden(reason)       => problem(HttpProblem.forbidden(reason))
+      case Refusal.ActingForbidden(reason) => problem(HttpProblem.forbidden(reason))
+      case Refusal.Unavailable(reason)     =>
         problem(HttpProblem(503, reason)).addHeader(headers.RawHeader("Retry-After", "5"))
     }
 
@@ -1067,11 +1151,12 @@ private final class Router(
       context: RequestContext,
       args: Vector[String],
       origin: CallOrigin,
-      target: Option[GrantTarget]
+      target: Option[GrantTarget],
+      facts: RouteFacts
   )(using system: ActorSystem[?], ec: ExecutionContext): Future[HttpResponse] =
     route.streamedBody match
       case Some(runStreamed) =>
-        dispatchStreamedBody(route, runStreamed, request, context, args, origin, target)
+        dispatchStreamedBody(route, runStreamed, request, context, args, origin, target, facts)
       case None =>
         val bodyBytes =
           if route.needsBody then request.entity.toStrict(bodyTimeout).map(_.data.toArray)
@@ -1080,6 +1165,7 @@ private final class Router(
             Future.successful(Array.emptyByteArray)
         answer(
           route,
+          context,
           origin.handler,
           check.map(_ => bodyBytes),
           bodyBytes.flatMap { bytes =>
@@ -1090,15 +1176,17 @@ private final class Router(
               RequestScope.withContext(context)(
                 // A handler that decides another ACL for this request (an MCP endpoint's tool)
                 // decides it as this server decided the route's.
-                Admission.within(admitter, target)(
+                Admission.within(admitter, target, facts)(
                   // Traced here, on the handler's own virtual thread, and not around this
                   // Future's creation: a trace set on the caller's thread is invisible to
                   // this one. It is the same reason RequestScope sets its context here. This
                   // is what makes the entity's span a child of the request instead of a root
                   // of its own — the difference between a trace and a list.
-                  Tracing.request(route.describe, origin)(
-                    checked(origin.handler)(route.run(args, bytes))
-                  )
+                  observing(context, facts)(
+                    Tracing.request(route.describe, origin)(
+                      checked(origin.handler)(route.run(args, bytes))
+                    )
+                  )(_.status)
                 )
               )
             )(using AnkkaExecutors.virtual)
@@ -1118,7 +1206,8 @@ private final class Router(
       context: RequestContext,
       args: Vector[String],
       origin: CallOrigin,
-      target: Option[GrantTarget]
+      target: Option[GrantTarget],
+      facts: RouteFacts
   )(using system: ActorSystem[?], ec: ExecutionContext): Future[HttpResponse] =
     val entity = request.entity
     entity.contentLengthOption match
@@ -1133,15 +1222,18 @@ private final class Router(
         val body = StreamedBody(entity.contentType.value, declared, input)
         answer(
           route,
+          context,
           origin.handler,
           None,
           Future(
             RequestScope.withContext(context)(
-              Admission.within(admitter, target)(
-                Tracing.request(route.describe, origin)(
-                  try checked(origin.handler)(runStreamed(args, body))
-                  finally input.close()
-                )
+              Admission.within(admitter, target, facts)(
+                observing(context, facts)(
+                  Tracing.request(route.describe, origin)(
+                    try checked(origin.handler)(runStreamed(args, body))
+                    finally input.close()
+                  )
+                )(_.status)
               )
             )
           )(using AnkkaExecutors.virtual).recoverWith {
@@ -1185,6 +1277,7 @@ private final class Router(
   /** A handler's encoded answer as the response, or its failure as the problem it is. */
   private def answer(
       route: Route,
+      context: RequestContext,
       name: String,
       requestBody: Option[Future[Array[Byte]]],
       encoded: Future[EncodedResponse]
@@ -1198,7 +1291,7 @@ private final class Router(
           // entity — are not the handler's to set here.
           headers = encoded.headers.map((name, value) => headers.RawHeader(name, value)),
           entity = encoded.streamed match
-            case Some(streamed) => Router.streamedEntity(streamed)
+            case Some(streamed) => Router.streamedEntity(streamed, remaining(context))
             case None           =>
               if encoded.body.isEmpty then HttpEntity.Empty
               else
@@ -1208,16 +1301,21 @@ private final class Router(
                     HttpEntity(ContentTypes.`application/octet-stream`, encoded.body)
         )
       }
-      .recover {
-        case failure: HttpProblem              => problem(failure)
-        case Rejection(error)                  => problem(HttpProblem.from(error))
-        case failure: IllegalArgumentException =>
-          problem(HttpProblem.badRequest(Option(failure.getMessage).getOrElse("bad request")))
-        case NonFatal(failure) =>
+      .recover { case NonFatal(failure) =>
+        if Router.unhandled(failure) then
           system.log.error(s"unhandled failure in ${route.describe}", failure)
-          problem(HttpProblem(500, "internal error"))
+        problem(Router.problemOf(failure))
       }
-    if check.isEmpty then response else response.map { r => report(name, requestBody, r); r }
+    if context.method == "HEAD" then response.map(Router.withoutBody)
+    else if check.isEmpty then response
+    else response.map { r => report(name, requestBody, r); r }
+
+  /** How long a stream answered to this request may last: the life of the token, under a leave. */
+  private def remaining(context: RequestContext): Option[FiniteDuration] =
+    context.leave.map { leave =>
+      val left = java.time.Duration.between(java.time.Instant.now(), leave.expiresAt).toMillis
+      left.max(1L).millis
+    }
 
   /**
    * Serves a route's `Source` as server-sent events.
@@ -1232,7 +1330,8 @@ private final class Router(
       context: RequestContext,
       args: Vector[String],
       origin: CallOrigin,
-      revoke: Option[() => Boolean]
+      revoke: Option[() => Boolean],
+      facts: RouteFacts
   )(using system: ActorSystem[?], ec: ExecutionContext): Future[HttpResponse] =
     val bodyBytes =
       if route.needsBody then request.entity.toStrict(bodyTimeout).map(_.data.toArray)
@@ -1251,7 +1350,9 @@ private final class Router(
             // this one. It is the same reason RequestScope sets its context here. This
             // is what makes the entity's span a child of the request instead of a root
             // of its own — the difference between a trace and a list.
-            Tracing.request(route.describe, origin)(route.run(args, bytes))
+            observing(context, facts)(
+              Tracing.request(route.describe, origin)(route.run(args, bytes))
+            )(_ => 200)
           )
         )(using AnkkaExecutors.virtual)
       }
@@ -1275,12 +1376,17 @@ private final class Router(
                 done.onComplete(_ => revocable.remove(open))
                 open
               }
+        // One opened under a leave ends with the token that opened it (feature 073): nothing asks
+        // again whether the leave still stands.
+        val bounded = remaining(context).fold(served)(served.takeWithin(_))
         // JSON per event, named or not: see SseEvent for why raw text is not safe here.
         // An event with no data on a quiet stream, which a browser does not dispatch: pekko-http ends a
         // connection idle for its idle timeout, and a watch of a quiet view would end with no
         // reason given.
         val kept =
-          heartbeat.fold(served)(every => served.keepAlive(every, () => ServerSentEvent.heartbeat))
+          heartbeat.fold(bounded)(every =>
+            bounded.keepAlive(every, () => ServerSentEvent.heartbeat)
+          )
         Marshal(kept).to[HttpResponse]
       }
       .recover {
@@ -1400,6 +1506,9 @@ private object Router:
   /** Where a directory store's signed and public URLs point, on a developer's machine. */
   val StoragePath: Vector[String] = Vector(Reserved, "storage")
 
+  /** Where a desk hosted beside a service answers for a person, in a test. */
+  val DeskPath: Vector[String] = Vector(Reserved, "desk")
+
   /** Where a service that states an ACL for it serves its OpenAPI document (feature 067). */
   val OpenApiPath: Vector[String] = Vector(Reserved, "openapi.json")
 
@@ -1421,6 +1530,49 @@ private object Router:
    */
   val DefaultMaxStreamBytes: Long = 5L * 1024 * 1024 * 1024
 
+  /** Whether a request of this method could only have read. */
+  def reading(method: String): Boolean = method == "GET" || method == "HEAD"
+
+  /** Whether `route` answers `method`: its own, or HEAD for a GET. */
+  def answers(route: Route, method: String): Boolean =
+    route.method == method || (method == "HEAD" && route.method == "GET")
+
+  /** What a handler's failure is answered as. */
+  def problemOf(failure: Throwable): HttpProblem = failure match
+    case problem: HttpProblem              => problem
+    case Rejection(error)                  => HttpProblem.from(error)
+    case refused: IllegalArgumentException =>
+      HttpProblem.badRequest(Option(refused.getMessage).getOrElse("bad request"))
+    case _ => HttpProblem(500, "internal error")
+
+  /** Whether a failure is one nothing named, and so one to log. */
+  def unhandled(failure: Throwable): Boolean = failure match
+    case _: HttpProblem | _: IllegalArgumentException => false
+    case Rejection(_)                                 => false
+    case _                                            => true
+
+  /**
+   * A GET's answer as HEAD gives it: its status, its headers and what its body would be, and none
+   * of it. The entity keeps the length it had, which is what writes `Content-Length`; the source it
+   * had is cancelled unread, which closes a stream the handler opened.
+   */
+  def withoutBody(response: HttpResponse)(using system: ActorSystem[?]): HttpResponse =
+    val nothing = org.apache.pekko.stream.scaladsl.Source.empty[org.apache.pekko.util.ByteString]
+    val entity  = response.entity match
+      case strict: HttpEntity.Strict if strict.data.nonEmpty =>
+        HttpEntity.Default(strict.contentType, strict.data.length.toLong, nothing)
+      case whole: HttpEntity.Default =>
+        whole.data.runWith(org.apache.pekko.stream.scaladsl.Sink.cancelled): Unit
+        HttpEntity.Default(whole.contentType, whole.contentLength, nothing)
+      case chunked: HttpEntity.Chunked =>
+        chunked.chunks.runWith(org.apache.pekko.stream.scaladsl.Sink.cancelled): Unit
+        HttpEntity.Chunked(
+          chunked.contentType,
+          org.apache.pekko.stream.scaladsl.Source.empty[HttpEntity.ChunkStreamPart]
+        )
+      case other => other
+    response.withEntity(entity)
+
   /** Whether a failure is, somewhere in its causes, a body that grew past its limit. */
   def causedBySize(failure: Throwable): Boolean =
     Iterator
@@ -1432,13 +1584,14 @@ private object Router:
   /**
    * A streamed body as the entity pekko-http writes: with its length when known, chunked otherwise.
    * The stream is closed when the response completes, fails or the client goes away: the source
-   * closes it as it stops.
+   * closes it as it stops. With `lasting`, the body is cut off after that long.
    */
-  def streamedEntity(streamed: Streamed): ResponseEntity =
+  def streamedEntity(streamed: Streamed, lasting: Option[FiniteDuration] = None): ResponseEntity =
     val contentType =
       ContentType.parse(streamed.contentType).getOrElse(ContentTypes.`application/octet-stream`)
-    val source =
+    val whole =
       org.apache.pekko.stream.scaladsl.StreamConverters.fromInputStream(() => streamed.body)
+    val source = lasting.fold(whole)(whole.takeWithin(_))
     streamed.length match
       case Some(0L) =>
         streamed.body.close()
@@ -1491,6 +1644,20 @@ private[http] final class CallerSource(
           .getOrElse(Caller.Local)
       )
 
+  /** The person a test named on a request, outside TLS alone; see `LocalPrincipals`. */
+  def principalOf(request: HttpRequest): Option[Principal] =
+    if tls then None
+    else
+      request.headers
+        .find(_.lowercaseName == LocalPrincipals.Header.toLowerCase)
+        .flatMap(h => LocalPrincipals.principalFrom(h.value))
+
+  private val leaves = machines.map(m => LeaveTokens(m.platform))
+
+  /** The leave an `Authorization` header's bearer proves, sent by `caller`. */
+  def leaveOf(authorization: Option[String], caller: Caller): Option[VerifiedLeave] =
+    leaves.flatMap(tokens => CallerSource.bearer(authorization).flatMap(tokens.leaveOf(_, caller)))
+
   /** The machine a bearer token from this installation's issuer proves, if it proves one. */
   private def machineOf(request: HttpRequest): Option[Caller] =
     for
@@ -1525,7 +1692,7 @@ private[http] object CallerSource:
       clientCertificates: Boolean = true
   ): CallerSource =
     tls match
-      case None           => local
+      case None           => new CallerSource(LocalIdentity, tls = false, machines)
       case Some(identity) =>
         val self = identity.identity.getOrElse(
           throw IllegalStateException(
@@ -1631,7 +1798,14 @@ private[ankka] object Tracing:
     // Who the request was for, once admission said (feature 054): stored on the span, never interned.
     RequestScope.currentContext
       .flatMap(_.principal)
-      .foreach(p => observability.recorder.withSubject(span, p.subject))
+      .foreach { p =>
+        observability.recorder.withSubject(span, p.subject)
+        // And who acted for them, when a service did under a leave (feature 073).
+        p.acting.foreach { a =>
+          observability.recorder.withAttribute(span, "acting", s"${a.project}/${a.service}")
+          observability.recorder.withAttribute(span, "leave", a.leave)
+        }
+      }
     var outcome = SpanOutcome.Failed
     try
       val result = attributed(Trace.within(span, origin)(body))
@@ -1642,12 +1816,17 @@ private[ankka] object Tracing:
   /**
    * Runs `body` as the work of the principal admission found, if it found one (spec 057): every
    * component call the handler makes carries their subject as `ankka-attribution`, and nothing else
-   * about them. A handler whose ACL authenticated nobody makes calls that name no one.
+   * about them; beside it, the service that acts for them under a leave, when one does (feature
+   * 073). A handler whose ACL authenticated nobody makes calls that name no one.
    */
   private def attributed[A](body: => A): A =
-    RequestScope.currentContext.flatMap(_.principal).map(_.subject) match
-      case Some(subject) => ankka.runtime.Attribution.within(subject)(body)
-      case None          => body
+    RequestScope.currentContext.flatMap(_.principal) match
+      case Some(principal) =>
+        val acting = principal.acting.map(a =>
+          ActingAttribution.encode(ActingAttribution(a.project, a.service, a.leave, a.reference))
+        )
+        ankka.runtime.Attribution.within(principal.subject, acting)(body)
+      case None => body
 
 /**
  * What a server needs to open a socket: the limits, pekko-http's settings for the upgrade with the

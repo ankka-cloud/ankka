@@ -48,11 +48,13 @@ enum OrganizationEvent:
   case OrganizationDeleted(actor: Option[Actor] = None, at: Option[Instant] = None)
 
   // Membership (feature 008). Emails are stored as `Organization.key` writes them.
+  // `projects` (feature 073) is the projects the person is to be a member of; absent, every one.
   case MemberInvited(
       email: String,
       role: Role,
       actor: Option[Actor] = None,
-      at: Option[Instant] = None
+      at: Option[Instant] = None,
+      projects: Option[Set[String]] = None
   )
   case InvitationRevoked(email: String, actor: Option[Actor] = None, at: Option[Instant] = None)
 
@@ -62,7 +64,8 @@ enum OrganizationEvent:
       subject: String,
       display: Option[String] = None,
       actor: Option[Actor] = None,
-      at: Option[Instant] = None
+      at: Option[Instant] = None,
+      projects: Option[Set[String]] = None
   )
 
   /**
@@ -84,6 +87,19 @@ enum OrganizationEvent:
       actor: Option[Actor] = None,
       at: Option[Instant] = None
   )
+
+  // Members of named projects (feature 073): `projects` replaces whatever named them before.
+  case MemberLimited(
+      subject: String,
+      projects: Set[String],
+      actor: Option[Actor] = None,
+      at: Option[Instant] = None
+  )
+  case MemberLimitRemoved(subject: String, actor: Option[Actor] = None, at: Option[Instant] = None)
+
+  // Whether a service acting for a person may open anything of the organization (feature 073).
+  case ActingRefused(actor: Option[Actor] = None, at: Option[Instant] = None)
+  case ActingAdmitted(actor: Option[Actor] = None, at: Option[Instant] = None)
 
   // Only a platform administrator; every service in the organization's projects is suspended.
   case OrganizationDisabled(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -150,6 +166,9 @@ final case class AddMember(
 /** `OrganizationEntity.changeRole`. */
 final case class ChangeRole(subject: String, role: Role)
 
+/** `OrganizationEntity.limitMember` (feature 073): the projects `subject` is to be a member of. */
+final case class LimitMember(subject: String, projects: Set[String])
+
 /**
  * `OrganizationEntity.setQuota` (feature 015): the quota, and a snapshot of what exists — project
  * ids and each service's `minInstances` by key — read by the endpoint from the views, so that an
@@ -175,7 +194,11 @@ final case class RecordService(key: String, instances: Option[Int])
 final case class MembershipAnswer(
     role: Option[Role] = None,
     exists: Boolean = false,
-    disabled: Boolean = false
+    disabled: Boolean = false,
+    /** The projects the caller is a member of, when they are not a member of every one. */
+    projects: Option[Set[String]] = None,
+    /** Whether the organization refuses acting for people (feature 073). */
+    actingRefused: Boolean = false
 )
 
 enum ProjectEvent:
@@ -576,7 +599,12 @@ enum ServiceEvent:
        * `accepted`, `pending` or `rejected: <reason>`. `None` for a service that states none or is
        * not exposed, and for events from before it existed.
        */
-      edge: Option[String] = None
+      edge: Option[String] = None,
+      /**
+       * When the control plane recorded it (feature 073), so a status can say since when it has
+       * been what it is. `None` for events from before it existed.
+       */
+      at: Option[Instant] = None
   )
 
   case ServiceDeleted(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -663,7 +691,9 @@ final case class ServiceObservation(
     hostnames: Vector[HostnameReport] = Vector.empty,
     buckets: Vector[BucketReport] = Vector.empty,
     databaseManaged: Boolean = false,
-    edge: Option[String] = None
+    edge: Option[String] = None,
+    /** When the reconciler saw it (feature 073). It never makes an observation worth recording. */
+    at: Option[Instant] = None
 )
 
 /**

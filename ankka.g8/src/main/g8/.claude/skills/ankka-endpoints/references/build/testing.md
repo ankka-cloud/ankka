@@ -1322,6 +1322,250 @@ val kit = AnkkaTestKit.start(service())
 val baseUrl = kit.http()
 ```
 
+### As a person, and as a service acting for one
+
+A route that authenticates people is called as one without an issuer or a token: the kit makes the header that says who
+the request is from. `asPerson` is a person, and `asActing` a service acting for one under a read-only leave, which
+the route answers as it would on the platform:
+
+**Scala**
+
+```scala
+// The person may do both; the service acting for them may only read.
+val ada    = testKit.asPerson("ada")
+val acting = testKit.asActing("ada", "support", "assistant", "chat-7")
+
+val (_, read) = send(orders, "GET", "/customer/orders", Some(acting))
+assertEquals(read, "the orders of ada, read by support/assistant for chat-7")
+assertEquals(send(orders, "POST", "/customer/orders", Some(ada))._1, 200)
+assertEquals(send(orders, "POST", "/customer/orders", Some(acting))._1, 403)
+```
+
+**Java**
+
+```java
+/** The person may do both; the service acting for them may only read. */
+public static void personAndActingService(AnkkaTestKit kit) throws Exception {
+  var ada = kit.asPerson("ada");
+  var assistant = kit.asActing("ada", "support", "assistant", "chat-7");
+
+  var read = send(kit, "GET", "/customer/orders", assistant);
+  check(read.body().equals("the orders of ada, read by support/assistant for chat-7"), read);
+  var placed = send(kit, "POST", "/customer/orders", ada);
+  check(placed.statusCode() == 200, placed);
+  var refused = send(kit, "POST", "/customer/orders", assistant);
+  check(refused.statusCode() == 403, refused);
+}
+
+/** The service asks, the test answers for the person, and the service has its leave. */
+public static String givenLeave(AnkkaTestKit kit) throws Exception {
+  var ada = kit.asPerson("ada");
+  send(kit, "POST", "/assistant/chat-7/leave", ada);
+  var asked = kit.leaves().next();
+  kit.leaves().give(asked.code(), "ada");
+
+  var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), ada);
+  check(outcome.body().equals("given"), outcome);
+  return asked.code();
+}
+```
+
+**Kotlin**
+
+```kotlin
+/** The person may do both; the service acting for them may only read. */
+@Test
+fun `a person places an order, and a service acting for them only reads`() {
+    val ada = mapOf(kit.asPerson("ada").toPair())
+    val assistant = mapOf(kit.asActing("ada", "support", "assistant", "chat-7").toPair())
+
+    val read = kit.get("/customer/orders", assistant)
+    assertEquals("the orders of ada, read by support/assistant for chat-7", read.body)
+    assertEquals(200, kit.send("POST", "/customer/orders", headers = ada).status)
+    assertEquals(403, kit.send("POST", "/customer/orders", headers = assistant).status)
+}
+
+/** The service asks, the test answers for the person, and the service has its leave. */
+private fun givenLeave(): String {
+    val ada = mapOf(kit.asPerson("ada").toPair())
+    kit.send("POST", "/assistant/chat-7/leave", headers = ada)
+    val asked = kit.leaves().next()
+    kit.leaves().give(asked.code, "ada")
+    assertEquals("given", kit.get("/assistant/leaves/\${asked.code}", ada).body)
+    return asked.code
+}
+```
+
+**Python**
+
+```python
+ada = kit.person_headers("ada")
+smith = kit.acting_headers("ada", "meetings", "smith", "meeting-42")
+orders = await kit.http.get("/orders/", headers=ada)
+assert orders.text == "orders of ada"
+orders = await kit.http.get("/orders/", headers=smith)
+assert orders.text == "orders of ada, read by meetings/smith for meeting-42"
+# The sidecar holds the leave to what it allows, as it would in a cluster.
+assert (await kit.http.post("/orders/", headers=smith)).status_code == 403
+
+# The service under test asks for a leave, and the test answers for the person.
+code = (await kit.http.post("/meetings/meeting-42/leave", headers=ada)).text
+asked = await kit.leaves.next()
+assert (asked.code, asked.reference) == (code, "meeting-42")
+leave = await kit.leaves.give(code, "ada")
+assert (await kit.http.get(f"/meetings/leaves/{code}", headers=ada)).text.startswith("ada gave")
+await kit.leaves.end(leave)
+refused = await kit.http.get(f"/meetings/orders/{code}", headers=ada)
+assert (refused.status_code, refused.text) == (409, "the leave was ended by the person")
+```
+
+**TypeScript**
+
+```typescript
+test("the test kit is a person and an acting service in every language", async () => {
+  const service = Ankka.service().register(HistoryEndpoint).register(AccountOrdersEndpoint)
+  const kit = await AnkkaTestKit.start(service)
+  try {
+    const ada = kit.personHeaders("ada")
+    const smith = kit.actingHeaders("ada", { project: "meetings", service: "smith", reference: "meeting-42" })
+    assert.equal((await kit.http.get("/history/", ada)).text(), "ada's orders")
+    assert.equal((await kit.http.get("/history/", smith)).text(), "ada's orders, read by smith for meeting-42")
+    // The sidecar holds the acting service to the marks: a read-only leave places no order.
+    assert.equal((await kit.http.post("/account-orders/search", "ink", smith)).text(), "orders with ink")
+    assert.equal((await kit.http.post("/account-orders/", undefined, smith)).status, 403)
+    assert.equal((await kit.http.get("/account-orders/card", smith)).status, 403)
+    assert.equal((await kit.http.get("/account-orders/card", ada)).status, 200)
+  } finally {
+    await kit.stop()
+  }
+})
+
+test("the test gives the leave the service asks for", async () => {
+  const orders = await standInForOrders()
+  const kit = await AnkkaTestKit.start(Ankka.service().register(MeetingsEndpoint), { env: orders.env })
+  try {
+    const ada = kit.personHeaders("ada")
+    await kit.http.post("/meetings/meeting-42/leave", undefined, ada)
+    const asked = await kit.leaves.next()
+    assert.equal(asked.reference, "meeting-42")
+    await kit.leaves.give(asked.code, "ada")
+    assert.equal((await kit.http.get(`/meetings/leave/\${asked.code}`, ada)).text(), "given")
+    assert.equal((await kit.http.get(`/meetings/orders/\${asked.code}`, ada)).text(), "ada's orders")
+  } finally {
+    await kit.stop()
+    await orders.stop()
+  }
+})
+```
+
+**Rust**
+
+```rust
+#[test]
+fn the_test_kit_is_a_person_and_an_acting_service_in_every_language() {
+    let kit = AnkkaTestKit::start(Process::of(build)).unwrap();
+    let person = kit.person_header("ada");
+    let acting = kit.acting_header("ada", "meetings", "smith", "meeting-42");
+    let send = |method: &str, path: &str, header: &(String, String)| {
+        let request = kit.http().request(method, path);
+        request.header(&header.0, &header.1).send().unwrap()
+    };
+
+    // The person themselves.
+    let who = json_of(send("GET", "/private/acting", &person));
+    assert_eq!(who, json!({ "subject": "ada", "acting": null }));
+    assert_eq!(send("GET", "/private/mine", &person).status, 200);
+
+    // A service acting for them, under a read-only leave: what the marks say is applied.
+    let who = json_of(send("GET", "/private/acting", &acting));
+    assert_eq!(who["subject"], "ada");
+    assert_eq!(who["acting"]["service"], "smith");
+    assert_eq!(send("GET", "/private/mine", &acting).status, 403);
+    assert_eq!(send("POST", "/private/orders", &acting).status, 403);
+    assert_eq!(send("POST", "/private/orders/search", &acting).status, 200);
+
+    // The service asks for a leave, and the test answers for the person asked.
+    let ask = |reference: &str| {
+        let request = kit.http().post("/private/leaves");
+        let asked = request.header(&person.0, &person.1).text(reference).send();
+        assert_eq!(asked.unwrap().status, 200);
+        let asked = kit.leaves().next().unwrap();
+        assert_eq!(asked.reference, reference);
+        asked.code
+    };
+    let given = ask("meeting-42");
+    let leave = kit.leaves().give(&given, "ada").unwrap();
+    let outcome = |code: &str| {
+        let path = format!("/private/leaves/requests/{code}");
+        json_of(send("GET", &path, &person))
+    };
+    assert_eq!(outcome(&given)["leave"], leave.as_str());
+
+    let declined = ask("meeting-43");
+    kit.leaves().decline(&declined).unwrap();
+    assert_eq!(outcome(&declined)["state"], "declined");
+
+    // Ended by the person: no token is given under it. One taken before serves out its life.
+    let token = format!("/private/leaves/{leave}/token");
+    kit.leaves().end(&leave).unwrap();
+    assert_eq!(send("POST", &token, &person).status, 409);
+}
+```
+
+**Go**
+
+```go
+func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
+	// The issuer is listed and never asked: the kit's headers stand in for its tokens.
+	kit := testkit.StartT(t, ankka.NewService(OrdersEndpoint, MeetingsEndpoint), testkit.Env(map[string]string{
+		"ANKKA_AUTH_ISSUERS":       "corp",
+		"ANKKA_AUTH_CORP_ISSUER":   "https://corp.invalid",
+		"ANKKA_AUTH_CORP_JWKS_URL": "https://corp.invalid/jwks.json",
+		"ANKKA_AUTH_CORP_AUDIENCE": "orders",
+	}))
+	ctx := t.Context()
+	ada := kit.PersonHeader("ada", "corp")
+	smith := kit.ActingHeader("ada", "corp", "meetings", "smith", "meeting-42")
+
+	for _, c := range []struct {
+		who          http.Header
+		method, path string
+		status       int
+	}{
+		{ada, "GET", "/orders/", 200},
+		{smith, "GET", "/orders/", 200},
+		{smith, "POST", "/orders/search", 200},
+		{ada, "GET", "/orders/addresses", 200},
+		{smith, "GET", "/orders/addresses", 403},
+	} {
+		r, err := kit.HTTP().Do(ctx, c.method, c.path, "pens", c.who)
+		if err != nil || r.Status != c.status {
+			t.Fatalf("%s %s answered %+v, %v", c.method, c.path, r, err)
+		}
+	}
+
+	// A leave the service asks for is given by the test, as the person would.
+	if _, err := kit.HTTP().Do(ctx, "POST", "/meetings/meeting-42/leave", nil, ada); err != nil {
+		t.Fatal(err)
+	}
+	asked, err := kit.Leaves().Next(ctx)
+	if err != nil || asked.Reference != "meeting-42" {
+		t.Fatalf("the service asked for %+v, %v", asked, err)
+	}
+	if _, err := kit.Leaves().Give(ctx, asked.Code, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := kit.HTTP().Do(ctx, "GET", "/meetings/leaves/"+asked.Code, nil, ada); err != nil || r.Text() != "given" {
+		t.Fatalf("the service learned %+v, %v", r, err)
+	}
+}
+```
+
+It works only between a test and the service it started, and never over TLS. When the service under test asks for a leave
+itself, the kit answers for the person: the next request with its code, and then giving, declining or ending it. A
+service keeps a token for a few minutes, so a test that a refusal is handled ends the leave before the service has
+taken one, or has the service end it. See [Acting for a person](acting-for-a-person.md).
+
 ### Held to its OpenAPI document
 
 An integration test can hold the service to its OpenAPI document: every answer a test causes, and every

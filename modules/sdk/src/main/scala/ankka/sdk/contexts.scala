@@ -38,6 +38,9 @@ trait WorkflowContext extends ComponentContext:
    */
   def services: ServiceClients
 
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: Leaves = services.leaves
+
   /**
    * The service's buckets, for a step (feature 055). A workflow's command handlers share this
    * context, and a call made from one is refused, as its secret store's is: keeping or reading an
@@ -58,6 +61,9 @@ trait ConsumerContext extends ComponentContext:
    * that fails has the change delivered again.
    */
   def services: ServiceClients
+
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: Leaves = services.leaves
 
   /**
    * The service's buckets (feature 055). A call is made before the change is done with, so a keep
@@ -100,6 +106,12 @@ trait CommandContext:
   def attribution: Option[String] = None
 
   /**
+   * The service that acted for that person, when their call was made under a leave (feature 073);
+   * `None` when they acted themselves.
+   */
+  def acting: Option[ActingAttribution] = None
+
+  /**
    * The installation that forwarded this command to its home (spec 057); `None` for a command that
    * was not forwarded. On a forwarded write, the installation is the caller and the person is the
    * attribution.
@@ -126,6 +138,11 @@ trait EventContext:
   /** Who acted on the command that persisted the event (spec 057), as its record says. */
   def attribution: Option[String] = None
 
+  /**
+   * The service that acted for them, when it did under a leave (feature 073), as its record says.
+   */
+  def acting: Option[ActingAttribution] = None
+
   /** The installation that forwarded that command to its home (spec 057), as its record says. */
   def forwardedFrom: Option[String] = None
 
@@ -134,7 +151,8 @@ private[ankka] final case class SimpleEventContext(
     isLocal: Boolean,
     sequenceNumber: Long,
     override val attribution: Option[String] = None,
-    override val forwardedFrom: Option[String] = None
+    override val forwardedFrom: Option[String] = None,
+    override val acting: Option[ActingAttribution] = None
 ) extends EventContext
 
 private[ankka] final case class SimpleEntityContext(
@@ -175,5 +193,6 @@ private[ankka] final case class SimpleCommandContext(
     override val installation: Option[String] = None,
     override val isHome: Boolean = true,
     override val attribution: Option[String] = None,
-    override val forwardedFrom: Option[String] = None
+    override val forwardedFrom: Option[String] = None,
+    override val acting: Option[ActingAttribution] = None
 ) extends CommandContext

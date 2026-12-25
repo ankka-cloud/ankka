@@ -5,7 +5,9 @@ import ankka.javasdk.annotations
 import ankka.javasdk.client
 import ankka.javasdk.component
 import ankka.javasdk.effect
+import ankka.javasdk.grpc as jgrpc
 import ankka.javasdk.http as jhttp
+import ankka.javasdk.leaves
 import ankka.javasdk.timer.Timers
 
 import java.nio.file.{Files, Paths}
@@ -498,6 +500,56 @@ class SurfaceParitySuite extends munit.FunSuite:
         "TestModelProvider" -> j(classOf[TestModelProvider])
       )
 
+  /**
+   * Acting for a person (feature 073), whose declarations the page names once that feature's T104
+   * writes it: held to both sides as the list is, and to the page from when T104 is checked off.
+   */
+  private val acting: Seq[Row] =
+    rows("HTTP endpoint", "http.Principal")(
+      "acting" -> j(classOf[jhttp.Principal], "acting")
+    ) ++ rows("HTTP endpoint", "http.Acting")(
+      "project"   -> j(classOf[jhttp.Acting], "project"),
+      "service"   -> j(classOf[jhttp.Acting], "service"),
+      "leave"     -> j(classOf[jhttp.Acting], "leave"),
+      "reference" -> j(classOf[jhttp.Acting], "reference"),
+      "allows"    -> j(classOf[jhttp.Acting], "allows")
+    ) ++ rows("HTTP endpoint", "http.HttpEndpoint")(
+      "onlyReading"            -> j(classOf[annotations.OnlyReads]),
+      "onlyReads"              -> j(classOf[annotations.OnlyReads]),
+      "refusingActingServices" -> j(classOf[annotations.RefusesActingServices]),
+      "refusesActing"          -> j(classOf[annotations.RefusesActingServices])
+    ) ++ rows("HTTP endpoint", "http.openapi.Description")(
+      "answersForCaller" -> j(classOf[annotations.AnswersForCaller])
+    ) ++ rows("HTTP endpoint", "grpc.GrpcEndpoint")(
+      "onlyReading"            -> j(classOf[jgrpc.GrpcEndpoint], "onlyReading"),
+      "refusingActingServices" -> j(classOf[jgrpc.GrpcEndpoint], "refusingActingServices")
+    ) ++ rows("HTTP endpoint", "http.EndpointClients")(
+      "leaves" -> j(classOf[jhttp.HttpEndpoint], "leaves")
+    ) ++ rows("HTTP endpoint", "sdk.Leaves")(
+      "ask"     -> j(classOf[leaves.Leaves], "ask"),
+      "outcome" -> j(classOf[leaves.Leaves], "outcome"),
+      "token"   -> j(classOf[leaves.Leaves], "token"),
+      "end"     -> j(classOf[leaves.Leaves], "end"),
+      "reads"   -> j(classOf[leaves.Leaves], "reads"),
+      "acting"  -> j(classOf[leaves.Leaves], "acting")
+    ) ++ rows("HTTP endpoint", "sdk.ActingClients")(
+      "service"      -> j(classOf[leaves.ActingClients], "service"),
+      "controlPlane" -> j(classOf[leaves.ActingClients], "controlPlane")
+    ) ++ rows("HTTP endpoint", "sdk.LeaveRefused")(
+      "LeaveRefused" -> j(classOf[leaves.LeaveRefused])
+    ) ++ rows("HTTP endpoint", "sdk.LeavesUnavailable")(
+      "LeavesUnavailable" -> j(classOf[leaves.LeavesUnavailable])
+    ) ++ rows("Testing", "testkit.AnkkaTestKit")(
+      "asPerson" -> j(classOf[AnkkaTestKit], "asPerson"),
+      "asActing" -> j(classOf[AnkkaTestKit], "asActing"),
+      "leaves"   -> j(classOf[AnkkaTestKit], "leaves")
+    ) ++ rows("Testing", "testkit.TestLeaves")(
+      "next"    -> j(classOf[TestLeaves], "next"),
+      "give"    -> j(classOf[TestLeaves], "give"),
+      "decline" -> j(classOf[TestLeaves], "decline"),
+      "end"     -> j(classOf[TestLeaves], "end")
+    )
+
   // ── The checks ────────────────────────────────────────────────────────────
 
   private val page: String =
@@ -508,13 +560,15 @@ class SurfaceParitySuite extends munit.FunSuite:
       .getOrElse(fail("no docs/reference/scala-sdk.md above the working directory"))
     Files.readString(root.resolve("docs/reference/scala-sdk.md"))
 
-  private val tasks: String =
+  private val tasks: String = tasksOf("058-java-kotlin-sdk")
+
+  private def tasksOf(spec: String): String =
     val root = Iterator
       .iterate(Paths.get("").toAbsolutePath)(_.getParent)
       .takeWhile(_ != null)
-      .find(p => Files.exists(p.resolve("specs/058-java-kotlin-sdk/tasks.md")))
-      .getOrElse(fail("no specs/058-java-kotlin-sdk/tasks.md above the working directory"))
-    Files.readString(root.resolve("specs/058-java-kotlin-sdk/tasks.md"))
+      .find(p => Files.exists(p.resolve(s"specs/$spec/tasks.md")))
+      .getOrElse(fail(s"no specs/$spec/tasks.md above the working directory"))
+    Files.readString(root.resolve(s"specs/$spec/tasks.md"))
 
   /** The text of each `## ` section of the page, by its heading. */
   private val sections: Map[String, String] =
@@ -564,7 +618,7 @@ class SurfaceParitySuite extends munit.FunSuite:
       .toOption
 
   test("every Scala declaration the list names still exists") {
-    val missing = table.filterNot(r =>
+    val missing = (table ++ acting).filterNot(r =>
       scalaClass(r.scala).exists(declares(_, r.member)) ||
         (inAgentModule(r) && r.java.isInstanceOf[Java.Pending])
     )
@@ -572,7 +626,9 @@ class SurfaceParitySuite extends munit.FunSuite:
   }
 
   test("every Scala declaration the list names is still on the reference page, in its section") {
-    val gone = table.filterNot(r => sections.get(r.section).exists(_.contains(r.word)))
+    val written = tasksOf("073-acting-for-a-person").contains("- [X] T104 ")
+    val held    = if written then table ++ acting else table
+    val gone    = held.filterNot(r => sections.get(r.section).exists(_.contains(r.word)))
     assert(gone.isEmpty, gone.mkString("not named in its section:\n  ", "\n  ", ""))
   }
 
@@ -584,7 +640,7 @@ class SurfaceParitySuite extends munit.FunSuite:
   }
 
   test("every declaration has its Java form") {
-    val missing = table.collect {
+    val missing = (table ++ acting).collect {
       case r @ Row(_, _, _, Java.Member(cls, Some(m)), _) if !declares(cls, m) =>
         s"$r: ${cls.getName} has no '$m'"
     }

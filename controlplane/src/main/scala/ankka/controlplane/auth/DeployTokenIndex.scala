@@ -89,7 +89,7 @@ final class DeployTokenIndex(
         case scala.util.Success(resume) =>
           caughtUp = true
           log.info("deploy token index caught up with {} live token(s)", live.size)
-          follow(journal, maxSlice, resume)
+          follow(journal, resume)
         case scala.util.Failure(failure) =>
           // Readiness stays false, so this node is taken out of rotation rather than serving
           // with an index it knows is incomplete.
@@ -112,11 +112,11 @@ final class DeployTokenIndex(
     revoked.clear()
 
   /** The live query, from where the replay finished. */
-  private def follow(journal: R2dbcReadJournal, maxSlice: Int, from: Offset)(using
+  private def follow(journal: R2dbcReadJournal, from: Offset)(using
       system: ActorSystem[?]
   ): Unit =
-    val (killSwitch, done) = journal
-      .eventsBySlices[JournalRecord](EntityType, 0, maxSlice, from)
+    val (killSwitch, done) = JournalFollower
+      .follow(journal, EntityType, from)
       .viaMat(KillSwitches.single)(Keep.right)
       .toMat(Sink.foreach(envelope => apply(envelope): Unit))(Keep.both)
       .run()

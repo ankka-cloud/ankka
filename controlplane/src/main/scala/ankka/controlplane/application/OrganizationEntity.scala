@@ -28,16 +28,21 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
   def applyEvent(event: OrganizationEvent): Organization = event match
     case OrganizationCreated(name, creator, at, owner) =>
       currentState.onCreated(name, creator, at, owner)
-    case OrganizationRenamed(name, _, _)       => currentState.onRenamed(name)
-    case _: OrganizationDeleted                => currentState.onDeleted
-    case MemberInvited(email, role, actor, at) => currentState.onInvited(email, role, actor, at)
-    case InvitationRevoked(email, _, _)        => currentState.onInvitationRevoked(email)
-    case InvitationClaimed(email, subject, display, _, at) =>
-      currentState.onClaimed(email, subject, display, at)
+    case OrganizationRenamed(name, _, _)                 => currentState.onRenamed(name)
+    case _: OrganizationDeleted                          => currentState.onDeleted
+    case MemberInvited(email, role, actor, at, projects) =>
+      currentState.onInvited(email, role, actor, at, projects)
+    case InvitationRevoked(email, _, _) => currentState.onInvitationRevoked(email)
+    case InvitationClaimed(email, subject, display, _, at, projects) =>
+      currentState.onClaimed(email, subject, display, at, projects)
     case MemberAdded(subject, role, email, display, actor, at) =>
       currentState.onMemberAdded(subject, role, email, display, actor, at)
     case MemberRemoved(subject, _, _)           => currentState.onMemberRemoved(subject)
     case MemberRoleChanged(subject, role, _, _) => currentState.onRoleChanged(subject, role)
+    case MemberLimited(subject, projects, _, _) => currentState.onLimited(subject, projects)
+    case MemberLimitRemoved(subject, _, _)      => currentState.onLimitRemoved(subject)
+    case _: ActingRefused                       => currentState.onActing(refused = true)
+    case _: ActingAdmitted                      => currentState.onActing(refused = false)
     case _: OrganizationDisabled                => currentState.onDisabled
     case _: OrganizationEnabled                 => currentState.onEnabled
     case QuotaSet(quota, _, _)                  => currentState.onQuotaSet(quota)
@@ -151,7 +156,12 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
       effects.error(s"'$email' is already a member of '${context.entityId}'", ErrorCode.Conflict)
     else if currentState.invitations.contains(email) then
       effects.error(s"'$email' is already invited to '${context.entityId}'", ErrorCode.Conflict)
-    else effects.persist(MemberInvited(email, request.role, actor, at)).thenReply(_ => Done)
+    else if request.projects.nonEmpty && request.role == Role.Owner then ownerOfEvery
+    else if request.projects.exists(_.isEmpty) then noProjects
+    else
+      effects
+        .persist(MemberInvited(email, request.role, actor, at, request.projects.map(_.toSet)))
+        .thenReply(_ => Done)
 
   def revokeInvitation(email: String): Effect[Done] =
     val key = Organization.key(email)
@@ -174,7 +184,9 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
         case None             => effects.reply(None)
         case Some(invitation) =>
           effects
-            .persist(InvitationClaimed(key, claim.subject, claim.display, actor, at))
+            .persist(
+              InvitationClaimed(key, claim.subject, claim.display, actor, at, invitation.projects)
+            )
             .thenReply(_ => Some(invitation.role))
 
   /**
@@ -217,6 +229,51 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
       effects
         .persist(MemberRoleChanged(request.subject, request.role, actor, at))
         .thenReply(_ => Done)
+
+  // ── members of named projects (feature 073) ───────────────────────────────
+
+  /**
+   * Makes a member a member of these projects and of no other, whatever they were a member of
+   * before. That each is the organization's is the endpoint's to have checked: a project is another
+   * entity's.
+   */
+  def limitMember(request: LimitMember): Effect[Done] =
+    if !currentState.exists then notFound
+    else if currentState.disabled then disabled
+    else
+      currentState.members.get(request.subject) match
+        case None                                             => notMember(request.subject)
+        case Some(m) if m.role == Role.Owner                  => ownerOfEvery
+        case Some(_) if request.projects.isEmpty              => noProjects
+        case Some(m) if m.projects.contains(request.projects) => effects.reply(Done)
+        case Some(_)                                          =>
+          effects
+            .persist(MemberLimited(request.subject, request.projects, actor, at))
+            .thenReply(_ => Done)
+
+  def unlimitMember(subject: String): Effect[Done] =
+    if !currentState.exists then notFound
+    else if currentState.disabled then disabled
+    else
+      currentState.members.get(subject) match
+        case None                          => notMember(subject)
+        case Some(m) if m.projects.isEmpty => effects.reply(Done)
+        case Some(_)                       =>
+          effects.persist(MemberLimitRemoved(subject, actor, at)).thenReply(_ => Done)
+
+  // ── acting for people (feature 073) ───────────────────────────────────────
+
+  def refuseActing: Effect[Done] =
+    if !currentState.exists then notFound
+    else if currentState.disabled then disabled
+    else if currentState.actingRefused then effects.reply(Done)
+    else effects.persist(ActingRefused(actor, at)).thenReply(_ => Done)
+
+  def admitActing: Effect[Done] =
+    if !currentState.exists then notFound
+    else if currentState.disabled then disabled
+    else if !currentState.actingRefused then effects.reply(Done)
+    else effects.persist(ActingAdmitted(actor, at)).thenReply(_ => Done)
 
   // ── disabling ─────────────────────────────────────────────────────────────
 
@@ -291,7 +348,8 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
 
   def releaseProject(projectId: String): Effect[Done] =
     if !currentState.exists then notFound
-    else if !currentState.record.projects.contains(projectId) then effects.reply(Done)
+    else if !currentState.record.projects.contains(projectId) && !currentState.limitsTo(projectId)
+    then effects.reply(Done)
     else effects.persist(ProjectReleased(projectId, actor, at)).thenReply(_ => Done)
 
   /**
@@ -361,7 +419,8 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
           currentState.name,
           currentState.disabled,
           currentState.quota,
-          currentState.usage
+          currentState.usage,
+          currentState.actingRefused
         )
       )
 
@@ -370,8 +429,19 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
   /** The one call an endpoint needs to authorize a request against this organization. */
   def roleOf(subject: String): ReadOnlyEffect[MembershipAnswer] =
     effects.reply(
-      MembershipAnswer(currentState.roleOf(subject), currentState.exists, currentState.disabled)
+      MembershipAnswer(
+        currentState.roleOf(subject),
+        currentState.exists,
+        currentState.disabled,
+        currentState.members.get(subject).flatMap(_.projects),
+        currentState.actingRefused
+      )
     )
+
+  /** What the organization holds in the projects named: what a member of only those is shown. */
+  def usageWithin(projects: Set[String]): ReadOnlyEffect[Usage] =
+    if !currentState.exists then effects.error(notFoundMessage, ErrorCode.NotFound)
+    else effects.reply(currentState.record.within(projects).usage)
 
   def pendingFor(email: String): ReadOnlyEffect[Option[Role]] =
     effects.reply(
@@ -390,11 +460,27 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
           currentState.members.toVector
             .sortBy((subject, m) => (Role.name(m.role), m.display.getOrElse(subject)))
             .map((subject, m) =>
-              MemberSummary(subject, m.role, m.email, m.display, m.since, m.addedBy)
+              MemberSummary(
+                subject,
+                m.role,
+                m.email,
+                m.display,
+                m.since,
+                m.addedBy,
+                m.projects.map(_.toVector.sorted)
+              )
             ),
           currentState.invitations.toVector
             .sortBy(_._1)
-            .map((email, i) => InvitationSummary(email, i.role, i.invitedAt, i.invitedBy))
+            .map((email, i) =>
+              InvitationSummary(
+                email,
+                i.role,
+                i.invitedAt,
+                i.invitedBy,
+                i.projects.map(_.toVector.sorted)
+              )
+            )
         )
       )
 
@@ -409,6 +495,12 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
   private def notFound        = effects.error(notFoundMessage, ErrorCode.NotFound)
   private def disabled        =
     effects.error(s"organization '${context.entityId}' is disabled", ErrorCode.Conflict)
+  private def notMember(subject: String) =
+    effects.error(s"'$subject' is not a member of '${context.entityId}'", ErrorCode.NotFound)
+  private def ownerOfEvery =
+    effects.error("an owner is a member of every project", ErrorCode.Conflict)
+  private def noProjects =
+    effects.error("name at least one project", ErrorCode.BadRequest)
   private def lastOwner =
     effects.error(s"'${context.entityId}' would be left with no owner", ErrorCode.Conflict)
 
@@ -421,11 +513,14 @@ object OrganizationEntity
 
   given Serializer[OrganizationDetail] =
     Codecs.serializer[OrganizationDetail]("organization-detail")
-  given Serializer[Invite]           = Codecs.serializer[Invite]("invite")
-  given Serializer[CreateForOwner]   = Codecs.serializer[CreateForOwner]("create-for-owner")
-  given Serializer[ClaimInvitation]  = Codecs.serializer[ClaimInvitation]("claim-invitation")
-  given Serializer[AddMember]        = Codecs.serializer[AddMember]("add-member")
-  given Serializer[ChangeRole]       = Codecs.serializer[ChangeRole]("change-role")
+  given Serializer[Invite]                  = Codecs.serializer[Invite]("invite")
+  given Serializer[CreateForOwner]          = Codecs.serializer[CreateForOwner]("create-for-owner")
+  given Serializer[ClaimInvitation]         = Codecs.serializer[ClaimInvitation]("claim-invitation")
+  given Serializer[AddMember]               = Codecs.serializer[AddMember]("add-member")
+  given Serializer[ChangeRole]              = Codecs.serializer[ChangeRole]("change-role")
+  given Serializer[LimitMember]             = Codecs.serializer[LimitMember]("limit-member")
+  given Serializer[Usage]                   = Codecs.serializer[Usage]("usage")
+  given projectSet: Serializer[Set[String]] = Codecs.serializer[Set[String]]("project-set")
   given Serializer[MembershipAnswer] = Codecs.serializer[MembershipAnswer]("membership-answer")
   given Serializer[Option[Role]]     = Codecs.serializer[Option[Role]]("role-option")
   given Serializer[MembersResponse]  = Codecs.serializer[MembersResponse]("members")
@@ -450,18 +545,26 @@ object OrganizationEntity
   val addMember          = command("add-member")(_.addMember)
   val removeMember       = command("remove-member")(_.removeMember)
   val changeRole         = command("change-role")(_.changeRole)
-  val disable            = command("disable")(_.disable)
-  val enable             = command("enable")(_.enable)
-  val setQuota           = command("set-quota")(_.setQuota)
-  val clearQuota         = command("clear-quota")(_.clearQuota)
-  val reserveProject     = command("reserve-project")(_.reserveProject)
-  val releaseProject     = command("release-project")(_.releaseProject)
-  val reserveService     = command("reserve-service")(_.reserveService)
-  val recordService      = command("record-service")(_.recordService)
-  val get                = query("get")(_.get)
-  val exists             = query("exists")(_.exists)
-  val roleOf             = query("role-of")(_.roleOf)
-  val pendingFor         = query("pending-for")(_.pendingFor)
-  val members            = query("members")(_.members)
-  val recordGrantChange  = command("record-grant-change")(_.recordGrantChange)
-  val receivedGrants     = query("received-grants")(_.receivedGrants)
+  // A wire name of its own for an invitation to named projects: an instance from before it refuses
+  // the command, where `invite` would have invited the person to every project (feature 073).
+  val inviteToProjects  = command("invite-to-projects")(_.invite)
+  val limitMember       = command("limit-member")(_.limitMember)
+  val unlimitMember     = command("unlimit-member")(_.unlimitMember)
+  val refuseActing      = command("refuse-acting")(_.refuseActing)
+  val admitActing       = command("admit-acting")(_.admitActing)
+  val usageWithin       = query("usage-within")(_.usageWithin)
+  val disable           = command("disable")(_.disable)
+  val enable            = command("enable")(_.enable)
+  val setQuota          = command("set-quota")(_.setQuota)
+  val clearQuota        = command("clear-quota")(_.clearQuota)
+  val reserveProject    = command("reserve-project")(_.reserveProject)
+  val releaseProject    = command("release-project")(_.releaseProject)
+  val reserveService    = command("reserve-service")(_.reserveService)
+  val recordService     = command("record-service")(_.recordService)
+  val get               = query("get")(_.get)
+  val exists            = query("exists")(_.exists)
+  val roleOf            = query("role-of")(_.roleOf)
+  val pendingFor        = query("pending-for")(_.pendingFor)
+  val members           = query("members")(_.members)
+  val recordGrantChange = command("record-grant-change")(_.recordGrantChange)
+  val receivedGrants    = query("received-grants")(_.receivedGrants)

@@ -63,6 +63,13 @@ data:
   # a descriptor that declares personal fields is refused. "on" belongs beside components/keyring.
   erasure: "off"
   keyringInstances: "2"
+  # Services acting for people (feature 073): "admitted", or "refused" for an installation where no
+  # service may, which ends every leave that stands. A leave lasts at most leaveBound, from 5m to 24h.
+  # A service in actingOwnServices, as project/service separated by commas, may be given a leave by
+  # anyone signed in; every other only by members of its organization.
+  actingForPeople: "admitted"
+  leaveBound: "8h"
+  actingOwnServices: ""
   # The installation's own authority signs every custom hostname's certificate too (feature 045):
   # it runs no challenge, so a name a developer points here with a hosts entry is served at once.
   hostnameIssuer: ankka-ca

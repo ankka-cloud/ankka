@@ -145,6 +145,7 @@ export default function ServiceHistory() {
                     <td>
                       {h.actor ? (h.actor.display ?? h.actor.subject) : "—"}
                       {h.actor?.administrative ? " (as administrator)" : ""}
+                      {h.actor?.acting ? ` via ${h.actor.acting.service} of ${h.actor.acting.project} (${h.actor.acting.reference})` : ""}
                     </td>
                     <td>{when(h.at)}</td>
                     <td>{offered.has(h.generation) ? <RollBack generation={h.generation} image={h.image} entity={{ name, projectId, entry: h }} /> : null}</td>

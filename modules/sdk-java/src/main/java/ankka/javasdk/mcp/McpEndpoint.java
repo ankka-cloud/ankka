@@ -3,6 +3,7 @@ package ankka.javasdk.mcp;
 import ankka.javasdk.bridge.McpCell;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.Caller;
 import ankka.javasdk.http.Principal;
@@ -77,6 +78,11 @@ public abstract class McpEndpoint {
 
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   protected final SecretStore secrets() {

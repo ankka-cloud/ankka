@@ -36,7 +36,7 @@ pub(crate) fn declared() -> proto::Endpoint {
         prefix: PATH.to_string(),
         acl: proto::endpoint::Acl::AllowAll as i32,
         routes,
-        allow_callers: Vec::new(),
+        ..Default::default()
     }
 }
 

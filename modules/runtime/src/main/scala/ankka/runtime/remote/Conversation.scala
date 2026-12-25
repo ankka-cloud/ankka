@@ -78,7 +78,9 @@ final case class Command(
      * The entity's home as this copy reads it, for a replicated entity (feature 042, FR-032): whose
      * keyring keeps the keys of the state's personal fields.
      */
-    home: Option[String] = None
+    home: Option[String] = None,
+    /** The service that acted for them under a leave, encoded (feature 073; protocol 1.25). */
+    acting: Option[String] = None
 )
 
 /** The three cases of `core.effect.Outcome`, with the reply already encoded. */
@@ -141,6 +143,21 @@ trait InstanceSession:
     val _ = (attribution, forwardedFrom)
     if installation.isEmpty then event(sequence, payload)
     else event(sequence, payload, installation)
+
+  /**
+   * Replays one journaled event with the service that acted for them (feature 073; protocol 1.25).
+   * A conversation that does not carry it sends the event as above.
+   */
+  def event(
+      sequence: Long,
+      payload: Payload,
+      installation: Option[String],
+      attribution: Option[String],
+      forwardedFrom: Option[String],
+      acting: Option[String]
+  ): Unit =
+    val _ = acting
+    event(sequence, payload, installation, attribution, forwardedFrom)
 
   /** Exactly one in flight per session; the host enforces that, the transport relies on it. */
   def command(cmd: Command): Future[Either[ProcessFailure, Reply]]
@@ -218,7 +235,7 @@ enum StreamPart:
   case Event(name: String, data: String)
 
 object WireProtocol:
-  val Version: String     = "1.24"
+  val Version: String     = "1.25"
   val MetadataKey: String = "ankka.protocol"
 
 /**
@@ -271,7 +288,17 @@ final case class RemotePrincipal(
     emailVerified: Boolean,
     roles: Set[String],
     claims: Map[String, String] = Map.empty,
-    issuer: Option[String] = None
+    issuer: Option[String] = None,
+    acting: Option[RemoteActing] = None
+)
+
+/** The service a request was made by, for the principal, under a leave of theirs (feature 073). */
+final case class RemoteActing(
+    project: String,
+    service: String,
+    leave: String,
+    reference: String,
+    allows: String
 )
 
 /** An HTTP request the sidecar's router matched to a declared route, forwarded whole. */

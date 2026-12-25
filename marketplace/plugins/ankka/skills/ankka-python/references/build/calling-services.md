@@ -1,6 +1,6 @@
 # Calling other services
 
-> Call another service's routes as your own service — from an endpoint, a workflow step, a consumer, a timed action or an agent's tool, in any of the six languages — so that service's access rules can admit yours by name.
+> Call another service's routes as your own service — from an endpoint, a workflow step, a consumer, a timed action or an agent's tool, in any of the seven languages — so that service's access rules can admit yours by name.
 
 Source: https://docs.ankka.cloud/build/calling-services/
 A service calls another service of the platform by its name, and the call is made **as the calling
@@ -13,6 +13,9 @@ The call is addressed by name, never by an address: a service of the same projec
 of another project by project and name. A service of another project admits the caller only on a route
 its project has granted the calling service, and only where that route's access rule admits granted
 callers; see [Cross-project access](../platform/cross-project-access.md).
+
+A call is the service's own, whoever caused it. To read what a *person* may read, a service acts for them with their leave:
+the same client, with their token on each request; see [Acting for a person](acting-for-a-person.md).
 
 ## Who may call another service
 

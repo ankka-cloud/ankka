@@ -34,7 +34,9 @@ records (kinds 3–7) never reach a process as events.
   not become ready within the kit's wait. A kit test that needs a replicated entity registers that
   entity and its endpoint beside the cart sample, with `ANKKA_INSTALLATION` and one other
   installation (`ANKKA_INSTALLATION_ELSEWHERE_DB_HOST=elsewhere.invalid`), which is enough for
-  the copy to be replicated.
+  the copy to be replicated. The Python kit lists a placeholder issuer, `ankka`, unless its `env`
+  lists one (feature 073), so an authenticated route needs no setup for `person_headers`; the desk
+  is no issuer of the routes', and a kit without the placeholder has discovery refused.
 - **A copy's `position` counts every journal record, the platform's included** (2026-11-11, feature
   065). A replicated entity created with one event stands at 3: the home record and the set record
   are written with the first event. The Rust unit kit counts events only, since it keeps no platform
@@ -191,3 +193,13 @@ records (kinds 3–7) never reach a process as events.
   Every stateful conversation's `out` is `GrpcConversation.Serialised`, a `ReentrantLock` (not a
   monitor, which pins a virtual thread). `ConversationWritesSuite` holds each send in an interceptor
   so an overlap is seen every run.
+
+- **The marks on a route are the sidecar's to enforce, so a runtime that cannot is refused** (protocol 1.25, feature 073). An
+  SDK that declares `only_reads` or `refuses_acting` refuses discovery from an earlier runtime: read as absent, the
+  second would admit a service its author shut out.
+- **`Principal.acting` is only told to a process that declared 1.25.** An older one sees the person and cannot tell.
+- **`ANKKA_LEAVES_DESK=local` makes a sidecar its own desk**, for the process kits: leaves are asked of and answered in memory,
+  through `/_ankka` routes the kits drive. `LocalDeskMain`, in the same image, is the desk `ankka local up` runs for a project.
+  Neither belongs on a platform, where the control plane answers.
+- **A sidecar refuses an authenticated route with no issuer listed**, so the Python, TypeScript and Rust kits list a
+  placeholder unless the test names one. Go's test names it in `Env`.

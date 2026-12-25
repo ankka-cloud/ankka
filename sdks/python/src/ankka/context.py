@@ -136,11 +136,30 @@ Caller = Gateway | ServiceCaller | MachineCaller | LocalCaller
 
 
 @dataclass(frozen=True)
+class Acting:
+    """A service acting for a person under a leave the person gave it: which service, by its project
+    and name, the leave, the service's own word for what the leave is for, and what it allows."""
+
+    project: str
+    service: str
+    leave: str
+    reference: str
+    allows: str = "read"
+
+    @property
+    def read_only(self) -> bool:
+        """Whether the leave lets the service read for the person and change nothing."""
+        return self.allows == "read"
+
+
+@dataclass(frozen=True)
 class Principal:
     """Who a verified token names, on a route whose access rule is ``Acl.AUTHENTICATED``.
 
     ``claims`` holds every other claim of the token, as text; ``issuer`` is the service's own name
-    for the issuer that verified it, as listed in ``ANKKA_AUTH_ISSUERS``.
+    for the issuer that verified it, as listed in ``ANKKA_AUTH_ISSUERS``. ``acting`` is the service
+    that sent the request for this person, under a leave of theirs: None when the person sent it
+    themselves, and for a machine or a client key.
     """
 
     subject: str
@@ -150,6 +169,7 @@ class Principal:
     roles: frozenset[str] = frozenset()
     claims: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     issuer: str | None = None
+    acting: Acting | None = None
 
 
 @dataclass(frozen=True)

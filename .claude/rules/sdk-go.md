@@ -107,6 +107,15 @@ app installed on it before the first tag that carries the SDK.
   `main` the job had left, after checking it was the split of `sdks/go` at the tag, and the job re-run
   took its "already released" path through to the proxy check.
 
+- **A person's end of a leave does not take back a token the sidecar holds** (2026-12-24, feature 073).
+  `Kit.Leaves().End` ends it at the desk, and `LeaveToken` goes on answering the cached token until a
+  minute before its life ends; a test that wants the refusal ends the leave before the service takes a
+  token. A service's own `EndLeave` drops the token at once.
+- **Go narrows `Authenticate(Issuer(...))` in the process, so a principal named by header needs an issuer**
+  (2026-12-24). A local principal header that gives none is refused with 403 by a route that names issuers,
+  so the conformance suite's names `test` and `Kit.PersonHeader` takes the issuer's name. A token the
+  platform verified always has one.
+
 ## What backs each Go row of the living features
 
 The table FR-031 asks for (T041): every Go `Examples` row the spec added, and what holds it.
@@ -148,6 +157,14 @@ Missing, below.
 | graph-deltas/store.feature | the same consumer written in another language fills the store the same way | go | conformance consumer.graph-deltas, consumer.graph-delete-and-recreate, consumer.graph-replay-is-equal (the same deltas the Scala reference publishes); `go test sdks/go -run TestTheBuilderWritesWhatTheSinkReads` (the `graph-deltas` fixtures the sink reads) |
 | graph-deltas/testing.feature | a test reads back the elements a consumer published for a change | go | `go test sdks/go -run TestTheGraphConsumerKitShowsItsElements` (sequence 7; kind, key, version, labels, from, properties) |
 | graph-deltas/testing.feature | a test reads back every message a consumer published and the key each named | go | `go test sdks/go -run TestTheConsumerKitShowsWhatWasPublishedAndItsKeys` |
+| endpoint-acls/head.feature | a GET route answers HEAD in every language | Go | conformance http.head-as-get |
+| leaves/languages.feature | a handler reads the principal and the acting service in every language | Go | conformance http.acting-principal, http.acting-none-for-a-person; `go test sdks/go -run TestTheActingServiceReachesARouteASocketAndATool` |
+| leaves/languages.feature | a route marked as refusing acting services refuses a token under a leave in every language | Go | conformance http.acting-refused-by-route; `go test sdks/go -run TestARuntimeAt124RefusesTheMarks` |
+| leaves/languages.feature | a service asks for a leave, learns it was given and takes a token under it in every language | Go | conformance leave.ask-and-outcome, leave.token; `go test sdks/go/testkit -run TestTheTestKitIsAPersonAndAnActingServiceInEveryLanguage` (slow) |
+| leaves/languages.feature | a service calls another service's route under a leave in every language | Go | conformance leave.call-under (the token sent, to a scripted service); `go test sdks/go -run TestACallUnderALeaveCarriesItsTokenAndNoOther` |
+| leaves/languages.feature | a service ends a leave in every language | Go | conformance leave.end |
+| leaves/languages.feature | a read-only leave opens a route marked as only reading in every language | Go | conformance http.only-reads-opens-post, http.read-only-refuses-post; `go test sdks/go -run TestTheMarksAreDeclaredAndARoutesOwnReplacesTheEndpoints` |
+| leaves/local.feature | the test kit is a person and an acting service in every language | Go | `go test sdks/go/testkit -run TestTheTestKitIsAPersonAndAnActingServiceInEveryLanguage` (slow) |
 | mcp-endpoints/languages.feature | a Python, TypeScript or Rust service declares an MCP endpoint and the platform answers the protocol for it | Go | conformance mcp-endpoint.lists-tools, mcp-endpoint.unknown-tool-is-protocol-error, mcp-endpoint.bad-argument-is-protocol-error; `go test sdks/go -run TestAnMcpEndpointIsDeclared` |
 | mcp-endpoints/languages.feature | a service's own code is asked to run a tool with typed arguments and the principal, and never sees the credential | Go | conformance mcp-endpoint.call-reaches-handler, mcp-endpoint.client-key-admits-subject, mcp-endpoint.token-admits-subject; `go test sdks/go -run TestAnMcpEndpointsToolsRun` |
 | mcp-endpoints/languages.feature | a service's own code issues, lists and revokes client keys through its client | Go, issues a client key for "acme" | conformance mcp-endpoint.client-key-admits-subject |

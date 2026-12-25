@@ -27,6 +27,12 @@ const notThroughTheConsole = new Set([
   // lookup the CLI and the MCP server make; the console reads a project's own. And the keyring's log.
   "GET /erasures",
   "GET /internal/erasure-log",
+  // Feature 073: a service asks for a leave, learns its outcome and takes tokens, by its certificate.
+  "POST /leaves",
+  "GET /leaves/requests/{code}",
+  "POST /leaves/{leaveId}/token",
+  // A service or a script asks whether a person may read a project; `ankka projects readers` does.
+  "GET /projects/{projectId}/readers/{subject}",
 ]);
 
 export default async function parity() {

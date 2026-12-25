@@ -25,7 +25,9 @@ use super::TestResponse;
 use crate::codec::time::Duration;
 use crate::codec::{Codec, decode_payload, encode_payload};
 use crate::components::endpoint::{EndpointRegistration, RegisteredEndpoint};
-use crate::components::{ComponentOf, Endpoint, EventSourcedEntity, HeldState, Registered, kinds};
+use crate::components::{
+    Caller, ComponentOf, Endpoint, EventSourcedEntity, HeldState, Principal, Registered, kinds,
+};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode, ReplicationChange, Retention};
 use crate::host::block_on;
@@ -243,6 +245,7 @@ impl<C: EventSourcedEntity> EventSourcedTestKit<C> {
                     forwarded_from: String::new(),
                     // The host's to know; a handler is not told it (FR-032).
                     home: String::new(),
+                    acting: None,
                 },
             )),
         };
@@ -711,6 +714,8 @@ impl<E: Endpoint> EndpointTestKit<E> {
             headers: Vec::new(),
             content_type: String::new(),
             body: Vec::new(),
+            principal: None,
+            caller: None,
         }
     }
 
@@ -772,6 +777,8 @@ pub struct TestRequest<'k, E: Endpoint> {
     headers: Vec<(String, String)>,
     content_type: String,
     body: Vec<u8>,
+    principal: Option<Principal>,
+    caller: Option<Caller>,
 }
 
 impl<E: Endpoint> TestRequest<'_, E> {
@@ -801,6 +808,20 @@ impl<E: Endpoint> TestRequest<'_, E> {
         self
     }
 
+    /// Who the request is from, as an [`Acl::Authenticated`](crate::components::Acl) route is
+    /// handed them; [`Principal::with_acting`] names a service acting for them. The kit applies no
+    /// ACL and no mark, which are the runtime's to apply: the handler runs whoever asks.
+    pub fn principal(mut self, principal: Principal) -> Self {
+        self.principal = Some(principal);
+        self
+    }
+
+    /// Which workload sent the request; the local machine unless said.
+    pub fn caller(mut self, caller: Caller) -> Self {
+        self.caller = Some(caller);
+        self
+    }
+
     /// Sends it: a 404 when no route matches, as the runtime's router answers.
     pub fn send(self) -> TestResponse {
         let Some((route_id, path_args)) = self.kit.route(&self.method, &self.path) else {
@@ -819,9 +840,9 @@ impl<E: Endpoint> TestRequest<'_, E> {
             headers: self.headers.into_iter().map(pair).collect(),
             content_type: self.content_type,
             body: self.body,
-            principal: None,
+            principal: self.principal.as_ref().map(Principal::to_proto),
             metadata: None,
-            caller: None,
+            caller: self.caller.as_ref().map(Caller::to_proto),
         };
         let registration = &self.kit.registration;
         let reply = match &self.kit.runtime {

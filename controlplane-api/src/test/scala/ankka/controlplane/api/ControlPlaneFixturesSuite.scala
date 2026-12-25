@@ -170,7 +170,9 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
         ),
         database = Some(InstallationDatabase("managed", ownHosts = true, "large")),
         broker = Some(InstallationBroker(Some(3), defaultCopies = 3, minInSync = 2)),
-        retention = Some(InstallationRetention(Some("30d")))
+        retention = Some(InstallationRetention(Some("30d"))),
+        actingForPeople = Some("admitted"),
+        leaveBound = Some(28800L)
       ),
       Installation("0.12.0")
     ),
@@ -315,7 +317,9 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
             note = Some("an apex cannot be a CNAME; this installation has published no address")
           )
         ),
-        proofRecord = Some(DnsRecord("_ankka.<hostname>", "TXT", "ankka-project=shop"))
+        proofRecord = Some(DnsRecord("_ankka.<hostname>", "TXT", "ankka-project=shop")),
+        since = Some(at),
+        actsForPeople = true
       ),
       ServiceStatus("cart", "shop", ServiceLifecycle.NotDeployed, 0, "cart:1", 0, 0)
     ),
@@ -354,7 +358,14 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
         HistoryEntry(
           "applied",
           3,
-          Some(HistoryActor("sub-1", Some("Olive Owner"), administrative = true)),
+          Some(
+            HistoryActor(
+              "sub-1",
+              Some("Olive Owner"),
+              administrative = true,
+              acting = Some(ActingService("meetings", "smith", "meeting-42", "9f86d081"))
+            )
+          ),
           Some(at),
           image = Some("cart:1"),
           digest = Some("3f9a1c0be2d4" + "0" * 52),
@@ -399,10 +410,19 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
             Some("owner@example.com"),
             Some("Olive Owner"),
             Some(at),
-            Some("Dev User")
+            Some("Dev User"),
+            Some(Vector("shop"))
           )
         ),
-        Vector(InvitationSummary("new@example.com", Role.Member, Some(at), Some("Olive Owner")))
+        Vector(
+          InvitationSummary(
+            "new@example.com",
+            Role.Member,
+            Some(at),
+            Some("Olive Owner"),
+            Some(Vector("shop"))
+          )
+        )
       ),
       MembersResponse()
     ),
@@ -531,7 +551,11 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
       ProjectSecretSummary("checkout", Vector("STRIPE_KEY"))
     ),
     fixture("Rename", Rename("New name"), Rename("New name")),
-    fixture("Invite", Invite("new@example.com", Role.Owner), Invite("new@example.com")),
+    fixture(
+      "Invite",
+      Invite("new@example.com", Role.Member, Some(Vector("shop"))),
+      Invite("new@example.com")
+    ),
     fixture("RoleChange", RoleChange(Role.Owner), RoleChange(Role.Member)),
     fixture("Repair", Repair(Role.Member), Repair()),
     fixture(
@@ -845,7 +869,81 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
         Vector.empty
       )
     )
-  ).flatten ++ grantFixtures
+  ).flatten ++ grantFixtures ++ leaveFixtures
+
+  private def leaveFixtures: Vector[(String, String)] =
+    val id     = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    val smith  = ServiceName("meetings", "smith")
+    val person = LeavePerson("ada", Some("Ada Owner"))
+    val view   = LeaveView(
+      id,
+      smith,
+      "read",
+      "meeting-42",
+      person,
+      at,
+      later,
+      Some(Vector("acme")),
+      Some(LeaveEnded(LeaveEnd.ByPerson, later))
+    )
+    val least = LeaveView(id, smith, "read", "meeting-42", LeavePerson("ada"), at, later)
+    Vector(
+      fixture(
+        "LeaveTerms",
+        LeaveTerms("read", Some(Vector("acme")), "meeting-42", Some(3600L)),
+        LeaveTerms(reference = "meeting-42")
+      ),
+      fixture(
+        "LeaveRequested",
+        LeaveRequested(
+          "WDJB-MJHT",
+          later,
+          Some("https://console.example.com/leaves/answer?code=WDJB-MJHT")
+        ),
+        LeaveRequested("WDJB-MJHT", later)
+      ),
+      fixture(
+        "LeaveOutcome",
+        LeaveOutcome(LeaveRequestState.Given, Some(id), Some(person), Some(later)),
+        LeaveOutcome(LeaveRequestState.Open)
+      ),
+      fixture(
+        "LeaveAsked",
+        LeaveAsked(
+          "smith",
+          "meetings",
+          "acme",
+          "read",
+          "meeting-42",
+          later,
+          at,
+          Some(Vector("acme"))
+        ),
+        LeaveAsked("smith", "meetings", "acme", "read", "meeting-42", later, at)
+      ),
+      fixture("LeaveView", view, least),
+      fixture("LeaveViews", Vector(view), Vector.empty[LeaveView]),
+      fixture("LeaveToken", LeaveToken("eyJ.e30.sig", later), LeaveToken("t", later)),
+      fixture(
+        "LeaveReadCounts",
+        LeaveReadCounts(
+          id,
+          Vector(LeaveReading("GET /projects/shop", 3, 1, Some(at), Some(later)))
+        ),
+        LeaveReadCounts(id)
+      ),
+      fixture("MayRead", MayRead("ada", mayRead = true), MayRead("ada", mayRead = false)),
+      fixture(
+        "OrganizationActing",
+        OrganizationActing(admitted = false),
+        OrganizationActing(admitted = true)
+      ),
+      fixture(
+        "MemberProjects",
+        MemberProjects(Vector("shop", "billing")),
+        MemberProjects(Vector("shop"))
+      )
+    ).flatten
 
   private def grantFixtures: Vector[(String, String)] =
     val route   = GrantTarget.route("wallet", "POST", "/v1/wallets/{player}/{currency}/deposits")

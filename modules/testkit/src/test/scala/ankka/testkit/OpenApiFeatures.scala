@@ -43,7 +43,8 @@ object OpenApiFeatureFixtures:
 
   /** What a players route of `describing.feature` is: how it takes its body and answers. */
   enum Kind:
-    case TextBody, AnswersBytes, AnswersProfile, TakesEmail, AnswersStream, AnswersMessages
+    case TextBody, AnswersBytes, AnswersProfile, TakesEmail, AnswersStream, AnswersMessages,
+      AnswersOwn, SearchesReading
 
   /**
    * The players endpoint of `describing.feature`: each route of the kind its scenario gave, inside
@@ -80,6 +81,9 @@ object OpenApiFeatureFixtures:
             get(template)((_: String) =>
               Streamed("application/octet-stream", None, java.io.InputStream.nullInputStream())
             )
+          case Kind.AnswersOwn      => get(template)(() => Profile("p"))
+          case Kind.SearchesReading =>
+            onlyReading(post(template)(() => Profile("p")))
           case Kind.TakesEmail =>
             postBody(template)((_: String, email: AddEmail) => email.address)
       }
@@ -171,6 +175,7 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
       "a kept document that no longer matches the code is found, and nothing is written" -> "OpenApiCommandSuite (T023)",
       "the same service has the same document in every language that has one" -> languages,
       "a route description says the same in every language that has one"      -> languages,
+      "a route's marks are in the document in every language that has one"    -> languages,
       "a service in a language with no document yet is told so" -> "OpenApiCommandSuite (T015)"
     )
 
@@ -332,7 +337,8 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
   }
 
   Given("the endpoint has the routes {string} and {string}") { (a: String, b: String) =>
-    routes ++= Set(a, b)
+    if players.isDefined then Vector(a, b).foreach(player(_, Kind.AnswersOwn))
+    else routes ++= Set(a, b)
   }
 
   Given("the endpoint has the route {string} whose {string} is a whole number") {
@@ -413,6 +419,46 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
     routes ++= Set("GET /carts/{cartId}", "POST /carts/{cartId}/items", "DELETE /carts/{cartId}")
     write()
     earlier = text
+  }
+
+  // ── marks.feature: what a route's author says of it (feature 073) ─────────
+
+  Given("the route {string} is marked as only reading") { (route: String) =>
+    player(route, Kind.SearchesReading)
+  }
+  Given("the route {string} is marked as answering for its caller") { (route: String) =>
+    player(route, Kind.AnswersOwn, _.answersForCaller)
+  }
+  Given("the route {string} has neither mark and the route tag {string}") {
+    (route: String, tag: String) => player(route, Kind.AnswersProfile, _.tag(tag))
+  }
+  Given("the endpoint is marked as answering for its caller") { () =>
+    endpointDescription = endpointDescription.answersForCaller
+  }
+
+  private def onlyReads(route: String): Boolean =
+    operation(route).path("x-ankka-reads").asBoolean(false)
+  private def answersForCaller(route: String): Boolean =
+    operation(route).path("x-ankka-answers-for-caller").asBoolean(false)
+
+  Then("the document says that the route {string} only reads") { (route: String) =>
+    assert(onlyReads(route), json(operation(route)))
+    assert(!answersForCaller(route), json(operation(route)))
+  }
+  Then("the document says that the route {string} answers for its caller") { (route: String) =>
+    assert(answersForCaller(route), json(operation(route)))
+    assert(!onlyReads(route), json(operation(route)))
+  }
+  Then(
+    "the document says neither that the route {string} only reads nor that it answers for its caller"
+  ) { (route: String) =>
+    assert(!operation(route).has("x-ankka-reads"), json(operation(route)))
+    assert(!operation(route).has("x-ankka-answers-for-caller"), json(operation(route)))
+  }
+  Then("the document says that each of those routes answers for its caller") { () =>
+    val declared = players.getOrElse(Vector.empty).map(_._1)
+    assertEquals(declared.size, 2)
+    declared.foreach(route => assert(answersForCaller(route), json(operation(route))))
   }
 
   // ── writing ───────────────────────────────────────────────────────────────

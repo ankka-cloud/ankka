@@ -8,11 +8,15 @@ import ankka.javasdk.timer.Timers;
 import ankka.javasdk.ServiceBuilder;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ViewClient;
+import ankka.javasdk.http.Acting;
 import ankka.javasdk.http.Caller;
+import ankka.javasdk.http.Principal;
 import ankka.javasdk.testkit.bridge.InstallationsKit;
 import ankka.javasdk.testkit.bridge.ServiceKit;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -60,6 +64,61 @@ public final class AnkkaTestKit implements AutoCloseable {
    */
   public Map.Entry<String, String> asCaller(Caller caller) {
     return kit.asCaller(caller);
+  }
+
+  /**
+   * The header that makes a request arrive signed in as {@code subject} (feature 073), at a route
+   * whose ACL admits an issuer's tokens, with no issuer in the test.
+   */
+  public Map.Entry<String, String> asPerson(String subject) {
+    return asPerson(subject, Set.of(), Map.of());
+  }
+
+  /** {@link #asPerson(String)} with the roles and claims the person's token would carry. */
+  public Map.Entry<String, String> asPerson(
+      String subject, Set<String> roles, Map<String, String> claims) {
+    return asPerson(
+        new Principal(
+            subject,
+            Optional.empty(),
+            Optional.empty(),
+            false,
+            roles,
+            claims,
+            Optional.of("ankka")));
+  }
+
+  /** {@link #asPerson(String)} as {@code principal}, whole. */
+  public Map.Entry<String, String> asPerson(Principal principal) {
+    return kit.asPrincipal(principal);
+  }
+
+  /**
+   * The header that makes a request arrive from {@code service} of {@code project}, acting for
+   * {@code person} under a read-only leave whose reference is {@code reference} (feature 073). The
+   * route answers it as it would in a cluster: the leave opens a {@code GET} route and one marked
+   * {@code @OnlyReads}.
+   */
+  public Map.Entry<String, String> asActing(
+      String person, String project, String service, String reference) {
+    return asPerson(
+        new Principal(
+            person,
+            Optional.empty(),
+            Optional.empty(),
+            false,
+            Set.of(),
+            Map.of(),
+            Optional.of("ankka"),
+            Optional.of(new Acting(project, service, "leave-" + reference, reference))));
+  }
+
+  /**
+   * Whoever answers for a person when the service asks to act as them (feature 073): the desk that
+   * stands in for the control plane, in the test's hands. Kept across {@link #restartService()}.
+   */
+  public TestLeaves leaves() {
+    return new TestLeaves(kit);
   }
 
   /** Opens a socket to {@code path}; throws {@link TestSocket.Refused} when it is refused. */

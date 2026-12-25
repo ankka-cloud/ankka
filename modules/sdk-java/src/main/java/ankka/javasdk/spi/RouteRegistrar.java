@@ -19,17 +19,31 @@ public interface RouteRegistrar {
 
   /**
    * One route: its verb ({@code GET}, {@code POST}, {@code PUT}, {@code DELETE} or {@code PATCH}),
-   * its path template, the type its body is read as ({@code null} for none), and its handler.
+   * its path template, the type its body is read as ({@code null} for none), its handler, and
+   * whether it was declared as only reading and as refusing a service acting for a person (feature
+   * 073); a mark left off here is its class's.
    */
   record Declaration(
       String verb,
       String template,
       @Nullable Type body,
       Handler handler,
-      List<Description> described) {
+      List<Description> described,
+      boolean onlyReads,
+      boolean refusesActing) {
 
     public Declaration {
       described = List.copyOf(described);
+    }
+
+    /** A route with neither mark. */
+    public Declaration(
+        String verb,
+        String template,
+        @Nullable Type body,
+        Handler handler,
+        List<Description> described) {
+      this(verb, template, body, handler, described, false, false);
     }
 
     /** A route described by nothing but its types. */
@@ -51,7 +65,8 @@ public interface RouteRegistrar {
       List<Refusal> refusals,
       List<Shape> refusalShapes,
       List<Query> queries,
-      List<String> tags) {
+      List<String> tags,
+      boolean answersForCaller) {
 
     public Description {
       summaries = List.copyOf(summaries);
@@ -61,6 +76,18 @@ public interface RouteRegistrar {
       refusalShapes = List.copyOf(refusalShapes);
       queries = List.copyOf(queries);
       tags = List.copyOf(tags);
+    }
+
+    /** One that does not say its routes answer for their caller. */
+    public Description(
+        List<String> summaries,
+        List<Shape> bodies,
+        List<Answer> answers,
+        List<Refusal> refusals,
+        List<Shape> refusalShapes,
+        List<Query> queries,
+        List<String> tags) {
+      this(summaries, bodies, answers, refusals, refusalShapes, queries, tags, false);
     }
   }
 

@@ -102,6 +102,11 @@ spec:
             # same one to render the route. Replaced by the overlay from ankka-platform.
             - name: ANKKA_BASE_DOMAIN
               value: "BASE_DOMAIN"
+            # Where a person answers a service that asks leave to act as them (feature 073). Empty
+            # without a console: the service is then given a code and no address, and the person
+            # answers with `ankka leaves give`. The console's component sets it.
+            - name: ANKKA_CONSOLE_URL
+              value: ""
             # The port clients reach HTTPS on, so the URL `services expose` prints is the one
             # that works; replaced by the overlay from ankka-platform.httpsPort.
             - name: ANKKA_HTTPS_PORT
@@ -216,6 +221,15 @@ spec:
               value: "off"
             - name: ANKKA_KEYRING_INSTANCES
               value: "2"
+            # Whether a service may act for a person who gave it leave (feature 073), the longest a
+            # leave lasts, and the installation's own services, which any person may give one.
+            # Replaced by the overlay from ankka-platform.
+            - name: ANKKA_ACTING_FOR_PEOPLE
+              value: "admitted"
+            - name: ANKKA_LEAVE_BOUND
+              value: "8h"
+            - name: ANKKA_ACTING_OWN_SERVICES
+              value: ""
             # How this pod finds its peers — the same five variables the operator injects into
             # every service (feature 004). ANKKA_CLUSTER_MODE selects the Kubernetes overlay.
             - name: ANKKA_CLUSTER_MODE

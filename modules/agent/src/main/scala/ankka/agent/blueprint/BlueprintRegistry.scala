@@ -17,6 +17,9 @@ trait BlueprintContext:
   /** The service's views, for a tool that reads one. */
   def viewClient: ViewClient
   def services: ServiceClients
+
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: ankka.sdk.Leaves = services.leaves
   def secrets: SecretStore
 
   /** The service's buckets, for a tool that keeps or reads an object (feature 055). */

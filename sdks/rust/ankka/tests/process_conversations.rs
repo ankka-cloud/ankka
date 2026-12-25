@@ -387,7 +387,7 @@ fn discovery_says_which_sdk_and_refuses_a_runtime_too_old_for_the_service() {
             protocol_version: version.into(),
             runtime_version: "test".into(),
         };
-        let spec = client.discover(of("1.24")).await.unwrap().into_inner();
+        let spec = client.discover(of("1.25")).await.unwrap().into_inner();
         assert_eq!(spec.sdk.unwrap().name, "ankka-rust");
         assert_eq!(spec.components.len(), 4);
         let refused = client.discover(of("1.18")).await.unwrap_err();

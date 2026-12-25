@@ -18,6 +18,9 @@ trait ErasureContext:
   /** Other services, called as this one. */
   def services: ServiceClients
 
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: Leaves = services.leaves
+
   /** The service's buckets, where a handler erases the objects it keeps of the data subject. */
   def storage: ObjectStorage
 

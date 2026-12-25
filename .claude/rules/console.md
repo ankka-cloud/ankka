@@ -97,3 +97,6 @@ the package and `package/test/fixture-host/` proves a second host works with no 
   every service page and repeats a service's controls on its shape, so `getByRole("link", { name })`
   can match two. The browser suite reaches with `body(page)`, `ops(page)` and `sections(page)` from
   `e2e/fixtures.ts`; scope a new locator the same way rather than renaming a control to dodge it.
+- **Every page is sent with `frame-ancestors 'none'` and `X-Frame-Options: DENY`** (`middleware.ts`): an exposed service is on a
+  sibling hostname, so the browser counts it as the same site and sends the session cookie in a frame, and one click on the
+  leave page gives a leave. A host that must frame the console needs an option that does not exist yet.

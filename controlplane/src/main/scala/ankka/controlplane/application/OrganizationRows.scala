@@ -34,10 +34,19 @@ final case class OrganizationRow(
     disabledBy: Option[Actor] = None,
     disabledAt: Option[Instant] = None,
     quota: Option[Quota] = None,
-    record: UsageRecord = UsageRecord()
+    record: UsageRecord = UsageRecord(),
+    /** The projects of each member who is not a member of every one (feature 073). */
+    limits: Map[String, Set[String]] = Map.empty,
+    /** The projects each invitation names, by its email, for its claim to take over. */
+    invitedTo: Map[String, Set[String]] = Map.empty,
+    actingRefused: Boolean = false
 ):
-  def detail: OrganizationDetail = OrganizationDetail(id, name, disabled, quota, record.usage)
-  def roleOf(subject: String): Option[Role] =
+  def detail: OrganizationDetail =
+    OrganizationDetail(id, name, disabled, quota, record.usage, actingRefused)
+
+  /** The projects `subject` is a member of, when they are not a member of every one. */
+  def limitOf(subject: String): Option[Set[String]] = limits.get(subject)
+  def roleOf(subject: String): Option[Role]         =
     if owners.contains(subject) then Some(Role.Owner)
     else if members.contains(subject) then Some(Role.Member)
     else None
@@ -52,7 +61,8 @@ final class OrganizationRowsView extends View[OrganizationEvent, OrganizationRow
       members = (r.members :+ subject).distinct,
       owners =
         if role == Role.Owner then (r.owners :+ subject).distinct
-        else r.owners.filterNot(_ == subject)
+        else r.owners.filterNot(_ == subject),
+      limits = if role == Role.Owner then r.limits - subject else r.limits
     )
 
   def onChange(event: OrganizationEvent): Effect = event match
@@ -67,19 +77,31 @@ final class OrganizationRowsView extends View[OrganizationEvent, OrganizationRow
             created.copy(members = Vector(subject), owners = Vector(subject))
           )
       )
-    case OrganizationRenamed(name, _, _) => effects.updateRow(row.copy(name = name))
-    case _: OrganizationDeleted          => effects.deleteRow()
-    case MemberInvited(email, _, _, _)   =>
-      effects.updateRow(row.copy(invitations = (row.invitations :+ email).distinct))
+    case OrganizationRenamed(name, _, _)         => effects.updateRow(row.copy(name = name))
+    case _: OrganizationDeleted                  => effects.deleteRow()
+    case MemberInvited(email, _, _, _, projects) =>
+      effects.updateRow(
+        row.copy(
+          invitations = (row.invitations :+ email).distinct,
+          invitedTo = row.invitedTo ++ projects.map(email -> _)
+        )
+      )
     case InvitationRevoked(email, _, _) =>
-      effects.updateRow(row.copy(invitations = row.invitations.filterNot(_ == email)))
-    case InvitationClaimed(email, subject, _, _, _) =>
+      effects.updateRow(
+        row.copy(
+          invitations = row.invitations.filterNot(_ == email),
+          invitedTo = row.invitedTo - email
+        )
+      )
+    case InvitationClaimed(email, subject, _, _, _, projects) =>
       // The role is on the entity; the row learns it from the invitation it saw invited. Owner
       // invitations are rare, and a claim of one is followed by the entity's own answer anyway.
       effects.updateRow(
         row.copy(
           invitations = row.invitations.filterNot(_ == email),
-          members = (row.members :+ subject).distinct
+          members = (row.members :+ subject).distinct,
+          limits = row.limits ++ projects.orElse(row.invitedTo.get(email)).map(subject -> _),
+          invitedTo = row.invitedTo - email
         )
       )
     case MemberAdded(subject, role, _, _, _, _) => effects.updateRow(withMember(subject, role))
@@ -87,9 +109,16 @@ final class OrganizationRowsView extends View[OrganizationEvent, OrganizationRow
       effects.updateRow(
         row.copy(
           members = row.members.filterNot(_ == subject),
-          owners = row.owners.filterNot(_ == subject)
+          owners = row.owners.filterNot(_ == subject),
+          limits = row.limits - subject
         )
       )
+    case MemberLimited(subject, projects, _, _) =>
+      effects.updateRow(row.copy(limits = row.limits + (subject -> projects)))
+    case MemberLimitRemoved(subject, _, _) =>
+      effects.updateRow(row.copy(limits = row.limits - subject))
+    case _: ActingRefused  => effects.updateRow(row.copy(actingRefused = true))
+    case _: ActingAdmitted => effects.updateRow(row.copy(actingRefused = false))
     case MemberRoleChanged(subject, role, _, _) => effects.updateRow(withMember(subject, role))
     case OrganizationDisabled(actor, at)        =>
       effects.updateRow(row.copy(disabled = true, disabledBy = actor, disabledAt = at))
@@ -101,7 +130,14 @@ final class OrganizationRowsView extends View[OrganizationEvent, OrganizationRow
     case _: QuotaCleared       => effects.updateRow(row.copy(quota = None))
     case usage @ (_: ProjectReserved | _: ProjectReleased | _: ServiceReserved |
         _: ServiceReleased | _: UsageReconciled) =>
-      effects.updateRow(row.copy(record = row.record.fold(usage)))
+      val counted = row.copy(record = row.record.fold(usage))
+      effects.updateRow(usage match
+        case ProjectReleased(projectId, _, _) =>
+          counted.copy(
+            limits = row.limits.view.mapValues(_ - projectId).toMap,
+            invitedTo = row.invitedTo.view.mapValues(_ - projectId).toMap
+          )
+        case _ => counted)
     // Grants to the organization's machines are read from the entity, whose record is exact.
     case _: GrantRecorded => effects.ignore()
 

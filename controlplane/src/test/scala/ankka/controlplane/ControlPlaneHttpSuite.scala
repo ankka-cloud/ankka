@@ -1153,6 +1153,39 @@ class ControlPlaneHttpSuite extends munit.FunSuite with LogCapturing:
     assert(!get._2.contains("undeclaredTopics"), get._2)
   }
 
+  // features/deploying/status.feature (feature 073): the listing follows the same rule.
+  test("a listing says since when each service has been what it is, as the service itself does") {
+    topologyProject
+    val _  = send("PUT", "/services/topo-proj/timed", Some(descriptor("timed", "cart:1.0")))
+    val at = java.time.Instant.parse("2026-12-25T12:00:00Z")
+    def observed(minute: Int, ready: Int) =
+      testKit.componentClient
+        .forEventSourcedEntity(
+          ankka.core.EntityId(ankka.controlplane.domain.ServiceKey("topo-proj", "timed").id)
+        )
+        .call(ankka.controlplane.application.ServiceEntity.observe)
+        .invoke(
+          ankka.controlplane.domain.ServiceObservation(
+            generation = 1L,
+            lifecycle = ankka.controlplane.api.ServiceLifecycle.Ready,
+            readyInstances = ready,
+            desiredInstances = 2,
+            at = Some(at.plusSeconds(minute * 60L))
+          )
+        ): Unit
+    observed(0, 1)
+    observed(5, 2)
+    val said = "\"since\":\"2026-12-25T12:00:00Z\""
+    assert(send("GET", "/services/topo-proj/timed")._2.contains(said))
+    // The listing follows the journal, so it is read until it shows the second observation.
+    val deadline = System.nanoTime() + 30.seconds.toNanos
+    var listed   = ""
+    while !listed.contains("\"readyInstances\":2") && System.nanoTime() < deadline do
+      listed = send("GET", "/services/topo-proj")._2
+      Thread.sleep(100)
+    assert(listed.contains(said) && listed.contains("\"readyInstances\":2"), listed)
+  }
+
   test("a member reads a merged topology: counts summed, instances listed, no histogram") {
     topologyProject
     val _ = send("PUT", "/services/topo-proj/topo", Some(descriptor("topo", "cart:1.0")))

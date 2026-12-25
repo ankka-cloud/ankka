@@ -9,7 +9,7 @@ import ankka.agent.Json
 import ankka.core.Metadata
 import ankka.http.{Acl, Caller}
 import ankka.mcp.{ClientKeys, McpEndpoint, ToolAnswer}
-import ankka.runtime.remote.{Conversation, RemoteCaller, RemoteMcpCall, RemotePrincipal}
+import ankka.runtime.remote.{Conversation, RemoteCaller, RemoteMcpCall}
 import ankka.runtime.{Trace, TraceContext}
 import org.slf4j.LoggerFactory
 
@@ -65,9 +65,7 @@ final class RemoteMcpEndpoint private (
       endpointId = spec.id,
       tool = tool,
       argumentsJson = arguments.render,
-      principal = context.principal.map(p =>
-        RemotePrincipal(p.subject, p.name, p.email, p.emailVerified, p.roles, p.claims, p.issuer)
-      ),
+      principal = context.principal.map(RemoteEndpoint.principalOf),
       caller = context.caller match
         case Caller.Gateway          => RemoteCaller.Gateway
         case Caller.Service(p, name) => RemoteCaller.Service(p, name)

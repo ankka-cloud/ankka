@@ -24,6 +24,7 @@ import { decodeJsonValue, reviver } from "./json.ts"
 import type { Schema } from "./schema.ts"
 import { toJsonSchema } from "./schema.ts"
 import { servicesFor, type Services } from "./services.ts"
+import { leavesFor, type Leaves } from "./leaves.ts"
 import { subject, type DataSubject } from "./personal.ts"
 
 type MaybePromise<T> = T | Promise<T>
@@ -142,6 +143,18 @@ export abstract class AutonomousAgent {
   /** A unit test's in place of the runtime's: `component.services = new ScriptedServices()`. */
   set services(services: Services) {
     this.#services = services
+  }
+
+  #leaves: Leaves | undefined
+
+  /** Acting for a person with their leave (1.25), wherever `services` may be called: `this.leaves.ask(...)`. */
+  get leaves(): Leaves {
+    return this.#leaves ?? leavesFor(this.client, this.services)
+  }
+
+  /** A unit test's in place of the runtime's: `component.leaves = new ScriptedLeaves(services)`. */
+  set leaves(leaves: Leaves) {
+    this.#leaves = leaves
   }
 
   /** @internal */

@@ -806,6 +806,65 @@ class DescriptorSuite extends munit.FunSuite:
     assert(!asMember.contains("administrative"), asMember)
   }
 
+  test("a descriptor says it acts for people, and one that does not says nothing (feature 073)") {
+    val silent = """{"name":"cart","service":{"image":"cart:1"}}"""
+    assert(!readFromString[ServiceDescriptor](silent).service.actsForPeople)
+    val stated = """{"name":"smith","service":{"image":"smith:1","actsForPeople":true}}"""
+    assert(
+      readFromString[ServiceDescriptor](stated)(using
+        Wire.strictDescriptorCodec
+      ).service.actsForPeople
+    )
+  }
+
+  test("what acting for a person adds to a wire type is omitted when there is none (feature 073)") {
+    val status = ServiceStatus("cart", "shop", ServiceLifecycle.Ready, 1, "cart:1", 1, 1)
+    val quiet  = Vector(
+      writeToString(ServiceSpec("cart:1")),
+      writeToString(status),
+      writeToString(Vector(HistoryEntry("applied", 1, Some(HistoryActor("ada"))))),
+      writeToString(MembersResponse(Vector(MemberSummary("ada", Role.Member)))),
+      writeToString(Invite("ada@example.com")),
+      writeToString(Installation("0.20.0"))
+    )
+    for text <- quiet; key <- Vector("acts", "since", "acting", "projects", "leaveBound") do
+      assert(!text.contains(s"\"$key"), s"$key in $text")
+  }
+
+  test("a leave's terms are refused for what is wrong with them alone (feature 073)") {
+    assertEquals(LeaveTerms(reference = "meeting-42").problems, Vector.empty)
+    assertEquals(LeaveTerms(reference = "r" * 200).problems, Vector.empty)
+    assertEquals(
+      LeaveTerms("change", reference = "meeting-42").problems,
+      Vector("only a read-only leave can be asked for")
+    )
+    for wrong <- Vector(
+        LeaveTerms(),
+        LeaveTerms(reference = "  "),
+        LeaveTerms(reference = "r" * 201),
+        LeaveTerms(reference = "two\nlines"),
+        LeaveTerms(reference = "r", organizations = Some(Vector.empty)),
+        LeaveTerms(reference = "r", lasts = Some(0L))
+      )
+    do assertEquals(wrong.problems.size, 1, wrong.toString)
+  }
+
+  test("how a leave ended is a word, never an object (feature 073)") {
+    val ended = LeaveEnded(LeaveEnd.WithService, java.time.Instant.EPOCH)
+    val view  = LeaveView(
+      "id",
+      ServiceName("meetings", "smith"),
+      "read",
+      "r",
+      LeavePerson("ada"),
+      java.time.Instant.EPOCH,
+      java.time.Instant.EPOCH,
+      ended = Some(ended)
+    )
+    assert(writeToString(view).contains("\"how\":\"with-service\""), writeToString(view))
+    assertEquals(readFromString[LeaveView](writeToString(view)), view)
+  }
+
   test("the installation's broker, retention and erasure are absent-tolerant both ways") {
     val full = Installation(
       "0.13.0",

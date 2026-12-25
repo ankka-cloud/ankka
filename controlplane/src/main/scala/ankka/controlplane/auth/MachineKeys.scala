@@ -28,14 +28,18 @@ trait MachineKeyWriter:
 
 /**
  * The keys machine tokens are signed with (feature 040). Each is RSA-2048 under a `kid` that is its
- * creation time, `yyyyMMddHHmmss`, and four random hex digits, so the newest sorts last. A token is
- * signed with the newest; the key set lists every key held, so a token signed before a rotation
- * still verifies while it lives.
+ * creation time, `yyyyMMddHHmmss`, and four random hex digits, so the newest sorts last. The key
+ * set lists every key held, so a token signed before a rotation still verifies while it lives.
+ *
+ * A mounted key signs only once it is `SettleFor` old. Until the kubelet has shown it to every
+ * instance, the others publish a key set without it and refuse what it signed, and so does a
+ * service that read its keys from one of them. Before any key is that old, every instance signs
+ * with the oldest it holds, so they settle on one.
  *
  * With a directory (the Secret, mounted), keys are read from it, again when it changes. With none
- * held, one is made and written, and used from memory until the mount shows it; until then it is in
- * this node's key set alone. Without a directory (a local control plane, a test) keys live in
- * memory. No key is ever in the journal.
+ * held, one is made and written, when the control plane starts (`prepare`) or at the latest for the
+ * first token, and used from memory until the mount shows it. Without a directory (a local control
+ * plane, a test) keys live in memory. No key is ever in the journal.
  */
 final class MachineKeys private (
     directory: Option[Path],
@@ -56,9 +60,9 @@ final class MachineKeys private (
   /** The key set a verifier fetches: every key held. */
   def jwks: JsonWebKeySet = JsonWebKeySet(keys.map(_.jwk))
 
-  /** A JWS of `claims` (a JSON object's text), signed RS256 with the newest key. */
+  /** A JWS of `claims` (a JSON object's text), signed RS256 with the key `signing` names. */
   def sign(claims: String): String =
-    val key    = newest
+    val key    = signing
     val header = b64(
       s"""{"alg":"RS256","kid":"${key.kid}","typ":"JWT"}""".getBytes(StandardCharsets.UTF_8)
     )
@@ -68,18 +72,28 @@ final class MachineKeys private (
     signer.update(s"$header.$payload".getBytes(StandardCharsets.US_ASCII))
     s"$header.$payload.${b64(signer.sign())}"
 
-  /** Adds a key, which signs from now on: what a rotation is. Answers its `kid`. */
+  /**
+   * Makes the first key of an installation that has none, before a token needs it, so every
+   * instance holds it by then. In memory there is one instance, and the first token makes it.
+   */
+  def prepare(): Unit = if directory.isDefined then signing: Unit
+
+  /** Adds a key, which signs once it has settled: what a rotation is. Answers its `kid`. */
   def rotate(): String = minting.synchronized(mint().kid)
 
   /**
-   * Drops every key over `KeepFor` old that is not the newest: a key is replaced every thirty days,
-   * and a token lives fifteen minutes, so a key that old signed nothing still alive. Safe on every
-   * node at once, since each drops the same keys. Answers what it dropped.
+   * Drops every key over `KeepFor` old whose successor has signed for longer than a token lives, so
+   * what is dropped signed nothing still alive, however late the rotation came. Safe on every node
+   * at once, since each drops the same keys. Answers what it dropped.
    */
   def sweep(): Vector[String] =
     val held   = keys
     val cutoff = clock.instant().minus(KeepFor)
-    val old = held.dropRight(1).filter(k => createdAt(k.kid).exists(_.isBefore(cutoff))).map(_.kid)
+    val signed = held.filter(olderThan(SucceedAfter)).lastOption
+    val old    = held
+      .takeWhile(k => signed.exists(_.kid != k.kid))
+      .filter(k => createdAt(k.kid).exists(_.isBefore(cutoff)))
+      .map(_.kid)
     if old.nonEmpty then
       writer.foreach(_.removeKeys(old))
       own.updateAndGet(_ -- old): Unit
@@ -91,8 +105,16 @@ final class MachineKeys private (
       .flatMap(k => createdAt(k.kid))
       .forall(_.isBefore(clock.instant().minus(RotateEvery)))
 
-  private def newest: Key =
-    keys.lastOption.getOrElse(minting.synchronized(keys.lastOption.getOrElse(mint())))
+  private def signing: Key =
+    chosen.getOrElse(minting.synchronized(chosen.getOrElse(mint())))
+
+  private def chosen: Option[Key] =
+    val held = keys
+    if directory.isEmpty then held.lastOption
+    else held.filter(olderThan(SettleFor)).lastOption.orElse(held.headOption)
+
+  private def olderThan(age: Duration)(key: Key): Boolean =
+    createdAt(key.kid).exists(!_.isAfter(clock.instant().minus(age)))
 
   private def mint(): Key =
     val generator = KeyPairGenerator.getInstance("RSA")
@@ -164,6 +186,12 @@ object MachineKeys:
 
   /** How long a key that is no longer the newest is kept. */
   val KeepFor: Duration = Duration.ofDays(31)
+
+  /** How long a key is published before it signs: longer than a kubelet takes to show a Secret. */
+  val SettleFor: Duration = Duration.ofMinutes(5)
+
+  /** How long a key has been held when nothing its predecessor signed can still be alive. */
+  val SucceedAfter: Duration = Duration.ofHours(1)
 
   private val random    = new SecureRandom()
   private val KidFormat = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")

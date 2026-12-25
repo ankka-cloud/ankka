@@ -124,9 +124,19 @@ export type ParamNames<T extends string> = T extends `${string}{${infer P}}${inf
 /** The typed parameters of a template, each a `string` unless `params` narrows it with a schema. */
 export type Params<T extends string, PS> = { readonly [K in ParamNames<T>]: K extends keyof PS ? Infer<PS[K]> : string }
 
-/** Options on a route: an access rule for this route alone, and schemas narrowing path parameters. */
+/**
+ * Options on a route: an access rule for this route alone, what it is to a service acting for a person,
+ * and schemas narrowing path parameters.
+ */
 export interface RouteOptions<PS extends Readonly<Record<string, Schema>> = {}> {
   readonly acl?: Acl
+  /**
+   * The route only reads, whatever its method (protocol 1.25), so a read-only leave opens it as it opens a
+   * GET. The endpoint's `onlyReads` when absent; `false` takes one route out of it.
+   */
+  readonly onlyReads?: boolean
+  /** The route admits no service acting for a person (protocol 1.25). The endpoint's `refusesActing` when absent. */
+  readonly refusesActing?: boolean
   readonly params?: PS
 }
 
@@ -145,6 +155,9 @@ export interface RouteRef<Ep = unknown, P = unknown, B = unknown, R = unknown> {
   /** Answered by opening a socket (protocol 1.9); `run`'s third argument is then the `Socket`. */
   readonly socket: boolean
   readonly acl: Acl | undefined
+  /** As declared on the route; `undefined` takes the endpoint's. */
+  readonly onlyReads: boolean | undefined
+  readonly refusesActing: boolean | undefined
   readonly run: (self: Ep, request: RequestContext<P>, body: B) => MaybePromise<R> | AsyncIterable<string | SseEvent>
 }
 
@@ -176,7 +189,7 @@ function route<Ep, P, B, R>(
   for (const name of Object.keys(paramShapes)) {
     if (!paramNames.includes(name)) throw new TypeError(`route ${method} ${template}: params names ${name}, which is not in the template`)
   }
-  return Object.freeze({ method, template, paramNames, paramShapes, body, reply, streaming, socket, acl: options?.acl, run })
+  return Object.freeze({ method, template, paramNames, paramShapes, body, reply, streaming, socket, acl: options?.acl, onlyReads: options?.onlyReads, refusesActing: options?.refusesActing, run })
 }
 
 function isShape(x: unknown): x is Shape<unknown> {

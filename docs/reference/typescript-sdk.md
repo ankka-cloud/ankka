@@ -21,7 +21,7 @@ The SDK is on npm as [`ankka`](https://www.npmjs.com/package/ankka). Every ankka
 at the same version, so pin the version of the platform you deploy to:
 
 ```bash
-npm install ankka@0.21.0                                        # the SDK
+npm install ankka@0.22.0                                        # the SDK
 npm install -D testcontainers @testcontainers/postgresql        # only for the integration testkit
 ```
 
@@ -285,6 +285,10 @@ required, as it is in the Scala and Python SDKs: a class without one is refused 
 the type checker, rather than serving requests under a posture nobody chose. A route's `acl` option replaces
 the endpoint's for that route. See [HTTP endpoints](../build/http-endpoints.md).
 
+A service acting for a person is `request.principal?.acting`: `project`, `service`, `leave`, `reference` and `allows`, or
+`null`. The route options `onlyReads` and `refusesActing` mark a route, and the statics of the same names a whole class.
+Both need protocol 1.25: an earlier runtime is refused at discovery. See [Acting for a person](../build/acting-for-a-person.md).
+
 ## Calling components
 
 ```ts
@@ -337,6 +341,12 @@ a typed helper is `ServiceCallFailed`; all four extend `ServiceError`. For a uni
 `component.services = new ScriptedServices()`; `noServices()` throws on every call. Needs protocol 1.8:
 an earlier runtime is reported as too old to call another service. See
 [Calling other services](../build/calling-services.md).
+
+`this.leaves`, wherever `this.services` is, acts for a person: `ask(…)`, `outcome(code)`, `token(leave)`, `end(leave)`,
+`reads(leave)`, and `acting(leave)`, whose `service(…)` and `controlPlane.get(path)` call as them. It rejects with
+`LeaveRefused` and `LeavesUnavailable`. For a unit test, assign `component.leaves = new ScriptedLeaves()`. Needs protocol
+1.25. See [Acting for a person](../build/acting-for-a-person.md).
+
 ## Running a service
 
 ```ts
@@ -370,6 +380,9 @@ repository. `Ankka.service().spec()` returns what discovery will say without lis
 
 Unit testkits need nothing running and still round-trip every value through its codec. They depend on no
 test runner: `node --test` and vitest both work. See [Testing](../build/testing.md).
+
+`kit.personHeaders(subject)` and `kit.actingHeaders(person, { … })` make a request to `kit.http` arrive from a person or
+from a service acting for one, and `kit.leaves` answers for the person when the service asks for a leave. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## Developing the SDK
 

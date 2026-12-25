@@ -174,6 +174,13 @@ each broker, 64 by default) and `brokerExternalConnectionRate` (new connections 
 listener, 20 by default). A local platform does not list it; kind publishes port 9094 only on a cluster
 created with the `30094 → 9094` mapping in `kustomization/kind.yaml`.
 
+## What needs no grant
+
+A grant opens a route to a service as itself. A route that authenticates people admits a person's token from anywhere,
+so a service of another project that sends one is admitted as that person, with no grant. A service gets such a token
+from the person's own request, or takes one under a leave the person gave it; the route then sees the acting service
+beside the person, and a leave opens only what reads. See [Acting for a person](../build/acting-for-a-person.md).
+
 ## What a granted caller is
 
 A granted call is delivered at least once, as every call between services is: a caller that sends a

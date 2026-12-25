@@ -143,7 +143,7 @@ object EdgeRendering:
     val ruled = limited.flatMap(r => r.rateLimit.map(l => (r, l))).map { (rule, l) =>
       val routeName = Names.edgeRoute(name, Names.edgeRuleId(rule.path, rule.methods))
       (
-        route(resource, spec, namespace, settings, routeName, rule, closes, hold),
+        route(resource, spec, namespace, settings, routeName, counted(rule, limited), closes, hold),
         limit(resource, spec, namespace, routeName, l)
       )
     }
@@ -213,6 +213,17 @@ object EdgeRendering:
       .withPath(new HTTPPathMatchBuilder().withType("PathPrefix").withValue(path).build())
       .build()
     method.fold(matching)(m => new HTTPRouteMatchBuilder(matching).withMethod(m).build())
+
+  /**
+   * `rule` with `HEAD` beside `GET`, held to the same limit: a `HEAD` runs the handler of the
+   * `GET`, and would otherwise be let through at the service's own limit. The gateway counts each
+   * method apart, so the two together may reach twice the limit. Another rule of the path that
+   * names `HEAD` limits it itself.
+   */
+  private def counted(rule: EdgeRuleResource, all: Iterable[EdgeRuleResource]): EdgeRuleResource =
+    val named = all.exists(r => r.path == rule.path && r.methods.contains("HEAD"))
+    if rule.methods.contains("GET") && !named then rule.copy(methods = rule.methods :+ "HEAD")
+    else rule
 
   /**
    * The service's route again for the requests one rule counts: the same hostnames, parents and

@@ -590,8 +590,34 @@ class LocalUpSuite extends munit.FunSuite:
     )
     Shop(root, orders, port)
 
+  /** The sidecar's image the command starts for an unreleased version, or the one named instead. */
+  private val sidecarImage =
+    sys.env.get("ANKKA_SIDECAR_IMAGE").filter(_.nonEmpty).getOrElse("ankka-sidecar:latest")
+
+  // What the desk answers, and that a runtime admits its tokens, is LocalProjectLeavesSuite's: this
+  // is that Docker starts it, and that every container reaches it with what the plan gives them.
+  test("a leave given from the command line lets one service call another as the person") {
+    requireImage(sidecarImage)
+    LocalFixtures.write(shop.root, "local.json", """{"people":[{"subject":"ada"}]}""")
+    val said = upOk()
+    assert(said.contains("ankka-desk"), said)
+    val (asked, code) = get(shop.orders, "/leave/ask/meeting-42")
+    assertEquals(asked, 200, code)
+    def leaves(words: String*) =
+      run((Vector("local", "leaves") ++ words ++ Vector("--dir", shop.root.toString))*)
+    val (_, listed, _) = leaves("list")
+    assert(listed.contains(code) && listed.contains("meeting-42"), listed)
+    val (gave, _, err) = leaves("give", code, "--as", "ada")
+    assertEquals(gave, 0, err)
+    assertEquals(
+      get(shop.orders, s"/leave/call/$code/billing/me"),
+      (200, "ada service:shop/orders")
+    )
+    assertEquals(get(shop.billing, "/me")._1, 401)
+  }
+
   test("a process-hosted service is its sidecar and its process, in one network namespace") {
-    requireImage("ankka-sidecar:latest")
+    requireImage(sidecarImage)
     // The stand-in as the process: it speaks no protocol, so the sidecar is never ready, and what
     // is proved is what the command composes, not the runtime's half.
     shop = hostedShop(

@@ -100,7 +100,8 @@ type Send = (request: ServiceRequest, target: string) => Promise<ServiceResponse
 
 const decoder = new TextDecoder()
 
-function response(status: number, contentType: string, body: Uint8Array, headers: ServiceHeaders): ServiceResponse {
+/** @internal */
+export function serviceResponse(status: number, contentType: string, body: Uint8Array, headers: ServiceHeaders): ServiceResponse {
   return { status, contentType, body, headers, get text() { return decoder.decode(body) } }
 }
 
@@ -232,7 +233,7 @@ function answerOf(target: string, reply: ServiceReply): ServiceResponse {
   switch (reply.result.case) {
     case "response": {
       const r = reply.result.value
-      return response(r.status, r.contentType, r.body, r.headers.map((h) => [h.name, h.value] as const))
+      return serviceResponse(r.status, r.contentType, r.body, r.headers.map((h) => [h.name, h.value] as const))
     }
     case "failure": {
       const { reason, detail } = reply.result.value
@@ -285,12 +286,12 @@ export class ScriptedServices extends Services {
 
   /** An answer of `body` as `text/plain`, for a script. */
   static text(body: string, status = 200): ServiceResponse {
-    return response(status, "text/plain", new TextEncoder().encode(body), [])
+    return serviceResponse(status, "text/plain", new TextEncoder().encode(body), [])
   }
 
   /** An answer of `body` as `application/json`, for a script. */
   static json(body: string, status = 200): ServiceResponse {
-    return response(status, "application/json", new TextEncoder().encode(body), [])
+    return serviceResponse(status, "application/json", new TextEncoder().encode(body), [])
   }
 
   /** @internal */

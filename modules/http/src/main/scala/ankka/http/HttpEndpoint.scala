@@ -71,8 +71,32 @@ final case class Principal(
      * The configured name of the issuer that verified the token, when `ankka-auth-oidc` built this
      * principal; `None` when another `Authenticate` did.
      */
-    issuer: Option[String] = None
+    issuer: Option[String] = None,
+    /**
+     * The service that sent the request for this person, under a leave of theirs (feature 073).
+     * `None` when the person sent it themselves, and for a machine or a client key.
+     */
+    acting: Option[Acting] = None
 )
+
+/**
+ * A service acting for a person under a leave the person gave it (feature 073): which service, by
+ * its project and name, the leave, the service's own word for what the leave is for, and what the
+ * leave allows.
+ */
+final case class Acting(
+    project: String,
+    service: String,
+    leave: String,
+    reference: String,
+    allows: String = Acting.Read
+):
+  /** Whether the leave lets the service read for the person and change nothing. */
+  def readOnly: Boolean = allows == Acting.Read
+
+object Acting:
+  /** What a read-only leave allows; the only kind of leave there is. */
+  val Read: String = "read"
 
 /**
  * What an authenticating ACL answers.
@@ -221,7 +245,11 @@ private[ankka] final case class Route(
      */
     streamedBody: Option[(Vector[String], StreamedBody) => EncodedResponse] = None,
     /** What the route's declaration says of its parameters, body and answer (feature 067). */
-    shape: RouteShape = RouteShape.unknown
+    shape: RouteShape = RouteShape.unknown,
+    /** Whether the route only reads, whatever its method; `None` means the endpoint's. */
+    onlyReads: Option[Boolean] = None,
+    /** Whether it refuses a service acting for a person; `None` means the endpoint's. */
+    refusesActing: Option[Boolean] = None
 ):
   def describe: String = s"$method ${template.render}"
 
@@ -239,7 +267,10 @@ private[ankka] final case class StreamRoute(
     /** Declared by `withAcl`; `None` means the endpoint's. */
     acl: Option[Acl] = None,
     /** What the route's declaration says of its parameters and body (feature 067). */
-    shape: RouteShape = RouteShape.unknown
+    shape: RouteShape = RouteShape.unknown,
+    /** As on `Route`. */
+    onlyReads: Option[Boolean] = None,
+    refusesActing: Option[Boolean] = None
 ):
   def describe: String = s"$method ${template.render} (SSE)"
 
@@ -309,6 +340,49 @@ abstract class HttpEndpoint(val prefix: String):
     scopedAcl = Some(acl)
     try declare
     finally scopedAcl = enclosing
+
+  /**
+   * Whether every route of this endpoint only reads, whatever its method (feature 073). A service
+   * acting for a person under a read-only leave is admitted on a route whose method is `GET`, and
+   * on one that says this. Say it of one route with `onlyReading`.
+   */
+  def onlyReads: Boolean = false
+
+  /**
+   * Whether every route of this endpoint refuses a service acting for a person (feature 073), and
+   * so admits a person only by their own token. Say it of one route with `refusingActingServices`.
+   */
+  def refusesActing: Boolean = false
+
+  /**
+   * Declares routes that only read, whatever their method: a search that is a `POST`, say. A
+   * service acting for a person under a read-only leave is admitted on them, which is what the mark
+   * decides; it is the author's word that the handler changes nothing. It is also written in the
+   * service's OpenAPI document.
+   *
+   * {{{
+   * onlyReading {
+   *   postBody("/search") { (query: Search) => ... }
+   * }
+   * }}}
+   *
+   * A mark on a socket has no effect: a read-only leave opens no socket.
+   */
+  protected def onlyReading(declare: => Unit): Unit =
+    val enclosing = scopedReads
+    scopedReads = Some(true)
+    try declare
+    finally scopedReads = enclosing
+
+  /**
+   * Declares routes that refuse a service acting for a person, whatever its leave allows, and admit
+   * the person's own token as before: a route that must be answered to the person and nobody else.
+   */
+  protected def refusingActingServices(declare: => Unit): Unit =
+    val enclosing = scopedRefuses
+    scopedRefuses = Some(true)
+    try declare
+    finally scopedRefuses = enclosing
 
   /**
    * Declares routes that carry `describe`'s description into the service's OpenAPI document
@@ -388,6 +462,10 @@ abstract class HttpEndpoint(val prefix: String):
   // around the declarations is all `withAcl` needs.
   private var scopedAcl: Option[Acl] = None
 
+  // The marks in scope (feature 073), scoped as the ACL is.
+  private var scopedReads: Option[Boolean]   = None
+  private var scopedRefuses: Option[Boolean] = None
+
   // The `described` scopes around the routes being declared, outermost first (feature 067).
   private var scopedDescriptions: Vector[DescribedScope] = Vector.empty
 
@@ -430,6 +508,13 @@ abstract class HttpEndpoint(val prefix: String):
    * server binds the authenticators in them at start as it binds the routes'.
    */
   private[ankka] def innerAcls: Vector[Acl] = Vector.empty
+
+  /**
+   * The ACL that decides a request no route of this endpoint matches: the endpoint's own. The Java
+   * bridge serves every endpoint of a service as one, so it answers with the ACL of a route at the
+   * same path, whose caller may be told the method is wrong.
+   */
+  private[ankka] def unmatchedAcl(@annotation.unused remaining: Vector[String]): Acl = acl
 
   /**
    * What is wrong with this endpoint where it is mounted (feature 054), each a sentence that fails
@@ -509,7 +594,9 @@ abstract class HttpEndpoint(val prefix: String):
       needsBody = false,
       (args, _) => encode(run(path.read(args, rawTemplate))),
       scopedAcl,
-      shape = shapeOf(template, path.parsers, None, answerOf(response))
+      shape = shapeOf(template, path.parsers, None, answerOf(response)),
+      onlyReads = scopedReads,
+      refusesActing = scopedRefuses
     )
 
   /** Records a route whose handler takes its path parameters and then the decoded body. */
@@ -532,7 +619,9 @@ abstract class HttpEndpoint(val prefix: String):
         encode(run(withBody(bodyArg[Body](body))))
       ,
       scopedAcl,
-      shape = shapeOf(template, path.parsers, bodyOf(from), answerOf(response))
+      shape = shapeOf(template, path.parsers, bodyOf(from), answerOf(response)),
+      onlyReads = scopedReads,
+      refusesActing = scopedRefuses
     )
 
   /**
@@ -560,7 +649,9 @@ abstract class HttpEndpoint(val prefix: String):
         path.parsers,
         Some(BodyShape("application/octet-stream", None, streamed = true)),
         answerOf(response)
-      )
+      ),
+      scopedReads,
+      scopedRefuses
     )
 
   /**
@@ -583,7 +674,9 @@ abstract class HttpEndpoint(val prefix: String):
       needsBody = false,
       (args, _) => events(run(path.read(args, rawTemplate))).map(event),
       scopedAcl,
-      shapeOf(template, path.parsers, None, eventsAnswer)
+      shapeOf(template, path.parsers, None, eventsAnswer),
+      scopedReads,
+      scopedRefuses
     )
 
   /** Records a server-sent-events route that is a `POST` with a decoded body. */
@@ -605,7 +698,9 @@ abstract class HttpEndpoint(val prefix: String):
         events(run(withBody(bodyArg[Body](body)))).map(event)
       ,
       scopedAcl,
-      shapeOf(template, path.parsers, bodyOf(from), eventsAnswer)
+      shapeOf(template, path.parsers, bodyOf(from), eventsAnswer),
+      scopedReads,
+      scopedRefuses
     )
 
   private def bodyArg[B](bytes: Array[Byte])(using from: FromBody[B]): B =

@@ -378,3 +378,16 @@ answering `Forbidden` naming both installations, which the forwarder returns unc
   also binds the service's keyring, something the event loop never saw. `KeyringClient` now refuses
   a fetch on a non-blocking thread at once, naming the cause (`KeyringClientSuite`,
   `ServiceKeyringSuite`).
+
+- **`PlatformTokens` verifies what the control plane signs, with the JDK alone**: a machine's token and one under a leave
+  share the issuer and the keys, and `MachineTokens` and `LeaveTokens` read the claims. Neither may import nimbus, which
+  lives in `auth-oidc` only.
+- **`ActingRules` is asked once an ACL has admitted a principal, and its refusal is final** (feature 073). In
+  `Acl.anyOf(people, allowCallers(…))` the acting service's own certificate would otherwise admit it as itself after the
+  person's member refused. A new host that admits principals gives `RouteFacts` for its route: `RouteFacts.unknown` reads
+  nothing, so forgetting refuses a read-only leave rather than opening the route.
+- **`HEAD` is a `GET` whose answer loses its body on the way out**, so a handler, an ACL and the sidecar's process all see a
+  `GET`. A stream or a socket that answers the path's `GET` has no `HEAD`, whatever plainer route is behind it.
+- **A token under a leave is cached until about a minute before its life ends.** A leave the person ended is therefore noticed by
+  a service at its next token, not its next call; a test of `LeaveRefused` ends the leave before a token was taken, or
+  has the service end it.

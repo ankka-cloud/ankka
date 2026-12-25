@@ -95,6 +95,19 @@ export function metadataToProto(metadata: Metadata | undefined): { entries: { ke
   return { entries: Object.entries(metadata ?? {}).map(([key, value]) => ({ key, value })) }
 }
 
+/**
+ * A service acting for a person, under a leave the person gave it (protocol 1.25): which service, by its
+ * project and name, the leave's id, the service's own word for what the leave is for, and what it allows.
+ */
+export interface Acting {
+  readonly project: string
+  readonly service: string
+  readonly leave: string
+  readonly reference: string
+  /** `"read"`: the service reads for the person and changes nothing. */
+  readonly allows: string
+}
+
 /** The caller an authenticated route was invoked by. */
 export interface Principal {
   readonly subject: string
@@ -106,6 +119,11 @@ export interface Principal {
   readonly claims: Readonly<Record<string, string>>
   /** The service's own name for the issuer that verified the token, from `ANKKA_AUTH_ISSUERS`. */
   readonly issuer: string | null
+  /**
+   * The service that sent the request for this person, under a leave of theirs (protocol 1.25); `null`
+   * when the person sent it themselves, and for a machine or a client key.
+   */
+  readonly acting: Acting | null
 }
 
 /**

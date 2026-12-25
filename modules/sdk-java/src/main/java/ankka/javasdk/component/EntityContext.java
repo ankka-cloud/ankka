@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /**
  * What an entity reads about itself and the command it is handling. The command's parts ({@link
- * #metadata}, {@link #sequenceNumber}, {@link #attribution} and the rest) are readable only inside
+ * #metadata}, {@link #sequenceNumber}, {@link #attribution}, {@link #acting} and the rest) are readable only inside
  * a handler, and throw {@link IllegalStateException} anywhere else.
  *
  * <p>An entity has no secret store, service client or object storage: a blocking call on an
@@ -31,6 +31,12 @@ public interface EntityContext {
 
   /** Who acted: the subject an endpoint authenticated, whose call led to this command. */
   Optional<String> attribution();
+
+  /**
+   * The service that acted for that person, when their call was made under a leave (feature 073);
+   * empty when they acted themselves.
+   */
+  Optional<ActingAttribution> acting();
 
   /** The installation handling the command, for a replicated entity. */
   Optional<String> installation();

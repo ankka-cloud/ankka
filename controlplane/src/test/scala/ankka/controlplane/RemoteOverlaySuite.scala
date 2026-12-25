@@ -871,6 +871,41 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       assert(route.contains(s"- console.$base"), s"$name: the route is not at console.$base")
   }
 
+  /** The control plane's containers' variables, as the render sets them. */
+  private def controlPlaneVariable(render: String, variable: String): String =
+    val deployment = documentsOfKind(render, "Deployment")
+      .find(_.contains("name: ankka-controlplane\n"))
+      .getOrElse(fail("no control plane Deployment"))
+    val after = deployment
+      .split(s"- name: $variable\n", 2)
+      .lift(1)
+      .getOrElse(fail(s"$variable is not set"))
+    after.linesIterator.next().trim.stripPrefix("value:").trim.stripPrefix("\"").stripSuffix("\"")
+
+  test("the control plane is told where the console is, and nowhere when there is none (073)") {
+    for (render, name) <- Vector(remote -> "cloud", local -> "local") do
+      assertEquals(
+        controlPlaneVariable(render, "ANKKA_CONSOLE_URL"),
+        s"https://${platformValue(render, "consoleAuthority")}",
+        name
+      )
+    // The same control plane in an installation that leaves the console out.
+    val without = Files.createTempDirectory(repoRoot.resolve("kustomization"), ".without-console")
+    try
+      Files.writeString(
+        without.resolve("kustomization.yaml"),
+        """apiVersion: kustomize.config.k8s.io/v1beta1
+          |kind: Kustomization
+          |components: [../components/controlplane]
+          |""".stripMargin
+      ): Unit
+      val rendered = Process(Seq("kubectl", "kustomize", without.toString)).!!
+      assertEquals(controlPlaneVariable(rendered, "ANKKA_CONSOLE_URL"), "")
+    finally
+      Files.deleteIfExists(without.resolve("kustomization.yaml")): Unit
+      Files.deleteIfExists(without): Unit
+  }
+
   test("the console's development secrets reach only the local render") {
     val local_ = consoleClient(local)
     assert(local_.contains("secret: dev"), "the local realm client keeps the development secret")
@@ -1407,7 +1442,10 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
     "deniedRanges"  -> "198.51.100.0/24",
     // Numbers: the gateway's policy takes one, so the quotes ankka-platform needs must not arrive.
     "requestLimitDefault" -> "777",
-    "requestLimitCeiling" -> "8888"
+    "requestLimitCeiling" -> "8888",
+    "actingForPeople"     -> "refused",
+    "leaveBound"          -> "2h",
+    "actingOwnServices"   -> "meetings/smith"
   )
   private lazy val edgeRenders =
     Vector("local", "cloud").map(o => o -> renderWith(o, edgeValues))
@@ -1457,6 +1495,16 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
       eachFamily(1200)
     )
     assertEquals(containerEnv(remote, "ankka-controlplane")("ANKKA_REQUEST_LIMIT_CEILING"), "12000")
+  }
+
+  test("acting for people is written once and reaches the control plane, in both (feature 073)") {
+    def said(render: String) =
+      val env = containerEnv(render, "ankka-controlplane")
+      Vector("ANKKA_ACTING_FOR_PEOPLE", "ANKKA_LEAVE_BOUND", "ANKKA_ACTING_OWN_SERVICES").map(env)
+    for (overlay, render) <- edgeRenders do
+      assertEquals(said(render), Vector("refused", "2h", "meetings/smith"), overlay)
+    // As shipped: admitted, for a working day, and no service is the installation's own.
+    for render <- Vector(local, remote) do assertEquals(said(render), Vector("admitted", "8h", ""))
   }
 
   test("a local platform has a default request limit no developer's own use reaches") {
@@ -1512,11 +1560,14 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
         assertEquals(at(items(header).head, "value"), port: Any, s"$name's forwarded port")
   }
 
-  test("sign-in posts and the token route are limited to 120 a minute, in both overlays") {
+  test(
+    "sign-in posts, the token route and leave codes are limited to 120 a minute, in both overlays"
+  ) {
     for render <- Vector(remote, local) do
       for (policy, route) <- Vector(
-          "ankka-sign-in-limit" -> "ankka-keycloak-sign-in",
-          "ankka-token-limit"   -> "ankka-controlplane-token"
+          "ankka-sign-in-limit"      -> "ankka-keycloak-sign-in",
+          "ankka-token-limit"        -> "ankka-controlplane-token",
+          "ankka-leave-answer-limit" -> "ankka-controlplane-leave-answer"
         )
       do
         val rendered = edgeDocument(render, "BackendTrafficPolicy", policy)
@@ -1524,10 +1575,14 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
         assertEquals(at(items(at(rendered, "spec", "targetRefs")).head, "name"), route: Any)
       val token = edgeDocument(render, "HTTPRoute", "ankka-controlplane-token")
       assertEquals(matches(token), Set[(Any, Any, Any)](("Exact", "/oauth/token", "POST")))
-      assertEquals(
-        items(at(token, "spec", "hostnames")),
-        items(at(edgeDocument(render, "HTTPRoute", "ankka-controlplane"), "spec", "hostnames"))
-      )
+      // Shown, given and declined alike: each says whether a code is open.
+      val answer = edgeDocument(render, "HTTPRoute", "ankka-controlplane-leave-answer")
+      assertEquals(matches(answer), Set[(Any, Any, Any)](("PathPrefix", "/leaves/answer", "*")))
+      for route <- Vector(token, answer) do
+        assertEquals(
+          items(at(route, "spec", "hostnames")),
+          items(at(edgeDocument(render, "HTTPRoute", "ankka-controlplane"), "spec", "hostnames"))
+        )
   }
 
   test("no shipped policy states its rules, and every one that closes a route says who fills it") {

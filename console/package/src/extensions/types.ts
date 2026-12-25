@@ -10,8 +10,10 @@ export const operations = [
   "organization.enable",
   "organization.quota.set",
   "organization.quota.clear",
+  "organization.acting",
   "member.invite",
   "member.role",
+  "member.projects",
   "member.remove",
   "invitation.withdraw",
   "member.repair",
@@ -67,6 +69,10 @@ export const operations = [
   "erasure.replace",
   "erasure.withdraw",
   "erasure.override",
+  // Feature 073: a person answering a service that asks leave to act as them, and ending a leave.
+  "leave.give",
+  "leave.decline",
+  "leave.end",
 ] as const;
 export type Operation = (typeof operations)[number];
 

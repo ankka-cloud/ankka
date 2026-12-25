@@ -99,6 +99,7 @@ object LocalUp:
     val running = before.filter(_.running).map(_.service).toSet
     val chosen  = kept.postgresPort.map(_ -> LocalPlan.Postgres).toVector ++
       kept.kafkaPort.map(_ -> LocalPlan.Kafka) ++
+      kept.deskPort.filter(_ => Desk.needed(project)).map(_ -> Desk.Name) ++
       kept.observability.toVector
         // A web-hosted service's observability port is chosen and never published.
         .filter((n, _) =>
@@ -196,11 +197,15 @@ object LocalUp:
       .distinct
       .filterNot(plan.compose.services.contains)
       .filterNot(runSidecars)
-    gone.foreach(name =>
-      err.println(
-        s"\"$name\" is no longer in the context map; it is stopped, and its database is kept"
+    if gone.contains(Desk.Name) then
+      err.println(s"nothing of ${project.name} needs the desk any more; it is stopped")
+    gone
+      .filterNot(_ == Desk.Name)
+      .foreach(name =>
+        err.println(
+          s"\"$name\" is no longer in the context map; it is stopped, and its database is kept"
+        )
       )
-    )
     // Companions next, each waited for by its own check; a service is created only after the
     // companions it needs have answered (research R15).
     val companionsFailed =
@@ -213,6 +218,7 @@ object LocalUp:
         val failed = waitReady(plan.companions.map(n => n -> plan.ready(n)), timeout, probe)
         failed.foreach(name => notReady(composeId, name, timeout, engine, err))
         failed
+    if !companionsFailed.contains(Desk.Name) then Desk.announce(project)
     val heldBack = plan.services.filter(s =>
       companionsFailed.exists(c => plan.neededBy.getOrElse(c, Vector.empty).contains(s))
     )
@@ -564,7 +570,10 @@ private[local] object Table:
             .flatMap(_.services.get(name))
             .forall(old => old.environment != plan.compose.services(name).environment)
           if changed then "restarted (its environment changed)" else "restarted"
-      val marked = if plan.companions.contains(name) then s"$status      (a companion)" else status
+      val marked =
+        if name == Desk.Name then s"$status      (answers for the people of local.json)"
+        else if plan.companions.contains(name) then s"$status      (a companion)"
+        else status
       (name, if shown.isEmpty then "-" else shown, marked)
     }
     val nameWidth    = rows.map(_._1.length).maxOption.getOrElse(0)

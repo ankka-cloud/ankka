@@ -764,6 +764,122 @@ class LocalPlanSuite extends munit.FunSuite:
     )
   }
 
+  // ── the desk (feature 073) ────────────────────────────────────────────────
+
+  private val ProcessHosted =
+    ""","hosting":"process","protocol":"1.0","runtime":"0.17.0","resources":{"process":{"cpu":"250m","memory":"256Mi"}}"""
+
+  private def withPeople(
+      people: String = """{"subject":"ada","name":"Ada"}""",
+      values: String = "",
+      services: Vector[LocalFixtures.Service] =
+        Vector(LocalFixtures.Service("orders", 9000), LocalFixtures.Service("billing", 9001))
+  ): LocalProject =
+    val root = LocalFixtures.project(services)
+    LocalFixtures.write(root, "local.json", s"""{$values"people":[$people]}""")
+    readProject(root)
+
+  private val DeskVariables = Vector(
+    "ANKKA_CONTROLPLANE_URL",
+    "ANKKA_MACHINE_ISSUER",
+    "ANKKA_MACHINE_JWKS_URL",
+    "ANKKA_LOCAL_CALLER_TOKEN",
+    "ANKKA_AUTH_ISSUERS"
+  )
+
+  test("a project with nobody to act for has no desk, and its services are told of none") {
+    val project = readProject(LocalFixtures.project())
+    val plan    = planOf(project)
+    assert(!plan.compose.services.contains(Desk.Name))
+    assertEquals(stateFor(project).deskPort, None)
+    DeskVariables.foreach(name => assert(!plan.environment("orders").contains(name), name))
+  }
+
+  test("people in local.json bring up the desk, before the services, which are given its address") {
+    val project = withPeople()
+    val plan    = planOf(project)
+    val state   = stateFor(project)
+    val desk    = plan.compose.services(Desk.Name)
+    assertEquals(desk.image, "ghcr.io/ankka-cloud/ankka-sidecar:0.17.0")
+    assertEquals(desk.command.take(2), Vector("-main", "ankka.sidecar.LocalDeskMain"))
+    val stated = desk.command.drop(2).grouped(2).map(p => p(0) -> p(1)).toMap
+    assertEquals(stated("--project"), "shop")
+    assertEquals(stated("--issuer"), "http://ankka-desk:7640")
+    assertEquals(stated("--people"), """[{"subject":"ada","name":"Ada"}]""")
+    // The secret is not among the words any user of the machine may list.
+    assert(!desk.command.exists(_.contains(state.callerToken.get)), desk.command)
+    assertEquals(desk.environment.get("ANKKA_LOCAL_CALLER_TOKEN"), state.callerToken)
+    assertEquals(desk.ports, Vector(s"127.0.0.1:${state.deskPort.get}:7640"))
+    assertEquals(plan.companions, Vector(Desk.Name))
+    assertEquals(
+      plan.ready(Desk.Name),
+      LocalPlan.ReadyCheck.Http(state.deskPort.get, "/.well-known/jwks.json")
+    )
+    assertEquals(plan.neededBy(Desk.Name), Vector("orders", "billing"))
+    for service <- Vector("orders", "billing") do
+      val env = plan.environment(service)
+      assertEquals(env("ANKKA_CONTROLPLANE_URL"), "http://ankka-desk:7640")
+      assertEquals(env("ANKKA_MACHINE_ISSUER"), "http://ankka-desk:7640")
+      assertEquals(env("ANKKA_MACHINE_JWKS_URL"), "http://ankka-desk:7640/.well-known/jwks.json")
+      assertEquals(env.get("ANKKA_LOCAL_CALLER_TOKEN"), state.callerToken)
+      assertEquals(env("ANKKA_AUTH_ISSUERS"), "local")
+      assertEquals(env("ANKKA_AUTH_LOCAL_ISSUER"), "http://ankka-desk:7640")
+      assertEquals(
+        env("ANKKA_AUTH_LOCAL_JWKS_URL"),
+        "http://ankka-desk:7640/.well-known/jwks.json"
+      )
+      assertEquals(env("ANKKA_AUTH_LOCAL_AUDIENCE"), "local")
+  }
+
+  test("a service that declares it acts for people brings up the desk with nobody named") {
+    val project = readProject(
+      LocalFixtures.project(
+        Vector(
+          LocalFixtures.Service("orders", 9000, extra = ""","actsForPeople":true"""),
+          LocalFixtures.Service("billing", 9001)
+        )
+      )
+    )
+    val desk = planOf(project).compose.services(Desk.Name)
+    assertEquals(desk.command.last, "[]")
+  }
+
+  test("a process-hosted service's sidecar is told of the desk, and its process is not") {
+    val plan = planOf(
+      withPeople(services =
+        Vector(
+          LocalFixtures.Service("orders", 9000),
+          LocalFixtures.Service("billing", 9001, extra = ProcessHosted)
+        )
+      )
+    )
+    DeskVariables.foreach { name =>
+      assert(plan.compose.services("billing").environment.contains(name), name)
+      assert(!plan.compose.services("billing-app").environment.contains(name), name)
+    }
+  }
+
+  test("the desk joins the issuers a project lists, and gives way to one it calls local") {
+    def issuers(listed: String, more: String = "") = planOf(
+      withPeople(values = s""""values":{"*":{"ANKKA_AUTH_ISSUERS":"$listed"$more}},""")
+    ).environment("orders")
+    assertEquals(issuers("staff")("ANKKA_AUTH_ISSUERS"), "staff,local")
+    val own = issuers("local", ""","ANKKA_AUTH_LOCAL_ISSUER":"http://id.example"""")
+    assertEquals(own("ANKKA_AUTH_ISSUERS"), "local")
+    assertEquals(own("ANKKA_AUTH_LOCAL_ISSUER"), "http://id.example")
+    assert(!own.contains("ANKKA_AUTH_LOCAL_JWKS_URL"), own)
+  }
+
+  test("a person named twice, or with no subject, is refused") {
+    assertEquals(
+      refusal(withPeople("""{"subject":"ada"},{"subject":"ada"},{"subject":" "}""")),
+      Vector(
+        "local.json names a person with no subject",
+        "local.json names the person \"ada\" twice"
+      )
+    )
+  }
+
   // ── the other hostings (research R10) ─────────────────────────────────────
 
   private def hosted(extra: String, env: String): LocalProject =

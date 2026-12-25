@@ -31,7 +31,7 @@ it. It is private until `ankka services expose cart`.
   "name": "cart",
   "service": {
     "image": "registry.example.com/acme/cart:1.4.2",
-    "runtime": "0.21.0",
+    "runtime": "0.22.0",
     "env": [
       { "name": "LOG_LEVEL", "value": "info" },
       { "name": "ANTHROPIC_API_KEY", "secretKeyRef": { "name": "cart-secrets", "key": "anthropic-api-key" } }
@@ -97,6 +97,7 @@ than ignored. A field a newer release of ankka knows needs the installation upgr
 | `port` | integer | `9000` | The port the service listens on. Ignored when `http` is `false`. |
 | `grpc` | boolean | `false` | Whether the service serves gRPC. Embedded hosting only. |
 | `grpcPort` | integer | `9090` | The port the service serves gRPC on. Ignored when `grpc` is `false`. |
+| `actsForPeople` | boolean | `false` | Whether the service may ask people for leave to act for them. See [acting for people](#acting-for-people). |
 | `resources` | object | small, one instance | Size and instance count, described in [resources](#resources). |
 | `mounts` | array of `{ "path", "service" }` | `[]` | With `web` hosting only: paths answered by another service of the project. See [web hosting](#web-hosting). |
 | `callers` | array of strings | `[]` | With `web` hosting only: the services admitted beside the internet. |
@@ -182,6 +183,12 @@ are refused when the descriptor is applied, each naming the reason:
 
 A service whose descriptor declares gRPC and that registers no `GrpcServer` refuses to start, and the
 platform reports it `Failed` with that reason.
+
+### Acting for people
+
+`"actsForPeople": true` lets the service ask a person for [leave](../build/acting-for-a-person.md) to act for them. A service
+that does not declare it is refused when it asks. An installation that refuses acting for people refuses the descriptor,
+naming its setting. Applying a descriptor that no longer declares it ends every leave the service holds.
 
 ### labels and annotations
 

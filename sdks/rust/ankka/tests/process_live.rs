@@ -537,7 +537,7 @@ fn discovery_declares_them_and_refuses_a_runtime_too_old_for_them() {
             protocol_version: version.into(),
             runtime_version: "test".into(),
         };
-        let spec = client.discover(of("1.24")).await.unwrap().into_inner();
+        let spec = client.discover(of("1.25")).await.unwrap().into_inner();
         let api = spec.endpoints.iter().find(|e| e.id == "Api").unwrap();
         let how = |route: &str| {
             let route = api.routes.iter().find(|r| r.template == route).unwrap();

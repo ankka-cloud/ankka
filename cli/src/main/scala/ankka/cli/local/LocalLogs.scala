@@ -28,7 +28,8 @@ object LocalLogs:
         1
       case Right(project) =>
         val known =
-          project.services.contains(name) || project.local.companions.exists(_.name == name)
+          project.services.contains(name) || project.local.companions.exists(_.name == name) ||
+            (name == Desk.Name && Desk.needed(project))
         if !known then
           err.println(s"\"$name\" is not a service or companion of ${project.name}")
           1

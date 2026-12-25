@@ -1,6 +1,6 @@
 package ankka.grpc
 
-import ankka.http.{Acl, Caller, Principal, RequestContext, RequestScope}
+import ankka.http.{Acl, Caller, Principal, RequestContext, RequestScope, RouteFacts}
 import io.grpc.{MethodDescriptor, ServiceDescriptor}
 import org.apache.pekko.stream.scaladsl.Source
 
@@ -32,7 +32,9 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
   private val collected = mutable.ListBuffer.empty[DeclaredMethod]
 
   // Declarations run in the constructor body, which is single-threaded.
-  private var scopedAcl: Option[Acl] = None
+  private var scopedAcl: Option[Acl]         = None
+  private var scopedReads: Option[Boolean]   = None
+  private var scopedRefuses: Option[Boolean] = None
 
   private[ankka] def methods: Vector[DeclaredMethod] = collected.toVector
 
@@ -46,6 +48,39 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
     scopedAcl = Some(acl)
     try declare
     finally scopedAcl = enclosing
+
+  /**
+   * Whether every method of this endpoint only reads (feature 073). A service acting for a person
+   * under a read-only leave is admitted on a method that says this, and on no other. Say it of one
+   * method with `onlyReading`.
+   */
+  def onlyReads: Boolean = false
+
+  /**
+   * Whether every method of this endpoint refuses a service acting for a person (feature 073). Say
+   * it of one method with `refusingActingServices`.
+   */
+  def refusesActing: Boolean = false
+
+  /**
+   * Declares methods that only read, as `HttpEndpoint.onlyReading` declares routes: the author's
+   * word that the handler changes nothing, which is what a read-only leave opens.
+   */
+  protected def onlyReading(declare: => Unit): Unit =
+    val enclosing = scopedReads
+    scopedReads = Some(true)
+    try declare
+    finally scopedReads = enclosing
+
+  /**
+   * Declares methods that refuse a service acting for a person, whatever its leave allows, and
+   * admit the person's own token as before.
+   */
+  protected def refusingActingServices(declare: => Unit): Unit =
+    val enclosing = scopedRefuses
+    scopedRefuses = Some(true)
+    try declare
+    finally scopedRefuses = enclosing
 
   /**
    * The call being handled, as an ACL saw it: method `POST`, path `/<service definition>/<method>`,
@@ -132,7 +167,9 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
       method.asInstanceOf[MethodDescriptor[Any, Any]],
       kind,
       scopedAcl,
-      handler
+      handler,
+      scopedReads.getOrElse(onlyReads),
+      scopedRefuses.getOrElse(refusesActing)
     )
 
 /** The four shapes a method can have, as its descriptor states them. */
@@ -169,7 +206,14 @@ private[ankka] final case class DeclaredMethod(
     kind: MethodKind,
     /** Declared by `withAcl`; `None` means the endpoint's. */
     acl: Option[Acl],
-    handler: Handler
+    handler: Handler,
+    /**
+     * Whether it only reads, and whether it refuses a service acting for a person (feature 073).
+     */
+    onlyReads: Boolean = false,
+    refusesActing: Boolean = false
 ):
   /** `<service definition>/<method>`, the name a call names and a span is recorded under. */
   def fullName: String = descriptor.getFullMethodName
+
+  def facts: RouteFacts = RouteFacts(fullName, onlyReads, refusesActing)

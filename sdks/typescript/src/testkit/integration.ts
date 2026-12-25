@@ -21,9 +21,11 @@ import type { StartedNetwork, StartedTestContainer } from "testcontainers"
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import type { ComponentClient } from "../client.ts"
 import type { SseFrame } from "./unit.ts"
+import type { Acting, Principal } from "../context.ts"
 import type { ServiceBuilder } from "../service.ts"
 import type { Server } from "../server/server.ts"
 import { chooseStorage, type Buckets } from "../storage.ts"
+import { Instant } from "../time.ts"
 import { VERSION } from "../version.ts"
 
 const POSTGRES_IMAGE = "postgres:17-alpine"
@@ -111,6 +113,135 @@ export class KitKeyring {
   /** Ends an outage now. */
   async recover(): Promise<void> {
     await this.#post("/_ankka/keyring/outage", { seconds: 0 })
+  }
+}
+
+/**
+ * An authenticated route is refused at discovery when the sidecar lists no issuer. The kit lists this one
+ * unless the test's `env` lists its own, so `personHeaders` needs no setup; no token is verified against
+ * it, and its address answers nothing.
+ */
+const KIT_ISSUER: Readonly<Record<string, string>> = {
+  ANKKA_AUTH_ISSUERS: "ankka",
+  ANKKA_AUTH_ANKKA_ISSUER: "https://issuer.invalid",
+  ANKKA_AUTH_ANKKA_JWKS_URL: "https://issuer.invalid/keys",
+  ANKKA_AUTH_ANKKA_AUDIENCE: "kit",
+}
+
+/** What a person is signed in with, for `kit.personHeaders`; every part may be left out. */
+export interface PersonOptions {
+  readonly name?: string
+  readonly email?: string
+  readonly emailVerified?: boolean
+  readonly roles?: readonly string[]
+  readonly claims?: Readonly<Record<string, string>>
+  /** The name the service lists the person's issuer by; `ankka` when absent. */
+  readonly issuer?: string
+}
+
+/** The service acting for a person, for `kit.actingHeaders`. */
+export interface ActingOptions {
+  readonly project: string
+  readonly service: string
+  /** The service's own word for what the leave is for. */
+  readonly reference: string
+  /** The leave's id; `leave-<reference>` when absent. */
+  readonly leave?: string
+  /** `read` when absent. */
+  readonly allows?: string
+}
+
+/** The header the sidecar reads a person from, outside a cluster, from whoever holds its local caller token. */
+function principalHeaders(token: string, subject: string, person: PersonOptions, acting?: Acting): Record<string, string> {
+  // The runtime's own JSON of a principal: what is absent is left out.
+  const principal: Partial<Principal> = {
+    subject,
+    ...(person.name !== undefined ? { name: person.name } : {}),
+    ...(person.email !== undefined ? { email: person.email } : {}),
+    emailVerified: person.emailVerified ?? false,
+    roles: [...(person.roles ?? [])],
+    claims: { ...(person.claims ?? {}) },
+    issuer: person.issuer ?? "ankka",
+    ...(acting !== undefined ? { acting } : {}),
+  }
+  return { "X-Ankka-Local-Principal": `${token} ${Buffer.from(JSON.stringify(principal), "utf8").toString("base64url")}` }
+}
+
+/** A leave the service asked for, and the code that answers it. */
+export interface LeaveAsked {
+  readonly code: string
+  readonly project: string
+  readonly service: string
+  readonly reference: string
+  /** The organizations asked for; `null` for every one the person is a member of. */
+  readonly organizations: readonly string[] | null
+  readonly openUntil: Instant
+}
+
+/**
+ * The people the service asks for a leave (protocol 1.25): `kit.leaves`. The service asks as it would of
+ * the control plane, the test answers for the person, and the tokens the service then takes are real and
+ * signed. A desk in the kit's sidecar stands in for the control plane: `reads` is empty, a read of the
+ * control plane is refused, and `kit.restart()` forgets every leave.
+ */
+export class KitLeaves {
+  readonly #url: () => string
+  readonly #token: string
+  readonly #seen = new Set<string>()
+
+  constructor(url: () => string, token: string) {
+    this.#url = url
+    this.#token = token
+  }
+
+  async #ask(method: string, path: string, body?: unknown): Promise<unknown> {
+    const r = await fetch(`${this.#url()}/_ankka/desk${path}`, {
+      method,
+      headers: { authorization: `Bearer ${this.#token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    })
+    const text = await r.text()
+    if (!r.ok) throw new Error(`the desk answered ${method} ${path} with ${r.status}: ${text}`)
+    return text === "" ? undefined : JSON.parse(text)
+  }
+
+  /** The oldest leave asked for that `next` has not answered with yet, waiting for one. */
+  async next(withinMillis = 30_000): Promise<LeaveAsked> {
+    const deadline = Date.now() + withinMillis
+    for (;;) {
+      const open = (await this.#ask("GET", "/requests")) as { code: string; service: { project: string; name: string }; reference: string; organizations?: string[]; openUntil: string }[]
+      const asked = open.find((r) => !this.#seen.has(r.code))
+      if (asked) {
+        this.#seen.add(asked.code)
+        return Object.freeze({
+          code: asked.code,
+          project: asked.service.project,
+          service: asked.service.name,
+          reference: asked.reference,
+          organizations: asked.organizations ?? null,
+          openUntil: Instant.parse(asked.openUntil),
+        })
+      }
+      if (Date.now() >= deadline) throw new Error(`the service asked for no leave within ${withinMillis} ms`)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+
+  /** Gives the leave asked for under `code`, as `person`; answers the leave's id. */
+  async give(code: string, person: string): Promise<string> {
+    return ((await this.#ask("POST", `/requests/${encodeURIComponent(code)}/give`, { subject: person })) as { id: string }).id
+  }
+
+  async decline(code: string): Promise<void> {
+    await this.#ask("POST", `/requests/${encodeURIComponent(code)}/decline`)
+  }
+
+  /**
+   * Ends the leave, as the person who gave it. The service is given no new token under it; one the runtime
+   * already took is handed out until a minute before its five are up, as in a cluster.
+   */
+  async end(leave: string): Promise<void> {
+    await this.#ask("POST", `/leaves/${encodeURIComponent(leave)}/end`)
   }
 }
 
@@ -291,6 +422,30 @@ export class AnkkaTestKit {
     return this.#localUrl
   })
 
+  // What the sidecar reads a caller, a person and the desk's answers by; the kit's alone.
+  readonly #callerToken: string
+
+  /** Whoever answers for a person when the service asks to act as them (1.25). */
+  readonly leaves: KitLeaves
+
+  /**
+   * The headers that make a request arrive signed in as a person, at a route whose access rule is
+   * `Acl.authenticated`, with no issuer to give a token: `kit.http.get("/me", kit.personHeaders("ada"))`.
+   */
+  personHeaders(subject: string, person: PersonOptions = {}): Record<string, string> {
+    return principalHeaders(this.#callerToken, subject, person)
+  }
+
+  /**
+   * The headers that make a request arrive from a service acting for `person` under a leave. The route
+   * answers it as it would in a cluster: a read-only leave opens a GET and a route marked `onlyReads`,
+   * and no route marked `refusesActing`.
+   */
+  actingHeaders(person: string, by: ActingOptions, options: PersonOptions = {}): Record<string, string> {
+    const { project, service, reference, leave = `leave-${reference}`, allows = "read" } = by
+    return principalHeaders(this.#callerToken, person, options, { project, service, leave, reference, allows })
+  }
+
   /** The component client every handler in `service` uses, pointed at the sidecar's mapped callback port. */
   readonly client: ComponentClient
   /** The buckets the service holds: what a handler kept, a test reads here, and what a test puts here a handler reads. */
@@ -301,6 +456,8 @@ export class AnkkaTestKit {
     this.#service = service
     this.#image = options.image ?? sidecarImage()
     this.#env = options.env ?? {}
+    this.#callerToken = this.#env.ANKKA_LOCAL_CALLER_TOKEN || randomBytes(32).toString("hex")
+    this.leaves = new KitLeaves(() => this.baseUrl, this.#callerToken)
     this.#postgresImage = options.postgresImage ?? POSTGRES_IMAGE
     this.#readyTimeoutMs = options.readyTimeoutMs ?? 120_000
     this.#log = options.log ?? (() => {})
@@ -375,7 +532,11 @@ export class AnkkaTestKit {
         // replaces it, and `ANKKA_SECRET_KEY: ""` starts a service with none.
         ANKKA_SECRET_KEY: randomBytes(32).toString("base64"),
         ANKKA_OBSERVABILITY_ADDRESS: `0.0.0.0:${LOCAL_ENDPOINT_PORT}`,
+        // The desk, which answers for the control plane and for the people asked: `leaves`.
+        ANKKA_LEAVES_DESK: "local",
+        ...("ANKKA_AUTH_ISSUERS" in this.#env ? {} : KIT_ISSUER),
         ...this.#env,
+        ANKKA_LOCAL_CALLER_TOKEN: this.#callerToken,
       })
       .withExposedPorts(HTTP_PORT, CALLBACK_PORT, LOCAL_ENDPOINT_PORT)
       // Both ports, not only the health route: it answers as soon as HTTP is bound, which can be

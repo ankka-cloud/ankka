@@ -23,7 +23,12 @@ public class CartGrpc extends GrpcEndpoint {
   public CartGrpc() {
     super(CartApi.SERVICE);
 
-    unary(CartApi.GET_CART, request -> cart(request.cartId()).call(ShoppingCart::getCart).invoke());
+    // It changes nothing, so a service acting for a person under a read-only leave may call it.
+    onlyReading(
+        () ->
+            unary(
+                CartApi.GET_CART,
+                request -> cart(request.cartId()).call(ShoppingCart::getCart).invoke()));
 
     unary(
         CartApi.ADD_ITEM,

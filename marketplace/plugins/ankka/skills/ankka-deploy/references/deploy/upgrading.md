@@ -29,7 +29,7 @@ In a service created from the template:
 
 ```scala
 // build.sbt
-val ankkaVersion = "0.21.0"
+val ankkaVersion = "0.22.0"
 ```
 
 ```json title="service.json"
@@ -37,7 +37,7 @@ val ankkaVersion = "0.21.0"
   "name": "orders",
   "service": {
     "image": "orders:latest",
-    "runtime": "0.21.0"
+    "runtime": "0.22.0"
   }
 }
 ```
@@ -128,6 +128,17 @@ and the base domain and HTTPS port to three new routes, `ankka-keycloak-sign-in`
 
 The operator is granted the gateway's policies in the same release, and the gateway moves to an Envoy Gateway
 that needs Kubernetes 1.33 or later. Descriptors already applied stay valid and change nothing.
+
+## Services can act for people
+
+An installation admits [acting for people](../platform/acting-for-people.md) unless it says otherwise. To refuse it from the
+start, set `actingForPeople` to `"refused"` on the `ankka-platform` ConfigMap before upgrading. The other keys are
+`leaveBound`, `"8h"`, and `actingOwnServices`, `""` for none. State all three: a replacement whose key is missing fails
+the render.
+
+An installation whose overlay is a copy of `kustomization/overlays/cloud` takes that overlay's new `replacements` as well,
+which copy the three values to the control plane, and the base domain and HTTPS port to the route that limits how fast
+codes are entered.
 
 ## Consumer groups are named for the service
 

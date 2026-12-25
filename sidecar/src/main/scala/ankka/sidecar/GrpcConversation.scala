@@ -246,6 +246,15 @@ final class GrpcConversation(
               attribution: Option[String],
               forwardedFrom: Option[String]
           ): Unit =
+            event(sequence, payload, installation, attribution, forwardedFrom, None)
+          override def event(
+              sequence: Long,
+              payload: Payload,
+              installation: Option[String],
+              attribution: Option[String],
+              forwardedFrom: Option[String],
+              acting: Option[String]
+          ): Unit =
             out.onNext(
               EventSourcedIn(
                 EventSourcedIn.Message.Event(
@@ -254,7 +263,8 @@ final class GrpcConversation(
                     Some(toPayload(payload)),
                     installation.getOrElse(""),
                     attribution.getOrElse(""),
-                    forwardedFrom.getOrElse("")
+                    forwardedFrom.getOrElse(""),
+                    acting
                   )
                 )
               )
@@ -287,7 +297,8 @@ final class GrpcConversation(
                         cmd.atHome,
                         cmd.attribution.getOrElse(""),
                         cmd.forwardedFrom.getOrElse(""),
-                        cmd.home.getOrElse("")
+                        cmd.home.getOrElse(""),
+                        cmd.acting
                       )
                     )
                   )

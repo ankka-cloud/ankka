@@ -10,8 +10,8 @@ import java.lang.reflect.AnnotatedElement
 /**
  * A Java endpoint's or handler's OpenAPI annotations as the `Description` a Scala route is given
  * (feature 067): what `described` says in Scala, said by `@Summary`, `@BodyShape`, `@Answers`,
- * `@Refuses`, `@RefusalShape`, `@ReadsQuery` and `@Tag`. A class gives every route of its endpoint
- * what it says, before the method's own.
+ * `@Refuses`, `@RefusalShape`, `@ReadsQuery`, `@Tag` and `@AnswersForCaller`. A class gives every
+ * route of its endpoint what it says, before the method's own.
  */
 private[bridge] object Described:
 
@@ -67,6 +67,8 @@ private[bridge] object Described:
         case first :: more => d = d.tag(first, more*)
         case Nil           => problems += "@Tag names no tag"
     }
+    if element.isAnnotationPresent(classOf[annotations.AnswersForCaller]) then
+      d = d.answersForCaller
     val found = problems.result()
     if found.nonEmpty then Left(found) else Right(d)
 
@@ -108,6 +110,7 @@ private[bridge] object Described:
             "query cannot hold: String, Integer, Long, Double, Boolean or UUID"
     )
     scope.tags.forEach(t => d = d.tag(t))
+    if scope.answersForCaller then d = d.answersForCaller
     val found = problems.result()
     if found.nonEmpty then Left(found) else Right(d)
 
@@ -124,4 +127,23 @@ private[bridge] object Described:
     else if c == classOf[java.util.UUID] then Some("uuid")
     else None
 
+  /**
+   * Whether a service acting for a person may read here, and whether it is refused (feature 073).
+   */
+  def marks(element: AnnotatedElement): Marks =
+    Marks(
+      element.isAnnotationPresent(classOf[annotations.OnlyReads]),
+      element.isAnnotationPresent(classOf[annotations.RefusesActingServices])
+    )
+
   private def any(s: ShapeOf[?]): ShapeOf[Any] = s.asInstanceOf[ShapeOf[Any]]
+
+/** `@OnlyReads` and `@RefusesActingServices`, as a class or one of its routes says them. */
+private[ankka] final case class Marks(onlyReads: Boolean, refusesActing: Boolean):
+
+  /** These on a class, and `route`'s own: a route has a mark when either says it. */
+  def and(route: Marks): Marks =
+    Marks(onlyReads || route.onlyReads, refusesActing || route.refusesActing)
+
+private[ankka] object Marks:
+  val none: Marks = Marks(false, false)

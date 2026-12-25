@@ -103,6 +103,16 @@ final class ClientService(
   def replication(request: ReplicationRequest): Future[ReplicationReply] =
     logic.replication(request)
 
+  // A service acts for a person (1.25): a refusal travels in the reply.
+  def askLeave(request: AskLeaveRequest): Future[AskLeaveReply] = logic.askLeave(request)
+  def leaveOutcome(request: LeaveOutcomeRequest): Future[LeaveOutcomeReply] =
+    logic.leaveOutcome(request)
+  def leaveToken(request: LeaveTokenRequest): Future[LeaveTokenReply] = logic.leaveToken(request)
+  def endLeave(request: EndLeaveRequest): Future[EndLeaveReply]       = logic.endLeave(request)
+  def leaveReads(request: LeaveReadsRequest): Future[LeaveReadsReply] = logic.leaveReads(request)
+  def controlPlaneRead(request: ControlPlaneReadRequest): Future[ControlPlaneReadReply] =
+    logic.controlPlaneRead(request)
+
   // A wait's end, a failure included, travels in the reply; this never fails the gRPC call.
   def awaitEnd(request: AwaitEndRequest): Future[InvokeReply] = logic.awaitEnd(request)
 

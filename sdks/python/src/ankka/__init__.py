@@ -5,6 +5,7 @@ __version__ = "0.0.0"
 from ankka.approvals import Answered, Approval, ApprovalAwaited, ApprovalRequest, AwaitingApproval  # noqa: E402
 from ankka.codec import Codec, Done, DONE, json_codec  # noqa: E402
 from ankka.context import (  # noqa: E402
+    Acting,
     Caller,
     CommandContext,
     EventContext,
@@ -45,6 +46,22 @@ from ankka.services import (  # noqa: E402
     ServiceUnanswered,
     ServiceUnresolvable,
 )
+from ankka.leaves import (  # noqa: E402
+    AskedLeave,
+    LeaveDeclined,
+    LeaveGiven,
+    LeaveLapsed,
+    LeaveOpen,
+    LeaveOutcome,
+    LeavePerson,
+    LeaveReading,
+    LeaveRefused,
+    LeaveRequest,
+    Leaves,
+    LeavesUnavailable,
+    LeaveToken,
+    ScriptedLeaves,
+)
 from ankka.service import Ankka, ServiceBuilder  # noqa: E402
 from ankka.start_from import StartFrom  # noqa: E402
 from ankka.standing import Standing  # noqa: E402
@@ -76,6 +93,8 @@ __all__ = [
     "ScriptedRequest", "ScriptedServices", "ServiceCallFailed", "ServiceClient", "ServiceError",
     "ServiceIdentityMismatch", "ServiceResponse", "Services", "ServiceUnanswered", "ServiceUnresolvable",
     "Socket", "SocketClosed",
+    "Acting", "AskedLeave", "LeaveDeclined", "LeaveGiven", "LeaveLapsed", "LeaveOpen", "LeaveOutcome", "LeavePerson",
+    "LeaveReading", "LeaveRefused", "LeaveRequest", "Leaves", "LeavesUnavailable", "LeaveToken", "ScriptedLeaves",
     "Bucket", "Buckets", "DirectoryBuckets", "InMemoryBuckets", "ObjectEntry", "ObjectInfo", "ObjectRules", "S3Buckets",
     "StoredObject",
     "command", "delete", "get", "graph", "json_codec", "patch", "post", "put", "query", "socket", "sse",

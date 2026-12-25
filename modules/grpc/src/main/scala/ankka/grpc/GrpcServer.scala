@@ -1,6 +1,14 @@
 package ankka.grpc
 
-import ankka.http.{Acl, EndpointClients, Grants, GrantsFile}
+import ankka.http.{
+  Acl,
+  ActingFile,
+  ActingSource,
+  EndpointClients,
+  Grants,
+  GrantsFile,
+  MachineTokens
+}
 import ankka.runtime.{
   DeclaredGrpc,
   Observability,
@@ -44,7 +52,9 @@ final class GrpcServer private (
     port: Option[Int],
     tlsDirectory: Option[Path] = None,
     reflection: Option[Acl] = None,
-    configuredGrants: Option[Grants] = None
+    configuredGrants: Option[Grants] = None,
+    configuredMachines: Option[MachineTokens] = None,
+    configuredActing: Option[ActingSource] = None
 ) extends RuntimeExtension:
 
   /**
@@ -52,14 +62,42 @@ final class GrpcServer private (
    * suite that needs a caller read from a real certificate without a cluster.
    */
   private[ankka] def withTls(directory: Path): GrpcServer =
-    new GrpcServer(factories, interface, port, Some(directory), reflection, configuredGrants)
+    having(tlsDirectory = Some(directory))
 
   /**
    * The grants `Callers.granted` reads, in place of the file a deployed service is given (feature
    * 040), as on the HTTP server.
    */
   def withGrants(grants: Grants): GrpcServer =
-    new GrpcServer(factories, interface, port, tlsDirectory, reflection, Some(grants))
+    having(configuredGrants = Some(grants))
+
+  /**
+   * The verifier of the platform's tokens, as on the HTTP server: for a suite with its own keys.
+   */
+  private[ankka] def withMachines(machines: MachineTokens): GrpcServer =
+    having(configuredMachines = Some(machines))
+
+  /** What this service knows of its organization, as on the HTTP server (feature 073). */
+  private[ankka] def withActing(source: ActingSource): GrpcServer =
+    having(configuredActing = Some(source))
+
+  private def having(
+      tlsDirectory: Option[Path] = tlsDirectory,
+      reflection: Option[Acl] = reflection,
+      configuredGrants: Option[Grants] = configuredGrants,
+      configuredMachines: Option[MachineTokens] = configuredMachines,
+      configuredActing: Option[ActingSource] = configuredActing
+  ): GrpcServer =
+    new GrpcServer(
+      factories,
+      interface,
+      port,
+      tlsDirectory,
+      reflection,
+      configuredGrants,
+      configuredMachines,
+      configuredActing
+    )
 
   /**
    * Answers the standard reflection service — v1 and the v1alpha tools fall back to — so a tool
@@ -70,7 +108,7 @@ final class GrpcServer private (
    * admits, whatever that endpoint's own ACL. It changes nothing about who may call them.
    */
   def withReflection(acl: Acl): GrpcServer =
-    new GrpcServer(factories, interface, port, tlsDirectory, Some(acl), configuredGrants)
+    having(reflection = Some(acl))
 
   private val log = LoggerFactory.getLogger(classOf[GrpcServer])
 
@@ -113,10 +151,17 @@ final class GrpcServer private (
       .orElse(GrantsFile.fromConfig(config, bare.self.service))
       .getOrElse(Grants.none)
     // A machine's token is read only under TLS, where the gateway's certificate says the call came
-    // from outside (feature 040).
-    val machines = tls.flatMap(t => ankka.http.MachineTokens.fromConfig(config, Some(t.directory)))
+    // from outside (feature 040); a token under a leave, on any call (feature 073).
+    val machines = configuredMachines.orElse(
+      MachineTokens.fromConfig(config, tls.map(_.directory))
+    )
     machines.foreach(_.start())
-    val admission                      = bare.withGrants(grants).withMachines(machines)
+    val admission = bare
+      .withGrants(grants)
+      .withMachines(machines)
+      .withActing(
+        configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+      )
     val credentials: ServerCredentials = tls match
       case None           => InsecureServerCredentials.create()
       case Some(identity) =>

@@ -76,7 +76,7 @@ export {
 export { Erasures, ERASURES_SINCE, type AskErasure, type ErasureAsked } from "./erasures.ts"
 export { type Socket, SocketClosed } from "./socket.ts"
 export { Acl, Callers, type CallerMatcher, type CallersAcl, type AnyOfAcl, HttpProblem, get, post, put, patch, del, sse, sseEvent, sseEvents, type SseEvent, socket, type RouteRef, type RouteOptions, type RouteTable, type Params, type ParamNames, type HttpMethod } from "./routes.ts"
-export { type CommandContext, type EventContext, type RequestContext, type Principal, type Caller, Query, Headers } from "./context.ts"
+export { type CommandContext, type EventContext, type RequestContext, type Principal, type Acting, type Caller, Query, Headers } from "./context.ts"
 export { ComponentClient, Calls, TypedCalls, Invocation, AwaitingInvocation, AWAIT_SINCE, READS_SINCE, awaitPartJson, Views, Timers, Secrets, InMemorySecrets, noSecrets, noClient, WatchEnded, VIEW_STREAMS_SINCE, type AwaitPart, type Lifecycle, type ReplicationStatus, type WorkflowStatus, type WatchEvent, type WatchOptions, type Overflow, type TimerTarget, type TimedActionTarget, type ComponentRef } from "./client.ts"
 export {
   ObjectRules, StorageRefusals, InMemoryBuckets, DirectoryBuckets, S3Buckets, S3Bucket, noStorage, chooseStorage, declaredBuckets, processStorage, s3Settings,
@@ -91,6 +91,10 @@ export {
   ServiceError, ServiceUnresolvable, ServiceIdentityMismatch, ServiceUnanswered, ServiceCallFailed,
   type ServiceResponse, type ServiceRequest, type ServiceHeaders,
 } from "./services.ts"
+export {
+  Leaves, ActingClients, ScriptedLeaves, noLeaves, LeaveRefused, LeavesUnavailable, LEAVES_SINCE,
+  type LeaveTerms, type LeaveRequest, type LeaveOutcome, type LeavePerson, type LeaveToken, type LeaveReading, type ActingControlPlane,
+} from "./leaves.ts"
 export {
   Ankka, ServiceBuilder, Registry, RegistrationError,
   type ServiceOptions, type RegisteredComponent, type RegisteredEndpoint, type Source,

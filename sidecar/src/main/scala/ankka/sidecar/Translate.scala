@@ -140,6 +140,19 @@ private[sidecar] object Translate:
     )
   def fromStepReply(r: WorkflowOut.StepReply): StepReply =
     StepReply(r.commandId, r.newState.map(fromPayload), fromStepOutcome(r.next))
+  private def toPrincipal(p: RemotePrincipal): ankka.protocol.v1.endpoint.Principal =
+    ankka.protocol.v1.endpoint.Principal(
+      p.subject,
+      p.name,
+      p.email,
+      p.emailVerified,
+      p.roles.toSeq,
+      p.claims,
+      p.issuer,
+      p.acting.map(a =>
+        ankka.protocol.v1.endpoint.Acting(a.project, a.service, a.leave, a.reference, a.allows)
+      )
+    )
   def toHttpRequest(r: HttpForward): PbHttpRequest =
     PbHttpRequest(
       r.endpointId,
@@ -149,10 +162,7 @@ private[sidecar] object Translate:
       r.headers.map((n, v) => PbHttpRequest.Pair(n, v)),
       r.contentType,
       ByteString.copyFrom(r.body),
-      r.principal.map(p =>
-        ankka.protocol.v1.endpoint
-          .Principal(p.subject, p.name, p.email, p.emailVerified, p.roles.toSeq, p.claims, p.issuer)
-      ),
+      r.principal.map(toPrincipal),
       Some(toMetadata(r.metadata)),
       Some(toCaller(r.caller))
     )
@@ -173,10 +183,7 @@ private[sidecar] object Translate:
       endpointId = c.endpointId,
       tool = c.tool,
       argumentsJson = c.argumentsJson,
-      principal = c.principal.map(p =>
-        ankka.protocol.v1.endpoint
-          .Principal(p.subject, p.name, p.email, p.emailVerified, p.roles.toSeq, p.claims, p.issuer)
-      ),
+      principal = c.principal.map(toPrincipal),
       caller = Some(toCaller(c.caller)),
       metadata = Some(toMetadata(c.metadata))
     )

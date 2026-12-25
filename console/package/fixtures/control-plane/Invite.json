@@ -1,1 +1,1 @@
-{"type":"Invite","json":{"email":"new@example.com","role":"owner"}}
+{"type":"Invite","json":{"email":"new@example.com","projects":["shop"]}}

@@ -262,7 +262,7 @@ class ProjectsDocumentationSuite extends munit.FunSuite:
       "| `context-map.json` |",
       "| `services/<name>/service.json` |",
       "| `topics.json` | the topics the project's services share |",
-      "| `local.json` | what is true only on a developer's machine: values, commands, companions |",
+      "| `local.json` | what is true only on a developer's machine: values, commands, companions, people |",
       "**Companions** are the containers a project needs beside its services"
     )
     // it says that a project brought up this way gives no service an identity and rolls nothing out

@@ -93,6 +93,23 @@ trait Source:
       method: String
   ): Option[QueryResponse]
 
+  /**
+   * The projects brought up on this machine whose services ask people for leave, with the people
+   * who may answer. None for a source that has no desk, which leaves the panel out.
+   */
+  def desks(): Vector[DeskSummary] = Vector.empty
+
+  /** One request to a project's desk, on its own routes; `None` when the project has none. */
+  def desk(
+      @scala.annotation.unused project: String,
+      @scala.annotation.unused method: String,
+      @scala.annotation.unused path: String,
+      @scala.annotation.unused body: Option[String]
+  ): Option[QueryResponse] = None
+
+/** A project with a desk: whose services ask, and the subjects who may answer. */
+final case class DeskSummary(project: String, people: Vector[String])
+
 /** A service's answer, forwarded with the status the service gave it. */
 final case class QueryResponse(status: Int, body: String)
 

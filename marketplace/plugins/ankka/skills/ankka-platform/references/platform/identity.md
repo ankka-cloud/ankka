@@ -229,9 +229,15 @@ Keycloak advertises:
 curl https://auth.example.com/realms/ankka/.well-known/openid-configuration | jq -r .issuer
 ```
 
+## Services acting for people
+
+A person can let a service act for them for a while, reading what they may read. The control plane signs the tokens
+such a service sends, with the keys it signs machine tokens with, so nothing is made in Keycloak for it: no client, no
+role and no user. See [Acting for people](acting-for-people.md).
+
 ## A service's own users
 
-The platform verifies the tokens a service's users present and issues none. A service lists the
+The platform verifies the tokens a service's users present, and issues none of its users their own. A service lists the
 issuers it accepts, by a name of its own choosing, and each issuer is checked with its own published
 keys and its own audience. No realm, client or user is provisioned for a service's users: the identity
 provider that signs their tokens is the installation's or the service's to run.

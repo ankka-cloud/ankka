@@ -198,7 +198,7 @@ fn a_discovery_forgets_every_key() {
         };
         let written: Value = serde_json::from_str(&events[0]).unwrap();
         let info = proto::SidecarInfo {
-            protocol_version: "1.24".into(),
+            protocol_version: "1.25".into(),
             runtime_version: "test".into(),
         };
         let mut client = services::discovery_client::DiscoveryClient::new(channel.clone());

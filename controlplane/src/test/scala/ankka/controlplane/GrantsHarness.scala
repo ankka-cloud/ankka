@@ -30,7 +30,10 @@ final class GrantsHarness(
     /** Where erasure requests are applied (feature 042): a test keyring's, or none. */
     erasurePlane: Option[ankka.controlplane.erasure.ErasurePlane] = None,
     /** The keyring the control plane's own service is handed; a fresh one by default. */
-    keyring: ankka.testkit.InMemoryKeyring = ankka.testkit.InMemoryKeyring()
+    keyring: ankka.testkit.InMemoryKeyring = ankka.testkit.InMemoryKeyring(),
+    /** Whether and how services act for people (feature 073), read on every request. */
+    leaves: () => ankka.controlplane.leaves.LeaveSettings = () =>
+      ankka.controlplane.leaves.LeaveSettings.default
 ):
 
   val identity       = TestIdentity()
@@ -39,11 +42,24 @@ final class GrantsHarness(
   val projector      = ServiceProjector.withClient(deployConfig, cluster)
   private val tokens = new DeployTokenIndex(identity.clock)
 
+  /** The deploy tokens this node knows, as its acl reads them. */
+  def deployTokens: DeployTokenIndex = tokens
+
   /**
    * The keys machine tokens are signed with, held in memory as a local control plane holds them.
    */
   val machineKeys =
     ankka.controlplane.auth.MachineKeys.inMemory(identity.clock)
+
+  /** The standing leaves the acl admits tokens by, and the timers that end them, on one clock. */
+  val leaveIndex     = new ankka.controlplane.leaves.LeaveIndex(identity.clock)
+  private val timers = ankka.runtime.TimerRuntime(200.millis, clock = identity.clock)
+
+  /** What was read under each leave, kept as an installation keeps it, and what ends leaves. */
+  val leaveReads  = ankka.controlplane.leaves.PostgresLeaveReads()
+  val leaveEnding =
+    ankka.controlplane.leaves.LeaveEnding(leaves(), identity.clock, Some(leaveIndex))
+
   private var kit: AnkkaTestKit = null
   private var bound: String     = ""
 
@@ -56,7 +72,8 @@ final class GrantsHarness(
   def start(): Unit =
     val server = HttpServer.at("127.0.0.1", 0)(
       ControlPlane.endpoints(
-        ControlPlaneAcl.composite(tokens, identity.acl(), identity.config()),
+        ControlPlaneAcl
+          .composite(tokens, identity.acl(), identity.config(), Some(leaveIndex)),
         deployConfig,
         auth = Some(identity.config()),
         clock = identity.clock,
@@ -66,15 +83,25 @@ final class GrantsHarness(
         machineSettings = machineSettings,
         machineKeys = Some(machineKeys),
         erasure = erasure(),
-        erasures = erasurePlane
+        erasures = erasurePlane,
+        leaves = leaves(),
+        leaveIndex = Some(leaveIndex),
+        leaveReads = leaveReads
       )*
     )
+    val served =
+      ControlPlane.serving(server, machineKeys, machineSettings, leaveReads, identity.clock)
     kit = AnkkaTestKit.start(
-      ControlPlane.componentsWith(projector),
-      Seq(ProjectionRuntime(), projector) ++ erasurePlane.toSeq ++ Seq(server, tokens),
+      ControlPlane.componentsWith(projector) ++ ControlPlane.leaveKeepers(
+        timers,
+        leaveReads,
+        leaveEnding
+      ),
+      Seq(timers, ProjectionRuntime(), projector) ++ erasurePlane.toSeq ++
+        Seq(leaveReads, leaveEnding, served, tokens, leaveIndex),
       keyring = keyring
     )
-    bound = s"http://127.0.0.1:${server.boundPort.getOrElse(sys.error("server did not bind"))}"
+    bound = s"http://127.0.0.1:${served.boundPort.getOrElse(sys.error("server did not bind"))}"
 
   def stop(): Unit =
     if kit != null then kit.stop()
@@ -89,6 +116,24 @@ final class GrantsHarness(
         token
       }
     )
+
+  /** A person signed in as a platform administrator from here on. */
+  def administrator(person: String): Unit =
+    people = people.updated(
+      person,
+      identity.token(
+        person,
+        Some(s"$person@example.test"),
+        roles = Set(ankka.controlplane.auth.Principals.PlatformAdmin),
+        expiresIn = 2.hours
+      )
+    )
+
+  /** The actor system the control plane runs in, for a suite that reads its journal. */
+  def system: org.apache.pekko.actor.typed.ActorSystem[?] = kit.service.system
+
+  /** A client of the control plane's own components, for what no route answers. */
+  def components: ankka.sdk.ComponentClient = kit.componentClient
 
   /** A request as `person`, or as a bearer the caller already has. */
   def send(

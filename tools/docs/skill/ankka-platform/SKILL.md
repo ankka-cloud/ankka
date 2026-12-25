@@ -18,6 +18,7 @@ pages:
   - platform/secrets.md
   - platform/erasure.md
   - platform/cross-project-access.md
+  - platform/acting-for-people.md
   - platform/networking.md
   - deploy/custom-hostnames.md
   - concepts/tenancy-and-access.md

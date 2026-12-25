@@ -9,6 +9,8 @@ import { connectNodeAdapter } from "@connectrpc/connect-node"
 import type { ConnectRouter } from "@connectrpc/connect"
 import { Registry, type RegisteredEndpoint } from "../service.ts"
 import type { ComponentClient } from "../client.ts"
+import type { Leaves } from "../leaves.ts"
+import type { Services } from "../services.ts"
 import { _setProcessStorage, chooseStorage, DirectoryBuckets, type Buckets } from "../storage.ts"
 import { DirectoryStorageEndpoint } from "./storageEndpoint.ts"
 import { renderSpec } from "../spec.ts"
@@ -53,6 +55,9 @@ export interface ServerContext {
   readonly log: (message: string) => void
   /** The buckets every endpoint instance is given; the process's store when absent. */
   readonly storage?: Buckets
+  /** A unit test's other services and leaves, given to every endpoint instance; the runtime's when absent. */
+  readonly services?: Services
+  readonly leaves?: Leaves
 }
 
 /** The registry with the directory store's endpoint, which serves the URLs that store signs. */

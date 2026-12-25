@@ -2,6 +2,7 @@ package ankka.controlplane.deploy
 
 import ankka.controlplane.application.{
   OrganizationRows,
+  OrganizationEntity,
   ProjectEntity,
   ProjectRows,
   ServiceEntity,
@@ -88,6 +89,10 @@ final class ServiceProjector private (
 
   def organizationEnabled(organizationId: String, by: Option[Attribution]): Unit =
     projection.foreach(_.setSuspended(organizationId, suspended = false, by))
+
+  /** Every project of the organization, written again — by `ActingTrigger`, on the event. */
+  def actingChanged(organizationId: String): Unit =
+    projection.foreach(_.projectsOf(organizationId).foreach(projectTopics))
 
   /**
    * Puts a project's registry credential in the cluster.
@@ -320,8 +325,28 @@ private[deploy] final class Projection(
       databaseOf(projectId),
       rehearsalsOf(projectId),
       credentialGenerationOf(projectId),
-      grantsOf(projectId)
+      grantsOf(projectId),
+      actingOf(projectId)
     )
+
+  /**
+   * The project's organization and whether it refuses acting for people (feature 073), from the
+   * entities; none for a project that is gone. Nobody's role is asked for: the answer about the
+   * organization comes with every one.
+   */
+  def actingOf(projectId: String): Option[ankka.crd.ProjectActing] =
+    try
+      val organization = componentClient
+        .forEventSourcedEntity(EntityId(projectId))
+        .call(ProjectEntity.get)
+        .invoke()
+        .organizationId
+      val standing = componentClient
+        .forEventSourcedEntity(EntityId(organization))
+        .call(OrganizationEntity.roleOf)
+        .invoke("")
+      Some(ankka.crd.ProjectActing(organization, standing.actingRefused))
+    catch case gone: ankka.core.CommandError if gone.code == ankka.core.ErrorCode.NotFound => None
 
   /** A project's declared topics, from the project itself; none for a project that is gone. */
   def topicsOf(
@@ -641,7 +666,7 @@ private[deploy] final class Projection(
       case NonFatal(failure) =>
         log.warn("could not reconcile suspensions; the next sweep will", failure)
 
-  private def projectsOf(organizationId: String): Vector[String] =
+  def projectsOf(organizationId: String): Vector[String] =
     viewClient
       .forView(ProjectRows)
       .where(jsonText("organizationId") ++ sql" = $organizationId")
@@ -667,7 +692,9 @@ private[deploy] final class Projection(
     try
       val service = entity(key).call(ServiceEntity.desiredState).invoke()
       service.foreach { current =>
-        val _ = entity(key).call(ServiceEntity.observe).invoke(StatusIngest.observe(current, view))
+        val _ = entity(key)
+          .call(ServiceEntity.observe)
+          .invoke(StatusIngest.observe(current, view).copy(at = Some(java.time.Instant.now())))
       }
     catch
       case NonFatal(failure) =>

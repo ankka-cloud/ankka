@@ -191,6 +191,8 @@ feature also says what that feature does not do.
   images, but a service has no identity and no certificate, every caller is the local machine, a topic
   is not authorised, nothing is exposed through a gateway, there is one instance of each service, and
   nothing is rolled out, rolled back or scaled.
+- **The desk is not a control plane.** Where a project on one machine names people or acts for them, the desk answers for
+  leaves and signs people's tokens. It has no organizations, keeps nothing when it stops, and refuses a control plane read.
 - **No contract is checked.** A message published on a project on one machine is not checked against
   its topic's contract.
 - **A web-hosted service is not in the local console.** It has no observability endpoint, so the
@@ -266,8 +268,9 @@ feature also says what that feature does not do.
 - **The gateway is one caller.** Every request from outside the cluster reads as the gateway, whichever
   hostname it arrived at. Telling users apart is a bearer token the service verifies in
   `Acl.Authenticate`.
-- **The platform verifies a service's users' tokens and issues none.** A service lists the issuers it
-  accepts, and an authenticated route admits only a token one of them signed. No realm, client or user is
+- **The platform signs in no user of a service.** A service lists the issuers it
+  accepts, and an authenticated route admits only a token one of them signed, or one the control plane signed under a
+  [leave](../build/acting-for-a-person.md) from a person one of them signed in. No realm, client or user is
   provisioned for a service's users, and the platform administers none: the identity provider is the
   installation's or the service's to run. Only signed JSON Web Tokens whose issuer publishes its keys are
   verified, every listed issuer must name an audience, and a route accepts any of the service's issuers.
@@ -286,10 +289,19 @@ feature also says what that feature does not do.
 - **The control plane's own database still uses a password.** Every service's provisioned database
   authenticates by certificate; the control plane's does not yet, though its connection is private to
   its namespace.
-- **Roles are per organization.** A member is an owner or a member of an organization. There are no
-  per-project roles and no read-only role. A platform administrator is an identity of the installation,
+- **Two roles, and no read-only one.** A member is an owner or a member of an organization, and a member may be
+  limited to named projects. Nobody can be given a role in one project and another in the next, or be let read a project
+  without being able to change it. A platform administrator is an identity of the installation,
   not a role in an organization, and a deploy token made for one project is a credential whose reach is
   that project, not a role either.
+- **A leave only reads.** A service acting for a person cannot be given leave to change anything, on the control plane or at
+  a service; a route's author who marks a changing route as only reading is taken at their word.
+- **Only a service of the installation is given a leave.** A program outside it, a registered machine and a service of
+  another installation cannot ask to act for a person.
+- **Reads are counted on the control plane alone.** What a service read of another service under a leave is in that
+  service's traces, and in no count.
+- **A leave's end reaches a service's routes when its token does.** The control plane refuses at once; a route admits a
+  token taken before the leave ended until the token's own end, at most six minutes later.
 - **Quotas count projects, services and instances, and nothing else.** An organization's quota does not
   cover memory, CPU or storage, there is no per-project quota, and a quota lowered below what an
   organization holds refuses new things but stops nothing that runs.
@@ -683,6 +695,9 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
 - **An OpenAPI document holds request and server-sent event routes only.** Socket routes, MCP tools and
   gRPC methods are left out. A shape describes a body or an answer and validates nothing: a request is
   never checked against the document, and a body the codec cannot read is refused as it always was.
+- **A process says less about its routes.** A Python, TypeScript, Go or Rust route can be marked as only reading or as refusing
+  acting services, but not as answering for its caller, which is written only in an OpenAPI document. gRPC methods are marked
+  in Scala, Java and Kotlin, the languages that serve them.
 - **The local console does not call gRPC methods.** It lists them beside a service's routes; call them with
   `grpcurl` or a client generated from the service definition.
 - **No sidecar SDK's unit test kit scripts an autonomous agent's model.** The Python and Rust kits run

@@ -20,6 +20,7 @@ from ankka.effects.workflow import StepEffects, WorkflowEffect, WorkflowEffects,
 from ankka.event_sourced_entity import HandlerSpec, RegistrationError, collect_handlers
 from ankka.effects.common import Error, ErrorCode
 from ankka.secrets import Secrets
+from ankka.leaves import Leaves
 from ankka.services import Services
 from ankka.storage import Buckets, StorageRefusals
 
@@ -157,6 +158,7 @@ class Workflow(Generic[S]):
         self._in_step = False
         self._secrets_store: Secrets | None = None
         self._services: Services | None = None
+        self._leaves: Leaves | None = None
         self._storage: Buckets | None = None
 
     def empty_state(self) -> S:
@@ -233,6 +235,24 @@ class Workflow(Generic[S]):
     @services.setter
     def services(self, services: Services) -> None:
         self._services = services
+
+    @property
+    def leaves(self) -> Leaves:
+        """Acting for a person, with their leave, in a step. A command handler is refused, as for a
+        call to another service."""
+        if not self._in_step:
+            from ankka.client import CommandError
+
+            raise CommandError(
+                Error("a workflow acts for a person in a step, not in a command handler", ErrorCode.BAD_REQUEST)
+            )
+        if self._leaves is not None:
+            return self._leaves
+        return Leaves(self.services)
+
+    @leaves.setter
+    def leaves(self, leaves: Leaves) -> None:
+        self._leaves = leaves
 
     @classmethod
     def handlers(cls) -> dict[str, HandlerSpec]:

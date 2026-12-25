@@ -615,7 +615,9 @@ final class ServiceBuilder private[ankka] (
     )
 
     // And the one client for other services that every component which may call one is given.
-    val services: ServiceClients = wrapServices(ServiceBuilder.LazyServices(system))
+    val services: ServiceClients = wrapServices(
+      ServiceBuilder.LazyServices(system, serviceIdentity)
+    )
 
     registry.components.foreach {
       case descriptor: EventSourcedEntityDescriptor[?, ?, ?] =>
@@ -1120,11 +1122,18 @@ object ServiceBuilder:
    * The service's client for other services, built on its first call: `HttpServiceClients` reads
    * the service's certificate in a cluster, and a service that calls nobody should not.
    */
-  private[runtime] final class LazyServices(system: ActorSystem[?]) extends ServiceClients:
+  private[runtime] final class LazyServices(
+      system: ActorSystem[?],
+      identity: Either[String, ServiceIdentity] = Right(ServiceIdentity.unnamed)
+  ) extends ServiceClients:
     private lazy val clients: ServiceClients =
       HttpServiceClients(system.settings.config, None, observability = Some(Observability(system)))
     def apply(name: String): ServiceClient                  = clients(name)
     def apply(project: String, name: String): ServiceClient = clients(project, name)
+    // One for the service, so one token is kept per leave whichever component asks.
+    private lazy val asked: Leaves =
+      ankka.runtime.leaves.ControlPlaneLeaves.from(system.settings.config, identity, this)
+    override def leaves: Leaves = asked
 
   /** For a service built without one: every call says so. */
   val noServices: ServiceClients = new ServiceClients:

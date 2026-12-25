@@ -10,6 +10,7 @@ import { Page } from "../ui/shell.tsx";
 import { Refused, useRefusal } from "../ui/refused.tsx";
 import { HostActions, loadPanels, Panels } from "../extensions/render.tsx";
 import { targetText } from "../ui/grants.ts";
+import { ControlPlaneError } from "../client/errors.ts";
 import type { Quota, ReceivedGrantDetail } from "../client/schemas.ts";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => [{ title: `${loaderData?.organization.name ?? "Organization"} · ankka` }];
@@ -21,7 +22,11 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     const [organization, projects, offered, page] = await Promise.all([
       ctx.client.getOrganization(id),
       ctx.client.listProjects(),
-      ctx.client.organizationGrants(id),
+      // A member of named projects may not read what is offered to the whole organization.
+      ctx.client.organizationGrants(id).catch((e: unknown) => {
+        if (e instanceof ControlPlaneError && e.status === 403) return undefined;
+        throw e;
+      }),
       pageData(ctx),
     ]);
     // An organization whose owners have all left can be given one by an administrator.
@@ -74,6 +79,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       }
       case "quota-clear":
         await ctx.client.clearQuota(id);
+        return redirect(self);
+      case "acting-admit":
+      case "acting-refuse":
+        await ctx.client.setActing(id, intent === "acting-admit");
         return redirect(self);
       case "repair":
         await ctx.client.repair(id, text(form, "subject"), "owner");
@@ -203,6 +212,22 @@ export default function Organization() {
         ) : null}
       </dl>
 
+      <section className="ac-card" aria-labelledby="acting">
+        <h2 id="acting">Acting for people</h2>
+        <p data-acting={o.actingRefused ? "refused" : "admitted"}>
+          {o.actingRefused
+            ? "Refused: no service reaches this organization as one of its members, whatever leave they gave it."
+            : "Admitted: a service that a member has given leave reads what they may read here, and changes nothing."}
+        </p>
+        {owner && shows("organization.acting") ? (
+          <ConsoleForm intent={o.actingRefused ? "acting-admit" : "acting-refuse"}>
+            <Submit intent={o.actingRefused ? "acting-admit" : "acting-refuse"}>{o.actingRefused ? "Admit acting for people" : "Refuse acting for people"}</Submit>
+          </ConsoleForm>
+        ) : null}
+        <Refused intent="acting-admit" />
+        <Refused intent="acting-refuse" />
+      </section>
+
       <section className="ac-card">
         <h2>Projects</h2>
         {projects.length === 0 ? (
@@ -238,6 +263,7 @@ export default function Organization() {
         )}
       </section>
 
+      {offered === undefined ? null : (
       <section className="ac-card" aria-labelledby="offered">
         <h2 id="offered">Offered grants</h2>
         {offered.length === 0 ? (
@@ -321,6 +347,7 @@ export default function Organization() {
         <Refused intent="grant-decline" />
         <Refused intent="grant-relinquish" />
       </section>
+      )}
 
       <Panels kind="organization" entity={o} loaded={panels} />
     </Page>

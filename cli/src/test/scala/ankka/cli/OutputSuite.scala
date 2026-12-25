@@ -821,6 +821,24 @@ class OutputSuite extends munit.FunSuite:
     assert(json.contains("\"kind\":\"rolled-back\""), json)
   }
 
+  // features/leaves/record.feature: "an actor that acted under a leave is shown with the acting
+  // service and the reference".
+  test("the history names the service that acted for the person, and what for (feature 073)") {
+    val ada     = HistoryActor("ada", Some("Ada"))
+    val entries = Vector(
+      HistoryEntry(
+        "paused",
+        2,
+        Some(ada.copy(acting = Some(ActingService("meetings", "smith", "meeting-42", "9f86"))))
+      ),
+      HistoryEntry("applied", 1, Some(ada))
+    )
+    val lines = Output.history(entries, Format.Table).linesIterator.toVector
+    assert(lines(1).endsWith("Ada via smith of meetings (meeting-42)"), lines(1))
+    assert(lines(2).endsWith("Ada"), lines(2))
+    assert(Output.history(entries, Format.Json).contains("\"leave\":\"9f86\""))
+  }
+
   // features/installation-models/serving.feature: "the status of the installation lists the
   // models its model server serves".
   test("the installation lists its model server's models, or says it has none (feature 053)") {
@@ -947,4 +965,62 @@ class OutputSuite extends munit.FunSuite:
       .copy(customHostnames = Vector(CustomHostname("app.example.com", "serving")))
     val rendered = Output.services(Vector(custom), Format.Table)
     assert(rendered.contains("app.example.com!"), rendered)
+  }
+
+  // ── acting for people and members of named projects (feature 073) ─────────
+
+  test("a service says since when it is what it is, and that it acts for people") {
+    val at    = java.time.Instant.parse("2026-12-25T12:00:00.123Z")
+    val lines = Output
+      .service(status("smith").copy(since = Some(at), actsForPeople = true), Format.Table)
+      .linesIterator
+      .map(_.trim.split("\\s{2,}").toVector)
+      .toVector
+    assert(lines.contains(Vector("since", "2026-12-25T12:00:00Z")), lines)
+    assert(lines.contains(Vector("acts for people", "yes")), lines)
+    val plain = Output.service(status("cart"), Format.Table)
+    assert(!plain.contains("since") && !plain.contains("acts for people"), plain)
+  }
+
+  test("an installation says whether services may act for people, and for how long") {
+    def acting(said: Option[String], bound: Option[Long]) =
+      Output
+        .installation(
+          Installation("0.23.0", actingForPeople = said, leaveBound = bound),
+          Format.Table
+        )
+        .linesIterator
+        .find(_.startsWith("acting"))
+    assertEquals(
+      acting(Some("admitted"), Some(28800)),
+      Some("acting     admitted, a leave lasts at most 8h")
+    )
+    assertEquals(
+      acting(Some("admitted"), Some(5400)).map(_.takeRight(3)),
+      Some("90m")
+    )
+    assertEquals(acting(Some("refused"), Some(28800)), Some("acting     refused"))
+    assertEquals(acting(None, None), None)
+  }
+
+  test("an organization that refuses acting for people says so beside its state") {
+    val row = OrganizationSummary("acme", "Acme", projects = 1, actingRefused = true)
+    assert(Output.organization(row, Format.Table).contains("active, refuses acting for people"))
+  }
+
+  test("members are listed with the projects each is limited to, or every one") {
+    val listed = Output.members(
+      MembersResponse(
+        Vector(
+          MemberSummary("ada", Role.Owner),
+          MemberSummary("bob", Role.Member, projects = Some(Vector("lab", "shop")))
+        ),
+        Vector(InvitationSummary("cy@example.test", Role.Member, projects = Some(Vector("shop"))))
+      ),
+      Format.Table
+    )
+    val cells = listed.linesIterator.map(_.trim.split("\\s{2,}").toVector.take(3)).toVector
+    assert(cells.contains(Vector("ada", "owner", "every")), listed)
+    assert(cells.contains(Vector("bob", "member", "lab, shop")), listed)
+    assert(cells.contains(Vector("cy@example.test", "member", "shop")), listed)
   }

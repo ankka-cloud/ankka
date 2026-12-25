@@ -19,9 +19,11 @@
 //! rt.restart()?;
 //! ```
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -31,6 +33,7 @@ use testcontainers::runners::SyncRunner;
 use testcontainers::{Container, GenericImage, ImageExt};
 
 use super::TestResponse;
+use crate::components::{Acting, Principal};
 
 /// The Postgres the kit starts, as the platform's own compose file names it.
 pub const POSTGRES_IMAGE: &str = "postgres:17-alpine";
@@ -40,6 +43,21 @@ pub const HTTP_PORT: u16 = 9000;
 
 /// The port the runtime answers a process's calls on inside its container.
 const CALLBACK_PORT: u16 = 9011;
+
+/// The variable that has the runtime answer for the people a service asks a leave of.
+const LEAVES_DESK: &str = "ANKKA_LEAVES_DESK";
+
+/// The variable that tells the runtime which token to believe a test by.
+const CALLER_TOKEN: &str = "ANKKA_LOCAL_CALLER_TOKEN";
+
+/// The issuer listed unless the caller's `env` lists its own, since the runtime refuses an
+/// authenticated route with none. No token is verified against it, and its address answers nothing.
+const KIT_ISSUER: [(&str, &str); 4] = [
+    ("ANKKA_AUTH_ISSUERS", "ankka"),
+    ("ANKKA_AUTH_ANKKA_ISSUER", "https://issuer.invalid"),
+    ("ANKKA_AUTH_ANKKA_JWKS_URL", "https://issuer.invalid/keys"),
+    ("ANKKA_AUTH_ANKKA_AUDIENCE", "kit"),
+];
 
 const PUBLISHED_RUNTIME: &str = "ghcr.io/ankka-cloud/ankka-sidecar";
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
@@ -208,6 +226,10 @@ pub struct AnkkaTestKit {
     storage: PathBuf,
     postgres: Option<Container<GenericImage>>,
     runtime: Option<Beside>,
+    /// What the runtime believes this kit by, when it says who a request is from.
+    caller_token: String,
+    /// The codes [`TestLeaves::next`] has answered with.
+    seen: Mutex<HashSet<String>>,
 }
 
 impl AnkkaTestKit {
@@ -231,6 +253,11 @@ impl AnkkaTestKit {
         let storage = std::env::temp_dir().join(unique("ankka-storage"));
         std::fs::create_dir_all(&storage).map_err(error)?;
         let service = serve(service, &storage)?;
+        let given = env.iter().rev().find(|(k, _)| k == CALLER_TOKEN);
+        let caller_token = match given {
+            Some((_, token)) if !token.is_empty() => token.clone(),
+            _ => generated_token(),
+        };
         let mut kit = AnkkaTestKit {
             image,
             service,
@@ -241,6 +268,8 @@ impl AnkkaTestKit {
             storage,
             postgres: None,
             runtime: None,
+            caller_token,
+            seen: Mutex::default(),
         };
         copy_ddl(&kit.image, &kit.ddl)?;
         kit.start_postgres()?;
@@ -330,7 +359,18 @@ impl AnkkaTestKit {
         let mut request = described
             .with_network(self.network.clone())
             .with_env_var("ANKKA_HTTP_PORT", port.to_string());
-        for (k, v) in self.database_env().into_iter().chain(env) {
+        // Only the runtime's: another service's image has no person to ask. The caller's `env` wins.
+        let own = |vars: &[(&str, &str)]| -> Vec<(String, String)> {
+            let named = vars.iter().filter(|_| service.is_some());
+            named.map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let mut before = own(&[(LEAVES_DESK, "local")]);
+        if !env.iter().any(|(k, _)| k == "ANKKA_AUTH_ISSUERS") {
+            before.extend(own(&KIT_ISSUER));
+        }
+        let believed = own(&[(CALLER_TOKEN, &self.caller_token)]);
+        let said = self.database_env().into_iter().chain(before).chain(env);
+        for (k, v) in said.chain(believed) {
             request = request.with_env_var(k, v);
         }
         if let Some(serving) = service {
@@ -417,6 +457,48 @@ impl AnkkaTestKit {
         self.runtime.as_ref().map(Beside::logs).unwrap_or_default()
     }
 
+    /// The header that makes a request arrive signed in as the person `subject`, where a route's ACL
+    /// is `Acl::Authenticated`: the test needs no token and no issuer. The principal's issuer is
+    /// `ankka`.
+    pub fn person_header(&self, subject: &str) -> (String, String) {
+        self.principal_header(&person(subject))
+    }
+
+    /// The header that makes a request arrive from `service` of `project`, acting for the person
+    /// `subject` under a read-only leave for `reference`. The route answers it as it would in a
+    /// cluster: such a leave opens a `GET`, and a route marked as only reading.
+    pub fn acting_header(
+        &self,
+        subject: &str,
+        project: &str,
+        service: &str,
+        reference: &str,
+    ) -> (String, String) {
+        let acting = Acting::reading(project, service, reference);
+        self.principal_header(&person(subject).with_acting(acting))
+    }
+
+    /// The header that makes a request arrive from `principal`, whoever the test says it is.
+    pub fn principal_header(&self, principal: &Principal) -> (String, String) {
+        let encoded = crate::codec::base64::encode(principal_json(principal).as_bytes())
+            .trim_end_matches('=')
+            .replace('+', "-")
+            .replace('/', "_");
+        let value = format!("{} {encoded}", self.caller_token);
+        ("X-Ankka-Local-Principal".to_string(), value)
+    }
+
+    /// The people the service asks for a leave, answered by the test. A
+    /// [`restart`](Self::restart) forgets every leave.
+    ///
+    /// Panics if the runtime is stopped.
+    pub fn leaves(&self) -> TestLeaves<'_> {
+        TestLeaves {
+            http: self.http(),
+            kit: self,
+        }
+    }
+
     /// The service's buckets, as a directory store keeps them on the host: what a
     /// handler kept is read here, and what a test seeds here a handler reads. They outlive a
     /// [`restart`](Self::restart).
@@ -433,6 +515,139 @@ impl Drop for AnkkaTestKit {
         self.postgres = None;
         let _ = std::fs::remove_dir_all(&self.ddl);
         let _ = std::fs::remove_dir_all(&self.storage);
+    }
+}
+
+fn person(subject: &str) -> Principal {
+    Principal {
+        issuer: Some("ankka".to_string()),
+        ..Principal::new(subject)
+    }
+}
+
+/// `principal` as the runtime reads it: what is absent is left out.
+fn principal_json(principal: &Principal) -> String {
+    use serde_json::{Map, Value, json};
+    let mut fields = Map::new();
+    fields.insert("subject".into(), json!(principal.subject));
+    let mut said = |name: &str, value: &Option<String>| {
+        if let Some(value) = value {
+            fields.insert(name.into(), json!(value));
+        }
+    };
+    said("name", &principal.name);
+    said("email", &principal.email);
+    said("issuer", &principal.issuer);
+    fields.insert("emailVerified".into(), json!(principal.email_verified));
+    fields.insert("roles".into(), json!(principal.roles));
+    fields.insert("claims".into(), json!(principal.claims));
+    if let Some(a) = &principal.acting {
+        let acting = json!({
+            "project": a.project,
+            "service": a.service,
+            "leave": a.leave,
+            "reference": a.reference,
+            "allows": a.allows,
+        });
+        fields.insert("acting".into(), acting);
+    }
+    Value::Object(fields).to_string()
+}
+
+// ── Leaves ───────────────────────────────────────────────────────────────────
+
+/// A leave the service asked for, and the code that answers it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedLeave {
+    /// The code.
+    pub code: String,
+    /// The service's word for what it is for.
+    pub reference: String,
+    /// The organizations it reaches; `None` for every one of the person's.
+    #[serde(default)]
+    pub organizations: Option<Vec<String>>,
+    /// When the request lapses.
+    pub open_until: crate::codec::time::Instant,
+}
+
+/// The people the service under test asks for a leave: the service asks as it would of the control
+/// plane, and the test answers for the person. There is no control plane behind it, so a read of one
+/// under a leave is refused.
+pub struct TestLeaves<'k> {
+    kit: &'k AnkkaTestKit,
+    http: &'k Http,
+}
+
+impl TestLeaves<'_> {
+    /// The oldest leave asked for that `next` has not answered with yet, waiting up to 30 seconds
+    /// for one.
+    pub fn next(&self) -> Result<AskedLeave, TestkitError> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let open = self.desk("GET", "requests", None)?;
+            let open: Vec<AskedLeave> = open.json().map_err(error)?;
+            let mut seen = self.kit.seen.lock().expect("a set is only added to");
+            if let Some(asked) = open.into_iter().find(|a| !seen.contains(&a.code)) {
+                seen.insert(asked.code.clone());
+                return Ok(asked);
+            }
+            drop(seen);
+            if Instant::now() > deadline {
+                return Err(error("the service asked for no leave within 30s"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Gives the leave asked for under `code`, as `person`; answers the leave's id.
+    pub fn give(&self, code: &str, person: &str) -> Result<String, TestkitError> {
+        #[derive(serde::Deserialize)]
+        struct Given {
+            id: String,
+        }
+        let subject = serde_json::json!({ "subject": person });
+        let given = self.desk("POST", &format!("requests/{code}/give"), Some(subject))?;
+        Ok(given.json::<Given>().map_err(error)?.id)
+    }
+
+    /// Declines the leave asked for under `code`.
+    pub fn decline(&self, code: &str) -> Result<(), TestkitError> {
+        self.desk("POST", &format!("requests/{code}/decline"), None)
+            .map(|_| ())
+    }
+
+    /// Ends `leave`, as the person who gave it. The runtime takes no new token under it, and may
+    /// answer with one it already holds until a minute before that one expires, as it does deployed.
+    pub fn end(&self, leave: &str) -> Result<(), TestkitError> {
+        self.desk("POST", &format!("leaves/{leave}/end"), None)
+            .map(|_| ())
+    }
+
+    fn desk(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<TestResponse, TestkitError> {
+        let bearer = format!("Bearer {}", self.kit.caller_token);
+        let request = self
+            .http
+            .request(method, &format!("/_ankka/desk/{path}"))
+            .header("Authorization", &bearer);
+        let answered = match &body {
+            Some(body) => request.json(body).send()?,
+            None => request.send()?,
+        };
+        if answered.status / 100 == 2 {
+            Ok(answered)
+        } else {
+            Err(error(format!(
+                "{method} {path} was answered {}: {}",
+                answered.status,
+                answered.text()
+            )))
+        }
     }
 }
 
@@ -681,6 +896,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_principal_is_written_as_the_runtime_reads_it() {
+        let read = |p: &Principal| -> serde_json::Value {
+            serde_json::from_str(&principal_json(p)).unwrap()
+        };
+        assert_eq!(
+            read(&person("ada")),
+            serde_json::json!({
+                "subject": "ada", "issuer": "ankka", "emailVerified": false, "roles": [], "claims": {}
+            }),
+            "what is absent is left out"
+        );
+        let acting = Acting::reading("meetings", "smith", "meeting-42");
+        assert_eq!(
+            read(&Principal::new("ada").with_acting(acting))["acting"],
+            serde_json::json!({
+                "project": "meetings", "service": "smith", "leave": "leave-meeting-42",
+                "reference": "meeting-42", "allows": "read"
+            })
+        );
+    }
+
+    #[test]
     fn an_image_is_split_where_docker_splits_it() {
         assert_eq!(
             split_image("postgres:17-alpine"),
@@ -695,6 +932,13 @@ mod tests {
             ("localhost:5000/team/cart".into(), "1.2".into())
         );
     }
+}
+
+/// 24 random bytes in hex: a token no other kit has.
+fn generated_token() -> String {
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes).expect("the system's source of random bytes answers");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// 32 random bytes as standard base64, the form `ANKKA_SECRET_KEY` takes. Read from the operating

@@ -33,11 +33,11 @@ name = "cart"
 edition = "2024"
 
 [dependencies]
-ankka = "0.21.0"                            # the version of the platform you will deploy to
+ankka = "0.22.0"                            # the version of the platform you will deploy to
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-ankka = { version = "0.21.0", features = ["testkit"] }
+ankka = { version = "0.22.0", features = ["testkit"] }
 
 [features]
 slow = []                                  # the tests that start Docker
@@ -584,7 +584,7 @@ route, and a trace of each request. The trace of `POST /{cartId}/items` shows th
 extra fields in its descriptor, `"hosting": "process"` and the protocol version the crate speaks:
 
 ```json title="service.json"
-{ "name": "cart", "service": { "image": "cart:0.1.0", "hosting": "process", "protocol": "1.24" } }
+{ "name": "cart", "service": { "image": "cart:0.1.0", "hosting": "process", "protocol": "1.25" } }
 ```
 
 The image holds one static executable; [Build an image](../deploy/images.md#a-rust-service) shows its

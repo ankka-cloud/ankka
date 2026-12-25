@@ -4,6 +4,7 @@
 //! is the conformance reference instead ([`conformance`]), which `bin/conformance.rs` serves and
 //! runs the platform's suite against.
 
+pub mod acting;
 pub mod assistant;
 pub mod cart_contents_graph;
 pub mod cart_graph;

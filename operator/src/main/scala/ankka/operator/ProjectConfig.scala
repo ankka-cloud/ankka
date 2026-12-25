@@ -1,6 +1,12 @@
 package ankka.operator
 
-import ankka.crd.{AnkkaProjectSpec, ProjectBrokerEntry, ProjectGrantEntry, ProjectTopicEntry}
+import ankka.crd.{
+  AnkkaProjectSpec,
+  ProjectActing,
+  ProjectBrokerEntry,
+  ProjectGrantEntry,
+  ProjectTopicEntry
+}
 import scala.jdk.CollectionConverters.*
 import io.fabric8.kubernetes.api.model.{
   ConfigMap,
@@ -43,6 +49,16 @@ object ProjectConfig:
   /** Where machines' tokens come from (feature 040), as `MachineTokens` in the runtime reads it. */
   val MachinesKey: String = "machines.json"
 
+  /**
+   * The project's organization and whether it refuses acting for people (feature 073), as
+   * `ActingFile` in the runtime reads it. In the same mount for the same reason as the grants: an
+   * owner's refusal reaches every pod in place and restarts none.
+   */
+  val ActingKey: String = "acting.json"
+
+  def renderActing(acting: ProjectActing): String =
+    s"""{"organization":${quote(acting.organization)},"refused":${acting.refused}}"""
+
   def renderMachines(machines: Settings.MachineIssuer): String =
     s"""{"issuer":${quote(machines.issuer)},"jwksUrl":${quote(machines.jwksUrl)}}"""
 
@@ -68,7 +84,8 @@ object ProjectConfig:
       )
       .withData(
         (Map(Key -> render(spec), GrantsKey -> renderGrants(spec)) ++
-          machines.map(m => MachinesKey -> renderMachines(m))).asJava
+          machines.map(m => MachinesKey -> renderMachines(m)) ++
+          spec.acting.map(a => ActingKey -> renderActing(a))).asJava
       )
       .build()
 

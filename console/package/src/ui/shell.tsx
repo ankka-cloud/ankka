@@ -14,7 +14,7 @@
  */
 import type { ReactNode } from "react";
 import { clsx } from "clsx";
-import { Bot, Box, Building2, Folder, KeyRound, LogOut, Plus, Users, type LucideIcon } from "lucide-react";
+import { Bot, Box, Building2, Folder, Handshake, KeyRound, LogOut, Plus, Users, type LucideIcon } from "lucide-react";
 import type { Area } from "../context.ts";
 import { Breadcrumbs, ConsoleForm, ConsoleLink, useConsole } from "./console.tsx";
 import { Lifecycle } from "./status.tsx";
@@ -132,6 +132,8 @@ export function Rail() {
       to: orgPath && `${orgPath}/machines`,
       unavailable: "Machines: open an organization first",
     },
+    // The person's own, whatever organization is in view.
+    { area: "leaves", label: "Your leaves", icon: Handshake, to: "leaves", unavailable: "" },
   ];
   return (
     <nav className="ac-rail" aria-label="Console">

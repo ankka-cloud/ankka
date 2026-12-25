@@ -53,7 +53,15 @@ object LocalStatus:
             Row(c.name, if ready then "ready" else "running, not ready", address, Some(Started))
           else Row(c.name, "not running", "", None)
         }
-        val rows  = services ++ companions
+        val desk = Option.when(Desk.needed(project)) {
+          val address = state.deskPort.map(p => s"http://127.0.0.1:$p").getOrElse("")
+          if containers.get(Desk.Name).exists(_.running) then
+            val ready = Desk.ready(state).exists(probe)
+            Row(Desk.Name, if ready then "ready" else "running, not ready", address, Some(Started))
+          else Row(Desk.Name, "not running", "", None)
+        }
+        if desk.exists(_.status == "ready") then Desk.announce(project)
+        val rows  = services ++ companions ++ desk
         val width = rows.map(_.name.length).maxOption.getOrElse(0)
         val shown = rows.map(_.status.length).maxOption.getOrElse(0)
         val at    = rows.map(_.address.length).maxOption.getOrElse(0)

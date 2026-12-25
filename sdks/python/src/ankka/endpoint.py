@@ -226,11 +226,18 @@ _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 def _route(
     method: str, streaming: bool = False, is_socket: bool = False
 ) -> Callable[..., Callable[[Callable[..., Any]], Callable[..., Any]]]:
-    def with_template(template: str, *, acl: Acl | None = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        """``acl`` replaces the endpoint's for this route alone; omitted, the endpoint's applies."""
+    def with_template(
+        template: str, *, acl: Acl | None = None, only_reads: bool | None = None, refuses_acting: bool | None = None
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """``acl`` replaces the endpoint's for this route alone; omitted, the endpoint's applies.
+
+        ``only_reads`` says the route changes nothing, whatever its method, so a service acting for a
+        person under a read-only leave may call it, as it may any GET. ``refuses_acting`` says the
+        route admits no service acting for a person. Each replaces the endpoint's for this route
+        alone, and needs protocol 1.25 of the runtime."""
 
         def decorate(fn: Callable[..., Any]) -> Callable[..., Any]:
-            setattr(fn, _MARK, (method, template, streaming, acl, is_socket))
+            setattr(fn, _MARK, (method, template, streaming, acl, is_socket, only_reads, refuses_acting))
             return fn
 
         return decorate
@@ -275,6 +282,8 @@ class RouteSpec:
     acl: Acl | None = None  # None: the endpoint's
     socket: bool = False
     socket_param: str | None = None  # the parameter annotated Socket
+    only_reads: bool | None = None  # None: the endpoint's
+    refuses_acting: bool | None = None  # None: the endpoint's
 
     @property
     def has_body(self) -> bool:
@@ -294,6 +303,11 @@ class RouteSpec:
         if self.acl is not None:
             route.acl = self.acl.kind
             route.allow_callers.extend(self.acl.callers_pb())
+        # The same of the two marks: unset is "the endpoint's", and false is an answer of its own.
+        if self.only_reads is not None:
+            route.only_reads = self.only_reads
+        if self.refuses_acting is not None:
+            route.refuses_acting = self.refuses_acting
         return route
 
 
@@ -303,7 +317,7 @@ def collect_routes(cls: type) -> dict[str, RouteSpec]:
         mark = getattr(member, _MARK, None)
         if mark is None:
             continue
-        method, template, streaming, route_acl, is_socket = mark
+        method, template, streaming, route_acl, is_socket, only_reads, refuses_acting = mark
         if not template.startswith("/"):
             raise RegistrationError(f"{cls.__name__}.{attr}: template '{template}' must start with '/'")
         names = _PLACEHOLDER.findall(template)
@@ -345,6 +359,8 @@ def collect_routes(cls: type) -> dict[str, RouteSpec]:
             acl=route_acl,
             socket=is_socket,
             socket_param=socket_param,
+            only_reads=only_reads,
+            refuses_acting=refuses_acting,
         )
     return found
 
@@ -353,10 +369,14 @@ _current: ContextVar[RequestContext | None] = ContextVar("ankka_request", defaul
 
 
 class Endpoint(HasSecrets, HasStorage, HasServices, HasErasures, HasClientKeys):
-    """Subclass this. Class attributes: ``prefix`` and ``acl``. Routes are decorated methods."""
+    """Subclass this. Class attributes: ``prefix`` and ``acl``, and optionally ``only_reads`` and
+    ``refuses_acting``, which are every route's unless the route states its own. Routes are decorated
+    methods."""
 
     prefix: ClassVar[str]
     acl: ClassVar[Acl]
+    only_reads: ClassVar[bool] = False
+    refuses_acting: ClassVar[bool] = False
     _routes: ClassVar[dict[str, RouteSpec]]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -405,6 +425,8 @@ class Endpoint(HasSecrets, HasStorage, HasServices, HasErasures, HasClientKeys):
             acl=cls.acl.kind,
             routes=[r.to_pb() for r in sorted(cls._routes.values(), key=lambda r: r.id)],
             allow_callers=cls.acl.callers_pb(),
+            only_reads=cls.only_reads,
+            refuses_acting=cls.refuses_acting,
         )
 
     async def _handle(self, spec: RouteSpec, path_args: list[str], body: bytes, ctx: RequestContext) -> tuple[int, str, bytes]:

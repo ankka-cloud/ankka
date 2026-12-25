@@ -1603,7 +1603,7 @@ object ConformanceReference:
    * Admits only a verified token from the suite's test issuer (feature 022), and says what the
    * principal carried, so every language is held to the same answer.
    */
-  final class PrivateEndpoint extends HttpEndpoint("/private"):
+  final class PrivateEndpoint(clients: EndpointClients) extends HttpEndpoint("/private"):
     val acl: Acl = ConformanceTarget.authenticated
     get("/")(() => "private")
     get("/me")(() =>
@@ -1616,6 +1616,96 @@ object ConformanceReference:
         )
         .render
     )
+    // docs:start acting-service
+    // A service acting for the person, under a leave of theirs (feature 073): who it is, beside the
+    // principal, and nothing when the person sent their own token.
+    get("/acting")(() =>
+      Json
+        .obj(
+          "subject" -> Json.Str(principal.subject),
+          "acting"  -> principal.acting.fold(Json.Null)(a =>
+            Json.obj(
+              "project"   -> Json.Str(a.project),
+              "service"   -> Json.Str(a.service),
+              "leave"     -> Json.Str(a.leave),
+              "reference" -> Json.Str(a.reference),
+              "allows"    -> Json.Str(a.allows)
+            )
+          )
+        )
+        .render
+    )
+    // Answered to the person and to nobody acting for them.
+    refusingActingServices {
+      get("/mine")(() => "mine")
+    }
+    // A read-only leave opens a GET, and a route of another method only when its author says so.
+    post("/orders")(() => "placed")
+    onlyReading {
+      post("/orders/search")(() => "found")
+      // Marked by its author, though it records that the order was viewed.
+      post("/orders/{id}/viewed") { (id: String) =>
+        clients.componentClient
+          .forEventSourcedEntity(EntityId(id))
+          .call(Conformance.record)
+          .invoke("viewed")
+      }
+    }
+    // docs:end acting-service
+
+    // docs:start leaves
+    // Acting for a person: the service asks for their leave, learns what became of the request, and
+    // calls another service under it. A refusal is a 409 in the control plane's words.
+    postBody("/leaves") { (reference: String) =>
+      leave {
+        Json.obj("code" -> Json.Str(clients.leaves.ask(LeaveTerms(reference)).code)).render
+      }
+    }
+    get("/leaves/requests/{code}") { (code: String) =>
+      leave {
+        clients.leaves.outcome(code) match
+          case LeaveOutcome.Open                     => outcome("open")
+          case LeaveOutcome.Declined                 => outcome("declined")
+          case LeaveOutcome.Lapsed                   => outcome("lapsed")
+          case LeaveOutcome.Given(id, person, bound) =>
+            outcome("given", Some(id), Some(person.subject), Some(bound.toEpochMilli))
+      }
+    }
+    post("/leaves/{leave}/token") { (id: String) =>
+      leave(Json.obj("token" -> Json.Str(clients.leaves.token(id).value)).render)
+    }
+    post("/leaves/{leave}/call") { (id: String) =>
+      leave {
+        clients.leaves
+          .acting(id)
+          .service(query.required[String]("service"))
+          .getText(query.required[String]("path"))
+      }
+    }
+    post("/leaves/{leave}/end") { (id: String) =>
+      leave { clients.leaves.end(id); "ended" }
+    }
+
+    private def leave(work: => String): String =
+      try work
+      catch case e: LeaveRefused => throw HttpProblem(409, e.reason)
+
+    private def outcome(
+        state: String,
+        leave: Option[String] = None,
+        person: Option[String] = None,
+        boundMillis: Option[Long] = None
+    ): String =
+      Json
+        .obj(
+          "state"       -> Json.Str(state),
+          "leave"       -> leave.fold(Json.Null)(Json.Str(_)),
+          "person"      -> person.fold(Json.Null)(Json.Str(_)),
+          "boundMillis" -> boundMillis.fold(Json.Null)(b => Json.Num(b.toDouble))
+        )
+        .render
+    // docs:end leaves
+
     // The principal and the caller, sent once when the socket opens.
     socket("/socket") { (socket: Socket) =>
       socketLog.add(s"private:${principal.subject}"): Unit
@@ -1780,7 +1870,7 @@ object ConformanceReference:
     clients => VehiclesEndpoint(clients),
     clients => JoinedEndpoint(clients),
     clients => ConformanceEndpoint(clients, timers, problems),
-    _ => PrivateEndpoint(),
+    clients => PrivateEndpoint(clients),
     _ => CallersEndpoint(),
     clients => AutonomousEndpoint(clients),
     clients => McpKeysEndpoint(clients)

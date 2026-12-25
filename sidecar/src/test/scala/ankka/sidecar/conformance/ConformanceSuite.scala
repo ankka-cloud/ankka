@@ -4,7 +4,7 @@ import ankka.testkit.TestSocket
 import ankka.core.secrets.DerivedIds
 import ankka.testkit.LogCapturing
 import ankka.sdk.ServiceResponse
-import ankka.http.{Caller, LocalCallers}
+import ankka.http.{Acting, Caller, LocalCallers, LocalPrincipals, Principal}
 import ankka.agent.{ChatMessage, Json, TestModelProvider}
 import ankka.core.graph.{GraphDelta, PropertyValue}
 import ankka.runtime.{Database, Observability, RecordedSpan, SpanOutcome, SqlFragment}
@@ -1229,6 +1229,168 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     // the process. Its siblings under the same prefix are unaffected.
     assertEquals(get("/conformance/closed").status, 403)
     assertEquals(get("/conformance/status/418").status, 418)
+  }
+
+  // ── A service acting for a person (feature 073) ───────────────────────────
+  // The principal and the acting service are named by the local principal header, which the server
+  // reads as it reads a verified token: no issuer and no leave are needed to say who is asking.
+
+  private val acting: (String, String) = LocalPrincipals.header(
+    Principal(
+      "ada",
+      issuer = Some("test"),
+      acting = Some(Acting("meetings", "smith", "leave-1", "meeting-42"))
+    )
+  )
+  private val herself: (String, String) =
+    LocalPrincipals.header(Principal("ada", issuer = Some("test")))
+
+  private def readOnly(r: Reply): Unit =
+    assertEquals(r.status, 403, r.toString)
+    assert(r.body.contains("the leave is read only"), r.body)
+
+  test("http.acting-principal: a handler reads the person and the acting service beside them") {
+    val r = get("/private/acting", acting)
+    assertEquals(r.status, 200, r.toString)
+    assertEquals(r.json("subject").flatMap(_.asString), Some("ada"))
+    val told = r.json("acting").getOrElse(fail(r.body))
+    assertEquals(
+      Vector("project", "service", "leave", "reference", "allows").map(told(_).flatMap(_.asString)),
+      Vector("meetings", "smith", "leave-1", "meeting-42", "read").map(Some(_))
+    )
+  }
+
+  test("http.acting-none-for-a-person: a person's own request has no acting service") {
+    val r = get("/private/acting", herself)
+    assertEquals(r.status, 200, r.toString)
+    assertEquals(r.json("subject").flatMap(_.asString), Some("ada"))
+    assert(r.json("acting").forall(_ == Json.Null), r.body)
+  }
+
+  test("http.acting-refused-by-route: a route that refuses acting services admits the person") {
+    val refused = get("/private/mine", acting)
+    assertEquals(refused.status, 403)
+    assert(refused.body.contains("admits no service acting for a person"), refused.body)
+    assertEquals(get("/private/mine", herself).body, "mine")
+  }
+
+  test("http.read-only-get: a read-only leave opens a GET") {
+    assertEquals(get("/private/", acting).body, "private")
+  }
+
+  test("http.read-only-head: a read-only leave opens a HEAD") {
+    val r = send("HEAD", "/private/acting", headers = Seq(acting))
+    assertEquals((r.status, r.body), (200, ""))
+  }
+
+  test("http.read-only-refuses-post: a read-only leave is refused on a POST, saying why") {
+    readOnly(send("POST", "/private/orders", headers = Seq(acting)))
+    assertEquals(send("POST", "/private/orders", headers = Seq(herself)).body, "placed")
+  }
+
+  test("http.only-reads-opens-post: a POST marked as only reading is opened") {
+    assertEquals(send("POST", "/private/orders/search", headers = Seq(acting)).body, "found")
+  }
+
+  test("http.read-only-refuses-socket: a read-only leave opens no socket") {
+    val refused =
+      socket("/private/socket", Map(acting)).left.getOrElse(fail("a socket was opened"))
+    assertEquals(refused.status, 403)
+    opened("/private/socket", Map(herself)).close()
+  }
+
+  test("http.head-as-get: HEAD answers as the GET would, with no body") {
+    val asked = get("/private/acting", herself)
+    val head  = send("HEAD", "/private/acting", headers = Seq(herself))
+    assertEquals((head.status, head.body), (200, ""))
+    assertEquals(head.headers.get("content-type"), asked.headers.get("content-type"))
+    assertEquals(head.headers.get("content-length"), Some(asked.body.getBytes.length.toString))
+  }
+
+  test("http.head-no-get-route: HEAD of a path with no GET route is answered as before") {
+    val head = send("HEAD", "/private/orders", headers = Seq(herself))
+    val read = get("/private/orders", herself)
+    assertEquals((head.status, head.body), (read.status, ""))
+    assert(head.status == 404 || head.status == 405, head.toString)
+  }
+
+  private def leaveRoute(method: String, path: String, body: Option[String] = None): Reply =
+    send(method, s"/private/leaves$path", body, Seq(herself))
+
+  /** Asks for a leave as the target's service, and gives it as "ada". */
+  private def granted(): String =
+    val asked = leaveRoute("POST", "", Some("meeting-42"))
+    assertEquals(asked.status, 200, asked.toString)
+    val code = asked.json("code").flatMap(_.asString).getOrElse(fail(asked.body))
+    target.leaves.give(code, "ada")
+
+  test("leave.ask-and-outcome: a service asks for a leave and learns what became of it") {
+    val code     = leaveRoute("POST", "", Some("meeting-42")).json("code").flatMap(_.asString).get
+    def standing = leaveRoute("GET", s"/requests/$code").json
+    assertEquals(standing("state").flatMap(_.asString), Some("open"))
+    val leave   = target.leaves.give(code, "ada")
+    val learned = standing
+    assertEquals(
+      Vector("state", "leave", "person").map(learned(_).flatMap(_.asString)),
+      Vector("given", leave, "ada").map(Some(_))
+    )
+    val bound = learned("boundMillis").flatMap(_.asDouble).getOrElse(fail(learned.render))
+    assert(bound > System.currentTimeMillis().toDouble, bound.toString)
+    val other = leaveRoute("POST", "", Some("meeting-43")).json("code").flatMap(_.asString).get
+    target.leaves.decline(other)
+    assertEquals(
+      leaveRoute("GET", s"/requests/$other").json("state").flatMap(_.asString),
+      Some("declined")
+    )
+  }
+
+  test("leave.token: a service takes a token under a leave that was given") {
+    val r     = leaveRoute("POST", s"/${granted()}/token")
+    val token = r.json("token").flatMap(_.asString).getOrElse(fail(r.toString))
+    val said  = String(java.util.Base64.getUrlDecoder.decode(token.split('.')(1)), "UTF-8")
+    assert(said.contains(""""sub":"ada"""") && said.contains(""""reference":"meeting-42""""), said)
+    val refused = leaveRoute("POST", s"/${"0" * 64}/token")
+    assertEquals(refused.status, 409)
+    assert(refused.body.contains("no such leave"), refused.body)
+  }
+
+  test("leave.call-under: a call under a leave carries a token under it") {
+    target.scripted.clear()
+    target.scripted.answer(_ =>
+      ankka.sdk.ServiceResponse(200, "text/plain", "theirs".getBytes, Vector.empty)
+    )
+    val leave = granted()
+    val r     = leaveRoute("POST", s"/$leave/call?service=scripted&path=/orders")
+    assertEquals((r.status, r.body), (200, "theirs"))
+    val sent = target.scripted.requests.head
+    assertEquals((sent.method, sent.path), ("GET", "/orders"))
+    val bearer = sent.header("authorization").getOrElse(fail("no token was sent"))
+    assert(bearer.startsWith("Bearer "), bearer)
+    val said = String(java.util.Base64.getUrlDecoder.decode(bearer.split('.')(1)), "UTF-8")
+    assert(said.contains(""""sub":"ada"""") && said.contains(leave), said)
+  }
+
+  test("leave.end: a service ends a leave and is refused a token under it, and a call") {
+    val leave = granted()
+    assertEquals(leaveRoute("POST", s"/$leave/token").status, 200)
+    assertEquals(leaveRoute("POST", s"/$leave/end").status, 200)
+    target.scripted.clear()
+    for path <- Vector("token", "call?service=scripted&path=/orders") do
+      val refused = leaveRoute("POST", s"/$leave/$path")
+      assertEquals(refused.status, 409, refused.toString)
+      assert(refused.body.contains("the leave was ended by the service"), refused.body)
+    assertEquals(target.scripted.requests, Vector.empty)
+  }
+
+  test("leave.attribution: an event of a handler run under a leave names person and service") {
+    val id = "viewed-1"
+    val r  = send("POST", s"/private/orders/$id/viewed", headers = Seq(acting))
+    assert(r.status / 100 == 2, r.toString)
+    assertEquals(
+      journalRecords(s"conformance|$id")
+        .map(n => (n.path("attribution").asText(""), n.path("acting").asText(""))),
+      Vector(("ada", "service:meetings/smith leave-1 meeting-42"))
+    )
   }
 
   // ── Callers (feature 014) ─────────────────────────────────────────────────
@@ -2789,6 +2951,13 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
 
   /** Each domain record's attribution and forwarding installation, as the journal holds them. */
   private def journalAttributions(persistenceId: String): Vector[(String, String)] =
+    journalRecords(persistenceId)
+      .map(n => (n.path("attribution").asText(""), n.path("forwardedFrom").asText("")))
+
+  /** Each domain record, as the journal holds it. */
+  private def journalRecords(
+      persistenceId: String
+  ): Vector[com.fasterxml.jackson.databind.JsonNode] =
     given ActorSystem[?] = target.system
     val cbor             = com.fasterxml.jackson.dataformat.cbor.databind.CBORMapper()
     Await
@@ -2801,7 +2970,6 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
         10.seconds
       )
       .filter(_.path("kind").asInt(0) == 0)
-      .map(n => (n.path("attribution").asText(""), n.path("forwardedFrom").asText("")))
 
   test("es.replicated-effects: a handover and a change to the replication set reach the journal") {
     // The SDK writes the effect's `ReplicationChange` on the reply; the runtime writes it as the

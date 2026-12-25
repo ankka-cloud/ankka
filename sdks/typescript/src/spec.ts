@@ -25,7 +25,7 @@ function toolInit(t: ToolRef<any, any>) {
   }
 }
 
-export const PROTOCOL_VERSION = "1.24"
+export const PROTOCOL_VERSION = "1.25"
 export const SDK_NAME = "ankka-typescript"
 
 /** An HTTP endpoint's rule; client keys and `anyOf` are refused for one at registration, so they deny here. */
@@ -277,6 +277,8 @@ export function renderSpec(registry: Registry): Spec {
     prefix: e.prefix,
     acl: aclToProto(e.acl),
     allowCallers: callersToProto(e.acl),
+    onlyReads: e.cls.onlyReads ?? false,
+    refusesActing: e.cls.refusesActing ?? false,
     routes: [...e.routes.entries()].map(([id, r]) => ({
       id,
       method: r.method,
@@ -285,6 +287,9 @@ export function renderSpec(registry: Registry): Spec {
       streaming: r.streaming,
       socket: r.socket,
       ...(r.acl !== undefined ? { acl: aclToProto(r.acl), allowCallers: callersToProto(r.acl) } : {}),
+      // 1.25: absent when the route states none, which takes the endpoint's.
+      ...(r.onlyReads !== undefined ? { onlyReads: r.onlyReads } : {}),
+      ...(r.refusesActing !== undefined ? { refusesActing: r.refusesActing } : {}),
     })),
   }))
   const mcpEndpoints = [...registry.mcpEndpoints.values()].map((e) => ({

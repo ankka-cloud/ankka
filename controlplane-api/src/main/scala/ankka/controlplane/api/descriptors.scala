@@ -255,7 +255,13 @@ final case class ServiceSpec(
      * each client address, and path rules. What holds once the service is exposed; a service that
      * says nothing has the installation's default request limit.
      */
-    edge: Option[EdgeSpec] = None
+    edge: Option[EdgeSpec] = None,
+    /**
+     * Whether the service may ask people for leave to act for them (feature 073). Read by the
+     * control plane alone, which decides who may ask: nothing of it reaches the service's pod. A
+     * positive boolean, for the reason `http` is one.
+     */
+    actsForPeople: Boolean = false
 ):
 
   /** The declared runtime, parsed; `None` when undeclared; the problem text when malformed. */
@@ -1171,7 +1177,14 @@ final case class ServiceStatus(
      * its path rules, and whether the gateway has accepted them. Absent from an older control
      * plane.
      */
-    edge: Option[EdgeStatus] = None
+    edge: Option[EdgeStatus] = None,
+    /**
+     * When the service came to the state `lifecycle` names (feature 073). Absent for a service
+     * whose state has not changed since before it was kept, and from an older control plane.
+     */
+    since: Option[java.time.Instant] = None,
+    /** Whether the service declares that it acts for people (feature 073). */
+    actsForPeople: Boolean = false
 ):
   /** `mounted`, `rollout needed`, or nothing to say: what `services get` shows (feature 040). */
   def grantsPhrase: Option[String] =
@@ -1211,7 +1224,9 @@ final case class SetProjectLocation(location: String)
 final case class HistoryActor(
     subject: String,
     display: Option[String] = None,
-    administrative: Boolean = false
+    administrative: Boolean = false,
+    /** The service that acted for this person, under a leave of theirs (feature 073). */
+    acting: Option[ActingService] = None
 )
 
 final case class HistoryEntry(
@@ -1316,7 +1331,14 @@ final case class Installation(
      * The request limits at the installation's gateway (feature 070). Absent from a control plane
      * older than this field.
      */
-    requestLimits: Option[InstallationRequestLimits] = None
+    requestLimits: Option[InstallationRequestLimits] = None,
+    /**
+     * Whether a service may act for a person here: `admitted` or `refused` (feature 073). Absent
+     * from a control plane older than leaves.
+     */
+    actingForPeople: Option[String] = None,
+    /** The longest a leave lasts, in seconds. */
+    leaveBound: Option[Long] = None
 )
 
 /**
@@ -1423,7 +1445,9 @@ final case class OrganizationDetail(
     name: String,
     disabled: Boolean = false,
     quota: Option[Quota] = None,
-    usage: Usage = Usage.zero
+    usage: Usage = Usage.zero,
+    /** Whether an owner has refused acting for people here (feature 073). */
+    actingRefused: Boolean = false
 )
 
 /**
@@ -1487,7 +1511,9 @@ final case class OrganizationSummary(
     disabled: Boolean = false,
     role: Option[Role] = None,
     quota: Option[Quota] = None,
-    usage: Usage = Usage.zero
+    usage: Usage = Usage.zero,
+    /** Whether an owner has refused acting for people here (feature 073). */
+    actingRefused: Boolean = false
 )
 
 final case class ProjectSummary(
@@ -1511,7 +1537,8 @@ object OrganizationSummary:
       detail.disabled,
       role,
       detail.quota,
-      detail.usage
+      detail.usage,
+      detail.actingRefused
     )
 
 // ── Membership (feature 008) ───────────────────────────────────────────────
@@ -1519,7 +1546,12 @@ object OrganizationSummary:
 /**
  * `POST /organizations/{id}/members`: invite an email address, claimed on its first verified login.
  */
-final case class Invite(email: String, role: Role = Role.Member)
+final case class Invite(
+    email: String,
+    role: Role = Role.Member,
+    /** The projects the invited person is to be a member of. Absent: every one (feature 073). */
+    projects: Option[Vector[String]] = None
+)
 
 /** `PUT /organizations/{id}/members/{subject}/role`. */
 final case class RoleChange(role: Role)
@@ -1537,14 +1569,18 @@ final case class MemberSummary(
     display: Option[String] = None,
     since: Option[java.time.Instant] = None,
     /** Who invited or added them — an actor's display, never a key. */
-    addedBy: Option[String] = None
+    addedBy: Option[String] = None,
+    /** The projects this person is a member of. Absent: every one (feature 073). */
+    projects: Option[Vector[String]] = None
 )
 
 final case class InvitationSummary(
     email: String,
     role: Role,
     invitedAt: Option[java.time.Instant] = None,
-    invitedBy: Option[String] = None
+    invitedBy: Option[String] = None,
+    /** The projects the person is invited to. Absent: every one (feature 073). */
+    projects: Option[Vector[String]] = None
 )
 
 final case class MembersResponse(
@@ -2379,4 +2415,17 @@ object Wire:
     Codecs.make[Vector[MachineSummary]]
   given byteRatesCodec: JsonValueCodec[ByteRatesRequest]  = Codecs.make[ByteRatesRequest]
   given tokenResponseCodec: JsonValueCodec[TokenResponse] = Codecs.make[TokenResponse]
-  given jwksCodec: JsonValueCodec[JsonWebKeySet]          = Codecs.make[JsonWebKeySet]
+  // A service acts for a person (feature 073).
+  given leaveTermsCodec: JsonValueCodec[LeaveTerms]                 = Codecs.make[LeaveTerms]
+  given leaveRequestedCodec: JsonValueCodec[LeaveRequested]         = Codecs.make[LeaveRequested]
+  given leaveOutcomeCodec: JsonValueCodec[LeaveOutcome]             = Codecs.make[LeaveOutcome]
+  given leaveAskedCodec: JsonValueCodec[LeaveAsked]                 = Codecs.make[LeaveAsked]
+  given leaveViewCodec: JsonValueCodec[LeaveView]                   = Codecs.make[LeaveView]
+  given leaveViewsCodec: JsonValueCodec[Vector[LeaveView]]          = Codecs.make[Vector[LeaveView]]
+  given leaveTokenCodec: JsonValueCodec[LeaveToken]                 = Codecs.make[LeaveToken]
+  given leaveReadCountsCodec: JsonValueCodec[LeaveReadCounts]       = Codecs.make[LeaveReadCounts]
+  given mayReadCodec: JsonValueCodec[MayRead]                       = Codecs.make[MayRead]
+  given organizationActingCodec: JsonValueCodec[OrganizationActing] =
+    Codecs.make[OrganizationActing]
+  given memberProjectsCodec: JsonValueCodec[MemberProjects] = Codecs.make[MemberProjects]
+  given jwksCodec: JsonValueCodec[JsonWebKeySet]            = Codecs.make[JsonWebKeySet]

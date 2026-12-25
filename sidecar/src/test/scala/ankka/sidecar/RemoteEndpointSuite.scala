@@ -239,6 +239,22 @@ class RemoteEndpointSuite extends munit.FunSuite with LogCapturing:
     assertEquals(r.body, """{"id":"c1"}""")
   }
 
+  test("a HEAD request runs the process's GET route, and is answered with no body") {
+    val head = client.send(
+      HttpRequest
+        .newBuilder(URI.create(base + "/carts/c1"))
+        .method("HEAD", HttpRequest.BodyPublishers.noBody())
+        .build(),
+      JdkResponse.BodyHandlers.ofString()
+    )
+    // The process is told which of its routes was asked for, and never the method: it runs its GET.
+    assertEquals((head.statusCode, head.body), (200, ""))
+    assertEquals(
+      head.headers.firstValue("content-length").orElse(""),
+      get("/carts/c1").body.length.toString
+    )
+  }
+
   test("a process's directory store is served at /_ankka/storage") {
     val r = get("/_ankka/storage/photos/front.jpg")
     assertEquals(r.statusCode, 200, r.body)

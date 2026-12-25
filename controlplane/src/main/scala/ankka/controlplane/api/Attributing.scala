@@ -1,7 +1,7 @@
 package ankka.controlplane.api
 
 import ankka.controlplane.auth.Principals
-import ankka.controlplane.domain.{Actor, Attribution}
+import ankka.controlplane.domain.Attribution
 import ankka.core.Metadata
 import ankka.http.HttpEndpoint
 
@@ -23,6 +23,6 @@ private[api] trait Attributing extends HttpEndpoint:
 
   protected def attribution(administrative: Boolean): Attribution =
     Attribution(
-      Actor(principal.subject, Some(Principals.display(principal)), administrative),
+      Principals.actor(principal, administrative),
       clock.instant()
     )

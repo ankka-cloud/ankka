@@ -147,6 +147,15 @@ object Main:
           .fold(Validated.invalidNel(s"unknown role '$text'; owner or member"))(Validated.valid)
       )
 
+    // `--project` here names the projects a member is held to, so a configured default never does.
+    val namedProjects = Opts.options[String](
+      "project",
+      "A project the member is limited to; repeat it for more. A configured default is not used.",
+      short = "p"
+    )
+    def of(projects: List[String]): String =
+      if projects.isEmpty then "" else s", limited to ${projects.mkString(", ")}"
+
     val members = Opts.subcommand("members", "Who belongs to an organization.") {
       val list = Opts.subcommand("list", "List members and pending invitations.") {
         (Opts.argument[String]("organization"), contextOpt).mapN { (org, ctx) => () =>
@@ -161,10 +170,11 @@ object Main:
           Opts.argument[String]("organization"),
           Opts.option[String]("email", "The address to invite."),
           roleOpt.withDefault(Role.Member),
-          contextOpt
-        ).mapN { (org, email, role, ctx) => () =>
-          ctx.client.invite(org, email, role)
-          s"invited $email to '$org' as ${Role.name(role)}"
+          namedProjects.orEmpty,
+          contextWithoutProject
+        ).mapN { (org, email, role, projects, ctx) => () =>
+          ctx.client.invite(org, email, role, projects.toVector)
+          s"invited $email to '$org' as ${Role.name(role)}${of(projects)}"
         }
       }
       val remove = Opts.subcommand("remove", "Remove a member.") {
@@ -197,7 +207,54 @@ object Main:
             s"added $subject to '$org' as ${Role.name(role)}"
           }
         }
-      list.orElse(add).orElse(remove).orElse(role).orElse(repair)
+      val limit = Opts.subcommand(
+        "limit",
+        "Limit a member to named projects; the organization's others are to them as if they never existed."
+      ) {
+        (
+          Opts.argument[String]("organization"),
+          Opts.argument[String]("subject"),
+          namedProjects,
+          contextWithoutProject
+        ).mapN { (org, subject, projects, ctx) => () =>
+          ctx.client.limitMember(org, subject, projects.toList.toVector)
+          s"$subject is a member of '$org'${of(projects.toList)}"
+        }
+      }
+      val unlimit = Opts.subcommand("unlimit", "Make a limited member a member of every project.") {
+        (Opts.argument[String]("organization"), Opts.argument[String]("subject"), contextOpt).mapN {
+          (org, subject, ctx) => () =>
+            ctx.client.unlimitMember(org, subject)
+            s"$subject is a member of every project of '$org'"
+        }
+      }
+      list.orElse(add).orElse(remove).orElse(role).orElse(limit).orElse(unlimit).orElse(repair)
+    }
+
+    val acting = Opts.subcommand(
+      "acting",
+      "Whether services acting for people may reach an organization. Owners only."
+    ) {
+      def answer(name: String, help: String, admitted: Boolean, said: String) =
+        Opts.subcommand(name, help) {
+          (Opts.argument[String]("organization"), contextOpt).mapN { (org, ctx) => () =>
+            ctx.client.setActing(org, admitted)
+            s"'$org' $said"
+          }
+        }
+      answer(
+        "admit",
+        "Admit services acting for its members.",
+        admitted = true,
+        "admits acting for people"
+      ).orElse(
+        answer(
+          "refuse",
+          "Refuse every service acting for a person, whatever leave the person gave.",
+          admitted = false,
+          "refuses acting for people; its services learn of it within two minutes"
+        )
+      )
     }
 
     val tokens = Opts.subcommand("tokens", "Deploy tokens: credentials a machine can hold.") {
@@ -424,6 +481,7 @@ object Main:
       .orElse(rename)
       .orElse(delete)
       .orElse(members)
+      .orElse(acting)
       .orElse(tokens)
       .orElse(machines)
       .orElse(grants)
@@ -454,6 +512,15 @@ object Main:
     ) {
       (Opts.argument[String]("id"), contextOpt).mapN { (id, ctx) => () =>
         Output.projectStatus(ctx.client.projectStatus(id), ctx.format)
+      }
+    }
+
+    val readers = Opts.subcommand(
+      "readers",
+      "Say whether a person may read the project, without reading it as them."
+    ) {
+      (Opts.argument[String]("subject"), contextOpt).mapN { (subject, ctx) => () =>
+        Output.mayRead(ctx.client.mayRead(ctx.project, subject), ctx.format)
       }
     }
 
@@ -1105,6 +1172,7 @@ object Main:
     list
       .orElse(get)
       .orElse(status)
+      .orElse(readers)
       .orElse(restore)
       .orElse(restores)
       .orElse(history)
@@ -1123,6 +1191,71 @@ object Main:
       .orElse(location)
       .orElse(grants)
       .orElse(erasures)
+  }
+
+  // ── leaves ────────────────────────────────────────────────────────────────
+
+  private val leavesCommand = Opts.subcommand(
+    "leaves",
+    "Leaves: a service acting for you, for a while, because you said it may."
+  ) {
+    val code = Opts.argument[String]("code")
+
+    val give = Opts.subcommand(
+      "give",
+      "Show what a service asks under a code, then give it leave to act as you."
+    ) {
+      (
+        code,
+        Opts
+          .flag("yes", "Give it without being asked: the confirmation a script gives.")
+          .orFalse,
+        contextWithoutProject
+      ).mapN { (code, yes, ctx) => () =>
+        LeavesCommand.give(ctx.client, code, yes, Console.in, Console.out) match
+          case Some(leave) =>
+            s"gave ${leave.service.name} of ${leave.service.project} leave ${leave.id}, " +
+              s"until ${leave.bound}"
+          case None => "no leave was given"
+      }
+    }
+
+    val decline = Opts.subcommand("decline", "Decline what a service asks under a code.") {
+      (code, contextWithoutProject).mapN { (code, ctx) => () =>
+        ctx.client.declineLeave(code)
+        "declined"
+      }
+    }
+
+    val leave = Opts.argument[String]("leave")
+
+    val list = Opts.subcommand(
+      "list",
+      "List the leaves you have given, those ended within ninety days among them."
+    ) {
+      contextWithoutProject.map(ctx => () => Output.leaves(ctx.client.listLeaves(), ctx.format))
+    }
+
+    val end = Opts.subcommand(
+      "end",
+      "End a leave you gave: its service takes no new token under it."
+    ) {
+      (leave, contextWithoutProject).mapN { (leave, ctx) => () =>
+        ctx.client.endLeave(leave)
+        s"ended leave $leave"
+      }
+    }
+
+    val reads = Opts.subcommand(
+      "reads",
+      "Show what a service read of the control plane under a leave you gave, answered and refused."
+    ) {
+      (leave, contextWithoutProject).mapN { (leave, ctx) => () =>
+        Output.leaveReads(ctx.client.leaveReads(leave), ctx.format)
+      }
+    }
+
+    give.orElse(decline).orElse(list).orElse(end).orElse(reads)
   }
 
   // ── services ──────────────────────────────────────────────────────────────
@@ -2004,6 +2137,57 @@ object Main:
       }
     }
 
+  private val asPerson =
+    Opts.option[String]("as", "Who answers: a subject local.json names under people.")
+
+  /** `ankka local leaves` (feature 073). */
+  private val localLeaves =
+    Opts.subcommand(
+      "leaves",
+      "Answer, for the people local.json names, the leaves this project's services ask for."
+    ) {
+      def at(dir: String) = java.nio.file.Paths.get(dir)
+      val code            = Opts.argument[String]("code")
+      val list            = Opts.subcommand(
+        "list",
+        "List what has been asked for and not answered, with its code, and every leave given."
+      ) {
+        localDir.map { dir => () =>
+          throw ExitWith(local.LocalLeaves.list(at(dir), Console.out, Console.err))
+        }
+      }
+      val give = Opts.subcommand("give", "Give the leave asked for under a code, as a person.") {
+        (code, asPerson, localDir).mapN { (code, person, dir) => () =>
+          throw ExitWith(local.LocalLeaves.give(at(dir), code, person, Console.out, Console.err))
+        }
+      }
+      val decline = Opts.subcommand("decline", "Decline what is asked under a code, as a person.") {
+        (code, asPerson, localDir).mapN { (code, person, dir) => () =>
+          throw ExitWith(local.LocalLeaves.decline(at(dir), code, person, Console.out, Console.err))
+        }
+      }
+      val end = Opts.subcommand("end", "End a leave, as the person who gave it.") {
+        (Opts.argument[String]("leave"), localDir).mapN { (leave, dir) => () =>
+          throw ExitWith(local.LocalLeaves.end(at(dir), leave, Console.out, Console.err))
+        }
+      }
+      list orElse give orElse decline orElse end
+    }
+
+  /** `ankka local token` (feature 073). */
+  private val localToken =
+    Opts.subcommand(
+      "token",
+      "Print a person's own token, as signing in would give them: what a service of this project " +
+        "admits under Oidc.authenticate(). It lasts an hour."
+    ) {
+      (asPerson, localDir).mapN { (person, dir) => () =>
+        throw ExitWith(
+          local.LocalLeaves.token(java.nio.file.Paths.get(dir), person, Console.out, Console.err)
+        )
+      }
+    }
+
   private val localCommand =
     Opts.subcommand("local", "Tools for services running on this machine.") {
       val erasures = Opts.subcommand(
@@ -2023,7 +2207,7 @@ object Main:
           }
         }
       }
-      erasures orElse localWeb orElse localUp orElse localRun orElse localDown orElse localStatus orElse localLogs orElse Opts
+      erasures orElse localWeb orElse localUp orElse localRun orElse localDown orElse localStatus orElse localLogs orElse localLeaves orElse localToken orElse Opts
         .subcommand(
           "console",
           "Serve a console over the services running on this machine."
@@ -2228,6 +2412,7 @@ object Main:
     "organizations",
     "projects",
     "services",
+    "leaves",
     "config",
     "version",
     "init",
@@ -2250,6 +2435,7 @@ object Main:
       .orElse(organizationsCommand)
       .orElse(projectsCommand)
       .orElse(servicesCommand)
+      .orElse(leavesCommand)
       .orElse(configCommand)
       .orElse(versionCommand)
       .orElse(initCommand)

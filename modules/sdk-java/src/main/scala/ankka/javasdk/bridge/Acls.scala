@@ -61,12 +61,13 @@ object Acls:
     case other => throw IllegalStateException(s"$other is not an Acl built by Acl's factories")
 
   private def toScala(decision: AuthDecision): http.AuthDecision = decision match
-    case allow: AuthDecision.Allow       => http.AuthDecision.Allow(principal(allow.principal))
+    case allow: AuthDecision.Allow       => http.AuthDecision.Allow(scalaPrincipal(allow.principal))
     case u: AuthDecision.Unauthenticated => http.AuthDecision.Unauthenticated(u.challenge)
     case f: AuthDecision.Forbidden       => http.AuthDecision.Forbidden(f.reason)
     case null => http.AuthDecision.Forbidden("the authenticator decided nothing")
 
-  private def principal(p: Principal): http.Principal =
+  /** A Java principal as the server admits it; a test kit makes a request arrive as one. */
+  private[ankka] def scalaPrincipal(p: Principal): http.Principal =
     http.Principal(
       p.subject,
       p.name.toScala,
@@ -74,7 +75,8 @@ object Acls:
       p.emailVerified,
       p.roles.asScala.toSet,
       p.claims.asScala.toMap,
-      p.issuer.toScala
+      p.issuer.toScala,
+      p.acting.toScala.map(a => http.Acting(a.project, a.service, a.leave, a.reference, a.allows))
     )
 
   private[bridge] def javaPrincipal(p: http.Principal): Principal =
@@ -85,7 +87,8 @@ object Acls:
       p.emailVerified,
       p.roles.asJava,
       p.claims.asJava,
-      p.issuer.toJava
+      p.issuer.toJava,
+      p.acting.map(a => Acting(a.project, a.service, a.leave, a.reference, a.allows)).toJava
     )
 
   /** A Java caller as the server names it; a test kit makes a request arrive as one. */

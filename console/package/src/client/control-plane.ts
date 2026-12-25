@@ -81,6 +81,12 @@ import {
   type ErasureReplace,
   type ErasureRequestSummary,
   type ErasureRequestView,
+  leaveAskedSchema,
+  leaveReadCountsSchema,
+  leaveViewSchema,
+  type LeaveAsked,
+  type LeaveReadCounts,
+  type LeaveView,
 } from "./schemas.ts";
 
 /** `fetch`'s shape; the server supplies one that presents the console's certificate. */
@@ -201,8 +207,23 @@ export class ControlPlaneClient {
     return this.#call("GET", `/organizations/${segment(id)}/members`, { schema: membersResponseSchema });
   }
 
-  invite(id: string, email: string, role: Role): Promise<void> {
-    return this.#call("POST", `/organizations/${segment(id)}/members`, { body: { email, role } });
+  /** `projects` limits the person to them (feature 073); none makes them a member of every one. */
+  invite(id: string, email: string, role: Role, projects: string[] = []): Promise<void> {
+    return this.#call("POST", `/organizations/${segment(id)}/members`, { body: { email, role, ...(projects.length > 0 ? { projects } : {}) } });
+  }
+
+  /** Makes a member of every project a member of these, and of no other. */
+  limitMember(id: string, subject: string, projects: string[]): Promise<void> {
+    return this.#call("PUT", `/organizations/${segment(id)}/members/${segment(subject)}/projects`, { body: { projects } });
+  }
+
+  unlimitMember(id: string, subject: string): Promise<void> {
+    return this.#call("DELETE", `/organizations/${segment(id)}/members/${segment(subject)}/projects`);
+  }
+
+  /** Admits or refuses services acting for people in an organization (feature 073). */
+  setActing(id: string, admitted: boolean): Promise<void> {
+    return this.#call("PUT", `/organizations/${segment(id)}/acting`, { body: { admitted } });
   }
 
   removeMember(id: string, subject: string): Promise<void> {
@@ -223,6 +244,35 @@ export class ControlPlaneClient {
     return this.#call("POST", `/organizations/${segment(id)}/members/${segment(subject)}/repair`, {
       body: { role },
     });
+  }
+
+  // ── Leaves (feature 073) ──────────────────────────────────────────────────
+
+  /** The leaves the signed-in person has given, those ended within ninety days among them. */
+  leaves(): Promise<LeaveView[]> {
+    return this.#call("GET", "/leaves", { schema: arrayOf(leaveViewSchema) });
+  }
+
+  /** What a service asks under a code. One refusal (404) for every code that is not open to this person. */
+  leaveAsked(code: string): Promise<LeaveAsked> {
+    return this.#call("GET", `/leaves/answer/${segment(code)}`, { schema: leaveAskedSchema });
+  }
+
+  giveLeave(code: string): Promise<LeaveView> {
+    return this.#call("POST", `/leaves/answer/${segment(code)}/give`, { schema: leaveViewSchema });
+  }
+
+  declineLeave(code: string): Promise<void> {
+    return this.#call("POST", `/leaves/answer/${segment(code)}/decline`);
+  }
+
+  /** What was read of the control plane under a leave, answered and refused apart. */
+  leaveReads(id: string): Promise<LeaveReadCounts> {
+    return this.#call("GET", `/leaves/${segment(id)}/reads`, { schema: leaveReadCountsSchema });
+  }
+
+  endLeave(id: string): Promise<void> {
+    return this.#call("POST", `/leaves/${segment(id)}/end`);
   }
 
   // ── Deploy tokens ─────────────────────────────────────────────────────────

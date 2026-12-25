@@ -51,6 +51,15 @@ class LocalFileSuite extends munit.FunSuite:
     assert(!identity.needed("billing"))
   }
 
+  test("people are read by subject, name and email, and by nothing else") {
+    assertEquals(
+      LocalFile.parse("""{"people":[{"subject":"ada","email":"ada@example.com"}]}""").map(_.people),
+      Right(Vector(LocalFile.Person("ada", None, Some("ada@example.com"))))
+    )
+    assert(LocalFile.parse("""{"people":[{"subject":"ada","role":"owner"}]}""").isLeft)
+    assert(LocalFile.parse("""{"people":[{"name":"Ada"}]}""").isLeft)
+  }
+
   test("a service's own values win over those for every service") {
     val file = LocalFile(
       values = Map("*" -> Map("LOG_LEVEL" -> "debug", "A" -> "all"), "orders" -> Map("A" -> "own"))

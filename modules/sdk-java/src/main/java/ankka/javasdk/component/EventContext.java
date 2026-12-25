@@ -17,6 +17,12 @@ public interface EventContext {
   /** Who acted on the command that wrote it, as the command was told; empty when nobody said. */
   Optional<String> attribution();
 
+  /**
+   * The service that acted for them, when it did under a leave (feature 073), as the event's record
+   * says.
+   */
+  Optional<ActingAttribution> acting();
+
   /** The installation the command that wrote it was forwarded from, when it was forwarded. */
   Optional<String> forwardedFrom();
 }

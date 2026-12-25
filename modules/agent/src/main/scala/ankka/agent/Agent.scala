@@ -60,6 +60,9 @@ trait AgentContext:
   /** Other services, called as this one, for a tool that needs one. */
   def services: ServiceClients
 
+  /** Acting for a person with their leave (feature 073), wherever `services` may be called. */
+  def leaves: ankka.sdk.Leaves = services.leaves
+
   /** The service's buckets, for a tool that keeps or reads an object (feature 055). */
   def storage: ankka.sdk.ObjectStorage =
     ankka.sdk.ObjectStorage.unavailable
