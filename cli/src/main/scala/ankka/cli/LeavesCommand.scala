@@ -1,6 +1,6 @@
 package ankka.cli
 
-import ankka.controlplane.api.{LeaveAsked, LeaveEnd, LeaveView}
+import ankka.controlplane.api.{LeaveAsked, LeaveEnd, LeaveTerms, LeaveView}
 
 import java.io.{BufferedReader, PrintStream}
 import java.time.temporal.ChronoUnit
@@ -11,22 +11,36 @@ import java.time.temporal.ChronoUnit
  */
 private[cli] object LeavesCommand:
 
+  /**
+   * Text another party wrote, as itself and nothing more: a character that would move the cursor,
+   * end the line or turn the text round is written as its code. The control plane refuses such
+   * text, and one of an earlier release did not.
+   */
+  def plain(text: String): String =
+    text.codePoints.toArray
+      .map(c => if LeaveTerms.unprintable(c) then f"\\u{$c%x}" else Character.toString(c))
+      .mkString
+
   /** What the person is shown before they answer: who acts, what it may do, for what, how long. */
   def terms(asked: LeaveAsked): String =
     val reach = asked.organizations match
-      case Some(named) => s"only the organizations ${named.mkString(", ")}"
+      case Some(named) => s"only the organizations ${named.map(plain).mkString(", ")}"
       case None        => "every organization you are a member of"
-    s"""Service '${asked.service}' of project '${asked.project}', in organization '${asked.organization}', asks to act as you.
+    s"""Service '${plain(asked.service)}' of project '${plain(
+        asked.project
+      )}', in organization '${plain(
+        asked.organization
+      )}', asks to act as you.
        |  allows:  ${allowed(asked.allows)}
        |  reaches: $reach
-       |  for:     ${asked.reference}
+       |  for:     ${plain(asked.reference)}
        |  until:   ${asked.until.truncatedTo(
         ChronoUnit.SECONDS
       )}, or until you end it""".stripMargin
 
   def allowed(allows: String): String = allows match
     case "read" => "reading only; it changes nothing"
-    case other  => other
+    case other  => plain(other)
 
   /** How a leave ended, to the person who gave it. */
   def ended(how: LeaveEnd): String = how match

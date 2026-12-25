@@ -132,6 +132,24 @@ final class EdgeRenderingSuite extends munit.FunSuite:
     )
   }
 
+  test("a limit on GET counts HEAD with it, unless another rule of the path names HEAD") {
+    val gets = login.copy(methods = List("GET"))
+    val both = plan(stating(None, gets)).routes
+    assertEquals(
+      matches(both.head),
+      Vector(("PathPrefix", "/login", Some("GET")), ("PathPrefix", "/login", Some("HEAD")))
+    )
+    // Under the name the rule had before, so an installed service's route is changed in place.
+    assertEquals(
+      both.map(_.getMetadata.getName),
+      Vector(Names.edgeRoute("shop", Names.edgeRuleId("/login", List("GET"))))
+    )
+    val apart = plan(stating(None, gets, login.copy(methods = List("HEAD")))).routes
+    assertEquals(apart.map(matches(_).size), Vector(1, 1))
+    val other = plan(stating(None, gets, EdgeRuleResource("/x", List("HEAD"), minute(5)))).routes
+    assertEquals(other.map(matches(_).size).sorted, Vector(1, 2))
+  }
+
   test("a limit on / for every method is the service's route's, where a second would never count") {
     val p = plan(stating(minute(300), EdgeRuleResource("/", rateLimit = minute(5))))
     assertEquals(p.routes, Vector.empty)

@@ -186,3 +186,17 @@ final class LeavesCommandSuite extends FunSuite:
     assert(out.linesIterator.toVector(1).matches("GET /projects/shop +3 +1 +.*"), out)
     assert(run("", "reads", "9f86d081", "-o", "json")._2.contains("\"answered\":3"))
   }
+
+  test("what a service wrote cannot redraw the terms the person reads") {
+    val sly   = "a\u001b[2K\u001b[1A\u202eb\nc"
+    val shown = LeavesCommand.terms(
+      asked.copy(reference = sly, organizations = Some(Vector("acme", sly)))
+    )
+    assertEquals(shown.linesIterator.size, LeavesCommand.terms(asked).linesIterator.size)
+    assert(!shown.exists(c => c == '\u001b' || c == '\u202e'), shown)
+    assert(shown.contains("a\\u{1b}[2K\\u{1b}[1A\\u{202e}b\\u{a}c"), shown)
+    val listed = Output.leaves(Vector(granted.copy(reference = sly)), Format.Table)
+    assert(!listed.contains("\u001b"), listed)
+    // What a person may well write is shown as they wrote it.
+    assertEquals(LeavesCommand.plain("Rendez-vous à 9 h 🚀"), "Rendez-vous à 9 h 🚀")
+  }

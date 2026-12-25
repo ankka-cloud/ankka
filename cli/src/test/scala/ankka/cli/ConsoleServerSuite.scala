@@ -124,6 +124,27 @@ final class ConsoleServerSuite extends FunSuite:
     }
   }
 
+  test("a page whose name was made to resolve to this machine is answered nothing") {
+    val source = FakeSource()
+    withConsole(source) { server =>
+      val port = URI.create(server.address).getPort
+      // By hand: the JDK's client sets `Host` itself, as a browser does.
+      def answered(host: String): String =
+        val socket = java.net.Socket("127.0.0.1", port)
+        try
+          val asked = s"GET /api/desk/meetings/leaves HTTP/1.1\r\nHost: $host\r\n" +
+            "Connection: close\r\n\r\n"
+          socket.getOutputStream.write(asked.getBytes("UTF-8"))
+          String(socket.getInputStream.readAllBytes(), "UTF-8").linesIterator.next()
+        finally socket.close()
+      for host <- Vector(s"evil.example:$port", "evil.example", "localhost.evil.example", "") do
+        assert(answered(host).contains(" 403"), s"$host: ${answered(host)}")
+      assertEquals(source.answered, Vector.empty)
+      for host <- Vector(s"localhost:$port", s"127.0.0.1:$port", s"[::1]:$port", "LOCALHOST") do
+        assert(answered(host).contains(" 200"), s"$host: ${answered(host)}")
+    }
+  }
+
   test(
     "a leave is not given by a page of another origin, nor any other of the desk's routes used"
   ) {

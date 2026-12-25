@@ -30,8 +30,10 @@ object Output:
               l.id,
               l.service.name,
               l.service.project,
-              l.allows + l.organizations.fold("")(named => s" in ${named.mkString(", ")}"),
-              l.reference,
+              l.allows + l.organizations.fold("")(named =>
+                s" in ${named.map(LeavesCommand.plain).mkString(", ")}"
+              ),
+              LeavesCommand.plain(l.reference),
               l.givenAt.toString,
               l.bound.toString,
               l.ended.fold("standing")(e => s"ended ${LeavesCommand.ended(e.how)}, ${e.at}")
@@ -47,8 +49,10 @@ object Output:
         Vector(
           a.code,
           a.service.name,
-          a.allows + a.organizations.fold("")(named => s" in ${named.mkString(", ")}"),
-          a.reference,
+          a.allows + a.organizations.fold("")(named =>
+            s" in ${named.map(LeavesCommand.plain).mkString(", ")}"
+          ),
+          LeavesCommand.plain(a.reference),
           a.openUntil.toString
         )
       )
@@ -63,7 +67,7 @@ object Output:
           Vector("READING", "ANSWERED", "REFUSED", "FIRST", "LAST"),
           counts.readings.map(r =>
             Vector(
-              r.reading,
+              LeavesCommand.plain(r.reading),
               r.answered.toString,
               r.refused.toString,
               r.first.fold("-")(_.toString),
