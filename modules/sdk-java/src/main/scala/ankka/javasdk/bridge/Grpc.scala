@@ -4,7 +4,7 @@ import ankka.grpc as sgrpc
 import ankka.http as shttp
 import ankka.javasdk.client.{CommandException, ComponentClient, ServiceClients, ViewClient}
 import ankka.javasdk.grpc.{GrpcClients, GrpcEndpoint}
-import ankka.javasdk.http.{Acl, Caller, ProblemException}
+import ankka.javasdk.http.{Acl, Caller, Principal, ProblemException}
 import ankka.javasdk.problems.DeclarationProblem
 import ankka.javasdk.secret.SecretStore
 import ankka.javasdk.storage.ObjectStorage
@@ -25,7 +25,8 @@ private[ankka] final case class GrpcPlan(cls: Class[?], construct: () => AnyRef)
 private final case class GrpcDeclared(
     method: MethodDescriptor[Any, Any],
     kind: GrpcDeclared.Kind,
-    acl: Option[Acl]
+    acl: Option[Acl],
+    marks: Marks
 )
 
 private object GrpcDeclared:
@@ -50,11 +51,12 @@ final class GrpcCell private[bridge] (
   private[bridge] var service: Option[ServiceDescriptor] = None
   private[bridge] val declared                           = mutable.ListBuffer.empty[GrpcDeclared]
   private var scoped: Option[Acl]                        = None
+  private var marks: Marks                               = Marks.none
 
   def bind(descriptor: ServiceDescriptor): Unit = service = Some(descriptor)
 
   private def add(method: MethodDescriptor[?, ?], kind: GrpcDeclared.Kind): Unit =
-    declared += GrpcDeclared(method.asInstanceOf[MethodDescriptor[Any, Any]], kind, scoped)
+    declared += GrpcDeclared(method.asInstanceOf[MethodDescriptor[Any, Any]], kind, scoped, marks)
 
   def unary[Q, R](method: MethodDescriptor[Q, R], handler: JFunction[Q, R]): Unit =
     add(method, GrpcDeclared.Kind.Unary(handler.asInstanceOf[JFunction[Any, Any]]))
@@ -94,12 +96,25 @@ final class GrpcCell private[bridge] (
     try declare.run()
     finally scoped = enclosing
 
+  def onlyReading(declare: Runnable): Unit = marking(marks.copy(onlyReads = true), declare)
+
+  def refusingActingServices(declare: Runnable): Unit =
+    marking(marks.copy(refusesActing = true), declare)
+
+  private def marking(scope: Marks, declare: Runnable): Unit =
+    val enclosing = marks
+    marks = scope
+    try declare.run()
+    finally marks = enclosing
+
   private def call: shttp.RequestContext =
     shttp.RequestScope.currentContext.getOrElse(
       throw IllegalStateException("the call is only available inside a handler, on its own thread")
     )
 
   def caller(): Caller = Acls.javaCaller(call.caller)
+
+  def principal(): Optional[Principal] = Stores.optional(call.principal.map(Acls.javaPrincipal))
 
   def metadata(key: String): Optional[String] =
     call.header(key).fold(Optional.empty[String]())(Optional.of)
@@ -153,7 +168,12 @@ private[ankka] object Grpc:
     val service = cell.service.getOrElse(
       throw IllegalStateException(s"${plan.cls.getSimpleName} named no service descriptor")
     )
-    ScalaGrpcEndpoint(service, Acls.scalaOf(GrpcAcl(java)), cell.declared.toVector)
+    val marks = Described.marks(plan.cls)
+    ScalaGrpcEndpoint(
+      service,
+      Acls.scalaOf(GrpcAcl(java)),
+      cell.declared.toVector.map(d => d.copy(marks = marks.and(d.marks)))
+    )
 
   /** A Java handler's refusal as the command error whose status the caller is answered. */
   private[bridge] def refusals[A](run: => A): A =
@@ -183,10 +203,18 @@ private final class ScalaGrpcEndpoint(
   def acl: shttp.Acl = endpointAcl
 
   declared.foreach { d =>
+    def marked(): Unit =
+      reading(d.marks.onlyReads)(refusing(d.marks.refusesActing)(declare(d)))
     d.acl match
-      case Some(a) => withAcl(Acls.scalaOf(a))(declare(d))
-      case None    => declare(d)
+      case Some(a) => withAcl(Acls.scalaOf(a))(marked())
+      case None    => marked()
   }
+
+  private def reading(on: Boolean)(declare: => Unit): Unit =
+    if on then onlyReading(declare) else declare
+
+  private def refusing(on: Boolean)(declare: => Unit): Unit =
+    if on then refusingActingServices(declare) else declare
 
   private def declare(d: GrpcDeclared): Unit = d.kind match
     case GrpcDeclared.Kind.Unary(run) =>

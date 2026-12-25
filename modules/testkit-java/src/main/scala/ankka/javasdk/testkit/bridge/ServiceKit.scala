@@ -10,8 +10,8 @@ import ankka.javasdk.secret.SecretStore
 import ankka.javasdk.storage.ObjectStorage
 import ankka.core.ComponentDescriptor
 import ankka.javasdk.bridge.Acls
-import ankka.javasdk.http.Caller
-import ankka.javasdk.testkit.{Published, ScriptedService, Settings, TestSocket}
+import ankka.javasdk.http.{Caller, Principal}
+import ankka.javasdk.testkit.{Published, ScriptedService, Settings, TestLeaves, TestSocket}
 import ankka.runtime.RuntimeExtension
 import ankka.javasdk.timer.Timers
 import ankka.runtime
@@ -23,7 +23,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.time.Duration
 import java.util.function.Function
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
 
@@ -121,6 +121,26 @@ final class ServiceKit private (
   def asCaller(caller: Caller): java.util.Map.Entry[String, String] =
     val (name, value) = kit.asCaller(Acls.scalaCaller(caller))
     java.util.Map.entry(name, value)
+
+  def asPrincipal(principal: Principal): java.util.Map.Entry[String, String] =
+    val (name, value) = ankka.http.LocalPrincipals.header(Acls.scalaPrincipal(principal))
+    java.util.Map.entry(name, value)
+
+  /** Whoever answers the leaves the service asks for (feature 073). */
+  def leaves(): stk.TestLeaves = kit.leaves
+
+  def nextLeave(within: Duration): TestLeaves.Asked =
+    val asked = kit.leaves.next(FiniteDuration(within.toNanos, "nanos"))
+    TestLeaves.Asked(
+      asked.code,
+      asked.project,
+      asked.service,
+      asked.reference,
+      asked.organizations.map(_.asJava).toJava,
+      asked.openUntil
+    )
+
+  def standingLeaves(): java.util.List[String] = kit.leaves.standing.asJava
 
   def socket(
       path: String,

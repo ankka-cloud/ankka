@@ -510,6 +510,13 @@ abstract class HttpEndpoint(val prefix: String):
   private[ankka] def innerAcls: Vector[Acl] = Vector.empty
 
   /**
+   * The ACL that decides a request no route of this endpoint matches: the endpoint's own. The Java
+   * bridge serves every endpoint of a service as one, so it answers with the ACL of a route at the
+   * same path, whose caller may be told the method is wrong.
+   */
+  private[ankka] def unmatchedAcl(@annotation.unused remaining: Vector[String]): Acl = acl
+
+  /**
    * What is wrong with this endpoint where it is mounted (feature 054), each a sentence that fails
    * the start. Asked once every endpoint is built, so an endpoint can refer to the service's
    * components and its sibling endpoints.

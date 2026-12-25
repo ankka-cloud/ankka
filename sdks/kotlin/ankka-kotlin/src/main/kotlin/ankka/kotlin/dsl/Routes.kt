@@ -52,6 +52,7 @@ class RouteDescription @PublishedApi internal constructor() {
     private val refusalShapes = mutableListOf<RouteRegistrar.Shape>()
     private val queries = mutableListOf<RouteRegistrar.Query>()
     private val tags = mutableListOf<String>()
+    private var forCaller = false
 
     /** One line saying what the route is for. */
     fun summary(text: String) {
@@ -97,6 +98,11 @@ class RouteDescription @PublishedApi internal constructor() {
         tags += names
     }
 
+    /** The routes answer for the person who calls them: what they answer is that person's own (feature 073). */
+    fun answersForCaller() {
+        forCaller = true
+    }
+
     @PublishedApi
     internal fun bodyOf(type: Type) {
         bodies += RouteRegistrar.Shape(type, null)
@@ -124,7 +130,7 @@ class RouteDescription @PublishedApi internal constructor() {
 
     @PublishedApi
     internal fun build(): RouteRegistrar.Description =
-        RouteRegistrar.Description(summaries, bodies, answers, refusals, refusalShapes, queries, tags)
+        RouteRegistrar.Description(summaries, bodies, answers, refusals, refusalShapes, queries, tags, forCaller)
 }
 
 class RouteScope internal constructor() {
@@ -133,6 +139,10 @@ class RouteScope internal constructor() {
 
     // The `described` scopes around the routes being declared, outermost first.
     private val scopes = ArrayDeque<RouteRegistrar.Description>()
+
+    // The marks of the scopes around the routes being declared (feature 073).
+    private var onlyReads = false
+    private var refusesActing = false
 
     /**
      * Routes that carry [describe]'s description into the service's OpenAPI document; scopes nest,
@@ -151,6 +161,35 @@ class RouteScope internal constructor() {
             routes()
         } finally {
             scopes.removeLast()
+        }
+    }
+
+    /**
+     * Routes that change nothing whatever their method, so a read-only leave opens them (feature
+     * 073). A GET needs no mark.
+     *
+     * ```kotlin
+     * onlyReading { post<Search>("/orders/search") { search -> ... } }
+     * ```
+     */
+    fun onlyReading(routes: RouteScope.() -> Unit) {
+        val outer = onlyReads
+        onlyReads = true
+        try {
+            routes()
+        } finally {
+            onlyReads = outer
+        }
+    }
+
+    /** Routes answered to the person's own token, and to no service acting for them (feature 073). */
+    fun refusingActingServices(routes: RouteScope.() -> Unit) {
+        val outer = refusesActing
+        refusesActing = true
+        try {
+            routes()
+        } finally {
+            refusesActing = outer
         }
     }
 
@@ -182,7 +221,7 @@ class RouteScope internal constructor() {
         declarations +=
             RouteRegistrar.Declaration(verb, template, null, { request, path, _ ->
                 onHandlerThread { RouteCall(request, path).handler() }
-            }, scopes.toList())
+            }, scopes.toList(), onlyReads, refusesActing)
     }
 
     @PublishedApi
@@ -196,6 +235,6 @@ class RouteScope internal constructor() {
             RouteRegistrar.Declaration(verb, template, body, { request, path, read ->
                 @Suppress("UNCHECKED_CAST")
                 onHandlerThread { RouteCall(request, path).handler(read as B) }
-            }, scopes.toList())
+            }, scopes.toList(), onlyReads, refusesActing)
     }
 }

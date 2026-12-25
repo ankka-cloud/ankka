@@ -4,6 +4,7 @@ import ankka.javasdk.mcp.ClientKeys;
 import ankka.javasdk.bridge.EndpointCell;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 import ankka.javasdk.timer.Timers;
@@ -66,6 +67,11 @@ public abstract class HttpEndpoint {
   /** Calls to other services, by name. */
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   /** The service's client keys, for the callers of its MCP endpoint. */

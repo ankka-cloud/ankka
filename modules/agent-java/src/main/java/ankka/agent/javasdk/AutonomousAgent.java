@@ -3,6 +3,7 @@ package ankka.agent.javasdk;
 import ankka.agent.javasdk.bridge.AutonomousCell;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 import java.util.List;
@@ -56,6 +57,11 @@ public abstract class AutonomousAgent {
 
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   protected final SecretStore secrets() {

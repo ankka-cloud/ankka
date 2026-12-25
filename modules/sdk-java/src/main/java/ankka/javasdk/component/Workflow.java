@@ -1,6 +1,7 @@
 package ankka.javasdk.component;
 
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 import ankka.javasdk.bridge.EntityCell;
@@ -61,6 +62,14 @@ public abstract class Workflow<S> {
   /** Calls to other services, by name. */
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /**
+   * Acting for a person with their leave (feature 073), in a step alone: a call made from a command
+   * handler is refused, as a call to another service is.
+   */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   /** The service's own secrets. */

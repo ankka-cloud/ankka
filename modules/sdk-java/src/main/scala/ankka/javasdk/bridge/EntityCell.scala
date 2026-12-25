@@ -4,7 +4,7 @@ import ankka.javasdk.client.ComponentClient as JavaClient
 import ankka.javasdk.client.ServiceClients
 import ankka.javasdk.secret.SecretStore
 import ankka.javasdk.storage.ObjectStorage
-import ankka.javasdk.component.{EntityContext, EventContext}
+import ankka.javasdk.component.{ActingAttribution, EntityContext, EventContext}
 import ankka.sdk.CommandContext
 import ankka.sdk
 
@@ -84,6 +84,8 @@ private final class EventFacts(e: sdk.EventContext) extends EventContext:
   def sequenceNumber(): Long          = e.sequenceNumber
   def attribution(): Optional[String] =
     e.attribution.fold(Optional.empty[String]())(Optional.of(_))
+  def acting(): Optional[ActingAttribution] =
+    Stores.optional(e.acting.map(JavaLeaves.attribution))
   def forwardedFrom(): Optional[String] =
     e.forwardedFrom.fold(Optional.empty[String]())(Optional.of(_))
 
@@ -99,9 +101,11 @@ private final class CellContext(cell: EntityCell) extends EntityContext:
   def metadata(key: String): Optional[String] = optional(command.metadata.get(key))
   def sequenceNumber(): Long                  = command.sequenceNumber
   def attribution(): Optional[String]         = optional(command.attribution)
-  def installation(): Optional[String]        = optional(command.installation)
-  def isHome(): Boolean                       = command.isHome
-  def forwardedFrom(): Optional[String]       = optional(command.forwardedFrom)
+  def acting(): Optional[ActingAttribution]   =
+    Stores.optional(command.acting.map(JavaLeaves.attribution))
+  def installation(): Optional[String]  = optional(command.installation)
+  def isHome(): Boolean                 = command.isHome
+  def forwardedFrom(): Optional[String] = optional(command.forwardedFrom)
 
   private def optional(o: Option[String]): Optional[String] =
     o.fold(Optional.empty[String]())(Optional.of(_))

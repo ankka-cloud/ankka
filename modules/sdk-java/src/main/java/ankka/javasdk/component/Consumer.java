@@ -4,6 +4,7 @@ import ankka.javasdk.bridge.Effects;
 import ankka.javasdk.bridge.ViewCell;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 import ankka.javasdk.effect.ConsumerEffect;
@@ -72,6 +73,11 @@ public abstract class Consumer<Src, Out> {
   /** Calls to other services, by name. */
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   /** The service's own secrets. */

@@ -184,6 +184,8 @@ private[ankka] object Mcp:
     if !classOf[McpEndpoint].isAssignableFrom(cls) then
       problem("is not an MCP endpoint: extend McpEndpoint")
     if Modifier.isAbstract(cls.getModifiers) then problem("is abstract; register a concrete class")
+    if Described.marks(cls).onlyReads then
+      problem("is marked @OnlyReads; a tool is never what a read-only leave opens")
     val construct = cls.getDeclaredConstructors.find(_.getParameterCount == 0) match
       case Some(c) =>
         c.setAccessible(true)
@@ -205,7 +207,8 @@ private[ankka] object Mcp:
       Acls.scalaOf(Protected[Acl](instance, "acl")),
       Protected[String](instance, "version"),
       Protected[java.lang.Boolean](instance, "brokered").booleanValue,
-      cell.declared.toVector
+      cell.declared.toVector,
+      Described.marks(plan.cls).refusesActing
     )
 
   /** A Java handler's refusal as the command error whose message a tool error carries. */
@@ -367,12 +370,14 @@ private final class ScalaMcpEndpoint(
     endpointAcl: shttp.Acl,
     endpointVersion: String,
     signsIn: Boolean,
-    declared: Vector[McpDeclared]
+    declared: Vector[McpDeclared],
+    refuses: Boolean
 ) extends smcp.McpEndpoint(path):
 
-  override val acl: shttp.Acl    = endpointAcl
-  override def version: String   = endpointVersion
-  override def brokered: Boolean = signsIn
+  override val acl: shttp.Acl         = endpointAcl
+  override def version: String        = endpointVersion
+  override def brokered: Boolean      = signsIn
+  override def refusesActing: Boolean = refuses
 
   declared.foreach { d =>
     val described = tool(d.name).describedAs(d.description)

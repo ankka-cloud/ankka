@@ -887,7 +887,9 @@ private final class Router(
         // Where nothing matched there is no route to ask, so the endpoint's ACL decides — which
         // is also what keeps a closed endpoint from disclosing which of its paths exist by
         // answering 404 for some and 403 for the rest.
-        val effective = found.flatMap(_.acl).getOrElse(endpoint.acl)
+        val effective = found match
+          case Some(route) => route.acl.getOrElse(endpoint.acl)
+          case None        => endpoint.unmatchedAcl(remaining)
 
         callers.callerOf(request) match
           case Left(reason)  => Future.successful(problem(HttpProblem.forbidden(reason)))

@@ -2,6 +2,7 @@ package ankka.javasdk.erasure;
 
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 
@@ -16,6 +17,11 @@ public interface ErasureContext {
 
   /** Other services, called as this one. */
   ServiceClients services();
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  default Leaves leaves() {
+    return services().leaves();
+  }
 
   /** The service's secret store. */
   SecretStore secrets();

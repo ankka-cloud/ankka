@@ -3,9 +3,11 @@ package ankka.javasdk.grpc;
 import ankka.javasdk.bridge.GrpcCell;
 import ankka.javasdk.client.ComponentClient;
 import ankka.javasdk.client.ServiceClients;
+import ankka.javasdk.leaves.Leaves;
 import ankka.javasdk.client.ViewClient;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.Caller;
+import ankka.javasdk.http.Principal;
 import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.storage.ObjectStorage;
 import io.grpc.MethodDescriptor;
@@ -69,9 +71,32 @@ public abstract class GrpcEndpoint {
     cell.withAcl(acl, declare);
   }
 
+  /**
+   * Declares methods that only read (feature 073): the author's word that the handler changes
+   * nothing, which is what a read-only leave opens. {@code @OnlyReads} on the class says it of
+   * every method.
+   */
+  protected final void onlyReading(Runnable declare) {
+    cell.onlyReading(declare);
+  }
+
+  /**
+   * Declares methods that refuse a service acting for a person, whatever its leave allows, and
+   * admit the person's own token as before. {@code @RefusesActingServices} on the class says it of
+   * every method.
+   */
+  protected final void refusingActingServices(Runnable declare) {
+    cell.refusingActingServices(declare);
+  }
+
   /** Who made the call in hand; only inside a handler, on its own thread. */
   protected final Caller caller() {
     return cell.caller();
+  }
+
+  /** Who the call was admitted as, when its ACL authenticates; only inside a handler. */
+  protected final Optional<Principal> principal() {
+    return cell.principal();
   }
 
   /** A metadata value of the call in hand. */
@@ -89,6 +114,11 @@ public abstract class GrpcEndpoint {
 
   protected final ServiceClients services() {
     return cell.services();
+  }
+
+  /** Acting for a person with their leave (feature 073), wherever {@link #services} may be called. */
+  protected final Leaves leaves() {
+    return cell.services().leaves();
   }
 
   protected final SecretStore secrets() {

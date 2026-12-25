@@ -63,7 +63,9 @@ private[ankka] final case class RoutePlan(
     /** The parameter handed the socket or the streamed body, which no binder fills. */
     special: Option[Int] = None,
     /** What the route's declaration says of itself, for the OpenAPI document (feature 067). */
-    shape: RouteShape = RouteShape.unknown
+    shape: RouteShape = RouteShape.unknown,
+    /** The route's marks and its class's (feature 073). */
+    marks: Marks = Marks.none
 )
 
 /** What a route answers with: one response, a stream of events, or a socket. */
@@ -85,7 +87,9 @@ private[ankka] final case class EndpointPlan(
     routes: Vector[RoutePlan],
     construct: () => AnyRef,
     /** What the class's annotations say of every route, for the OpenAPI document (feature 067). */
-    description: Description = Description.none
+    description: Description = Description.none,
+    /** What the class's annotations say of every route's reading and refusing (feature 073). */
+    marks: Marks = Marks.none
 )
 
 /** Reads an endpoint class's routes once, at start, collecting every problem. */
@@ -192,6 +196,8 @@ private[ankka] object Routes:
       case Left(found) =>
         found.foreach(problem("", _))
         Description.none
+
+    val classMarks = Described.marks(cls)
 
     val routes = mutable.ArrayBuffer.empty[RoutePlan]
     val seen   = mutable.Map.empty[(String, String), String]
@@ -333,13 +339,14 @@ private[ankka] object Routes:
             reply,
             kind,
             specials.headOption.map(_._1),
-            shape
+            shape,
+            classMarks.and(Described.marks(m))
           )
         }
       }
     }
     if problems.nonEmpty then Left(problems.toVector)
-    else Right(EndpointPlan(cls, routes.toVector, construct.get, classDescription))
+    else Right(EndpointPlan(cls, routes.toVector, construct.get, classDescription, classMarks))
 
   private val EventsAnswer =
     AnswerShape(Some(200), "text/event-stream", None, AnswerKind.Events)
@@ -541,7 +548,9 @@ private[ankka] object Routes:
               (args, body) =>
                 respond(invoke(r.method, instance, params(r, args, body)), r.reply, serializers),
               acl,
-              shape = r.shape
+              shape = r.shape,
+              onlyReads = Some(r.marks.onlyReads),
+              refusesActing = Some(r.marks.refusesActing)
             )
           )
         case RouteKind.Streamed =>
@@ -569,7 +578,9 @@ private[ankka] object Routes:
                   serializers
                 )
               ),
-              shape = r.shape
+              shape = r.shape,
+              onlyReads = Some(r.marks.onlyReads),
+              refusesActing = Some(r.marks.refusesActing)
             )
           )
         case RouteKind.Sse =>
@@ -599,7 +610,9 @@ private[ankka] object Routes:
                     throw IllegalStateException(s"${r.method.getName} returned no events")
               ,
               acl,
-              r.shape
+              r.shape,
+              onlyReads = Some(r.marks.onlyReads),
+              refusesActing = Some(r.marks.refusesActing)
             )
           )
         case RouteKind.Socket =>
@@ -677,6 +690,7 @@ private[ankka] object Routes:
               val reader    = read.flatMap(_.toOption)
               val described = classScope +: d.described.asScala.toVector.map(scopeOf(member, _))
               described.foreach(_.recorded())
+              val marks = plan.marks.and(Marks(d.onlyReads, d.refusesActing))
               Some(
                 Route(
                   d.verb,
@@ -713,7 +727,9 @@ private[ankka] object Routes:
                     // until its route is described.
                     AnswerShape(None, "application/json", None, AnswerKind.Body),
                     described
-                  )
+                  ),
+                  onlyReads = Some(marks.onlyReads),
+                  refusesActing = Some(marks.refusesActing)
                 )
               )
     }
@@ -775,6 +791,15 @@ private[ankka] final class JavaHttpEndpoint(served: Served) extends http.HttpEnd
   override private[ankka] def routes: Vector[Route]                  = served.routes
   override private[ankka] def streamRoutes: Vector[http.StreamRoute] = served.streams
   override private[ankka] def socketRoutes: Vector[http.SocketRoute] = served.sockets
+
+  // A path no route has stays denied; one another method has is told apart by who that admits.
+  override private[ankka] def unmatchedAcl(remaining: Vector[String]): http.Acl =
+    val here = served.routes.iterator.map(r => r.template -> r.acl) ++
+      served.streams.iterator.map(r => r.template -> r.acl) ++
+      served.sockets.iterator.map(r => r.template -> r.acl)
+    here
+      .collectFirst { case (template, Some(own)) if template.matches(remaining).isDefined => own }
+      .getOrElse(acl)
 
 /** The Scala socket, as a Java route is handed it. */
 private final class JavaSocket(scala: http.Socket) extends WebSocket:
