@@ -84,6 +84,14 @@ type TokenUnderLeave struct {
 	ExpiresAt time.Time
 }
 
+// String leaves the token out, which is a credential, so that a printed or logged one shows none.
+func (t TokenUnderLeave) String() string {
+	return fmt.Sprintf("TokenUnderLeave(expires at %s)", t.ExpiresAt.Format(time.RFC3339))
+}
+
+// GoString is String, for %#v.
+func (t TokenUnderLeave) GoString() string { return t.String() }
+
 // LeaveReading is one thing read under a leave ("GET /projects/shop"), and how often it was
 // answered or refused.
 type LeaveReading struct {
@@ -109,6 +117,10 @@ func (e *LeavesUnavailableError) Error() string { return e.Message }
 func leaveError(e *pb.Error) error {
 	if e.GetCode() == pb.ErrorCode_UNAVAILABLE {
 		return &LeavesUnavailableError{Message: e.GetMessage()}
+	}
+	// The runtime's own fault, which the control plane had no part in.
+	if e.GetCode() == pb.ErrorCode_INTERNAL {
+		return errorFromPb(e)
 	}
 	return &LeaveRefusedError{Code: ErrorCode(e.GetCode()), Message: e.GetMessage()}
 }

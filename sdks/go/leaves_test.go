@@ -3,6 +3,7 @@ package ankka
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -202,10 +203,24 @@ func TestARefusedLeaveAnUnavailableOneAndAnOlderRuntimeAreTold(t *testing.T) {
 		if !errors.As(err, &unavailable) || errors.As(err, &refused) {
 			t.Errorf("%s unavailable: %v", name, err)
 		}
+		f = &leavesSidecar{refuse: &pb.Error{Code: pb.ErrorCode_INTERNAL, Message: "the runtime broke"}}
+		err = call(startLeaves(t, f))
+		if fault, ok := AsRefusal(err); !ok || fault.Code != Internal || errors.As(err, &refused) {
+			t.Errorf("%s of a runtime that failed: %v", name, err)
+		}
 		err = call(startLeaves(t, &pb.UnimplementedClientServer{}))
 		var old *ProtocolTooOldError
 		if !errors.As(err, &old) || old.Needs != "1.25" {
 			t.Errorf("%s of a 1.24 runtime: %v", name, err)
+		}
+	}
+}
+
+func TestAPrintedTokenShowsNoCredential(t *testing.T) {
+	token := TokenUnderLeave{Value: "signed", ExpiresAt: time.UnixMilli(300_000).UTC()}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		if printed := fmt.Sprintf(verb, token) + fmt.Sprintf(verb, &token); strings.Contains(printed, "signed") {
+			t.Errorf("%s prints the token: %s", verb, printed)
 		}
 	}
 }

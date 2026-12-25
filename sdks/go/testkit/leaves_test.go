@@ -84,7 +84,7 @@ func TestAUnitKitAnswersAScriptedLeave(t *testing.T) {
 	if r := k.Post(ctx, "/acting/leaves", "refused"); r.Failure == nil || !strings.Contains(r.Failure.Error(), "leaves are off") {
 		t.Fatalf("the refused leave answered %+v", r)
 	}
-	if r := k.Post(ctx, "/acting/leaves", "unsaid"); r.Failure == nil || !strings.Contains(r.Failure.Error(), "AnswerLeave") {
+	if r := k.Post(ctx, "/acting/leaves", "unsaid"); r.Status != 500 || !strings.Contains(r.Text(), "AnswerLeave") {
 		t.Fatalf("a leave the kit was not told of answered %+v", r)
 	}
 }
