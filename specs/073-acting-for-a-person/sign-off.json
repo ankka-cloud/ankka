@@ -1,10 +1,10 @@
 {
   "signer": "Trevor Burton-McCreadie",
-  "signed-at": "2026-12-24T14:37:22Z",
+  "signed-at": "2026-12-25T07:59:51Z",
   "design": {
-    "digest": "sha256:798807230a4e8cb6d74eda1985d0e08412a154793ee01c5394baf9a170ee6fd3",
+    "digest": "sha256:4ce5ea507ed679daf755eddc5c85e4ea7a9ef4fb25a6a3df5f4b1e89a12eaf9a",
     "parts": {
-      "contracts/control-plane.md": "sha256:af0c58dbf198747fab159bf21e9825f5a8a631386534083254572a5f720f5f77",
+      "contracts/control-plane.md": "sha256:54cd7c39f78f3b3fb38b5562316579fc4d47142084c3558c3da6d1d9a605b9ae",
       "contracts/local.md": "sha256:542430dfa5d4e018610f9cd317dc1a18681d5ea902f94bb79d8d9ebccbf1f690",
       "contracts/protocol.md": "sha256:3e1b9fc0f297d6aa6a7739837bd013eb5d48f76197ae717bb569565c85c725ca",
       "contracts/runtime.md": "sha256:52dc1fae769822077b535cf2981d8fd7f284c488cfd0c0f26ec9d35ac2997b75",
@@ -123,8 +123,8 @@
       "features/organizations/project-members.feature#an owner limits a member to named projects and widens them again": "sha256:eaa0bc29f7e103d8e294cac182c498bd0fcfb738dc6ca5b98a5013f9d3f9753b",
       "features/organizations/project-members.feature#the members of an organization are listed with the projects each is limited to": "sha256:8e0ec8a0eb46a941f8882ee17fb740e572868c10ca4e6609eb97cca55b9dfeeb",
       "plan.md": "sha256:0e5fad9067b285a690d52bad43b9c6d602f91c63befd65298e96933fb188b94d",
-      "spec.md": "sha256:eec14a7e2422a9a45ef1b45c2f697e4c12bf82ce337315ac4c6cd5e01353fb3e",
-      "tasks.md": "sha256:cbfded065bd6f7b81844a3de7dedc21b01ad8f2a83c10fc74096df1a79724809"
+      "spec.md": "sha256:690cb202fc081379de3f06a40c8e3139ec176ca589682c4df5300a01250405ed",
+      "tasks.md": "sha256:7e40a6ecc7455d1cb26740177208e0de2cba4a178eecfb49685ea85c3d24edd7"
     }
   }
 }
