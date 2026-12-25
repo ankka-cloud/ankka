@@ -140,3 +140,9 @@ appenders.
   (2026-11-11). A test that replicates more records straight after the set record that starts the
   pull cannot know whether the pull opened before or after them (`MirroringSuite` expected 3 and
   got 4 on `build (rest)`). Wait for the pull, then send the later records through it.
+
+- **`features/leaves/` is run by several suites, each naming in `ranElsewhere` what it leaves to another** (feature 073): the
+  control plane's `leaves/Leave*Features`, `LeaveLanguagesFeatures`, whose rows for other languages are conformance cases,
+  and `LeavesClusterFeatures` on k3s, which runs only what needs a gateway, a certificate or a mounted file.
+- **Wait for a leave to be in the listing before deleting its service.** The consumer that ends a service's leaves reads the
+  listing, and looks again only a minute later.

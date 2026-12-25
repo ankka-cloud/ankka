@@ -366,8 +366,7 @@ pass, a rolling update or a message between installations in it.
 
 - **Forked tests do not inherit sbt's `-D` properties.** `Test / fork := true`, so a switch passed as
   `sbt -Dfoo=bar test` is set in a JVM that runs no tests. Any new test switch must be forwarded in
-  `Test / javaOptions` — `-Dankka.cluster.tests=off` and `ankka.conformance.shape` were both silent
-  no-ops for two features. Read what a run says it ran, not what the script says it runs.
+  `Test / javaOptions` — `-Dankka.cluster.tests=off` was a silent no-op for two features. Read what a run says it ran, not what the script says it runs.
 - **A test that binds a fixed port cannot run beside the documented workflow.** Every HTTP suite uses
   `HttpServer.at("127.0.0.1", 0)`, never `HttpServer.of` (port 9000), so it runs beside a developer's
   `sbt shoppingCart/run`.

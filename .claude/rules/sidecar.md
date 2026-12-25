@@ -193,3 +193,13 @@ records (kinds 3–7) never reach a process as events.
   Every stateful conversation's `out` is `GrpcConversation.Serialised`, a `ReentrantLock` (not a
   monitor, which pins a virtual thread). `ConversationWritesSuite` holds each send in an interceptor
   so an overlap is seen every run.
+
+- **The marks on a route are the sidecar's to enforce, so a runtime that cannot is refused** (protocol 1.25, feature 073). An
+  SDK that declares `only_reads` or `refuses_acting` refuses discovery from an earlier runtime: read as absent, the
+  second would admit a service its author shut out.
+- **`Principal.acting` is only told to a process that declared 1.25.** An older one sees the person and cannot tell.
+- **`ANKKA_LEAVES_DESK=local` makes a sidecar its own desk**, for the process kits: leaves are asked of and answered in memory,
+  through `/_ankka` routes the kits drive. `LocalDeskMain`, in the same image, is the desk `ankka local up` runs for a project.
+  Neither belongs on a platform, where the control plane answers.
+- **A sidecar refuses an authenticated route with no issuer listed**, so the Python, TypeScript and Rust kits list a
+  placeholder unless the test names one. Go's test names it in `Env`.

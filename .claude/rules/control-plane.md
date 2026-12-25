@@ -313,6 +313,27 @@ may call) and reads each service's completion from it. Its routes are `/projects
   waits on (`TestKeyringAdmin`'s connected list, a descriptor declaring `"personal": true`) and filter
   the kit's own out of assertions on completions.
 
+## Leaves and members of named projects (feature 073)
+
+- **A leave is an entity, and `LeaveIndex` is why the ACL needs no I/O.** The entity decides whether a token may be issued;
+  the index, in every node's memory, decides whether one already issued is admitted. A new thing that ends a leave
+  ends the entity, never the index alone.
+- **An index that follows the journal uses `JournalFollower`.** Pekko's live query looks back over recent events some ten
+  seconds after them, and what it finds then carries no event: reading `envelope.event` throws ("Event was not loaded"),
+  the stream ends, and the node hears of no later revocation. `DeployTokenIndex` had this fault from the start and every
+  suite was shorter than ten seconds. `JournalFollowerSuite` holds both indexes.
+- **An entity sets no timer.** `LeaveDeadlines`, a consumer of the leave's events, keeps the one timer a leave has: its code's
+  end, then its bound, then ninety days after it is over, when it removes the read counts and the leave.
+- **What ends a service's leaves reads a listing that trails the leaves**, so it looks again a minute later and ends only
+  what was given before the service went.
+- **Every control plane route is decided for two callers beside a member**: a token under a leave, which opens `GET`s only and no
+  administrator's standing, and a member of named projects, for whom every other project is a `404`. A new route says which it
+  is in the suites that enumerate the routes, or they fail.
+- **Reads under a leave are counted by the server's answer observer**, one upsert before the answer is written
+  (`LeaveReads`). An observer that throws fails the answer: a read that could not be counted is not given.
+- **A limited member is refused by omission and by `404`, never told of what they cannot see.** The organization's quota is
+  left out of their answer, whether or not one is set.
+
 ## A project on one machine
 
 Feature 066. `ankka local up` (`cli/local/`) renders one compose document from the context map, the
