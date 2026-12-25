@@ -1,8 +1,8 @@
 # Attack review: 073, acting for a person
 
-Against `.claude/attack-playbook.md`, on `origin/main...4771d34` (merge base `67e437a1`), 2026-12-25.
+Against `.claude/attack-playbook.md`, on `origin/main...816f586` (merge base `67e437a1`), 2026-12-25.
 Line numbers are that commit's. Everything here was read and reasoned about; nothing was run, so no proof is
-above `read`. The three commits after `4771d34` (Go and TypeScript tokens, comments) were not reviewed.
+above `read`. The three commits after `816f586` (Go and TypeScript tokens, comments) were not reviewed.
 
 **Verdict:** fix before release. Finding 1 is the closest to blocking: it needs one click from the person and a
 base domain that browsers treat as one site.
@@ -50,7 +50,7 @@ None.
 - **Fix:** send `frame-ancestors 'none'` and `X-Frame-Options: DENY` from the middleware on every page, with a test.
   The missing header predates this change; the page that makes it worth attacking does not. An embedding host that
   frames the console on purpose would need an option.
-- **Resolved:** every page of the console is sent with `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and a browser test frames the page and is refused, c340429
+- **Resolved:** every page of the console is sent with `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and a browser test frames the page and is refused, f6baf90
 
 ### 2. An organization's refusal leaves its own services' leaves standing, and they go on getting tokens
 
@@ -74,7 +74,7 @@ None.
 - **Condition:** a leave that reaches past A. Within A, the refusal is enforced on the control plane and on routes.
 - **Fix:** ask `refuses(leave.service.organization)` in the token route and in `openTo`, end the leaves from the
   organization's event, and add the scenario. If the behaviour is meant, correct the page instead.
-- **Resolved:** the person decided that they end; the token route and an open code ask for the refusal at once and a consumer ends the leaves, with a scenario, 5953028 and 46e36ec
+- **Resolved:** the person decided that they end; the token route and an open code ask for the refusal at once and a consumer ends the leaves, with a scenario, 14ce7aa and 1047d3c
 
 ### 3. A token under a leave works for whoever receives it
 
@@ -98,7 +98,7 @@ None.
   is the acting service's own; check that for a process behind the sidecar and for tokens an application sends
   itself. Otherwise narrow the audience per call, or state the property in `docs/reference/limitations.md` and in
   `docs/build/acting-for-a-person.md`, which today says to send a token to "the platform's services".
-- **Resolved:** the person decided that a token works only from the service it names; HTTP, gRPC and the control plane compare it with the caller's certificate, e43e628. A service on an older runtime release does not, which the page says
+- **Resolved:** the person decided that a token works only from the service it names; HTTP, gRPC and the control plane compare it with the caller's certificate, 418026c. An older runtime admits no token under a leave at all
 
 ### 4. The organizations in a leave request are unchecked text, printed to the terminal at consent
 
@@ -118,7 +118,7 @@ None.
 - **Fix:** hold each entry to the shape of an organization id, bound the count, and refuse Unicode format characters
   (bidirectional overrides) in `reference`, which `isControl` lets through. Print untrusted text through one
   function that escapes controls.
-- **Resolved:** an entry is shaped like an organization id and there are at most 100, `reference` refuses format characters, the local desk holds the same rules, and the CLI writes such a character as its code, 46e36ec and 5227942
+- **Resolved:** an entry is shaped like an organization id and there are at most 100, `reference` refuses format characters, the local desk holds the same rules, and the CLI writes such a character as its code, 1047d3c and f646673
 
 ### 5. `HEAD` goes round a request limit that names `GET`
 
@@ -136,7 +136,7 @@ None.
 - **Proof:** read. **Sure:** high on the rendering; the gateway was not asked.
 - **Condition:** a descriptor with such a rule. An address rule (`allowFrom`) covers every method and is unaffected.
 - **Fix:** render `HEAD` beside `GET` in one shared count, or say in `protect.md` to name both.
-- **Resolved:** a rule for `GET` counts `HEAD` in the same count unless another rule of the path names it; documented, 5227942 and 6c4338d
+- **Resolved:** a rule for `GET` holds `HEAD` to the same limit, each method counted apart, unless another rule of the path names it; documented, f646673 and 8916901
 
 ## Notes
 
@@ -145,33 +145,33 @@ None.
   `acting` admits a read-only leave to a `POST`, to a route that refuses acting services, and past the
   organization's refusal. The platform's own authenticators set it. Decide on `context.leave` as well as on the
   principal: this is the HTTP counterpart of the gRPC finding. (CALLER-1, FAIL-1; read, high)
-  Resolved: an authenticator's principal takes the leave the request carries, so the rules hold whatever it built, e43e628. An `AllowIf` names no principal: it admits a request, not a person, as it does for any caller
+  Resolved: an authenticator's principal takes the leave the request carries, so the rules hold whatever it built, 06bee1d for one that renames the person, 418026c. An `AllowIf` names no principal: it admits a request, not a person, as it does for any caller
 - **A leave outlives the person's account.** A token is signed without asking the identity provider, so someone
   disabled in Keycloak is still acted for until the bound, 24 hours at most, unless they are also removed from the
   organizations. Their own token would last minutes. No page says so. Say it in
   `docs/platform/acting-for-people.md`, with what to do when somebody leaves; an administrator has no way to
   end one person's leaves that this review found. (IDENTITY-4; read, high)
-  Resolved: the page for operators says so and what to do when somebody leaves, 6c4338d. Ending one person's leaves for them is not built
+  Resolved: the page for operators says so and what to do when somebody leaves, 8916901. Ending one person's leaves for them is not built
 - **A service's configured audience is not applied to a token under a leave.** `underLeave` in `Oidc.scala` matches
   the issuer alone. A service that lists the installation's issuer with an audience of its own, to admit one
   client's users, also admits people through leaves. Roles are dropped, so role checks refuse. State it beside
   the issuer settings. (CALLER-2, CONFIG; read, high)
-  Resolved: stated where the page says which issuer a route must list, 6c4338d
+  Resolved: stated where the page says which issuer a route must list, 8916901
 - **The assistant sample is open to everybody.** `samples/shopping-cart/.../AssistantEndpoint.scala` has
   `Acl.AllowAll`, answers a leave's id to whoever holds the code, and reads the person's orders for whoever holds
   the id. Both are hard to guess, so this is a lesson taught and not a hole here; the page should show the
   endpoint authenticating its visitor and comparing them with the person who gave the leave. (CALLER-1, CALLER-2;
   read, high)
-  Resolved: in all seven languages, 4c85b93
+  Resolved: in all seven languages, 6edc051
 - **Whoever can deploy to a service inherits the leaves it holds.** Leaves belong to a project and a name, not to
   code. A new member of the project can apply another image and read as every person who gave one. It follows from
   the design. Say it where the person gives the leave, and say that a service named in
   `ANKKA_ACTING_OWN_SERVICES`, which anyone may give leave to, needs its project created first.
   (LOGIC, IDENTITY-7; read, high)
-  Resolved: both are said on the page for people and operators, 6c4338d
+  Resolved: both are said on the page for people and operators, 8916901
 - **`LeaveIndex` keeps its ended and asked leaves in memory for good**, on every node. It widens what the known
   unbounded `POST /leaves` costs. (VOLUME-4; read, medium)
-  Resolved: an ended leave's id is kept for an hour, longer than any token under it, 46e36ec
+  Resolved: an ended leave's id is kept for an hour, longer than any token under it, 1047d3c
 - **A token whose leave has ended is not refused where the route also admits a service by certificate.** The request
   goes on as the service itself (`cp/erasure/ErasureRoutes.scala:48`), which it could always do, so nothing is
   gained. `contracts/token.md` says that such a request is refused on all of it. (CALLER-2; read, high)
@@ -183,7 +183,7 @@ None.
   cross-origin `POST` by its content type, which does not stop a page whose name is rebound to `127.0.0.1`. Such a
   page could answer leaves at the local desk and read what the console shows. A developer's machine only, and the
   server predates this change. Refuse a `Host` that is not loopback. (CALLER; read, medium)
-  Resolved: any `Host` that is not loopback is answered 403, 5227942
+  Resolved: any `Host` that is not loopback is answered 403, f646673
 
 ## Checked and found sound
 
@@ -227,6 +227,6 @@ None.
 - Whether the broker refuses a token under a leave. Issuer, keys and audience are the ones its listener accepts
   (`kustomization/components/broker-external/kafka-listener.yaml`), so it rests on the missing `broker_user` claim.
   Test it: the validator's library was not read.
-  Answered: it does. The validator (`JWTSignatureValidator.extractPrincipal`) refuses a token with no configured username claim and falls back to `sub` only when none is configured; `LeaveContractSuite` holds the token to carrying no `broker_user`, 46e36ec. Read, and not run against a broker
+  Answered: it does. The validator (`JWTSignatureValidator.extractPrincipal`) refuses a token with no configured username claim and falls back to `sub` only when none is configured; `LeaveContractSuite` holds the token to carrying no `broker_user`, 1047d3c. Read, and not run against a broker
 - The console beyond its leave, member and organization pages and its middleware; its test fakes.
 - The test suites and kits, except by search; most documentation pages; the samples beyond two endpoints.
