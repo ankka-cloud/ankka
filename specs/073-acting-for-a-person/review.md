@@ -191,7 +191,7 @@ None.
 - `specs/073-acting-for-a-person/sign-off.json:3` — todo (non-blocking): the sign-off is of the design before the five decisions.
   It was signed at 07:59, and `spec.md`, `contracts/control-plane.md`, `contracts/token.md` and `tasks.md` no longer have the digests it records. The features changed as well. The merge policy is `gated`, so `gate.py` will hold the pull request with `design-changed`.
   Suggestion: a declared signer signs again once T095 and T107 are ticked, since `tasks.md` is part of the design.
-  Answered: true, and only a signer can settle it. The pull request is held until the person runs `/speckit-design --from sign-off`; the build never signs
+  Resolved: the signer signed the design as it now stands, with T095 and T107 ticked, at 2026-12-25T11:54:49Z, f1c290c
 
 ### Nits
 
