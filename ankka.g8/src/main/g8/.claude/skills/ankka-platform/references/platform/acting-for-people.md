@@ -37,6 +37,9 @@ ankka leaves reads <leave>         # what the service has read on the control pl
 ankka leaves end <leave>
 ```
 
+A leave belongs to the service, not to the code it runs. Whoever can deploy to the service's project can change what
+it does with the leaves it holds, so give one only where you trust those people too.
+
 An ended leave cannot be used to take a token. A token already taken is refused by the control plane within seconds, and by
 a service at the end of its life, at most six minutes later. The console lists and ends leaves too.
 
@@ -51,6 +54,13 @@ a service at the end of its life, at most six minutes later. The console lists a
 | by a refusal | the installation, or the organization the service belongs to, comes to refuse acting for people |
 
 An ended leave is never brought back: the service asks again.
+
+### When somebody leaves
+
+A leave does not end when the person's account is disabled in the identity provider: tokens under it are signed without
+asking there, so services still act for them until the leave's bound. Remove the person from their organizations as well.
+From then on a token under their leave opens nothing of those organizations on the control plane. A service that admits
+people by itself, and not by membership, goes on admitting them until the leave ends.
 
 ## Refuse it for an organization
 
@@ -81,9 +91,17 @@ A value outside these stops the control plane from starting. `GET /installation`
 admitted, and the bound.
 
 Name a service as the installation's own only when every person of every organization may trust it with what they can read.
+Create its project first: the name is what is trusted, and whoever creates a project of that name owns it.
 
-Entering codes is slowed twice: each person may try twenty a minute, and the gateway answers each client address 120 a
-minute.
+## Limits
+
+| What | Limit | Past it |
+|---|---|---|
+| Codes one person enters | 20 a minute | refused, `429` |
+| Codes entered from one client address | 120 a minute, at the gateway | refused, `429` |
+| Leaves one service asks for | 30 a minute, on each control plane instance | refused, `429` |
+| Organizations one leave names | 100, each by its id | refused, `400` |
+| Different things listed in one leave's read counts | 1,000 | counted together as `other` |
 
 ## What is recorded
 

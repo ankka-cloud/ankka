@@ -67,7 +67,8 @@ service whose callers are other people's servers.
 
 A path rule with a `rateLimit` counts the requests under its `path` apart from the rest of the service. A
 request it counts is not counted by the service's own limit. With `methods`, it counts those methods only,
-and a request with another method is counted as if the rule were not there.
+and a request with another method is counted as if the rule were not there. A rule for `GET` counts `HEAD` with it,
+because a `HEAD` runs the same handler, unless another rule of the same path names `HEAD`.
 
 A path is matched by whole elements: `/login` covers `/login` and `/login/reset`, and not `/logins`. Where
 several rules cover a request the longest path decides, and a rule that names the request's method is

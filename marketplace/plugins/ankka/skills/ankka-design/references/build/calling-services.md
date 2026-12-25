@@ -1,6 +1,6 @@
 # Calling other services
 
-> Call another service's routes as your own service — from an endpoint, a workflow step, a consumer, a timed action or an agent's tool, in any of the six languages — so that service's access rules can admit yours by name.
+> Call another service's routes as your own service — from an endpoint, a workflow step, a consumer, a timed action or an agent's tool, in any of the seven languages — so that service's access rules can admit yours by name.
 
 Source: https://docs.ankka.cloud/build/calling-services/
 A service calls another service of the platform by its name, and the call is made **as the calling

@@ -29,8 +29,11 @@ final class CartGrpcEndpoint(clients: EndpointClients)
     case Some(only) => Acl.allowCallers(Callers.service(only))
     case None       => Acl.allowCallers(Callers.anyInProject, Callers.internet)
 
-  unary(CartServiceGrpc.METHOD_GET_CART) { request =>
-    toProto(cart(request.cartId).call(ShoppingCartEntity.getCart).invoke())
+  // It changes nothing, so a service acting for a person under a read-only leave may call it.
+  onlyReading {
+    unary(CartServiceGrpc.METHOD_GET_CART) { request =>
+      toProto(cart(request.cartId).call(ShoppingCartEntity.getCart).invoke())
+    }
   }
 
   unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>

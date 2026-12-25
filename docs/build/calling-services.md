@@ -1,6 +1,6 @@
 ---
 title: Calling other services
-description: Call another service's routes as your own service — from an endpoint, a workflow step, a consumer, a timed action or an agent's tool, in any of the six languages — so that service's access rules can admit yours by name.
+description: Call another service's routes as your own service — from an endpoint, a workflow step, a consumer, a timed action or an agent's tool, in any of the seven languages — so that service's access rules can admit yours by name.
 kind: guide
 languages: [scala, java, kotlin, python, typescript, rust, go]
 components: [http-endpoint, workflow, consumer, timed-action, agent]

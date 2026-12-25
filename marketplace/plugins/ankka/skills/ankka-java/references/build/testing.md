@@ -1359,13 +1359,14 @@ public static void personAndActingService(AnkkaTestKit kit) throws Exception {
 
 /** The service asks, the test answers for the person, and the service has its leave. */
 public static String givenLeave(AnkkaTestKit kit) throws Exception {
-  send(kit, "POST", "/assistant/chat-7/leave", null);
+  var ada = kit.asPerson("ada");
+  send(kit, "POST", "/assistant/chat-7/leave", ada);
   var asked = kit.leaves().next();
-  var leave = kit.leaves().give(asked.code(), "ada");
+  kit.leaves().give(asked.code(), "ada");
 
-  var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), null);
-  check(outcome.body().equals(leave), outcome);
-  return leave;
+  var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), ada);
+  check(outcome.body().equals("given"), outcome);
+  return asked.code();
 }
 ```
 
@@ -1386,11 +1387,12 @@ fun `a person places an order, and a service acting for them only reads`() {
 
 /** The service asks, the test answers for the person, and the service has its leave. */
 private fun givenLeave(): String {
-    kit.send("POST", "/assistant/chat-7/leave")
+    val ada = mapOf(kit.asPerson("ada").toPair())
+    kit.send("POST", "/assistant/chat-7/leave", headers = ada)
     val asked = kit.leaves().next()
-    val leave = kit.leaves().give(asked.code, "ada")
-    assertEquals(leave, kit.get("/assistant/leaves/${asked.code}").body)
-    return leave
+    kit.leaves().give(asked.code, "ada")
+    assertEquals("given", kit.get("/assistant/leaves/${asked.code}", ada).body)
+    return asked.code
 }
 ```
 
@@ -1413,7 +1415,7 @@ assert (asked.code, asked.reference) == (code, "meeting-42")
 leave = await kit.leaves.give(code, "ada")
 assert (await kit.http.get(f"/meetings/leaves/{code}", headers=ada)).text.startswith("ada gave")
 await kit.leaves.end(leave)
-refused = await kit.http.get(f"/meetings/orders/{leave}", headers=ada)
+refused = await kit.http.get(f"/meetings/orders/{code}", headers=ada)
 assert (refused.status_code, refused.text) == (409, "the leave was ended by the person")
 ```
 
@@ -1442,12 +1444,13 @@ test("the test gives the leave the service asks for", async () => {
   const orders = await standInForOrders()
   const kit = await AnkkaTestKit.start(Ankka.service().register(MeetingsEndpoint), { env: orders.env })
   try {
-    await kit.http.post("/meetings/meeting-42/leave")
+    const ada = kit.personHeaders("ada")
+    await kit.http.post("/meetings/meeting-42/leave", undefined, ada)
     const asked = await kit.leaves.next()
     assert.equal(asked.reference, "meeting-42")
-    const leave = await kit.leaves.give(asked.code, "ada")
-    assert.equal((await kit.http.get(`/meetings/leave/${asked.code}`)).text(), leave)
-    assert.equal((await kit.http.get(`/meetings/orders/${leave}`)).text(), "ada's orders")
+    await kit.leaves.give(asked.code, "ada")
+    assert.equal((await kit.http.get(`/meetings/leave/${asked.code}`, ada)).text(), "given")
+    assert.equal((await kit.http.get(`/meetings/orders/${asked.code}`, ada)).text(), "ada's orders")
   } finally {
     await kit.stop()
     await orders.stop()
@@ -1542,18 +1545,17 @@ func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
 	}
 
 	// A leave the service asks for is given by the test, as the person would.
-	if _, err := kit.HTTP().Post(ctx, "/meetings/meeting-42/leave", nil); err != nil {
+	if _, err := kit.HTTP().Do(ctx, "POST", "/meetings/meeting-42/leave", nil, ada); err != nil {
 		t.Fatal(err)
 	}
 	asked, err := kit.Leaves().Next(ctx)
 	if err != nil || asked.Reference != "meeting-42" {
 		t.Fatalf("the service asked for %+v, %v", asked, err)
 	}
-	leave, err := kit.Leaves().Give(ctx, asked.Code, "ada")
-	if err != nil {
+	if _, err := kit.Leaves().Give(ctx, asked.Code, "ada"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := kit.HTTP().Get(ctx, "/meetings/leaves/"+asked.Code); err != nil || r.Text() != leave {
+	if r, err := kit.HTTP().Do(ctx, "GET", "/meetings/leaves/"+asked.Code, nil, ada); err != nil || r.Text() != "given" {
 		t.Fatalf("the service learned %+v, %v", r, err)
 	}
 }

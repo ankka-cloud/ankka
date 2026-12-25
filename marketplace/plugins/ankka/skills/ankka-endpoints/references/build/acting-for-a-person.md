@@ -27,42 +27,57 @@ decided by its operator and its owners; see [Acting for people](../platform/acti
 
 The service asks for a leave and is given a **code**, which it shows the person. The person answers the code where
 they are signed in: in the installation's console, at the address that comes with the code, or with
-`ankka leaves give <code>`. A code is open for ten minutes. Once it is given, the leave has an id, which every
-other call names:
+`ankka leaves give <code>`. A code is open for ten minutes.
+
+Anyone the service shows a code to may answer it, so the outcome names the person who gave the leave as well as the
+leave. Compare that person with whoever is asking before you act: what a service reads for a person is that person's,
+and answering it to somebody else gives their data away. These routes admit only people who are signed in, and act
+under a leave only for the person who gave it:
 
 **Scala**
 
 ```scala
 final class AssistantEndpoint(
     leaves: Leaves,
+    authenticate: Acl,
     ordersOf: ActingClients => ServiceClient = _.service("orders")
 ) extends HttpEndpoint("/assistant"):
 
-  val acl: Acl = Acl.AllowAll
+  // Only somebody signed in asks: what is read for a person is answered to that person.
+  val acl: Acl = authenticate
 
   // Asks for a leave for one conversation, and answers the code to show the person.
   post("/{conversation}/leave") { (conversation: String) =>
     leaves.ask(LeaveTerms(conversation, lasts = Some(1.hour))).code
   }
 
-  // What became of it: the leave's id once it is given, which every other call names.
+  // What became of it. Once it is given, the outcome names the leave and the person it is from.
   get("/leaves/{code}") { (code: String) =>
     leaves.outcome(code) match
-      case LeaveOutcome.Given(leave, _, _) => leave
-      case LeaveOutcome.Open               => "not answered yet"
-      case LeaveOutcome.Declined           => "declined"
-      case LeaveOutcome.Lapsed             => "nobody answered in time"
+      case LeaveOutcome.Given(_, _, _) => "given"
+      case LeaveOutcome.Open           => "not answered yet"
+      case LeaveOutcome.Declined       => "declined"
+      case LeaveOutcome.Lapsed         => "nobody answered in time"
   }
 
+  // The leave given under a code, to the person who gave it and to nobody else.
+  private def givenByCaller(code: String): String =
+    leaves.outcome(code) match
+      case LeaveOutcome.Given(leave, person, _)
+          if request.principal.exists(_.subject == person.subject) =>
+        leave
+      case _ => throw HttpProblem(403, "you gave no leave under this code")
+
   // Reads the person's orders from another service, as the person.
-  get("/orders/{leave}") { (leave: String) =>
+  get("/orders/{code}") { (code: String) =>
+    val leave = givenByCaller(code)
     try ordersOf(leaves.acting(leave)).getText("/customer/orders")
     catch case refused: LeaveRefused => throw HttpProblem(403, refused.reason) // they ended it, say
   }
 
   // Ends the leave when the conversation is over.
-  post("/leaves/{leave}/end") { (leave: String) =>
-    leaves.end(leave)
+  post("/leaves/{code}/end") { (code: String) =>
+    leaves.end(givenByCaller(code))
     Done: Done
   }
 ```
@@ -72,9 +87,10 @@ final class AssistantEndpoint(
 ```java
 public class AssistantEndpoint extends HttpEndpoint {
 
+  /** Only somebody signed in asks: what is read for a person is answered to that person. */
   @Override
   protected Acl acl() {
-    return Acl.allowAll();
+    return CustomerOrdersEndpoint.rule.get();
   }
 
   /** Asks for a leave for one conversation, and answers the code to show the person. */
@@ -84,20 +100,31 @@ public class AssistantEndpoint extends HttpEndpoint {
     return leaves().ask(terms).code();
   }
 
-  /** What became of it: the leave's id once it is given, which every other call names. */
+  /** What became of it. Once given, the outcome names the leave and the person it is from. */
   @Get("/assistant/leaves/{code}")
   public String outcome(String code) {
     return switch (leaves().outcome(code)) {
-      case LeaveOutcome.Given given -> given.leave();
+      case LeaveOutcome.Given given -> "given";
       case LeaveOutcome.Open open -> "not answered yet";
       case LeaveOutcome.Declined declined -> "declined";
       case LeaveOutcome.Lapsed lapsed -> "nobody answered in time";
     };
   }
 
+  /** The leave given under a code, to the person who gave it and to nobody else. */
+  private String givenByCaller(String code) {
+    var caller = request().principal().orElseThrow().subject();
+    if (leaves().outcome(code) instanceof LeaveOutcome.Given given
+        && given.person().subject().equals(caller)) {
+      return given.leave();
+    }
+    throw new ProblemException(Problem.forbidden("you gave no leave under this code"));
+  }
+
   /** Reads the person's orders from another service, as the person. */
-  @Get("/assistant/orders/{leave}")
-  public String orders(String leave) {
+  @Get("/assistant/orders/{code}")
+  public String orders(String code) {
+    var leave = givenByCaller(code);
     try {
       return leaves().acting(leave).service("orders").getText("/customer/orders");
     } catch (LeaveRefused refused) {
@@ -106,9 +133,9 @@ public class AssistantEndpoint extends HttpEndpoint {
   }
 
   /** Ends the leave when the conversation is over. */
-  @Post("/assistant/leaves/{leave}/end")
-  public Done end(String leave) {
-    leaves().end(leave);
+  @Post("/assistant/leaves/{code}/end")
+  public Done end(String code) {
+    leaves().end(givenByCaller(code));
     return Done.done();
   }
 }
@@ -120,36 +147,48 @@ public class AssistantEndpoint extends HttpEndpoint {
 /** An assistant that reads a customer's orders for them, once they give it leave to. */
 class AssistantEndpoint : HttpEndpoint() {
 
-    override fun acl(): Acl = Acl.allowAll()
+    /** Only somebody signed in asks: what is read for a person is answered to that person. */
+    override fun acl(): Acl = CustomerOrdersEndpoint.rule()
 
     /** Asks for a leave for one conversation, and answers the code to show the person. */
     @Post("/assistant/{conversation}/leave")
     fun ask(conversation: String): String =
         leaves().ask(LeaveTerms.of(conversation).withLasts(Duration.ofHours(1))).code
 
-    /** What became of it: the leave's id once it is given, which every other call names. */
+    /** What became of it. Once given, the outcome names the leave and the person it is from. */
     @Get("/assistant/leaves/{code}")
     fun outcome(code: String): String =
-        when (val outcome = leaves().outcome(code)) {
-            is LeaveOutcome.Given -> outcome.leave
+        when (leaves().outcome(code)) {
+            is LeaveOutcome.Given -> "given"
             is LeaveOutcome.Open -> "not answered yet"
             is LeaveOutcome.Declined -> "declined"
             is LeaveOutcome.Lapsed -> "nobody answered in time"
         }
 
+    /** The leave given under a code, to the person who gave it and to nobody else. */
+    private fun givenByCaller(code: String): String {
+        val given = leaves().outcome(code) as? LeaveOutcome.Given
+        if (given == null || given.person.subject != principal().orNull()?.subject) {
+            throw ProblemException(Problem.forbidden("you gave no leave under this code"))
+        }
+        return given.leave
+    }
+
     /** Reads the person's orders from another service, as the person. */
-    @Get("/assistant/orders/{leave}")
-    fun orders(leave: String): String =
-        try {
+    @Get("/assistant/orders/{code}")
+    fun orders(code: String): String {
+        val leave = givenByCaller(code)
+        return try {
             leaves().acting(leave).service("orders").getText("/customer/orders")
         } catch (refused: LeaveRefused) {
             throw ProblemException(refused.problem()) // the person ended it, say
         }
+    }
 
     /** Ends the leave when the conversation is over. */
-    @Post("/assistant/leaves/{leave}/end")
-    fun end(leave: String): Done {
-        leaves().end(leave)
+    @Post("/assistant/leaves/{code}/end")
+    fun end(code: String): Done {
+        leaves().end(givenByCaller(code))
         return Done.DONE
     }
 }
@@ -168,8 +207,8 @@ async def ask(self, meeting: str) -> str:
 async def outcome(self, code: str) -> str:
     outcome = await self.leaves.outcome(code)
     match outcome:
-        case LeaveGiven(leave, person, bound):
-            return f"{person.subject} gave {leave}, until {bound:%H:%M}"
+        case LeaveGiven(_, person, bound):
+            return f"{person.subject} gave it, until {bound:%H:%M}"
         case LeaveDeclined():
             return "declined"
         case LeaveLapsed():
@@ -177,42 +216,56 @@ async def outcome(self, code: str) -> str:
         case _:
             return "not answered yet"
 
-@get("/orders/{leave}")
-async def orders(self, leave: str) -> str:
+async def _given_by_caller(self, code: str) -> str:
+    """The leave given under a code, to the person who gave it and to nobody else."""
+    outcome = await self.leaves.outcome(code)
+    caller = self.request.principal
+    if isinstance(outcome, LeaveGiven) and caller and outcome.person.subject == caller.subject:
+        return outcome.leave
+    raise HttpProblem(403, "you gave no leave under this code")
+
+@get("/orders/{code}")
+async def orders(self, code: str) -> str:
     """The person's orders, as the orders service answers them to the person."""
+    leave = await self._given_by_caller(code)
     try:
         return await self.leaves.acting(leave).service("orders").get_text("/orders/")
     except LeaveRefused as refused:  # the leave has ended: ``reason`` says how
         raise HttpProblem(409, refused.reason) from refused
 
-@post("/leaves/{leave}/end")
-async def end(self, leave: str) -> str:
-    await self.leaves.end(leave)
+@post("/leaves/{code}/end")
+async def end(self, code: str) -> str:
+    await self.leaves.end(await self._given_by_caller(code))
     return "ended"
 ```
 
 **TypeScript**
 
 ```typescript
+/** The leave given under a code, to the person who gave it and to nobody else. */
+async function givenByCaller(ep: MeetingsEndpoint, code: string, caller: Principal | null): Promise<string> {
+  const outcome = await ep.leaves.outcome(code)
+  if (outcome.kind === "given" && outcome.person.subject === caller?.subject) return outcome.leave
+  throw new HttpProblem(403, "you gave no leave under this code")
+}
+
 /** Reads a person's orders for a meeting, with their leave, and ends the leave with the meeting. */
 export class MeetingsEndpoint extends Endpoint {
   static readonly prefix = "/meetings"
-  static readonly acl = Acl.allowAll
+  static readonly acl = Acl.authenticated
 
   static readonly routes = {
     /** Asks for the leave; the person is shown the code, and gives the leave with it. */
     ask: post("/{meeting}/leave", s.string, async (ep: MeetingsEndpoint, req) => (await ep.leaves.ask({ reference: req.params.meeting })).code),
 
-    /** What became of the request: `given` carries the leave, which every other call names. */
-    outcome: get("/leave/{code}", s.string, async (ep: MeetingsEndpoint, req) => {
-      const outcome = await ep.leaves.outcome(req.params.code)
-      return outcome.kind === "given" ? outcome.leave : outcome.kind
-    }),
+    /** What became of the request: `given` carries the leave, and the person it is from. */
+    outcome: get("/leave/{code}", s.string, async (ep: MeetingsEndpoint, req) => (await ep.leaves.outcome(req.params.code)).kind),
 
     /** Calls the orders service as the person: the request carries a token under the leave. */
-    orders: get("/orders/{leave}", s.string, async (ep: MeetingsEndpoint, req) => {
+    orders: get("/orders/{code}", s.string, async (ep: MeetingsEndpoint, req) => {
+      const leave = await givenByCaller(ep, req.params.code, req.principal)
       try {
-        return await ep.leaves.acting(req.params.leave).service("orders").getText("/history/")
+        return await ep.leaves.acting(leave).service("orders").getText("/history/")
       } catch (e) {
         // The leave has ended, or was never this service's; the reason says which.
         if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)
@@ -220,8 +273,8 @@ export class MeetingsEndpoint extends Endpoint {
       }
     }),
 
-    end: post("/orders/{leave}/end", s.string, async (ep: MeetingsEndpoint, req) => {
-      await ep.leaves.end(req.params.leave)
+    end: post("/orders/{code}/end", s.string, async (ep: MeetingsEndpoint, req) => {
+      await ep.leaves.end(await givenByCaller(ep, req.params.code, req.principal))
       return "ended"
     }),
   }
@@ -231,6 +284,77 @@ export class MeetingsEndpoint extends Endpoint {
 **Rust**
 
 ```rust
+/// An assistant that reads a person's orders during a meeting, once they give it leave to.
+pub struct MeetingsEndpoint;
+
+impl Endpoint for MeetingsEndpoint {
+    const ENDPOINT_ID: &'static str = "MeetingsEndpoint";
+    const PREFIX: &'static str = "/meetings";
+
+    fn acl() -> Acl {
+        Acl::Authenticated
+    }
+
+    fn routes() -> Routes<MeetingsEndpoint> {
+        Routes::new()
+            .post("/{meeting}/leave", ask_for_meeting)
+            .get("/leaves/{code}", what_became)
+            .get("/orders/{code}", orders_of_caller)
+            .post("/leaves/{code}/end", end_of_caller)
+    }
+}
+
+/// Asks for a leave, and answers the code to show the person.
+async fn ask_for_meeting(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let terms = LeaveTerms::new(request.path("meeting"));
+    let asked = leaves(request)?.ask(terms).await;
+    Ok(asked.map_err(refused)?.code)
+}
+
+/// What became of it.
+async fn what_became(request: &Request) -> Result<String, HttpProblem> {
+    let outcome = leaves(request)?.outcome(request.path("code")).await;
+    let said = match outcome.map_err(refused)? {
+        LeaveOutcome::Open => "not answered yet",
+        LeaveOutcome::Declined => "declined",
+        LeaveOutcome::Lapsed => "nobody answered in time",
+        LeaveOutcome::Given { .. } => "given",
+    };
+    Ok(said.to_string())
+}
+
+/// The leave given under a code, to the person who gave it and to nobody else.
+async fn given_by_caller(request: &Request) -> Result<String, HttpProblem> {
+    let outcome = leaves(request)?.outcome(request.path("code")).await;
+    let caller = request.principal().map(|p| p.subject.as_str());
+    match outcome.map_err(refused)? {
+        LeaveOutcome::Given { leave, person, .. } if caller == Some(person.subject.as_str()) => {
+            Ok(leave)
+        }
+        _ => Err(HttpProblem::new(403, "you gave no leave under this code")),
+    }
+}
+
+/// Reads the person's orders from another service, as the person: the client takes a token under
+/// the leave and sends it.
+async fn orders_of_caller(request: &Request) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let acting = leaves(request)?.acting(&leave);
+    match acting.service("orders").get_text("/orders/").await {
+        Ok(answer) => Ok(answer),
+        // The leave has ended: no token was given under it, and nothing was sent.
+        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
+        Err(e) => Err(HttpProblem::new(502, e.to_string())),
+    }
+}
+
+/// Ends the leave when the meeting is over.
+async fn end_of_caller(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let ended = leaves(request)?.end(&leave).await;
+    ended.map(|()| "ended".to_string()).map_err(refused)
+}
+
 fn leaves(request: &Request) -> Result<Leaves, HttpProblem> {
     let leaves = request.context().leaves();
     leaves.ok_or_else(|| HttpProblem::new(500, "a route may act for a person"))
@@ -243,95 +367,65 @@ fn refused(error: LeaveError) -> HttpProblem {
         LeaveError::Unavailable(reason) => HttpProblem::new(503, reason),
     }
 }
-
-/// Asks for a leave. The person is shown the code, and answers it.
-async fn ask(request: &Request, reference: String) -> Result<String, HttpProblem> {
-    let asked = leaves(request)?.ask(LeaveTerms::new(reference)).await;
-    Ok(json!({ "code": asked.map_err(refused)?.code }).to_string())
-}
-
-/// What became of the request.
-async fn outcome(request: &Request) -> Result<String, HttpProblem> {
-    let outcome = leaves(request)?.outcome(request.path("code")).await;
-    let said = match outcome.map_err(refused)? {
-        LeaveOutcome::Open => json!({ "state": "open" }),
-        LeaveOutcome::Declined => json!({ "state": "declined" }),
-        LeaveOutcome::Lapsed => json!({ "state": "lapsed" }),
-        LeaveOutcome::Given {
-            leave,
-            person,
-            bound,
-        } => json!({
-            "state": "given",
-            "leave": leave,
-            "person": person.subject,
-            "boundMillis": bound.epoch_millis(),
-        }),
-    };
-    Ok(said.to_string())
-}
-
-/// Calls another service as the person who gave the leave: the client takes a token under it and
-/// sends it.
-async fn call(request: &Request, (): ()) -> Result<String, HttpProblem> {
-    let service = request.query("service").unwrap_or("orders");
-    let path = request.query("path").unwrap_or("/orders");
-    let acting = leaves(request)?.acting(request.path("leave"));
-    match acting.service(service).get_text(path).await {
-        Ok(answer) => Ok(answer),
-        // No token was given under the leave, and nothing was sent.
-        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
-        Err(e) => Err(HttpProblem::new(502, e.to_string())),
-    }
-}
-
-/// Ends the leave: no token is given under it from now on.
-async fn end(request: &Request, (): ()) -> Result<String, HttpProblem> {
-    let ended = leaves(request)?.end(request.path("leave")).await;
-    ended.map(|()| "ended".to_string()).map_err(refused)
-}
 ```
 
 **Go**
 
 ```go
-// Ask for a leave, and show the person the code to answer. The reference is this service's own
-// word for what the leave is for.
-ankka.Post("/{meeting}/leave", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
-	asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{Reference: req.Param("meeting"), Lasts: time.Hour})
-	if err != nil {
-		return "", err
-	}
-	return asked.Code, nil
-}),
-// What became of it: the leave, once the person has given it.
-ankka.Get("/leaves/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+// givenByCaller is the leave given under a code, to the person who gave it and to nobody else.
+func givenByCaller(ctx context.Context, req *ankka.Request) (string, error) {
 	standing, err := ankka.LeaveOutcome(ctx, req.Param("code"))
 	if err != nil {
 		return "", err
 	}
-	if standing.State != ankka.LeaveGiven {
-		return string(standing.State), nil
+	if standing.State != ankka.LeaveGiven || standing.Person.Subject != req.Principal.Subject {
+		return "", &ankka.HttpProblem{Status: http.StatusForbidden, Message: "you gave no leave under this code"}
 	}
 	return standing.Leave, nil
-}),
-// Call another service as the person. A leave that has ended is refused, saying how it ended.
-ankka.Get("/orders/{leave}", func(ctx context.Context, req *ankka.Request) (string, error) {
-	answer, err := ankka.CallServiceUnder(ctx, req.Param("leave"), "orders",
-		ankka.ServiceRequest{Method: http.MethodGet, Path: "/orders/"})
-	var refused *ankka.LeaveRefusedError
-	if errors.As(err, &refused) {
-		return "", &ankka.HttpProblem{Status: http.StatusConflict, Message: refused.Message}
-	}
-	if err != nil {
-		return "", err
-	}
-	return string(answer.Body), nil
-}),
-// End it when the work is done, rather than leave it to its bound.
-ankka.Delete("/leaves/{leave}", func(ctx context.Context, req *ankka.Request) (ankka.Done, error) {
-	return ankka.Done{}, ankka.EndLeave(ctx, req.Param("leave"))
-}),
+}
+
+// MeetingsEndpoint is an assistant's, which reads a person's orders during a meeting.
+var MeetingsEndpoint = ankka.NewEndpoint("/meetings", ankka.Authenticate(ankka.Issuer("corp")),
+	// Ask for a leave, and show the person the code to answer. The reference is this service's own
+	// word for what the leave is for.
+	ankka.Post("/{meeting}/leave", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
+		asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{Reference: req.Param("meeting"), Lasts: time.Hour})
+		if err != nil {
+			return "", err
+		}
+		return asked.Code, nil
+	}),
+	// What became of it: given, once the person has answered it.
+	ankka.Get("/leaves/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+		standing, err := ankka.LeaveOutcome(ctx, req.Param("code"))
+		return string(standing.State), err
+	}),
+	// Call another service as the person. A leave that has ended is refused, saying how it ended.
+	ankka.Get("/orders/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		answer, err := ankka.CallServiceUnder(ctx, leave, "orders",
+			ankka.ServiceRequest{Method: http.MethodGet, Path: "/orders/"})
+		var refused *ankka.LeaveRefusedError
+		if errors.As(err, &refused) {
+			return "", &ankka.HttpProblem{Status: http.StatusConflict, Message: refused.Message}
+		}
+		if err != nil {
+			return "", err
+		}
+		return string(answer.Body), nil
+	}),
+	// End it when the work is done, rather than leave it to its bound.
+	ankka.Delete("/leaves/{code}", func(ctx context.Context, req *ankka.Request) (ankka.Done, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return ankka.Done{}, err
+		}
+		return ankka.Done{}, ankka.EndLeave(ctx, leave)
+	}),
+)
 ```
 
 A leave is asked for with a **reference**: the service's own word for what it is for, up to 200 characters. The
@@ -365,6 +459,11 @@ reaches the organizations they are a member of, and carries none of their admini
 Behind `acting(leave)` is a token that lives five minutes. The runtime takes one when it is needed and keeps it until
 about a minute before its life ends. `token(leave)` answers the same one, for a call made some other way. A token
 is a secret: never log it, store it or send it anywhere but to the platform's services.
+
+In a cluster a token works only from the service it was issued to. The control plane and every service compare the
+service it names with the certificate of the one that sends it, and refuse any other: a service you call cannot use
+the token it was sent, and neither can a request that comes in through the gateway. A service running an older
+release of the runtime does not compare them until it is redeployed.
 
 When the service ends a leave, it hands out no token from that moment. When the *person* ends it, the control
 plane refuses its tokens within seconds, and other services admit one already taken until its life ends: at most
@@ -509,7 +608,8 @@ always `read`. The principal has the person's subject and name and no roles: a t
 route that decides by role refuses it. A route that must know more about the person looks it up by subject.
 
 The issuer the person signed in with must be one the service lists. A token under a leave from anyone else is
-answered `401`, `issuer not accepted`.
+answered `401`, `issuer not accepted`. An audience the service requires of that issuer's own tokens is not required of
+a token under a leave, so a service that lists the issuer to admit the users of one client admits people through leaves too.
 
 ## What a read-only leave opens
 
@@ -718,13 +818,14 @@ public static void personAndActingService(AnkkaTestKit kit) throws Exception {
 
 /** The service asks, the test answers for the person, and the service has its leave. */
 public static String givenLeave(AnkkaTestKit kit) throws Exception {
-  send(kit, "POST", "/assistant/chat-7/leave", null);
+  var ada = kit.asPerson("ada");
+  send(kit, "POST", "/assistant/chat-7/leave", ada);
   var asked = kit.leaves().next();
-  var leave = kit.leaves().give(asked.code(), "ada");
+  kit.leaves().give(asked.code(), "ada");
 
-  var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), null);
-  check(outcome.body().equals(leave), outcome);
-  return leave;
+  var outcome = send(kit, "GET", "/assistant/leaves/" + asked.code(), ada);
+  check(outcome.body().equals("given"), outcome);
+  return asked.code();
 }
 ```
 
@@ -745,11 +846,12 @@ fun `a person places an order, and a service acting for them only reads`() {
 
 /** The service asks, the test answers for the person, and the service has its leave. */
 private fun givenLeave(): String {
-    kit.send("POST", "/assistant/chat-7/leave")
+    val ada = mapOf(kit.asPerson("ada").toPair())
+    kit.send("POST", "/assistant/chat-7/leave", headers = ada)
     val asked = kit.leaves().next()
-    val leave = kit.leaves().give(asked.code, "ada")
-    assertEquals(leave, kit.get("/assistant/leaves/${asked.code}").body)
-    return leave
+    kit.leaves().give(asked.code, "ada")
+    assertEquals("given", kit.get("/assistant/leaves/${asked.code}", ada).body)
+    return asked.code
 }
 ```
 
@@ -772,7 +874,7 @@ assert (asked.code, asked.reference) == (code, "meeting-42")
 leave = await kit.leaves.give(code, "ada")
 assert (await kit.http.get(f"/meetings/leaves/{code}", headers=ada)).text.startswith("ada gave")
 await kit.leaves.end(leave)
-refused = await kit.http.get(f"/meetings/orders/{leave}", headers=ada)
+refused = await kit.http.get(f"/meetings/orders/{code}", headers=ada)
 assert (refused.status_code, refused.text) == (409, "the leave was ended by the person")
 ```
 
@@ -801,12 +903,13 @@ test("the test gives the leave the service asks for", async () => {
   const orders = await standInForOrders()
   const kit = await AnkkaTestKit.start(Ankka.service().register(MeetingsEndpoint), { env: orders.env })
   try {
-    await kit.http.post("/meetings/meeting-42/leave")
+    const ada = kit.personHeaders("ada")
+    await kit.http.post("/meetings/meeting-42/leave", undefined, ada)
     const asked = await kit.leaves.next()
     assert.equal(asked.reference, "meeting-42")
-    const leave = await kit.leaves.give(asked.code, "ada")
-    assert.equal((await kit.http.get(`/meetings/leave/${asked.code}`)).text(), leave)
-    assert.equal((await kit.http.get(`/meetings/orders/${leave}`)).text(), "ada's orders")
+    await kit.leaves.give(asked.code, "ada")
+    assert.equal((await kit.http.get(`/meetings/leave/${asked.code}`, ada)).text(), "given")
+    assert.equal((await kit.http.get(`/meetings/orders/${asked.code}`, ada)).text(), "ada's orders")
   } finally {
     await kit.stop()
     await orders.stop()
@@ -901,18 +1004,17 @@ func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
 	}
 
 	// A leave the service asks for is given by the test, as the person would.
-	if _, err := kit.HTTP().Post(ctx, "/meetings/meeting-42/leave", nil); err != nil {
+	if _, err := kit.HTTP().Do(ctx, "POST", "/meetings/meeting-42/leave", nil, ada); err != nil {
 		t.Fatal(err)
 	}
 	asked, err := kit.Leaves().Next(ctx)
 	if err != nil || asked.Reference != "meeting-42" {
 		t.Fatalf("the service asked for %+v, %v", asked, err)
 	}
-	leave, err := kit.Leaves().Give(ctx, asked.Code, "ada")
-	if err != nil {
+	if _, err := kit.Leaves().Give(ctx, asked.Code, "ada"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := kit.HTTP().Get(ctx, "/meetings/leaves/"+asked.Code); err != nil || r.Text() != leave {
+	if r, err := kit.HTTP().Do(ctx, "GET", "/meetings/leaves/"+asked.Code, nil, ada); err != nil || r.Text() != "given" {
 		t.Fatalf("the service learned %+v, %v", r, err)
 	}
 }
