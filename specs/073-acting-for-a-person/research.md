@@ -602,8 +602,8 @@ Each is turned into a test or a read before code relies on it.
   else: no test kit, Kotlin source or sample constructs it.
 - **9, Rust refuses an older runtime** in `sdks/rust/ankka/src/service.rs`, one function per feature
   answering `refused(naming, what, "<minor>")`, beside `PROTOCOL_VERSION`.
-- **10, HEAD through the gateway**: not shown by any suite here. The router keeps `Content-Length`
-  (`HeadSuite`); what Envoy passes on is asserted by the cluster suite (T094).
+- **10, HEAD through the gateway**: shown by `LeavesClusterFeatures` on k3s. Envoy passes the router's `Content-Length` on
+  and sends no body.
 - **11, `isCommandOwned`** is `PlatformOnly`, a few names and three prefixes. `ANKKA_MACHINE_ISSUER`
   and `ANKKA_MACHINE_JWKS_URL` are in `PlatformOnly` already. `ANKKA_CONTROLPLANE_URL` is in none (only
   the keyring's own settings read that name), so T074 adds it to `LocalVariables.Names`.

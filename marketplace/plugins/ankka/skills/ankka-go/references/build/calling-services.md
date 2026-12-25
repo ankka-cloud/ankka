@@ -14,6 +14,9 @@ of another project by project and name. A service of another project admits the 
 its project has granted the calling service, and only where that route's access rule admits granted
 callers; see [Cross-project access](../platform/cross-project-access.md).
 
+A call is the service's own, whoever caused it. To read what a *person* may read, a service acts for them with their leave:
+the same client, with their token on each request; see [Acting for a person](acting-for-a-person.md).
+
 ## Who may call another service
 
 Every component whose handlers already run ordinary sequential code may make a call: an endpoint, a

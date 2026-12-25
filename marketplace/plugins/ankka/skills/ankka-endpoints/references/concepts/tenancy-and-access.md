@@ -68,6 +68,10 @@ Each member of an organization is an **owner** or a **member**.
 | Create, list and revoke deploy tokens | no | yes |
 | Rename or delete the organization | no | yes |
 
+A member may be limited to **named projects**. In those they do what the table says a member does; every other project
+of the organization does not exist for them, and what is the organization's own, such as its members, is refused. An
+owner is never limited.
+
 Anyone signed in may create an organization and becomes its first owner. Owners invite people by email.
 An invitation becomes a membership the first time a token carrying that email address, verified by the
 identity provider, reaches the control plane. The last owner of an organization cannot be removed or
@@ -122,6 +126,15 @@ key acts as the subject the service named, can call only that endpoint's tools, 
 service. The platform keeps the keys and checks them, holding only a digest of each, and the control plane
 never sees one. Who a key's subject is, and what that subject may do, is the service's decision, as it is
 for a token from an issuer the service lists.
+
+## A service acts for a person only with their leave
+
+A service calls other services, and the control plane, as itself. A person can give one **leave** to act for them:
+it then reads what they may read, for as long as the leave lasts, and changes nothing. Who the request is for and which
+service made it are both known to whatever answers it, and both are recorded. The person ends the leave whenever they
+like, and an owner can refuse acting for people for a whole organization. A leave never carries a platform administrator's
+standing, so no service becomes a reader of the whole installation through one person. See
+[Acting for people](../platform/acting-for-people.md).
 
 ## Platform administrators
 

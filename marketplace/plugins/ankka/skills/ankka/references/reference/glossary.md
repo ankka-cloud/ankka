@@ -11,6 +11,11 @@ An endpoint's access control list: the rule deciding who may call it. Every Scal
 such as `Acl.DenyAll`, `Acl.AllowAll`, a predicate over the request, or an authenticator. Exposing a service
 changes who can reach an endpoint, never who its ACL allows.
 
+### Acting service
+
+The service that made a request for a person, under a leave they gave it. A route sees it beside the person.
+See [Acting for a person](../build/acting-for-a-person.md).
+
 ### Agent
 
 A component that carries out a task by talking to a model. A handler returns an effect describing the
@@ -289,6 +294,11 @@ guardrail refuses by one.
 
 An entity that stores only its latest state, with no history of how it got there.
 
+### Leave
+
+A person's permission for one service to act for them for a while: it reads what they may read and changes
+nothing. The person, the service or its bound ends it. See [Acting for people](../platform/acting-for-people.md).
+
 ### Lifecycle
 
 The one-word summary of what the platform last observed about a service: `Ready`, `UpdateInProgress`,
@@ -325,6 +335,11 @@ it. See [MCP servers](../build/mcp-servers.md).
 
 A person or machine identity that belongs to an organization, as an owner or a member. The `member` role may
 create projects and deploy and operate services in them.
+
+### Member of named projects
+
+A member of an organization who is limited to some of its projects, and for whom the others do not exist.
+See [Organizations](../platform/organizations.md#members-of-named-projects).
 
 ### Mount
 

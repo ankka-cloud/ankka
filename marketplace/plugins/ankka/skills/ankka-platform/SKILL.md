@@ -147,6 +147,7 @@ Open the one a task needs; each is one topic and stands alone.
 - `references/platform/secrets.md` — Where an installation keeps secrets (each service's database or Google Secret Manager), the secret key, project secrets a descriptor takes by secretKeyRef, the record of every read, and moving to Secret Manager.
 - `references/platform/erasure.md` — The keyring that holds every data subject's key apart from project databases, its root key, how an erasure is held, applied and certified, restores, and what reaches other projects.
 - `references/platform/cross-project-access.md` — Grants — how a project opens one route, gRPC method or topic to a service of another project or a registered machine, made and revoked as data by an owner; machines, their tokens, and the broker exposed to them.
+- `references/platform/acting-for-people.md` — How an installation and its organizations decide whether services may act for people — the settings, who may be asked, refusing it, what a person sees and ends, and what is recorded.
 - `references/platform/networking.md` — How traffic reaches ankka services and moves between them — the gateway, mutual TLS on every port, the certificates each workload holds, caller identity, the network policies, readiness, and what a cluster must provide.
 
 ### Reference
