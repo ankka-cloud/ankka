@@ -24,6 +24,7 @@ It carries no email, no roles and no realm access.
 |---|---|---|
 | `PlatformTokens.verify` (`http`, JDK only) | three parts; `iss`; RS256 and a held `kid` (an unknown one refetches, at most every 30 s); signature; `aud` holds `ankka`; `exp`/`nbf` with 60 s skew; `typ` | no `VerifiedLeave`; the request goes on as if it carried an unknown bearer |
 | `LeaveTokens` (`http`) | `act.sub` decodes as a service; `ankka_leave` is whole; `sub` is not a machine's | the same |
+| the server, HTTP and gRPC | the sender is the service `act.sub` names, as its certificate says; with no certificates (TLS off) nothing is compared | the same |
 | `Oidc` (`auth-oidc`) | a listed issuer's URL equals `ankka_leave.issuer` | challenge: `error="invalid_token", error_description="issuer not accepted"` |
 | the control plane's ACL | the same token checks; the leave is in `LeaveIndex`, given, not ended, not past its bound; the token's `act.sub` is the leave's service | 401, in the words of an expired token; 503 until the index is ready |
 | `ActingRules` (the admitter; R6) | the four rules | 403 with the rule's words |

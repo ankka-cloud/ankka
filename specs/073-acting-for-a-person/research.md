@@ -701,3 +701,18 @@ instance was given at the journal's next poll. A service that read the control p
 refused by the other instance for part of a second. The token route now holds a token until four
 polls (two seconds) after the leave was given. What admits a token is unchanged, as the contract
 has it. A control plane with no mounted keys has one instance and waits for nothing.
+
+### What the reviews before the pull request changed (T107)
+
+The review and the attack review of the branch led to five decisions, each the person's and each in the
+spec's Clarifications. R6 compared nothing between a token under a leave and the workload that sent it.
+It does now: the server reads a leave from a bearer only when the sender's certificate is the acting
+service's, so a service that was sent a token cannot use it. The gateway is not the acting service
+either, so a token sent in from outside opens nothing. A runtime before this release never admitted one.
+
+An organization's refusal was asked when a leave was requested and not again: its services went on being
+given tokens. The token route and the answer routes ask it now, and its event ends their leaves.
+
+Two rules of the design are kept by the platform in both servers: a refusal of an acting service is
+final in `anyOf`, which gRPC did not hold to, and `HEAD` is counted with `GET` by an edge rule that
+names `GET`, since it does the same work.

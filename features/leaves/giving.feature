@@ -92,6 +92,13 @@ Feature: A person gives a service leave to act as them
     Then "mallory" is told the leave request is not open to them and is shown nothing of it
     And the leave request is still open
 
+  Scenario: a member of named projects cannot give a leave to a service of another project
+    Given "bob" is a member of "acme" limited to the project "shop"
+    And "smith" has asked for a read-only leave with the reference "meeting-42"
+    When "bob" opens the address of the leave request
+    Then "bob" is told the leave request is not open to them and is shown nothing of it
+    And the leave request is still open
+
   Scenario: a person gives a leave to a service the installation names as its own, whatever organization it is in
     Given the installation names "smith" of "meetings" as the installation's own service
     And "erin" is signed in and is not a member of "acme"

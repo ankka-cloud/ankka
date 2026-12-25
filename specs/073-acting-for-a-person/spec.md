@@ -92,6 +92,23 @@ change" has a place to go; in this feature only a read-only leave can be asked f
 - Q: A member of named projects may read the organization itself. Are they shown its quota? → A: No.
   It is left out of what they are answered, and the documentation says that for them an absent
   quota does not mean there is none.
+- Q: A token under a leave works for whoever holds it, so a service that is sent one can use it
+  elsewhere for the rest of its life. Is it bound to the acting service? → A: Yes. It is admitted
+  only from the service it names, as its certificate says; from any other sender, the installation's
+  gateway included, it opens nothing. Where there are no certificates (a developer's machine, a test
+  kit) nothing is compared.
+- Q: An organization comes to refuse acting for people. What of the leaves its own services hold?
+  → A: They end, by a refusal; an open request of theirs can no longer be given; and admitting it
+  again brings none back.
+- Q: May a member of named projects give a leave to a service of another project of the
+  organization? → A: No. The request is not open to them, as it is not to a stranger. A service the
+  installation names as its own is open to everyone still.
+- Q: How long after its leave ends may a token be admitted, and what does may-read say of a platform
+  administrator? → A: Six minutes at most: its five, and the minute clocks may differ by. May-read
+  answers by membership, and says no of an administrator who is not a member.
+- Q: What bounds what an acting service writes? → A: Thirty leave requests a minute for each service
+  on each instance; at most a hundred organizations named in a request, each shaped as an
+  organization's id; and a thousand different readings counted apart for a leave, the rest together.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -130,6 +147,7 @@ projects, read one of each organization, try a change, remove the person, read a
 - added `features/leaves/giving.feature`: a deploy token or a registered machine cannot give a leave
 - added `features/leaves/giving.feature`: a service that does not declare that it acts for people cannot ask for a leave
 - added `features/leaves/giving.feature`: a person cannot give a leave to a service of an organization they are not a member of
+- added `features/leaves/giving.feature`: a member of named projects cannot give a leave to a service of another project
 - added `features/leaves/giving.feature`: a person gives a leave to a service the installation names as its own, whatever organization it is in
 - added `features/leaves/using.feature`: a service takes a token under a leave as itself, with nothing of the person's
 - added `features/leaves/using.feature`: a token under a leave names the person as its subject and the acting service
@@ -141,6 +159,7 @@ projects, read one of each organization, try a change, remove the person, read a
 - added `features/leaves/using.feature`: a token under a platform administrator's leave reaches only the organizations they are a member of
 - added `features/leaves/using.feature`: a service with no leave from a person obtains no token for them, whatever it presents
 - added `features/leaves/using.feature`: a service cannot take a token under a leave given to another service
+- added `features/leaves/using.feature`: a token under a leave opens nothing for a service it does not name
 - added `features/leaves/using.feature`: a token under a leave gives no leave, ends none and lists none
 - added `features/leaves/using.feature`: a token under a leave lives no longer than a person's own
 
@@ -296,6 +315,7 @@ installation.
 - added `features/leaves/declaring.feature`: an organization that refuses acting for people is opened by no token under a leave
 - added `features/leaves/declaring.feature`: a service of an organization that refuses acting for people is refused a route to a token under a leave within "120" seconds
 - added `features/leaves/declaring.feature`: a service of an organization that refuses acting for people cannot ask for a leave
+- added `features/leaves/declaring.feature`: the leaves of an organization's own services end when it comes to refuse acting for people
 - added `features/leaves/declaring.feature`: only an owner changes whether their organization admits acting for people
 
 ---
@@ -518,8 +538,8 @@ socket route; compare the headers with the GET's.
 - **FR-008**: Only a person MUST be able to give a leave. A deploy token, a registered machine and
   a token under a leave MUST each be refused.
 - **FR-045**: A person MUST be able to give a leave only to a service of an organization they are
-  a member of at that moment, or to a service the installation's operator has named as the
-  installation's own. Anyone else who opens the address or enters the code MUST be told the
+  a member of at that moment, in a project they may read, or to a service the installation's
+  operator has named as the installation's own. Anyone else who opens the address or enters the code MUST be told the
   request is not open to them, shown nothing of it, and the request MUST stay open. Leaving the
   service's organization afterwards MUST NOT end a leave already given.
 - **FR-009**: Giving a leave MUST change nothing else about the person: it claims no invitation,
@@ -534,7 +554,9 @@ socket route; compare the headers with the GET's.
   be able to obtain a token under a leave, whatever it presents.
 - **FR-012**: A token under a leave MUST name the person as its subject and the service as acting
   for them, MUST carry the leave it was issued under, what the leave allows and its reference, and
-  MUST live no longer than a person's own token does.
+  MUST live no longer than a person's own token does. Where services are known by their
+  certificates it MUST be admitted only from the service it names, by the control plane and by every
+  service.
 - **FR-013**: The control plane MUST admit a token under a leave wherever it admits the person's
   own token, with the person's membership and role as they are at that request, narrowed by the
   leave: nothing outside the organizations the leave reaches, and under a read-only leave no route
@@ -619,7 +641,8 @@ socket route; compare the headers with the GET's.
   organization, and to admit it again. While it is refused, no token under a leave MUST open
   anything of that organization on the control plane, from the next request; none MUST be admitted
   by a route of a service of that organization, within two minutes and with no restart; and a
-  service of that organization MUST be refused a leave request. Only an owner MUST be able to
+  service of that organization MUST be refused a leave request, and every leave its services hold
+  MUST be ended. Only an owner MUST be able to
   change it, and the change MUST be in the organization's history.
 
 **On a developer's machine and in tests**
@@ -656,8 +679,8 @@ socket route; compare the headers with the GET's.
 **Who may read**
 
 - **FR-039**: The control plane MUST answer, to anyone who may read a project, whether a person
-  named by subject may read that project: yes or no, as the control plane would decide a read by
-  that person's own token at that moment. Asked of a project the asker may not read, it MUST
+  named by subject may read that project: yes or no, by their membership as it is at that
+  moment. A platform administrator's standing is not part of the answer: a subject does not say it. Asked of a project the asker may not read, it MUST
   answer as for a project that never existed. It MUST be askable under a read-only leave, and
   MUST record and count nothing against the person asked about.
 
@@ -710,7 +733,7 @@ socket route; compare the headers with the GET's.
 - **SC-002**: From a person giving a leave to the service's first read under it takes under five
   seconds, and the person answers one question on one page.
 - **SC-003**: After a leave ends, by any of its ends, a new token is refused at once and no token
-  issued under it is admitted anywhere more than five minutes later.
+  issued under it is admitted anywhere more than six minutes later.
 - **SC-004**: After a person is removed from an organization, the very next read of it under their
   leave is refused.
 - **SC-005**: A service acting for a person through an hour-long purpose never holds a credential

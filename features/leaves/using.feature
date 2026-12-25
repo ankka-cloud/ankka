@@ -84,6 +84,12 @@ Feature: A service takes a token under a leave and reads the control plane as th
     Then "scribe" is refused
     And no token is issued
 
+  Scenario: a token under a leave opens nothing for a service it does not name
+    Given a deployed service "scribe" in "meetings" that declares that it acts for people
+    When "scribe" sends the control plane a token under the leave "ada" gave "smith"
+    Then "scribe" is refused
+    And no read is counted under the leave
+
   Scenario Outline: a token under a leave gives no leave, ends none and lists none
     When "smith" <does> with a token under the leave
     Then "smith" is refused

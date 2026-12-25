@@ -58,6 +58,14 @@ Feature: A service declares that it acts for people, and the capability can be r
     Then "scribe" is refused
     And the refusal says that "globex" refuses acting for people
 
+  Scenario: the leaves of an organization's own services end when it comes to refuse acting for people
+    Given a deployed service "scribe" in "lab" that declares that it acts for people
+    And "ada" has given "scribe" a read-only leave with the reference "meeting-42" that reaches all her organizations
+    When an owner of "globex" refuses acting for people for "globex"
+    Then "scribe" is refused a new token under the leave
+    And the refusal says that the leave was ended by a refusal of acting for people
+    And when an owner of "globex" admits acting for people again, the leave is still ended
+
   Scenario: only an owner changes whether their organization admits acting for people
     Given "bob" is a member of "globex" and not an owner
     When "bob" refuses acting for people for "globex"
