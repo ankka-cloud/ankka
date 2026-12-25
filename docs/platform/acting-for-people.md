@@ -24,7 +24,8 @@ ankka leaves decline BCDF-GHJK
 ```
 
 A code is open for ten minutes and is answered once. You can give leave to a service of an organization you are a
-member of, or to one the installation's operator has named as the installation's own. Any other code reads as one
+member of, or to one the installation's operator has named as the installation's own. A
+[member of named projects](organizations.md#members-of-named-projects) can give it only to services of those projects. Any other code reads as one
 that was never issued, so a service you have nothing to do with learns nothing by showing you one. Only a person
 gives a leave: a deploy token and a registered machine are refused.
 

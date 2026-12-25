@@ -714,5 +714,5 @@ An organization's refusal was asked when a leave was requested and not again: it
 given tokens. The token route and the answer routes ask it now, and its event ends their leaves.
 
 Two rules of the design are kept by the platform in both servers: a refusal of an acting service is
-final in `anyOf`, which gRPC did not hold to, and `HEAD` is counted with `GET` by an edge rule that
+final in `anyOf`, which gRPC did not hold to, and `HEAD` is held to the limit of an edge rule that
 names `GET`, since it does the same work.

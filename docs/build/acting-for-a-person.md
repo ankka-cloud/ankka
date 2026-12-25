@@ -37,7 +37,9 @@ they are signed in: in the installation's console, at the address that comes wit
 
 Anyone the service shows a code to may answer it, so the outcome names the person who gave the leave as well as the
 leave. Compare that person with whoever is asking before you act: what a service reads for a person is that person's,
-and answering it to somebody else gives their data away. These routes admit only people who are signed in, and act
+and answering it to somebody else gives their data away. The person is known by their subject at the installation's
+identity provider, so sign the people who ask in with that issuer. A service that lists another issuer too must also
+check the principal's `issuer`: the same subject at another issuer is somebody else. These routes admit only people who are signed in, and act
 under a leave only for the person who gave it:
 
 /// tab | Scala
@@ -489,8 +491,7 @@ is a secret: never log it, store it or send it anywhere but to the platform's se
 
 In a cluster a token works only from the service it was issued to. The control plane and every service compare the
 service it names with the certificate of the one that sends it, and refuse any other: a service you call cannot use
-the token it was sent, and neither can a request that comes in through the gateway. A service running an older
-release of the runtime does not compare them until it is redeployed.
+the token it was sent, and neither can a request that comes in through the gateway.
 
 When the service ends a leave, it hands out no token from that moment. When the *person* ends it, the control
 plane refuses its tokens within seconds, and other services admit one already taken until its life ends: at most

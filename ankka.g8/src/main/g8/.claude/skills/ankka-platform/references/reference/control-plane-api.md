@@ -1081,8 +1081,10 @@ A service asks for a leave. Body: `{ "reference": "meeting-42", "organizations":
 where `organizations` (absent for every organization of the person) and `lasts` (seconds; absent for as
 long as the installation allows) are optional. Answers `201` with `code`, `openUntil`, ten minutes away, and
 `address`, the console's page for the code, absent on an installation without a console. `403` when the
-installation refuses acting for people, or the service's descriptor does not declare `actsForPeople`; `400`
-for a leave that allows anything but reading, or lasts longer than the installation's bound.
+installation or the service's organization refuses acting for people, or the service's descriptor does not declare
+`actsForPeople`; `400` for a leave that allows anything but reading, that lasts longer than the installation's bound,
+that names more than 100 organizations or one by anything but its id, or whose `reference` is longer than 200
+characters or holds a line break or a control character; `429` when one service asks for more than thirty a minute.
 
 ### `GET /leaves/requests/{code}`
 
@@ -1094,7 +1096,8 @@ other service.
 
 What is asked under a code, for the person who may answer: `service`, `project`, `organization`, `allows`,
 `reference`, `until`, `openUntil`, and `organizations` when the leave names some. A person may answer a service of an
-organization they are a member of, or one the operator names as the installation's own. Every code that is
+organization they are a member of, or one the operator names as the installation's own; a member of named projects,
+only a service of those projects. Every code that is
 not open to the caller, whether never issued, answered, lapsed or another's, is the same `404`, `no leave
 request is open to you under that code`. `429` when one person enters more than twenty codes a minute.
 
@@ -1129,7 +1132,8 @@ anybody else.
 
 What was read of the control plane under a leave, asked by its service or by the person who gave it:
 `{ "leave": "…", "readings": [ { "reading": "GET /projects/checkout", "answered": 3, "refused": 0, "first":
-"…", "last": "…" } ] }`. A refused read is counted as well as an answered one. Reads of other services
+"…", "last": "…" } ] }`. A refused read is counted as well as an answered one. A leave lists at most
+1,000 different readings, and what is read beyond them is counted together as `other`. Reads of other services
 are not here: the control plane does not see them. `404` to anybody else.
 
 ## Installation

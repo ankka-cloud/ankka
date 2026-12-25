@@ -122,7 +122,8 @@ ankka organizations members unlimit acme 3f2c9a1e-...                   # every 
 ```
 
 In those projects they do what any member does. Every other project of the organization answers them `404`, as it
-does an outsider, and is left out of every listing. They may read the organization itself, with its projects and
+does an outsider, and is left out of every listing. They can give a [leave](acting-for-people.md) to
+the services of their own projects, and to no other service of the organization. They may read the organization itself, with its projects and
 usage counted over their own projects only, and are not shown its quota: for them, an answer with no quota does not
 mean that there is none. An apply that would exceed it is still refused, and says so. They may not create a project
 or read the organization's members, tokens or settings.
