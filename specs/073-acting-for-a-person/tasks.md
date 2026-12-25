@@ -120,7 +120,7 @@ token and reads the control plane as that person and no further.
 - [X] T047 [P] [US2] Go: `sdks/go/{context,acl,endpoint,mcp,spec,leaves}.go` (the principal built in both places), `testkit/{components,integration,kinds}.go`, `scripts/proto.sh` run and the stubs committed, `examples/shopping-cart/conformance/`; `go vet ./... && go test ./... && ANKKA_SLOW=1 go test ./...` and `go run ./cmd/conformance` green; the row table in `.claude/rules/sdk-go.md`
 - [X] T048 [P] [US2] Rust: `sdks/rust/ankka/src/{components/endpoint.rs,components/mcp_endpoint.rs,leaves.rs,client.rs,host/mod.rs,host/native.rs,process/client.rs,service.rs}` (the `Import` variants, `method_of` and its table, the discovery gate found in T005), `src/testkit/{unit,integration}.rs` (principal and caller settable; `ScriptedLeaves`), `scripts/proto.sh` run, `examples/shopping-cart/src/conformance.rs`; `cargo test --workspace` and `./conformance.sh` green; the row table in `.claude/rules/sdk-rust.md`
 - [X] T049 [US2] `SC/Main.scala`: with `ANKKA_LEAVES_DESK=local` host the desk and its control routes behind the local caller token; `SCT/LocalDeskSuite.scala`
-- [ ] T050 [US2] Create `SCT/leaves/LeaveLanguagesFeatures.scala` (`GherkinSuite("../features/leaves/languages.feature")`) whose `ranElsewhere` names, for each of the six outlines and seven rows, the conformance case and the run that holds it; the Scala rows run in the suite itself
+- [X] T050 [US2] Create `SCT/leaves/LeaveLanguagesFeatures.scala` (`GherkinSuite("../features/leaves/languages.feature")`) whose `ranElsewhere` names, for each of the six outlines and seven rows, the conformance case and the run that holds it; the Scala rows run in the suite itself
 
 **Checkpoint**: a route in each of seven languages tells a person from a service acting for one,
 and a service in each asks for, uses and ends a leave against the desk.
@@ -187,7 +187,7 @@ and a service in each asks for, uses and ends a leave against the desk.
 - [ ] T076 [US7] `CLI/local/LocalLeaves.scala` and `CLI/Main.scala` `localCommand`: `ankka local leaves list|give|decline|end` and `ankka local token --as`; `CLIT/local/LocalCommandSuite.scala` against `ScriptedEngine` and a desk in the test's JVM, including `give --as` a person the file does not name
 - [ ] T077 [P] [US7] The local console's "Leaves" panel: `CLI/console/{ConsoleServer,LocalSource}.scala` and `cli/src/main/resources/console/`, with a case in the console server's suite
 - [ ] T078 [US7] One case in `CLIT/local/LocalUpSuite.scala` (Docker, `-Dankka.local.tests=on`): two services, a leave given from the command line, a call through, the handler's principal and acting service read back
-- [ ] T079 [US7] Tests named for the scenarios of `FEAT/leaves/local.feature` that the kits hold: in `TKT/AnkkaTestKitSuite.scala` (a person; an acting service; give, decline and end) and, for "the test kit is a person and an acting service in every language", one test named for the scenario in each of the seven kits' own suites
+- [X] T079 [US7] Tests named for the scenarios of `FEAT/leaves/local.feature` that the kits hold: in `TKT/AnkkaTestKitSuite.scala` (a person; an acting service; give, decline and end) and, for "the test kit is a person and an acting service in every language", one test named for the scenario in each of the seven kits' own suites
 
 ---
 
@@ -236,7 +236,7 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: `sbt 'testkit/testOnly *HeadFeatures'`.
 
-- [ ] T093 [US12] Create `TKT/HeadFeatures.scala` (`GherkinSuite("../features/endpoint-acls/head.feature")`) with its steps, green over T016; the language outline names the conformance cases `http.head-as-get` and `http.head-no-get-route` and each language's run in `ranElsewhere`, with the Scala row run here
+- [X] T093 [US12] Create `TKT/HeadFeatures.scala` (`GherkinSuite("../features/endpoint-acls/head.feature")`) with its steps, green over T016; the language outline names the conformance cases `http.head-as-get` and `http.head-no-get-route` and each language's run in `ranElsewhere`, with the Scala row run here
 
 ---
 

@@ -66,7 +66,9 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
       HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString())
     (response.statusCode, response.body)
 
-  test("asPerson signs a request in as the person") {
+  // features/leaves/local.feature, the scenarios the Scala test kit holds, each by its name.
+
+  test("the test kit calls a route as a person") {
     assertEquals(
       send("GET", "/orders/", Some(testKit.asPerson("ada", roles = Set("buyer")))),
       (200, "ada ankka buyer by nobody")
@@ -75,7 +77,10 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
     assertEquals(send("GET", "/orders/", None)._1, 401)
   }
 
-  test("asActing sends a request as a service acting for the person, held to its leave") {
+  test(
+    "the test kit calls a route as a service acting for a person under a read-only leave, and " +
+      "the test kit is a person and an acting service in every language (Scala)"
+  ) {
     val smith = testKit.asActing("ada", "meetings", "smith", "meeting-42")
     assertEquals(
       send("GET", "/orders/", Some(smith)),
@@ -86,7 +91,7 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
     assert(body.contains("the leave is read only"), body)
   }
 
-  test("a leave a service asks for is answered by the test, and its token opens a route") {
+  test("the test kit gives, declines and ends the leaves the service under test asks for") {
     val code  = send("POST", "/smith/ask/meeting-42", None)._2
     val asked = testKit.leaves.next()
     assertEquals((asked.code, asked.reference), (code, "meeting-42"))
@@ -107,6 +112,13 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
       testKit.service.services.leaves.outcome(second),
       ankka.sdk.LeaveOutcome.Declined
     )
+
+    // Ended before the service took a token, so none is kept for it to hand out.
+    val third = testKit.leaves.give(send("POST", "/smith/ask/meeting-44", None)._2, "ada")
+    testKit.leaves.end(third)
+    val refused =
+      intercept[ankka.sdk.LeaveRefused](testKit.service.services.leaves.token(third))
+    assert(refused.getMessage.contains("ended by the person"), refused.getMessage)
   }
 
   test("a named person opens nothing on a route that admits another credential") {
