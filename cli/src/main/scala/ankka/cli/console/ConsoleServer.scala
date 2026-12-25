@@ -44,6 +44,8 @@ object ConsoleServer:
     server.createContext("/api/session/", exchange => handler.session(exchange))
     server.createContext("/api/invoke-stream/", exchange => handler.invokeStream(exchange))
     server.createContext("/api/query/", exchange => handler.query(exchange))
+    server.createContext("/api/desks", exchange => handler.desks(exchange))
+    server.createContext("/api/desk/", exchange => handler.desk(exchange))
     server.setExecutor(null)
     server.start()
 
@@ -238,6 +240,44 @@ object ConsoleServer:
             // arrive at the panel as a bare 404 — the reason is the whole value of the refusal.
             case Some(response) => json(exchange, response.status, response.body)
             case None           => notFound(exchange)
+        case _ => notFound(exchange)
+
+    def desks(exchange: HttpExchange): Unit =
+      val json = source
+        .desks()
+        .map(d =>
+          s"""{"project":${quote(d.project)},"people":${d.people
+              .map(quote)
+              .mkString("[", ",", "]")}}"""
+        )
+        .mkString("[", ",", "]")
+      json200(exchange, s"""{"desks":$json}""")
+
+    /**
+     * The Leaves panel's requests to a project's desk: the routes the panel uses and no other.
+     *
+     * Giving a leave lets a service act as somebody, so what changes anything must be sent as JSON:
+     * a page of another origin cannot send that without asking first, and nothing here says yes.
+     */
+    def desk(exchange: HttpExchange): Unit =
+      val method = exchange.getRequestMethod
+      val sent   = Option(exchange.getRequestHeaders.getFirst("Content-Type")).getOrElse("")
+      val body   = String(exchange.getRequestBody.readAllBytes(), StandardCharsets.UTF_8)
+      def forward(project: String, path: String, body: Option[String]): Unit =
+        source.desk(project, method, path, body) match
+          case Some(response) if response.body.isEmpty => json(exchange, 200, "{}")
+          case Some(response) => json(exchange, response.status, response.body)
+          case None           => notFound(exchange)
+      val path = exchange.getRequestURI.getRawPath.stripPrefix("/api/desk/").split("/").toList
+      (method, path) match
+        case ("GET", project :: (what @ ("requests" | "leaves")) :: Nil) =>
+          forward(project, s"/$what", None)
+        case ("POST", _) if !sent.startsWith("application/json") =>
+          json(exchange, 415, """{"error":"send this as application/json"}""")
+        case ("POST", project :: "requests" :: code :: (answer @ ("give" | "decline")) :: Nil) =>
+          forward(project, s"/requests/$code/$answer", Some(body))
+        case ("POST", project :: "leaves" :: leave :: "end" :: Nil) =>
+          forward(project, s"/leaves/$leave/end", None)
         case _ => notFound(exchange)
 
     /** The UI itself, read out of the jar. */

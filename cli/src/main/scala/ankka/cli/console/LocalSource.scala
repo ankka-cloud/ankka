@@ -1,5 +1,7 @@
 package ankka.cli.console
 
+import ankka.cli.local.{Desk, LocalLeaves}
+
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.file.{Files, Path, Paths}
@@ -183,6 +185,25 @@ final class LocalSource(directory: Path = LocalSource.defaultDirectory) extends 
         Some(QueryResponse(response.statusCode(), response.body))
       catch case _: Throwable => None
     }
+
+  override def desks(): Vector[DeskSummary] =
+    Desk
+      .announced(directory)
+      .filter(d => LocalLeaves.ask(d.url, d.token, "GET", "/requests").exists(_._1 == 200))
+      .map(d => DeskSummary(d.project, d.people.map(_.subject)))
+
+  // The desk's secret stays in this process: the page is given what the desk answers, never it.
+  override def desk(
+      project: String,
+      method: String,
+      path: String,
+      body: Option[String]
+  ): Option[QueryResponse] =
+    Desk
+      .announced(directory)
+      .find(_.project == project)
+      .flatMap(d => LocalLeaves.ask(d.url, d.token, method, path, body).toOption)
+      .map((status, said) => QueryResponse(status, said))
 
   private def forName(name: String): Option[ServiceSummary] =
     services().find(_.name == name)

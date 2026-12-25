@@ -39,6 +39,21 @@ object Output:
           )
         )
 
+  /** What services of a local project have asked for and nobody has answered. */
+  def leaveRequests(rows: Vector[local.LocalLeaves.Asked]): String =
+    table(
+      Vector("CODE", "SERVICE", "ALLOWS", "REFERENCE", "OPEN UNTIL"),
+      rows.map(a =>
+        Vector(
+          a.code,
+          a.service.name,
+          a.allows + a.organizations.fold("")(named => s" in ${named.mkString(", ")}"),
+          a.reference,
+          a.openUntil.toString
+        )
+      )
+    )
+
   /** What was read of the control plane under one leave, answered and refused apart. */
   def leaveReads(counts: LeaveReadCounts, format: Format): String =
     format match

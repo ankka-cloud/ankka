@@ -21,12 +21,15 @@ final case class LocalState(
     observability: Map[String, Int] = Map.empty,
     processPorts: Map[String, Int] = Map.empty,
     companionPorts: Map[String, Map[String, Int]] = Map.empty,
-    secretKeys: Map[String, String] = Map.empty
+    secretKeys: Map[String, String] = Map.empty,
+    /** Where the desk answers on the machine, and the secret its own routes ask for. */
+    deskPort: Option[Int] = None,
+    callerToken: Option[String] = None
 ):
   /** Every host port this state holds, so a new choice is none of them. */
   def ports: Set[Int] =
     (postgresPort ++ kafkaPort ++ observability.values ++ processPorts.values ++
-      companionPorts.values.flatMap(_.values)).toSet
+      companionPorts.values.flatMap(_.values) ++ deskPort).toSet
 
 object LocalState:
 
@@ -81,7 +84,8 @@ object LocalState:
   final case class Wanted(
       services: Vector[String],
       processServices: Vector[String] = Vector.empty,
-      companionPorts: Map[String, Vector[Int]] = Map.empty
+      companionPorts: Map[String, Vector[Int]] = Map.empty,
+      desk: Boolean = false
   )
 
   /** How the machine answers the questions a choice needs. */
@@ -118,7 +122,9 @@ object LocalState:
     val keys = wanted.services.foldLeft(state.secretKeys)((m, n) =>
       if m.contains(n) then m else m + (n -> choices.newKey())
     )
-    LocalState(Some(postgres), Some(kafka), observability, process, companions, keys)
+    val desk  = state.deskPort.orElse(Option.when(wanted.desk)(choose(None)))
+    val token = state.callerToken.orElse(Option.when(wanted.desk)(choices.newKey()))
+    LocalState(Some(postgres), Some(kafka), observability, process, companions, keys, desk, token)
 
   /** A secret key as the runtime reads `ANKKA_SECRET_KEY`: base64 of 32 random bytes. */
   def randomKey(): String =

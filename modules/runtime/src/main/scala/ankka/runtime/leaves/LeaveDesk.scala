@@ -1,6 +1,6 @@
 package ankka.runtime.leaves
 
-import ankka.runtime.LocalCallerToken
+import ankka.runtime.{LocalCallerToken, ServiceIdentity}
 import com.github.plokhotnyuk.jsoniter_scala.core.{
   readFromArray,
   writeToString,
@@ -34,7 +34,9 @@ private[ankka] final class LeaveDesk(
     people: Option[Vector[LeaveDesk.Person]] = None,
     bound: Duration = LeaveDesk.DefaultBound,
     clock: Clock = Clock.systemUTC(),
-    callerToken: => String = LocalCallerToken.value
+    callerToken: => String = LocalCallerToken.value,
+    /** The project a service run locally is of, which cannot say so itself. */
+    project: String = ServiceIdentity.LocalProject
 ):
   import LeaveDesk.*
   import LeaveWire.given
@@ -100,6 +102,8 @@ private[ankka] final class LeaveDesk(
       case ("GET", "requests" :: Nil)                       => json(200, requests)
       case ("POST", "requests" :: code :: "give" :: Nil)    => json(200, give(code, subject))
       case ("POST", "requests" :: code :: "decline" :: Nil) =>
+        // Said by whom, it is held to the people named, as giving is; a test kit says nobody.
+        if body.nonEmpty then personOf(subject): Unit
         decline(code)
         Answer(204, "")
       case ("GET", "leaves" :: Nil)                    => json(200, leaves)
@@ -114,7 +118,10 @@ private[ankka] final class LeaveDesk(
     header(LocalCallerToken.CallerHeader).map(_.split(' ')) match
       case Some(Array(token, s"service:$project/$name"))
           if token == callerToken && project.nonEmpty && name.nonEmpty =>
-        LeaveWire.Service(project, name)
+        LeaveWire.Service(
+          if project == ServiceIdentity.LocalProject then this.project else project,
+          name
+        )
       case _ =>
         throw Refused(403, "only a service asks for a leave and takes tokens under it")
 
@@ -474,11 +481,12 @@ private[ankka] object LeaveDesk:
       issuer: Option[String] = None,
       people: Option[Vector[Person]] = None,
       bound: Duration = DefaultBound,
-      clock: Clock = Clock.systemUTC()
+      clock: Clock = Clock.systemUTC(),
+      project: String = ServiceIdentity.LocalProject
   ): Serving =
     val server = HttpServer.create(InetSocketAddress(host, port), 0)
     val url    = s"http://$host:${server.getAddress.getPort}"
-    val desk   = LeaveDesk(issuer.getOrElse(url), people, bound, clock)
+    val desk   = LeaveDesk(issuer.getOrElse(url), people, bound, clock, project = project)
     server.setExecutor(task => Thread.ofVirtual().name("leave-desk").start(task): Unit)
     server.createContext(
       "/",

@@ -61,6 +61,86 @@ final class ConsoleServerSuite extends FunSuite:
         else QueryResponse(405, """{"error":"'rename' is a command, not a query"}""")
       )
 
+    @volatile var answered: Vector[String]    = Vector.empty
+    override def desks(): Vector[DeskSummary] = Vector(DeskSummary("meetings", Vector("ada")))
+    override def desk(
+        project: String,
+        method: String,
+        path: String,
+        body: Option[String]
+    ): Option[QueryResponse] =
+      answered :+= s"$method $path ${body.getOrElse("-")}"
+      Option.when(project == "meetings") {
+        if path.endsWith("/end") then QueryResponse(204, "")
+        else if body.exists(_.contains("eve")) then
+          QueryResponse(404, """{"error":"no person 'eve' is named in this project"}""")
+        else QueryResponse(200, "[]")
+      }
+
+  private def post(
+      server: ConsoleServer,
+      path: String,
+      body: String,
+      as: String = "application/json"
+  ): (Int, String) =
+    val response = client.send(
+      HttpRequest
+        .newBuilder(URI.create(s"${server.address}$path"))
+        .header("Content-Type", as)
+        .POST(HttpRequest.BodyPublishers.ofString(body))
+        .build(),
+      HttpResponse.BodyHandlers.ofString()
+    )
+    (response.statusCode(), response.body)
+
+  test("the leaves panel lists what is asked for, and gives, declines and ends") {
+    val source = FakeSource()
+    withConsole(source) { server =>
+      assertEquals(
+        get(server, "/api/desks"),
+        (200, """{"desks":[{"project":"meetings","people":["ada"]}]}""")
+      )
+      assertEquals(get(server, "/api/desk/meetings/requests"), (200, "[]"))
+      assertEquals(get(server, "/api/desk/meetings/leaves"), (200, "[]"))
+      val ada = """{"subject":"ada"}"""
+      assertEquals(post(server, "/api/desk/meetings/requests/AB-CD/give", ada)._1, 200)
+      assertEquals(post(server, "/api/desk/meetings/requests/AB-CD/decline", ada)._1, 200)
+      assertEquals(post(server, "/api/desk/meetings/leaves/l1/end", "{}"), (200, "{}"))
+      assertEquals(
+        source.answered,
+        Vector(
+          "GET /requests -",
+          "GET /leaves -",
+          s"POST /requests/AB-CD/give $ada",
+          s"POST /requests/AB-CD/decline $ada",
+          "POST /leaves/l1/end -"
+        )
+      )
+      // The desk's own refusal reaches the panel, with its reason.
+      val (status, said) =
+        post(server, "/api/desk/meetings/requests/AB-CD/give", """{"subject":"eve"}""")
+      assertEquals(status, 404)
+      assert(said.contains("no person 'eve'"), said)
+    }
+  }
+
+  test(
+    "a leave is not given by a page of another origin, nor any other of the desk's routes used"
+  ) {
+    val source = FakeSource()
+    withConsole(source) { server =>
+      // What a form or a script of another origin can send without the browser asking first.
+      for as <- Vector("text/plain", "application/x-www-form-urlencoded") do
+        assertEquals(
+          post(server, "/api/desk/meetings/requests/AB-CD/give", """{"subject":"ada"}""", as)._1,
+          415
+        )
+      assertEquals(post(server, "/api/desk/meetings/tokens", """{"subject":"ada"}""")._1, 404)
+      assertEquals(source.answered, Vector.empty)
+      assertEquals(get(server, "/api/desk/unknown/leaves")._1, 404)
+    }
+  }
+
   private def withConsole[A](source: Source)(body: ConsoleServer => A): A =
     val quiet  = PrintStream(ByteArrayOutputStream())
     val server = ConsoleServer.start(source, 0, quiet)

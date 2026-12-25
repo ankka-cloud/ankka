@@ -32,6 +32,11 @@ import java.util.regex.Pattern;
  *   <li>{@code GET /call/<service>/<path>}: a GET to {@code <path>} on the other service, found by the
  *       {@code ankka.local-services.<service>} property, else by its entry in the directory
  *       {@code STANDIN_ANNOUNCE} names, as a runtime finds it; answered with what came back.
+ *   <li>{@code GET /leave/ask/<reference>}: asks the desk {@code ANKKA_CONTROLPLANE_URL} names for a
+ *       leave, as this service; answered with its code. {@code GET /leave/call/<code>/<service>/<path>}:
+ *       the same GET as {@code /call}, with a token under the leave given under the code.
+ *   <li>{@code GET /me}: who the bearer token is, {@code <subject> <acting service>}, once its
+ *       signature and issuer are checked against the {@code ANKKA_AUTH_LOCAL_*} variables; else 401.
  * </ul>
  *
  * {@code STANDIN_FAIL=start} exits 1 before serving. {@code STANDIN_ANNOUNCE=<dir>} writes an entry
@@ -103,7 +108,18 @@ public final class Standin {
       } else if (path.startsWith("/records/")) {
         record(exchange, method, path.substring("/records/".length()));
       } else if (method.equals("GET") && path.startsWith("/call/")) {
-        call(exchange, path.substring("/call/".length()));
+        call(exchange, path.substring("/call/".length()), null);
+      } else if (path.startsWith("/leave/ask/")) {
+        String terms = "{\"reference\":" + quote(path.substring("/leave/ask/".length())) + "}";
+        respond(exchange, 200, field(desk("POST", "/leaves", terms), "code"));
+      } else if (path.startsWith("/leave/call/")) {
+        String rest = path.substring("/leave/call/".length());
+        String code = rest.substring(0, rest.indexOf('/'));
+        String leave = field(desk("GET", "/leaves/requests/" + code, null), "leave");
+        String token = field(desk("POST", "/leaves/" + leave + "/token", ""), "token");
+        call(exchange, rest.substring(rest.indexOf('/') + 1), token);
+      } else if (path.equals("/me")) {
+        me(exchange);
       } else {
         respond(exchange, 404, "no route " + method + " " + path);
       }
@@ -151,7 +167,57 @@ public final class Standin {
     return out;
   }
 
-  private static void call(HttpExchange exchange, String rest) throws Exception {
+  /** One request to the desk, from this service, as a runtime outside a cluster says who it is. */
+  private static String desk(String method, String path, String body) throws Exception {
+    HttpResponse<String> answer = client.send(
+        HttpRequest.newBuilder(URI.create(env.get("ANKKA_CONTROLPLANE_URL") + path))
+            .timeout(Duration.ofSeconds(5))
+            .header("X-Ankka-Local-Caller",
+                env.get("ANKKA_LOCAL_CALLER_TOKEN") + " service:local/" + env.get("ANKKA_SERVICE_NAME"))
+            .method(method, body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body))
+            .build(),
+        HttpResponse.BodyHandlers.ofString());
+    if (answer.statusCode() >= 300) throw new IOException(answer.statusCode() + " " + answer.body());
+    return answer.body();
+  }
+
+  private static String field(String json, String name) throws IOException {
+    Matcher found = Pattern.compile("\"" + name + "\":\"([^\"]*)\"").matcher(json);
+    if (!found.find()) throw new IOException("no " + name + " in " + json);
+    return found.group(1);
+  }
+
+  private static void me(HttpExchange exchange) throws Exception {
+    String sent = exchange.getRequestHeaders().getFirst("Authorization");
+    if (sent == null || !sent.startsWith("Bearer ")) {
+      respond(exchange, 401, "no token");
+      return;
+    }
+    String[] parts = sent.substring("Bearer ".length()).split("\\.");
+    java.util.Base64.Decoder base64 = java.util.Base64.getUrlDecoder();
+    String keys = client.send(
+        HttpRequest.newBuilder(URI.create(env.get("ANKKA_AUTH_LOCAL_JWKS_URL"))).build(),
+        HttpResponse.BodyHandlers.ofString()).body();
+    java.security.Signature check = java.security.Signature.getInstance("SHA256withRSA");
+    check.initVerify(java.security.KeyFactory.getInstance("RSA").generatePublic(
+        new java.security.spec.RSAPublicKeySpec(
+            new java.math.BigInteger(1, base64.decode(field(keys, "n"))),
+            new java.math.BigInteger(1, base64.decode(field(keys, "e"))))));
+    check.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
+    String claims = new String(base64.decode(parts[1]), StandardCharsets.UTF_8);
+    boolean signed = check.verify(base64.decode(parts[2]));
+    if (!signed || !field(claims, "iss").equals(env.get("ANKKA_AUTH_LOCAL_ISSUER"))) {
+      respond(exchange, 401, "not the desk's token: " + claims);
+      return;
+    }
+    Matcher acting = Pattern.compile("\"act\":\\{\"sub\":\"([^\"]*)\"").matcher(claims);
+    String subject = field(claims.replaceAll("\"act\":\\{[^}]*\\}", ""), "sub");
+    respond(exchange, 200, subject + " " + (acting.find() ? acting.group(1) : "itself"));
+  }
+
+  private static void call(HttpExchange exchange, String rest, String token) throws Exception {
     int slash = rest.indexOf('/');
     String service = slash < 0 ? rest : rest.substring(0, slash);
     String path = slash < 0 ? "/" : rest.substring(slash);
@@ -161,9 +227,11 @@ public final class Standin {
       respond(exchange, 503, "cannot find " + service);
       return;
     }
-    HttpResponse<String> answer = client.send(
-        HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(5)).build(),
-        HttpResponse.BodyHandlers.ofString());
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(5));
+    if (token != null) request.header("Authorization", "Bearer " + token);
+    HttpResponse<String> answer =
+        client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     respond(exchange, answer.statusCode(), answer.body());
   }
 

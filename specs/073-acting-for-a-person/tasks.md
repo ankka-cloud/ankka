@@ -182,11 +182,11 @@ and a service in each asks for, uses and ends a leave against the desk.
 
 **Independent test**: quickstart 5.
 
-- [ ] T074 [P] [US7] `CLIT/local/LocalPlanSuite.scala` and `LocalFileSuite`: red cases for contracts/local.md: `people` parsed strictly; the `ankka-desk` container planned when a service declares `actsForPeople` or `people` is not empty and not otherwise; the four variables on every service, to the sidecar for a process-hosted one; the `local` issuer added unless the values name one
-- [ ] T075 [US7] `CLI/local/{LocalFile,LocalPlan,LocalVariables}.scala` and `SC/LocalDeskMain.scala`, until T074 is green
-- [ ] T076 [US7] `CLI/local/LocalLeaves.scala` and `CLI/Main.scala` `localCommand`: `ankka local leaves list|give|decline|end` and `ankka local token --as`; `CLIT/local/LocalCommandSuite.scala` against `ScriptedEngine` and a desk in the test's JVM, including `give --as` a person the file does not name
-- [ ] T077 [P] [US7] The local console's "Leaves" panel: `CLI/console/{ConsoleServer,LocalSource}.scala` and `cli/src/main/resources/console/`, with a case in the console server's suite
-- [ ] T078 [US7] One case in `CLIT/local/LocalUpSuite.scala` (Docker, `-Dankka.local.tests=on`): two services, a leave given from the command line, a call through, the handler's principal and acting service read back
+- [X] T074 [P] [US7] `CLIT/local/LocalPlanSuite.scala` and `LocalFileSuite`: red cases for contracts/local.md: `people` parsed strictly; the `ankka-desk` container planned when a service declares `actsForPeople` or `people` is not empty and not otherwise; the four variables on every service, to the sidecar for a process-hosted one; the `local` issuer added unless the values name one
+- [X] T075 [US7] `CLI/local/{LocalFile,LocalPlan,LocalVariables}.scala` and `SC/LocalDeskMain.scala`, until T074 is green
+- [X] T076 [US7] `CLI/local/LocalLeaves.scala` and `CLI/Main.scala` `localCommand`: `ankka local leaves list|give|decline|end` and `ankka local token --as`; `CLIT/local/LocalCommandSuite.scala` against `ScriptedEngine` and a desk in the test's JVM, including `give --as` a person the file does not name
+- [X] T077 [P] [US7] The local console's "Leaves" panel: `CLI/console/{ConsoleServer,LocalSource}.scala` and `cli/src/main/resources/console/`, with a case in the console server's suite
+- [X] T078 [US7] One case in `CLIT/local/LocalUpSuite.scala` (Docker, `-Dankka.local.tests=on`): two services, a leave given from the command line, a call through, the handler's principal and acting service read back
 - [X] T079 [US7] Tests named for the scenarios of `FEAT/leaves/local.feature` that the kits hold: in `TKT/AnkkaTestKitSuite.scala` (a person; an acting service; give, decline and end) and, for "the test kit is a person and an acting service in every language", one test named for the scenario in each of the seven kits' own suites
 
 ---

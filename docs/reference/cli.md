@@ -3607,6 +3607,8 @@ Usage:
     ankka local down
     ankka local status
     ankka local logs
+    ankka local leaves
+    ankka local token
     ankka local console
 
 Tools for services running on this machine.
@@ -3630,6 +3632,10 @@ Subcommands:
         For each service of the project and each companion: whether it is ready, where it answers, and whether ankka local up started it or it runs from its source.
     logs
         The log of a service or companion ankka local up started, from its start or its last lines.
+    leaves
+        Answer, for the people local.json names, the leaves this project's services ask for.
+    token
+        Print a person's own token, as signing in would give them: what a service of this project admits under Oidc.authenticate(). It lasts an hour.
     console
         Serve a console over the services running on this machine.
 ```
@@ -3762,6 +3768,108 @@ Options and flags:
         Stay, showing what is written, until interrupted.
     --tail <integer>
         Only the last this many lines.
+    --dir <string>
+        The project's directory, holding context-map.json; defaults to the current directory.
+```
+
+### `ankka local leaves`
+
+```text
+Usage:
+    ankka local leaves list
+    ankka local leaves give
+    ankka local leaves decline
+    ankka local leaves end
+
+Answer, for the people local.json names, the leaves this project's services ask for.
+
+Options and flags:
+    --help
+        Display this help text.
+
+Subcommands:
+    list
+        List what has been asked for and not answered, with its code, and every leave given.
+    give
+        Give the leave asked for under a code, as a person.
+    decline
+        Decline what is asked under a code, as a person.
+    end
+        End a leave, as the person who gave it.
+```
+
+### `ankka local leaves list`
+
+```text
+Usage: ankka local leaves list [--dir <string>]
+
+List what has been asked for and not answered, with its code, and every leave given.
+
+Options and flags:
+    --help
+        Display this help text.
+    --dir <string>
+        The project's directory, holding context-map.json; defaults to the current directory.
+```
+
+### `ankka local leaves give`
+
+```text
+Usage: ankka local leaves give --as <string> [--dir <string>] <code>
+
+Give the leave asked for under a code, as a person.
+
+Options and flags:
+    --help
+        Display this help text.
+    --as <string>
+        Who answers: a subject local.json names under people.
+    --dir <string>
+        The project's directory, holding context-map.json; defaults to the current directory.
+```
+
+### `ankka local leaves decline`
+
+```text
+Usage: ankka local leaves decline --as <string> [--dir <string>] <code>
+
+Decline what is asked under a code, as a person.
+
+Options and flags:
+    --help
+        Display this help text.
+    --as <string>
+        Who answers: a subject local.json names under people.
+    --dir <string>
+        The project's directory, holding context-map.json; defaults to the current directory.
+```
+
+### `ankka local leaves end`
+
+```text
+Usage: ankka local leaves end [--dir <string>] <leave>
+
+End a leave, as the person who gave it.
+
+Options and flags:
+    --help
+        Display this help text.
+    --dir <string>
+        The project's directory, holding context-map.json; defaults to the current directory.
+```
+
+### `ankka local token`
+
+```text
+Usage: ankka local token --as <string> [--dir <string>]
+
+Print a person's own token, as signing in would give them: what a service of this project admits under Oidc.authenticate(). It lasts an hour.
+
+Options and flags:
+    --help
+        Display this help text.
+    --as <string>
+        Who answers: a subject local.json names under people.
     --dir <string>
         The project's directory, holding context-map.json; defaults to the current directory.
 ```

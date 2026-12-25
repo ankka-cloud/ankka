@@ -1147,6 +1147,94 @@ document.querySelectorAll('.tab').forEach((tab) => {
   };
 });
 
+// ── Leaves ──────────────────────────────────────────────────────────────────
+//
+// What services of a project on this machine ask its people for, answered here as one of them.
+// Rebuilt only when what the desk says has changed, so a button is not replaced under a reader.
+
+let leavesShown = null;
+
+async function loadLeaves() {
+  let desks = [];
+  try {
+    desks = (await api('/api/desks')).desks || [];
+    for (const desk of desks) {
+      const at = `/api/desk/${encodeURIComponent(desk.project)}`;
+      desk.requests = await api(`${at}/requests`);
+      desk.leaves = await api(`${at}/leaves`);
+    }
+  } catch (e) { return; }
+  const now = JSON.stringify(desks);
+  if (now === leavesShown) return;
+  leavesShown = now;
+  $('leaves').hidden = desks.length === 0;
+  const body = $('leaves-body');
+  body.innerHTML = '';
+  for (const desk of desks) drawDesk(body, desk);
+}
+
+async function answerLeave(desk, path, subject) {
+  $('leaves-status').textContent = '';
+  const response = await fetch(`/api/desk/${encodeURIComponent(desk.project)}/${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(subject === undefined ? {} : { subject }),
+  });
+  if (!response.ok) {
+    const said = await response.json().catch(() => ({}));
+    $('leaves-status').textContent = said.error || `the desk answered ${response.status}`;
+  }
+  await loadLeaves();
+}
+
+function drawDesk(body, desk) {
+  const text = (tag, words, className) => {
+    const element = document.createElement(tag);
+    element.textContent = words;
+    if (className) element.className = className;
+    return element;
+  };
+  const button = (words, onclick) => {
+    const element = text('button', words, 'answer');
+    element.onclick = onclick;
+    return element;
+  };
+  body.appendChild(text('h3', desk.project));
+  if (!desk.requests.length && !desk.leaves.length) {
+    body.appendChild(text('p', 'No service has asked for a leave.', 'empty'));
+  }
+  if (desk.requests.length && !desk.people.length) {
+    body.appendChild(text('p', 'local.json names no people, so nobody can answer.', 'empty'));
+  }
+  for (const asked of desk.requests) {
+    const row = text('div', '', 'leave');
+    row.appendChild(text('p', `${asked.service.name} asks to act for a person: ${asked.reference}`));
+    for (const person of desk.people) {
+      const at = `requests/${encodeURIComponent(asked.code)}`;
+      row.append(
+        button(`Give as ${person}`, () => answerLeave(desk, `${at}/give`, person)),
+        button(`Decline as ${person}`, () => answerLeave(desk, `${at}/decline`, person)),
+      );
+    }
+    body.appendChild(row);
+  }
+  for (const leave of desk.leaves) {
+    const row = text('div', '', 'leave');
+    row.appendChild(text('p', `${leave.service.name} acts for ${leave.person.subject}: ${leave.reference}`));
+    if (leave.ended) row.appendChild(text('p', `ended ${leave.ended.at}`, 'dim'));
+    else {
+      row.append(
+        text('p', `until ${leave.bound}`, 'dim'),
+        button('End', () => answerLeave(desk, `leaves/${encodeURIComponent(leave.id)}/end`)),
+      );
+    }
+    body.appendChild(row);
+  }
+}
+
+loadLeaves();
+setInterval(loadLeaves, 3000);
+
 loadServices().then(() => {
   // A service that starts appears within 5 seconds, and one that exits disappears (SC-007).
   setInterval(loadServices, 3000);

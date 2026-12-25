@@ -72,3 +72,38 @@ class LocalDeskSuite extends munit.FunSuite with LogCapturing:
     assert(LocalDesk.from(Map(LocalDesk.Variable -> "yes")).left.exists(_.contains("'yes'")))
     assertEquals(Main.run(clustered), 1)
   }
+
+  test("the desk on its own is the issuer it is told to be, for the people it is told of") {
+    val said = Vector(
+      "--port",
+      "0",
+      "--issuer",
+      "http://ankka-desk:7640",
+      "--project",
+      "meetings",
+      "--people",
+      """[{"subject":"ada","name":"Ada"}]"""
+    )
+    val alone = LocalDeskMain.serve(said).fold(fail(_), identity)
+    try
+      assertEquals(alone.desk.personToken("ada").token.split('.').length, 3)
+      intercept[ankka.runtime.leaves.LeaveDesk.Refused](alone.desk.personToken("eve")): Unit
+      val port     = java.net.URI.create(alone.url).getPort
+      val document = HttpClient
+        .newHttpClient()
+        .send(
+          HttpRequest
+            .newBuilder(URI.create(s"http://127.0.0.1:$port/.well-known/openid-configuration"))
+            .build(),
+          HttpResponse.BodyHandlers.ofString()
+        )
+      assert(document.body.contains(""""issuer":"http://ankka-desk:7640""""), document.body)
+    finally alone.stop()
+    for (wrong, why) <- Vector(
+        said.drop(2)           -> "--port is not given",
+        said.updated(1, "far") -> "--port 'far' is not a port",
+        said.updated(7, "ada") -> "--people is not a list of people",
+        said.dropRight(1)      -> "cannot read --port 0"
+      )
+    do assert(LocalDeskMain.serve(wrong).left.exists(_.startsWith(why)), LocalDeskMain.serve(wrong))
+  }

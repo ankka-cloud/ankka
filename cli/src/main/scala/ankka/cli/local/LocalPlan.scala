@@ -215,7 +215,7 @@ object LocalPlan:
           s"\"$name\" reads ${e.name} from a secret and local.json gives it no value"
       }
     }
-    nowhere ++ owned ++ secrets.distinct
+    nowhere ++ owned ++ secrets.distinct ++ Desk.problems(local)
 
   /** What a plan of `project` needs chosen: every service, and each companion's unnamed ports. */
   def wanted(project: LocalProject): LocalState.Wanted =
@@ -226,7 +226,8 @@ object LocalPlan:
       processServices = project.services
         .filter(n => project.descriptor(n).service.isProcessHosted)
         .flatMap(n => Vector(n, sidecarKey(n))),
-      companionPorts = Companions.unnamedPorts(project)
+      companionPorts = Companions.unnamedPorts(project),
+      desk = Desk.needed(project)
     )
 
   /**
@@ -245,7 +246,7 @@ object LocalPlan:
   def sidecarKey(name: String): String = s"$name-sidecar"
 
   /** The names the command line gives its own containers. */
-  val Reserved: Set[String] = Set(Postgres, Kafka)
+  val Reserved: Set[String] = Set(Postgres, Kafka, Desk.Name)
 
   private def build(
       project: LocalProject,
@@ -290,13 +291,14 @@ object LocalPlan:
     val companionServices = ListMap.from(project.local.companions.distinctBy(_.name).map { c =>
       c.name -> Companions.service(project, c, state, published(machine, _))
     })
+    val desk    = Desk.service(project, state, machine, published(machine, _))
     val needed  = Companions.needed(project, selected)
     val compose = Compose(
       composeProject(project.name),
       ListMap(
         Postgres -> postgres(machine, state),
         Kafka    -> kafka(machine, state)
-      ) ++ companionServices ++ services,
+      ) ++ desk.map(Desk.Name -> _) ++ companionServices ++ services,
       ListMap("pgdata" -> Compose.Volume(), "kafkadata" -> Compose.Volume())
     )
     val databases = selected.collect {
@@ -305,7 +307,8 @@ object LocalPlan:
     } ++ needed.filter(_.database).map(c => Database(c.name, None, schema = false))
     val ready = selected.flatMap { name =>
       readyCheck(project, name, state).map(name -> _)
-    }.toMap ++ needed.flatMap(c => Companions.ready(c, state).map(c.name -> _))
+    }.toMap ++ needed.flatMap(c => Companions.ready(c, state).map(c.name -> _)) ++
+      desk.flatMap(_ => Desk.ready(state)).map(Desk.Name -> _)
     val entries = selected
       .filterNot(name => project.descriptor(name).service.isWebHosted)
       .map(name => ConsoleEntry(name, s"http://127.0.0.1:${state.observability(name)}"))
@@ -316,7 +319,8 @@ object LocalPlan:
         databases = databases,
         topics = BrokerTopics.wanted(project.name, project.topics),
         infrastructure = Vector(Postgres, Kafka),
-        companions = needed.map(_.name),
+        // The desk is started and waited for as a companion is: a service asks it for a leave.
+        companions = desk.map(_ => Desk.Name).toVector ++ needed.map(_.name),
         services = selected,
         ready = ready,
         entries = entries,
@@ -324,7 +328,8 @@ object LocalPlan:
         notices = elsewhere ++ droppedNotice,
         environment = environments,
         containers = project.services.map(n => n -> containerNames(project.descriptor(n))).toMap,
-        neededBy = needed.map(c => c.name -> selected.filter(c.needed)).toMap
+        neededBy = needed.map(c => c.name -> selected.filter(c.needed)).toMap ++
+          desk.map(_ => Desk.Name -> selected)
       )
     )
 
@@ -423,6 +428,7 @@ object LocalPlan:
         "ANKKA_KAFKA_TOPIC_PREFIX"  -> s"${project.name}.",
         PlatformVariables.SecretKey -> state.secretKeys(name)
       ) ++
+      Desk.variables(project, state, onHost, declared) ++
       // On the host the runtime chooses its own console port and announces itself, as it always has.
       Option.when(!onHost)(PlatformVariables.LocalEndpointAddress -> s"0.0.0.0:$ObservabilityPort")
     // On the host the services the command started are found through the console's entries.

@@ -989,6 +989,54 @@ class LocalCommandSuite extends munit.FunSuite:
     assert(err.contains("holds no project"), err)
   }
 
+  // ── the desk (feature 073); its answers are LocalProjectLeavesSuite's ─────
+
+  test("a project with people has its desk started, listed, logged and taken down with it") {
+    val root = LocalFixtures.project()
+    LocalFixtures.write(root, "local.json", """{"people":[{"subject":"ada"}]}""")
+    val (code, out, err) = up(root)
+    assertEquals(code, 0, err)
+    val port = LocalState.read(root).deskPort.get
+    assert(out.contains("ankka-desk"), out)
+    val deskUp = ups.indexWhere(_.contains("ankka-desk"))
+    assert(deskUp >= 0 && deskUp < ups.size - 1, ups)
+    val status = run("local", "status", "--dir", root.toString)._2.replaceAll(" +", " ")
+    assert(
+      status.contains(s"ankka-desk ready http://127.0.0.1:$port started by ankka local up"),
+      status
+    )
+    assertEquals(run("local", "logs", "ankka-desk", "--dir", root.toString)._1, 0)
+    // Its secret is in the entry the console reads, which nobody else on the machine can.
+    val entry = running.resolve("shop.desk")
+    assertEquals(
+      java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(entry)),
+      "rw-------"
+    )
+    assertEquals(run("local", "down", "--dir", root.toString)._1, 0)
+    assert(!Files.exists(entry))
+  }
+
+  test("leaves says why it cannot be answered: nobody to answer, not up, or not there") {
+    val nobody          = LocalFixtures.project()
+    val (none, _, said) = run("local", "leaves", "list", "--dir", nobody.toString)
+    assertEquals(none, 1)
+    assert(said.contains("nobody gives leave in shop"), said)
+    val root = LocalFixtures.project()
+    LocalFixtures.write(root, "local.json", """{"people":[{"subject":"ada"}]}""")
+    val (down, _, notUp) = run("local", "token", "--as", "ada", "--dir", root.toString)
+    assertEquals(down, 1)
+    assertEquals(notUp.trim, "error: shop has not been brought up: ankka local up starts it")
+    // Chosen, and nothing listens there: the engine of this suite starts nothing.
+    LocalState.write(
+      root,
+      LocalState(deskPort = Some(LocalState.freePort()), callerToken = Some("secret"))
+    )
+    val (gone, _, unreached) = run("local", "leaves", "list", "--dir", root.toString)
+    assertEquals(gone, 1)
+    assert(unreached.contains("the desk did not answer at http://127.0.0.1:"), unreached)
+    assert(!unreached.contains("secret"), unreached)
+  }
+
   test("logs shows a service's log by its name, and refuses what is not the command's") {
     val root = LocalFixtures.project()
     assertEquals(

@@ -2137,6 +2137,57 @@ object Main:
       }
     }
 
+  private val asPerson =
+    Opts.option[String]("as", "Who answers: a subject local.json names under people.")
+
+  /** `ankka local leaves` (feature 073). */
+  private val localLeaves =
+    Opts.subcommand(
+      "leaves",
+      "Answer, for the people local.json names, the leaves this project's services ask for."
+    ) {
+      def at(dir: String) = java.nio.file.Paths.get(dir)
+      val code            = Opts.argument[String]("code")
+      val list            = Opts.subcommand(
+        "list",
+        "List what has been asked for and not answered, with its code, and every leave given."
+      ) {
+        localDir.map { dir => () =>
+          throw ExitWith(local.LocalLeaves.list(at(dir), Console.out, Console.err))
+        }
+      }
+      val give = Opts.subcommand("give", "Give the leave asked for under a code, as a person.") {
+        (code, asPerson, localDir).mapN { (code, person, dir) => () =>
+          throw ExitWith(local.LocalLeaves.give(at(dir), code, person, Console.out, Console.err))
+        }
+      }
+      val decline = Opts.subcommand("decline", "Decline what is asked under a code, as a person.") {
+        (code, asPerson, localDir).mapN { (code, person, dir) => () =>
+          throw ExitWith(local.LocalLeaves.decline(at(dir), code, person, Console.out, Console.err))
+        }
+      }
+      val end = Opts.subcommand("end", "End a leave, as the person who gave it.") {
+        (Opts.argument[String]("leave"), localDir).mapN { (leave, dir) => () =>
+          throw ExitWith(local.LocalLeaves.end(at(dir), leave, Console.out, Console.err))
+        }
+      }
+      list orElse give orElse decline orElse end
+    }
+
+  /** `ankka local token` (feature 073). */
+  private val localToken =
+    Opts.subcommand(
+      "token",
+      "Print a person's own token, as signing in would give them: what a service of this project " +
+        "admits under Oidc.authenticate(). It lasts an hour."
+    ) {
+      (asPerson, localDir).mapN { (person, dir) => () =>
+        throw ExitWith(
+          local.LocalLeaves.token(java.nio.file.Paths.get(dir), person, Console.out, Console.err)
+        )
+      }
+    }
+
   private val localCommand =
     Opts.subcommand("local", "Tools for services running on this machine.") {
       val erasures = Opts.subcommand(
@@ -2156,7 +2207,7 @@ object Main:
           }
         }
       }
-      erasures orElse localWeb orElse localUp orElse localRun orElse localDown orElse localStatus orElse localLogs orElse Opts
+      erasures orElse localWeb orElse localUp orElse localRun orElse localDown orElse localStatus orElse localLogs orElse localLeaves orElse localToken orElse Opts
         .subcommand(
           "console",
           "Serve a console over the services running on this machine."

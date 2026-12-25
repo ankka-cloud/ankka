@@ -10,12 +10,14 @@ import java.nio.file.{Files, Path}
  * `local.json` (feature 066, contracts/project-files.md): what is true of a project only on a
  * developer's machine. The local values each service is given, the command that runs a service from
  * its source where its language's default does not fit, and the companions that run beside the
- * services. Read strictly, as the context map is; a project with nothing to say has no file.
+ * services, and the people who may give its services leave (feature 073). Read strictly, as the
+ * context map is; a project with nothing to say has no file.
  */
 final case class LocalFile(
     values: Map[String, Map[String, String]] = Map.empty,
     run: Map[String, Vector[String]] = Map.empty,
-    companions: Vector[LocalFile.Companion] = Vector.empty
+    companions: Vector[LocalFile.Companion] = Vector.empty,
+    people: Vector[LocalFile.Person] = Vector.empty
 ):
   /** A service's local values: those for every service, then its own over them. */
   def valuesFor(service: String): Map[String, String] =
@@ -25,6 +27,13 @@ object LocalFile:
 
   val FileName: String     = "local.json"
   val EveryService: String = "*"
+
+  /** Somebody who signs in here: who a leave is given by, and whose token a developer takes. */
+  final case class Person(
+      subject: String,
+      name: Option[String] = None,
+      email: Option[String] = None
+  )
 
   final case class Port(port: Int, host: Option[Int] = None)
   final case class Mount(from: String, to: String)
