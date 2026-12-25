@@ -233,6 +233,42 @@ class LeaveUsingFeatures extends LeaveSteps("../features/leaves/using.feature"):
       assertEquals(answered._1, 404)
   }
 
+  // ── a token sent by another service ───────────────────────────────────────
+
+  When("{string} sends the control plane a token under the leave {string} gave {string}") {
+    (name: String, person: String, _: String) =>
+      val hers = world.tokenUnder(leaveOf(person))
+      val path = s"/projects/${id("shop")}"
+      answered = cp.request(
+        "GET",
+        path,
+        None,
+        Some(hers),
+        Some(cp.callerHeader(ankka.http.Caller.Service(id(projectOf(name)), name)))
+      )
+      assertEquals(answered._1, 401, answered._2)
+      // Nor through the gateway, and the service it names is answered with the very same token.
+      val outside =
+        cp.request("GET", path, None, Some(hers), Some(cp.callerHeader(ankka.http.Caller.Gateway)))
+      assertEquals(outside._1, 401, outside._2)
+      assertEquals(readings, Vector.empty)
+      assertEquals(world.under(hers, "GET", s"/projects/${id("meetings")}")._1, 200)
+  }
+  Then("no read is counted under the leave") { () =>
+    // But the one its own service made.
+    assertEquals(
+      readings.map(r => (r.reading, r.answered, r.refused)),
+      Vector((s"GET /projects/${id("meetings")}", 1L, 0L))
+    )
+  }
+  private def readings: Vector[LeaveReading] =
+    val leave = theLeave
+    world
+      .read[LeaveReadCounts](
+        cp.send("GET", s"/leaves/${leave.id}/reads", as = leave.person.subject)
+      )
+      .readings
+
   // ── a token gives no leave ────────────────────────────────────────────────
 
   When("{string} gives a leave as {string} with a token under the leave") {

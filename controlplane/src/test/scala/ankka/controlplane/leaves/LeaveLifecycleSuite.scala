@@ -1,6 +1,7 @@
 package ankka.controlplane.leaves
 
 import ankka.controlplane.api.*
+import ankka.controlplane.api.Wire.given
 import ankka.testkit.LogCapturing
 
 import scala.concurrent.duration.DurationInt
@@ -114,6 +115,58 @@ class LeaveLifecycleSuite extends munit.FunSuite with LogCapturing:
     // Both services' events are behind the consumer once the second one's leave has ended.
     assertEquals(endOf("ada", marker), LeaveEnd.WithService)
     assertEquals(token(leave)._1, 200)
+  }
+
+  test("an organization that refuses acting for people ends what its services were given before") {
+    def admits(admitted: Boolean): Unit =
+      val body = Some(s"""{"admitted":$admitted}""")
+      assertEquals(cp.send("PUT", "/organizations/initech/acting", body, as = "ivy")._1, 204)
+    cp.organization("initech", "ivy")
+    cp.project("desk", "initech", "ivy")
+    cp.member("ada", "initech", "ivy")
+    world.deploy("desk", "scribe", "ivy")
+    world.deploy("meetings", "beside", "olga")
+    val own    = world.granted("desk", "scribe", "ada", "j")
+    val others = world.granted("meetings", "beside", "ada", "k")
+    val open   = world.read[LeaveRequested](
+      world.ask("desk", "scribe", LeaveTerms(reference = "open")),
+      201
+    )
+    listed("ada", own)
+    admits(false)
+    // At once, by the organization itself: no token, and nothing more is given.
+    assertEquals(token(own)._1, 409)
+    assertEquals(world.give("ada", open.code)._1, 404)
+    assertEquals(endOf("ada", own), LeaveEnd.Refused)
+    assertEquals(token(others)._1, 200)
+    // Admitted again, the leave that ended stays ended, and one given since stands through the
+    // second look the refusal set.
+    world.advance(java.time.Duration.ofSeconds(1))
+    admits(true)
+    assertEquals(token(own)._1, 409)
+    val since = world.granted("desk", "scribe", "ada", "l")
+    listed("ada", since)
+    cp.leaveEnding.withRefusal(ActingEnded("initech", world.clock.instant().minusSeconds(1)))
+    assertEquals(token(since)._1, 200)
+  }
+
+  test("a leave given in the moment before the organization refused is ended by the second look") {
+    cp.organization("umbrella", "uma")
+    cp.project("hive", "umbrella", "uma")
+    cp.member("ada", "umbrella", "uma")
+    world.deploy("hive", "quick", "uma")
+    val leave = world.granted("hive", "quick", "ada", "n")
+    // Not waiting for the listing: the consumer may look before the leave is in it.
+    assertEquals(
+      cp.send(
+        "PUT",
+        "/organizations/umbrella/acting",
+        Some("""{"admitted":false}"""),
+        as = "uma"
+      )._1,
+      204
+    )
+    assertEquals(endOfInTime("ada", leave), LeaveEnd.Refused)
   }
 
   test("an installation that comes to refuse acting for people ends every standing leave") {

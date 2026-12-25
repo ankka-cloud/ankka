@@ -92,6 +92,9 @@ object ControlPlane:
       LeaveDeadlines.companion(() => timers.timerScheduler, () => timers.clock).descriptor,
       LeaveLifecycle
         .companion(ending, () => timers.timerScheduler, () => timers.clock)
+        .descriptor,
+      LeaveRefusals
+        .companion(ending, () => timers.timerScheduler, () => timers.clock)
         .descriptor
     )
 

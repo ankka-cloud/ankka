@@ -12,7 +12,7 @@ import org.apache.pekko.stream.scaladsl.{Keep, Sink}
 import org.apache.pekko.stream.{KillSwitches, UniqueKillSwitch}
 import org.slf4j.LoggerFactory
 
-import java.time.{Clock, Instant}
+import java.time.{Clock, Duration, Instant}
 import java.util.concurrent.ConcurrentHashMap
 import scala.concurrent.ExecutionContext
 import scala.util.control.NonFatal
@@ -21,8 +21,8 @@ import scala.util.control.NonFatal
  * Every standing leave, in this node's memory, so the ACL can admit a token under one without I/O
  * (feature 073, R4). Built and kept as `DeployTokenIndex` is, for its reasons: a cold replay whose
  * end is this node's readiness, a live query from there, and a write-through on the node that gave
- * or ended the leave. An ended leave's id is remembered, so its giving, still on its way through
- * the live query, does not put it back.
+ * or ended the leave. An ended leave's id is remembered for a while, so its giving, still on its
+ * way through the live query, does not put it back.
  *
  * It decides whether a token already issued is admitted. Whether one may be issued is asked of the
  * leave itself.
@@ -34,7 +34,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
   private val log   = LoggerFactory.getLogger("ankka.controlplane.leaves")
   private val live  = new ConcurrentHashMap[String, Live]()
   private val asked = new ConcurrentHashMap[String, LeaveService]()
-  private val ended = ConcurrentHashMap.newKeySet[String]()
+  private val ended = new ConcurrentHashMap[String, Instant]()
 
   @volatile private var caughtUp                         = false
   @volatile private var switch: Option[UniqueKillSwitch] = None
@@ -61,13 +61,15 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
 
   /** Knows a leave now, on the node that gave it, without waiting for the journal. */
   def admit(leave: Leave): Unit =
-    for person <- leave.person; bound <- leave.bound if !ended.contains(leave.id) do
+    for person <- leave.person; bound <- leave.bound if !ended.containsKey(leave.id) do
       live.put(leave.id, Live(leave.service, person.subject, bound)): Unit
 
   /** Forgets a leave now, on the node that ended it. */
   def evict(id: String): Unit =
-    ended.add(id)
+    remember(id)
     live.remove(id): Unit
+
+  private def remember(id: String): Unit = remembered(ended, id, clock.instant())
 
   def start(service: AnkkaService): Unit =
     given system: ActorSystem[?] = service.system
@@ -109,7 +111,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
 
   private def apply(envelope: EventEnvelope[JournalRecord]): Offset =
     val id = typed.PersistenceId.extractEntityId(envelope.persistenceId)
-    decode(envelope.event).foreach(event => fold(live, asked, ended, id, event))
+    decode(envelope.event).foreach(event => fold(live, asked, ended, id, event, clock.instant()))
     envelope.offset
 
   private def decode(record: JournalRecord): Option[LeaveEvent] =
@@ -123,7 +125,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
           None
 
   private[ankka] def applyEvent(id: String, event: LeaveEvent): Unit =
-    fold(live, asked, ended, id, event)
+    fold(live, asked, ended, id, event, clock.instant())
 
   private[ankka] def markCaughtUp(): Unit = caughtUp = true
 
@@ -136,27 +138,43 @@ object LeaveIndex:
   final case class Live(service: LeaveService, person: String, bound: Instant)
 
   /**
+   * How long an ended leave's id is kept: far longer than its giving can still be on its way, and
+   * not for good, or every leave there ever was would be held on every node.
+   */
+  val EndedKeptFor: Duration = Duration.ofHours(1)
+
+  /** Keeps `id` as ended, and lets go of those kept long enough. */
+  private def remembered(
+      ended: ConcurrentHashMap[String, Instant],
+      id: String,
+      now: Instant
+  ): Unit =
+    ended.values.removeIf(_.isBefore(now.minus(EndedKeptFor)))
+    ended.put(id, now): Unit
+
+  /**
    * The fold, over the maps, so a test drives it with no database. The asking names the service and
    * the giving the person, so a request is held until it is answered. An ended leave is removed,
-   * and its id kept, whichever order its events reached this node in.
+   * and its id kept a while, whichever order its events reached this node in.
    */
   def fold(
       live: ConcurrentHashMap[String, Live],
       asked: ConcurrentHashMap[String, LeaveService],
-      ended: java.util.Set[String],
+      ended: ConcurrentHashMap[String, Instant],
       id: String,
-      event: LeaveEvent
+      event: LeaveEvent,
+      now: Instant
   ): Unit =
     import LeaveEvent.*
     event match
       case LeaveAsked(service, _, _, _, _) =>
-        if !ended.contains(id) then asked.put(id, service): Unit
+        if !ended.containsKey(id) then asked.put(id, service): Unit
       case LeaveGiven(person, bound, _, _) =>
         Option(asked.remove(id)).foreach { service =>
-          if !ended.contains(id) then live.put(id, Live(service, person.subject, bound)): Unit
+          if !ended.containsKey(id) then live.put(id, Live(service, person.subject, bound)): Unit
         }
       case _: LeaveDeclined | _: LeaveLapsed => asked.remove(id): Unit
       case _: LeaveEnded                     =>
-        ended.add(id)
+        remembered(ended, id, now)
         asked.remove(id)
         live.remove(id): Unit

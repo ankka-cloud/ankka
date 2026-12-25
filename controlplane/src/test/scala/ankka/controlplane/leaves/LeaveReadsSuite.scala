@@ -48,6 +48,22 @@ abstract class LeaveReadsBehaviours extends munit.FunSuite with LogCapturing:
     )
   }
 
+  test("what is read past a thousand different things is counted together") {
+    val most = LeaveReads.MostReadings
+    (1 to most).foreach(n => reads.count("many", s"GET /p/$n", answered = false, at))
+    (1 to 3).foreach(n => reads.count("many", s"GET /more/$n", answered = false, at))
+    // One already counted apart still is.
+    reads.count("many", "GET /p/1", answered = true, at)
+    val counted = reads.of("many")
+    assertEquals(counted.size, most + 1)
+    assertEquals(counted.find(_.reading == LeaveReads.Other).map(_.refused), Some(3L))
+    assertEquals(
+      counted.find(_.reading == "GET /p/1").map(r => (r.answered, r.refused)),
+      Some((1L, 1L))
+    )
+    assertEquals(counted.map(r => r.answered + r.refused).sum, most + 4L)
+  }
+
   test("a leave's counts are removed whole, and no other's") {
     Vector("gone", "kept").foreach(l => reads.count(l, shop, answered = true, at))
     reads.remove("gone")
@@ -91,9 +107,22 @@ abstract class LeaveReadsBehaviours extends munit.FunSuite with LogCapturing:
     asked(Some(Principal("ada", acting = Some(acting))), 500)
     asked(Some(Principal("ada")), 200)
     asked(None, 200)
+    // Refused before there was a principal, as the leave's own rules refuse it.
+    observe(
+      SimpleRequestContext(
+        "GET",
+        "/projects/shop",
+        QueryParams.empty,
+        Vector.empty,
+        None,
+        leave = Some(ankka.http.VerifiedLeave("ada", None, "https://i", acting, None, at))
+      ),
+      RouteFacts.unknown,
+      403
+    )
     assertEquals(
       reads.of("observed").map(r => (r.reading, r.answered, r.refused)),
-      Vector((shop, 1L, 0L))
+      Vector((shop, 1L, 1L))
     )
   }
 

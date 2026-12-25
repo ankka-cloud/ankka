@@ -33,18 +33,36 @@ final case class LeaveTerms(
       Option.when(reference.length > LeaveTerms.LongestReference)(
         s"a reference is at most ${LeaveTerms.LongestReference} characters"
       ),
-      Option.when(reference.exists(_.isControl))(
+      // A format character can turn round the text beside it where a person reads the terms.
+      Option.when(reference.codePoints.anyMatch(LeaveTerms.unprintable))(
         "a reference has no line break or control character"
       ),
       Option.when(organizations.exists(_.isEmpty))(
         "name at least one organization, or none at all for every organization of the person"
       ),
+      Option.when(organizations.exists(_.size > LeaveTerms.MostOrganizations))(
+        s"a leave names at most ${LeaveTerms.MostOrganizations} organizations"
+      ),
+      // Not quoted back: it is whatever was sent.
+      Option.when(organizations.exists(_.exists(!LeaveTerms.OrganizationId.matches(_))))(
+        "an organization is named by its id"
+      ),
       Option.when(lasts.exists(_ <= 0))("a leave lasts longer than no time")
     ).flatten
 
 object LeaveTerms:
-  val Read: String          = "read"
-  val LongestReference: Int = 200
+  val Read: String           = "read"
+  val LongestReference: Int  = 200
+  val MostOrganizations: Int = 100
+
+  /** An organization's id is a segment of a path: nothing in it can be anything but itself. */
+  private val OrganizationId = "[A-Za-z0-9._~%-]{1,128}".r
+
+  /** Whether a character is not seen as itself: it breaks a line, moves a cursor or turns text. */
+  def unprintable(c: Int): Boolean =
+    val of = Character.getType(c)
+    of == Character.CONTROL || of == Character.FORMAT || of == Character.LINE_SEPARATOR ||
+    of == Character.PARAGRAPH_SEPARATOR || of == Character.SURROGATE
 
 /**
  * The answer to a leave asked for: the code the person answers, and where, when there is a page.
@@ -123,7 +141,9 @@ final case class LeaveView(
 )
 
 /** `POST /leaves/{leaveId}/token`: a token under the leave, and when it stops being one. */
-final case class LeaveToken(token: String, expiresAt: Instant)
+final case class LeaveToken(token: String, expiresAt: Instant):
+  /** Without the token, which opens what the leave opens for whoever reads a log. */
+  override def toString: String = s"LeaveToken(***,$expiresAt)"
 
 /** How often one thing was read under a leave: `reading` is the method and the path. */
 final case class LeaveReading(

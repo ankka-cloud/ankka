@@ -247,7 +247,11 @@ final class Authorization(clients: EndpointClients, clock: Clock):
   private def noSuchProject(projectId: String) =
     CommandError(s"no such project '$projectId'", ErrorCode.NotFound)
 
-  /** Organizations the caller may see, from the view — for listings only, never enforcement. */
+  /**
+   * Organizations the caller may see, for listings only, never enforcement. Which ones there are is
+   * the view's, a moment behind; whether one refuses acting for people, and which projects a member
+   * is limited to, are the organization's own answer, since both hold from the next request.
+   */
   def visible(
       principal: Principal
   ): Vector[ankka.controlplane.application.OrganizationRow] =
@@ -267,7 +271,17 @@ final class Authorization(clients: EndpointClients, clock: Clock):
           order = ankka.runtime.SqlSyntax.jsonText("name")
         )
         .filter(row => reaches(principal, row.id))
-        .filterNot(row => principal.acting.isDefined && row.actingRefused)
+        .flatMap { row =>
+          val answer = standing(principal, row.id)
+          Option.unless(answer.role.isEmpty || principal.acting.isDefined && answer.actingRefused) {
+            row.copy(
+              actingRefused = answer.actingRefused,
+              limits = answer.projects match
+                case Some(named) => row.limits.updated(principal.subject, named)
+                case None        => row.limits - principal.subject
+            )
+          }
+        }
 
   /**
    * Whether the principal, shown the organization of `row`, is shown this project of it; for

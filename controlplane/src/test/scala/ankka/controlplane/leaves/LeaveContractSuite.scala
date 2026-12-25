@@ -65,9 +65,13 @@ abstract class LeaveContract extends FunSuite with LogCapturing:
         ok.copy(reference = " ")                    -> "a leave needs a reference",
         ok.copy(reference = "a" * 201)              -> "a reference is at most 200 characters",
         ok.copy(reference = "a\nb")                 -> "a reference has no line break",
+        ok.copy(reference = "a\u202eb")             -> "a reference has no line break",
         ok.copy(organizations = Some(Vector.empty)) -> "name at least one organization",
-        ok.copy(lasts = Some(0))                    -> "a leave lasts longer than no time",
-        ok.copy(lasts = Some(12 * 3600))            -> "a leave lasts at most 8h"
+        ok.copy(organizations = Some(Vector("a\u001b[2K"))) -> "an organization is named by its id",
+        ok.copy(organizations = Some(Vector("a, b")))       -> "an organization is named by its id",
+        ok.copy(organizations = Some(Vector.fill(101)("a"))) -> "at most 100 organizations",
+        ok.copy(lasts = Some(0))                             -> "a leave lasts longer than no time",
+        ok.copy(lasts = Some(12 * 3600))                     -> "a leave lasts at most 8h"
       )
     do refused(ask(terms), 400, words)
   }
@@ -99,6 +103,10 @@ abstract class LeaveContract extends FunSuite with LogCapturing:
     assertEquals((known.acting.leave, known.acting.reference), (leave, "meeting-42"))
     assertEquals(known.acting.allows, "read")
     assertEquals(known.expiresAt, token.expiresAt)
+    // The broker trusts the same issuer, keys and audience, and refuses a token with no such claim.
+    val claims = String(java.util.Base64.getUrlDecoder.decode(token.token.split('.')(1)), "UTF-8")
+    assert(!claims.contains("broker_user"), claims)
+    assert(!token.toString.contains(token.token), "the token is printed")
   }
 
   test("a token is refused to another service, with a body, and under a leave that is none") {

@@ -101,3 +101,37 @@ class LeaveEndpointSuite extends munit.FunSuite with LogCapturing:
     ).foreach((method, path) => assertEquals(world.under(token, method, path)._1, 403, path))
     assertEquals(world.shown("ada", open)._1, 200)
   }
+
+  test("a service asks for thirty leaves a minute, and another's are its own") {
+    world.deploy("meetings", "eager", "olga")
+    val terms = LeaveTerms(reference = "m")
+    (1 to LeaveEndpoint.RequestsAMinute).foreach { n =>
+      assertEquals(world.ask("meetings", "eager", terms)._1, 201, s"request $n")
+    }
+    assertEquals(world.ask("meetings", "eager", terms)._1, 429)
+    assertEquals(world.ask("meetings", "smith", terms)._1, 201)
+    world.advance(Duration.ofMinutes(1))
+    assertEquals(world.ask("meetings", "eager", terms)._1, 201)
+  }
+
+  test("nothing a service writes in its request can redraw what the person reads") {
+    def refused(terms: LeaveTerms, why: String): Unit =
+      val (status, said) = world.ask("meetings", "smith", terms)
+      assertEquals(status, 400, said)
+      assert(said.contains(why), said)
+    def named(ids: String*) = LeaveTerms(reference = "m", organizations = Some(ids.toVector))
+    Vector("\u001b[2K", "acme\n", "acme, globex", "", "\u202eemca", "a" * 129).foreach { id =>
+      refused(named("acme", id), "an organization is named by its id")
+    }
+    refused(named((1 to 101).map(n => s"o$n")*), "at most 100 organizations")
+    Vector("m\u202e", "m\u2066x", "m\u200b", "m\u2028", "m\u001b[1A").foreach { reference =>
+      refused(LeaveTerms(reference = reference), "control character")
+    }
+    // What a person may well write, and an organization that does not exist, are neither.
+    Vector("Rendez-vous à 9 h", "会議 42", "stand-up 🚀").foreach { reference =>
+      assertEquals(
+        world.ask("meetings", "smith", named("acme", "nobody-s").copy(reference = reference))._1,
+        201
+      )
+    }
+  }

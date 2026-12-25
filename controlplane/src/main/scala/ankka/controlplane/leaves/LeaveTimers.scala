@@ -39,6 +39,11 @@ final class LeaveTimers(context: TimedActionContext, reads: LeaveReads, end: Lea
     end.withService(service)
     effects.done()
 
+  /** A second look at the leaves of an organization that refuses them: see `LeaveRefusals`. */
+  def refused(organization: ActingEnded): Effect =
+    end.withRefusal(organization)
+    effects.done()
+
 /** Hosts the timed action, over where the counts are kept. */
 final class LeaveTimersHost(reads: LeaveReads, end: LeaveEnding)
     extends TimedAction.Companion[LeaveTimers](LeaveTimers.Id):
@@ -47,6 +52,8 @@ final class LeaveTimersHost(reads: LeaveReads, end: LeaveEnding)
 
   val due   = handler("due")(_.due)
   val ended = handler("service-gone")(_.ended)
+
+  val refused = handler("acting-refused")(_.refused)
 
 object LeaveTimers:
 
@@ -67,6 +74,14 @@ object LeaveTimers:
       s"leaves-of-${gone.project}/${gone.name}",
       LookAgainAfter,
       calls.ended.deferred(gone)
+    )
+
+  /** The same, for the leaves of a refusing organization's services. */
+  def lookAgain(timers: TimerScheduler, refused: ActingEnded): Unit =
+    timers.createSingleTimer(
+      s"leaves-refused-by-${refused.organization}",
+      LookAgainAfter,
+      calls.refused.deferred(refused)
     )
 
   val LookAgainAfter: FiniteDuration = 1.minute

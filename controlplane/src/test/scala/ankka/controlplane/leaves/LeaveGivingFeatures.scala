@@ -87,6 +87,19 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
     (person: String) => sameAsNeverIssued(person)
   }
 
+  Given("{string} is a member of {string} limited to the project {string}") {
+    (person: String, org: String, of: String) =>
+      project(of, org)
+      member(person, org)
+      val limited = cp.send(
+        "PUT",
+        s"/organizations/${id(org)}/members/${id(person)}/projects",
+        Some(s"""{"projects":["${id(of)}"]}"""),
+        as = ownerOf(org)
+      )
+      assertEquals(limited._1, 204, limited._2)
+  }
+
   When("{string} gives the leave")((person: String) => give(person))
   Given("{string} has given the leave")((person: String) => gives(person))
   When("{string} declines the leave")((person: String) =>

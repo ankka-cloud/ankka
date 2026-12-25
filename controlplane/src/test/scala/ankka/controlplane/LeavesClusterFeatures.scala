@@ -406,7 +406,7 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
 
   private lazy val Results = cart(acts = false, Issuer + ("CART_ACTING" -> "on"))
   private lazy val Smith   =
-    cart(acts = true, Map("CART_ACTING" -> "on", "CART_ORDERS_SERVICE" -> "lab/results"))
+    cart(acts = true, Issuer + ("CART_ACTING" -> "on") + ("CART_ORDERS_SERVICE" -> "lab/results"))
 
   /** `pause`: nothing to serve and no database, and the certificate of a service all the same. */
   private val Pause =
@@ -472,10 +472,11 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
   /** The feature's route, as the sample serves it. */
   private val routes                             = Map("GET /results" -> "/customer/orders")
   private var leave                              = ""
+  private var code                               = ""
   private var before                             = Map.empty[String, Int]
   private var statuses: Vector[Int]              = Vector.empty
   private def through(as: String): (Int, String) =
-    from(as, "GET", at(as, s"/assistant/orders/$leave"))
+    from(as, "GET", at(as, s"/assistant/orders/$code"), bearer = Some(tokenOf("ada")))
 
   // ── declaring ─────────────────────────────────────────────────────────────
 
@@ -500,15 +501,16 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
     "{string} has given {string} a read-only leave with the reference {string} that reaches all her organizations"
   ) { (person: String, service: String, reference: String) =>
     // Asked by the service's own runtime, with its certificate, and taken up by it once given.
-    val code = done(from(service, "POST", at(service, s"/assistant/$reference/leave")))
-    assertEquals(
-      from(service, "GET", at(service, s"/assistant/leaves/$code"))._2,
-      "not answered yet"
-    )
+    // The person asks the service for it, signed in with their own token.
+    val theirs = Some(tokenOf(person))
+    code = done(from(service, "POST", at(service, s"/assistant/$reference/leave"), bearer = theirs))
+    def became =
+      done(from(service, "GET", at(service, s"/assistant/leaves/$code"), bearer = theirs))
+    assertEquals(became, "not answered yet")
     val view = readFromString[LeaveView](done(asks(person, "POST", s"/leaves/answer/$code/give")))
     assertEquals(view.reference, reference)
-    leave = done(from(service, "GET", at(service, s"/assistant/leaves/$code")))
-    assertEquals(leave, view.id)
+    leave = view.id
+    assertEquals(became, "given")
   }
   Given("{string} lists the installation's issuer and has an authenticated route {string}") {
     (service: String, route: String) =>
@@ -572,7 +574,10 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
 
   When("one client address enters more codes in a minute than the request limit allows") { () =>
     // With no token, so the control plane's own limit for each person is never what answers: it
-    // refuses each as not signed in, until the gateway lets no more through.
+    // refuses each as not signed in, until the gateway lets no more through. It counts by the
+    // minute of the clock, so codes entered across two of them are over the limit in neither.
+    val second = java.time.LocalTime.now().getSecond
+    if second > 40 then Thread.sleep((61 - second) * 1000L)
     statuses = clients.send(Hasty, Api, Guess, times = 140)
     assertEquals(statuses.take(120).toSet, Set(401), statuses.toString)
   }
@@ -615,6 +620,15 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
 
     assert(answers.forall(_._2 == 200), answers.toString)
     assertEquals(from("clerk", "POST", s"$PlaneInside/leaves/${view.id}/token")._1, 404)
+    // Sent by a service it does not name, or through the gateway, the same token opens nothing.
+    assertEquals(from("clerk", "GET", s"$PlaneInside/projects/desk", bearer = Some(taken))._1, 401)
+    val outside = clients.show(
+      Desk,
+      Api,
+      "/projects/desk",
+      Vector("-I", "-H", s"Authorization: Bearer $taken")
+    )
+    assert(outside.linesIterator.next().contains(" 401"), outside)
 
     def listed = readFromString[Vector[LeaveView]](done(asks("eve", "GET", "/leaves")))
     waitUntil(60.seconds, "the leave is listed")(listed.exists(_.id == view.id))
@@ -623,7 +637,8 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
       listed.exists(l => l.id == view.id && l.ended.exists(_.how == LeaveEnd.WithService))
     }
     waitUntil(60.seconds, "a token taken before it is refused") {
-      from("clerk", "GET", s"$PlaneInside/projects/desk", bearer = Some(taken))._1 == 401
+      // By the certificate it was issued for, which the pod that holds it keeps.
+      from("scribe", "GET", s"$PlaneInside/projects/desk", bearer = Some(taken))._1 == 401
     }
   }
 

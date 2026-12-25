@@ -146,10 +146,10 @@ class LeaveDeclaringFeatures extends LeaveSteps("../features/leaves/declaring.fe
         s"/services/${id("lab")}"
       )
         .foreach(path => assertEquals(world.under(token, "GET", path)._1, 403, path))
-      cp.eventually("the refusing organization is out of the listings") {
-        val listed = Vector("/organizations", "/projects", "/auth/whoami")
-          .map(path => world.under(token, "GET", path)._2)
-        Option.when(listed.forall(!_.contains(refusing)))(())
+      // At once, though the listings follow a moment behind: a refusal holds from the next request.
+      Vector("/organizations", "/projects", "/auth/whoami").foreach { path =>
+        val listed = world.under(token, "GET", path)._2
+        assert(!listed.contains(refusing), s"$path $listed")
       }
       // Theirs to read themselves, as before.
       assertEquals(cp.send("GET", s"/projects/${id("lab")}", as = id("ada"))._1, 200)
@@ -159,6 +159,34 @@ class LeaveDeclaringFeatures extends LeaveSteps("../features/leaves/declaring.fe
   }
   When("{string} asks for a read-only leave with the reference {string}") {
     (name: String, reference: String) => askAs(name, terms(reference))
+  }
+
+  When("an owner of {string} refuses acting for people for {string}") { (org: String, _: String) =>
+    assertEquals(acting(org, admitted = false, ownerOf(org))._1, 204)
+  }
+  Then("{string} is refused a new token under the leave") { (name: String) =>
+    // At once: by the organization itself, before anything has ended the leave.
+    answered = world.token(id(projectOf(name)), name, theLeave.id)
+    assertEquals(answered._1, 409, answered._2)
+  }
+  Then("the refusal says that the leave was ended by a refusal of acting for people") { () =>
+    assert(
+      answered._2.contains("the leave was ended by a refusal of acting for people"),
+      answered._2
+    )
+  }
+  Then("when an owner of {string} admits acting for people again, the leave is still ended") {
+    (org: String) =>
+      // By the second look at the latest, a minute after the refusal: the first may be made before
+      // the leave is in the listing.
+      cp.eventually("the leave is shown as ended") {
+        world.advance(java.time.Duration.ofSeconds(10))
+        world.listed(id("ada")).find(l => l.id == theLeave.id && l.ended.nonEmpty)
+      }: Unit
+      assertEquals(acting(org, admitted = true, ownerOf(org))._1, 204)
+      val service = theLeave.service
+      assertEquals(world.token(service.project, service.name, theLeave.id)._1, 409)
+      assertEquals(world.listed(id("ada")).flatMap(_.ended).map(_.how), Vector(LeaveEnd.Refused))
   }
 
   Given("{string} is a member of {string} and not an owner")((person: String, org: String) =>

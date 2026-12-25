@@ -43,6 +43,15 @@ object LeaveReads:
   val LongestReading: Int = 500
 
   /**
+   * How many different things read under one leave are counted apart. The acting service writes the
+   * path, so it could make a row of every request; what is read past these is counted as `Other`.
+   */
+  val MostReadings: Int = 1000
+
+  /** What every reading past `MostReadings` is counted as. */
+  val Other: String = "other"
+
+  /**
    * Whether an answer's status is a reading answered, one refused, or neither: a failure of the
    * control plane's own told nobody anything and refused nobody.
    */
@@ -55,7 +64,8 @@ object LeaveReads:
   def observer(reads: LeaveReads, clock: Clock): (RequestContext, RouteFacts, Int) => Unit =
     (context, _, status) =>
       for
-        acting   <- context.principal.flatMap(_.acting)
+        // A request the server refused has no principal, and its leave is counted all the same.
+        acting   <- context.leave.map(_.acting).orElse(context.principal.flatMap(_.acting))
         answered <- outcomeOf(status)
       do
         val reading = s"${context.method} ${context.path}".take(LongestReading)
@@ -65,12 +75,17 @@ object LeaveReads:
 final class InMemoryLeaveReads extends LeaveReads:
   private val counts = ConcurrentHashMap[(String, String), LeaveReading]()
 
-  def count(leave: String, reading: String, answered: Boolean, at: Instant): Unit =
+  def count(leave: String, reading: String, answered: Boolean, at: Instant): Unit = synchronized {
+    val known = counts.containsKey((leave, reading))
+    val kept  =
+      if known || of(leave).count(_.reading != LeaveReads.Other) < LeaveReads.MostReadings then
+        reading
+      else LeaveReads.Other
     counts.compute(
-      (leave, reading),
+      (leave, kept),
       (_, held) =>
         val before =
-          Option(held).getOrElse(LeaveReading(reading, 0, 0, Some(at), Some(at)))
+          Option(held).getOrElse(LeaveReading(kept, 0, 0, Some(at), Some(at)))
         before.copy(
           answered = before.answered + (if answered then 1 else 0),
           refused = before.refused + (if answered then 0 else 1),
@@ -78,6 +93,7 @@ final class InMemoryLeaveReads extends LeaveReads:
           last = before.last.map(l => if l.isBefore(at) then at else l)
         )
     ): Unit
+  }
 
   def of(leave: String): Vector[LeaveReading] =
     counts.asScala.toVector.collect { case ((`leave`, _), counted) => counted }.sortBy(_.reading)
@@ -108,12 +124,20 @@ final class PostgresLeaveReads(timeout: FiniteDuration = 10.seconds)
   private def await[A](work: Database => Future[A]): A =
     Await.result(work(database.getOrElse(LeaveReads.closed)), timeout)
 
+  // The rows are counted in the statement that writes one, so two nodes reading at once may each
+  // add one past the bound, and no more than that.
   def count(leave: String, reading: String, answered: Boolean, at: Instant): Unit =
     val (yes, no) = if answered then (1L, 0L) else (0L, 1L)
+    val most      = LeaveReads.MostReadings.toLong
+    val other     = LeaveReads.Other
     await(
       _.execute(
         sql"INSERT INTO leave_reads (leave_id, reading, answered, refused, first_at, last_at) " ++
-          sql"VALUES ($leave, $reading, $yes, $no, $at, $at) " ++
+          sql"SELECT $leave, CASE WHEN EXISTS (SELECT 1 FROM leave_reads " ++
+          sql"WHERE leave_id = $leave AND reading = $reading) " ++
+          sql"OR (SELECT count(*) FROM leave_reads WHERE leave_id = $leave " ++
+          sql"AND reading <> $other) < $most THEN $reading ELSE $other END, " ++
+          sql"$yes, $no, $at, $at " ++
           SqlFragment.raw(
             "ON CONFLICT (leave_id, reading) DO UPDATE SET " +
               "answered = leave_reads.answered + EXCLUDED.answered, " +

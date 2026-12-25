@@ -144,14 +144,27 @@ private[ankka] final class LeaveDesk(
     else if terms.reference.trim.isEmpty then
       Some("a leave needs a reference: the service's own word for what it is for")
     else if terms.reference.length > 200 then Some("a reference is at most 200 characters")
-    else if terms.reference.exists(_.isControl) then
+    else if terms.reference.codePoints.anyMatch(unprintable) then
       Some("a reference has no line break or control character")
     else if terms.organizations.exists(_.isEmpty) then
       Some("name at least one organization, or none at all for every organization of the person")
+    else if terms.organizations.exists(_.size > 100) then
+      Some("a leave names at most 100 organizations")
+    else if terms.organizations.exists(_.exists(!OrganizationId.matches(_))) then
+      Some("an organization is named by its id")
     else if terms.lasts.exists(_ <= 0) then Some("a leave lasts longer than no time")
     else if terms.lasts.exists(_ > bound.toSeconds) then
       Some(s"a leave lasts at most ${textOf(bound)}")
     else None
+
+  // What the control plane allows of either, in its own copy: `LeaveContractSuite` holds the two to
+  // the same answers.
+  private val OrganizationId = "[A-Za-z0-9._~%-]{1,128}".r
+
+  private def unprintable(c: Int): Boolean =
+    val of = Character.getType(c)
+    of == Character.CONTROL || of == Character.FORMAT || of == Character.LINE_SEPARATOR ||
+    of == Character.PARAGRAPH_SEPARATOR || of == Character.SURROGATE
 
   private def outcome(who: LeaveWire.Service, code: String): LeaveWire.Outcome =
     val leave = byCode(code).filter(_.service == who).getOrElse(throw notOpen)

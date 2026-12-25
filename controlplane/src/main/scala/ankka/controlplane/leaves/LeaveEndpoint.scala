@@ -41,12 +41,15 @@ final class LeaveEndpoint(
 
   private val answers   = TokenBucket(AnswersAMinute, clock)
   private val issued    = TokenBucket(TokensAMinute, clock)
+  private val requests  = TokenBucket(RequestsAMinute, clock)
   private lazy val rows = clients.viewClient.forView(LeaveRows)
 
   // ── the service's ─────────────────────────────────────────────────────────
 
   postBody("/") { (terms: LeaveTerms) =>
     val (project, name) = service()
+    // Each request is an entity, a timer and a row: a loop in one service would fill them for all.
+    requests.take(s"$project/$name").foreach(wait => throw tooMany("leaves asked for", wait))
     if !settings.admitted then throw forbidden(LeaveSettings.Refusal)
     if !declares(project, name) then
       throw forbidden(s"service '$name' does not declare that it acts for people")
@@ -104,9 +107,10 @@ final class LeaveEndpoint(
       case wait          =>
         Thread.sleep(wait)
         standing
-    // The installation refuses, or its service no longer declares it, and what ends leaves for that
-    // has not reached this one yet.
-    if !settings.admitted then throw CommandError(LeaveEnd.Refused.sentence, ErrorCode.Conflict)
+    // The installation or the service's organization refuses, or the service no longer declares it,
+    // and what ends leaves for that has not reached this one yet.
+    if !settings.admitted || organizationOf(project).exists(refuses) then
+      throw CommandError(LeaveEnd.Refused.sentence, ErrorCode.Conflict)
     if !declares(project, name) then
       throw CommandError(LeaveEnd.WithService.sentence, ErrorCode.Conflict)
     issued.take(leaveId).foreach(wait => throw tooMany("tokens asked for under this leave", wait))
@@ -217,22 +221,27 @@ final class LeaveEndpoint(
     answers.take(who.subject).foreach(wait => throw tooMany("codes entered", wait))
     byCode(code)
       .filter(_.state.contains(LeaveState.Asked))
-      .filter(leave => settings.admitted && mayGive(who, leave.service))
+      .filter(leave => settings.admitted && !refuses(leave.service.organization))
+      .filter(leave => mayGive(who, leave.service))
       .filter(leave => declares(leave.service.project, leave.service.name))
       .getOrElse(throw notOpen)
 
   /**
-   * A person gives a leave to a service of an organization they are a member of, or to one of the
-   * installation's own. Membership is read as it stands: answering claims no invitation.
+   * A person gives a leave to a service of a project they are a member of, or to one of the
+   * installation's own. Membership is read as it stands: answering claims no invitation. A member
+   * of named projects is shown nothing of the others, so a request from one is not open to them.
    */
   private def mayGive(who: Principal, to: LeaveService): Boolean =
-    settings.ownServices.contains(ServiceName(to.project, to.name)) ||
-      clients.componentClient
-        .forEventSourcedEntity(EntityId(to.organization))
-        .call(OrganizationEntity.roleOf)
-        .invoke(who.subject)
-        .role
-        .isDefined
+    settings.ownServices.contains(ServiceName(to.project, to.name)) || {
+      val answer = membership(to.organization, who.subject)
+      answer.role.isDefined && answer.projects.forall(_.contains(to.project))
+    }
+
+  private def membership(organization: String, subject: String) =
+    clients.componentClient
+      .forEventSourcedEntity(EntityId(organization))
+      .call(OrganizationEntity.roleOf)
+      .invoke(subject)
 
   // ── what is read ──────────────────────────────────────────────────────────
 
@@ -248,15 +257,11 @@ final class LeaveEndpoint(
   private def byCode(code: String): Option[Leave] =
     LeaveCodes.leaveOf(code.replace("%20", " ")).flatMap(find)
 
-  /** Whether the service exists and its descriptor declares that it acts for people. */
   /** Whether an owner of the organization refused acting for people for it. */
   private def refuses(organization: String): Boolean =
-    clients.componentClient
-      .forEventSourcedEntity(EntityId(organization))
-      .call(OrganizationEntity.roleOf)
-      .invoke("")
-      .actingRefused
+    membership(organization, "").actingRefused
 
+  /** Whether the service exists and its descriptor declares that it acts for people. */
   private def declares(project: String, name: String): Boolean =
     clients.componentClient
       .forEventSourcedEntity(EntityId(ServiceKey(project, name).id))
@@ -313,6 +318,9 @@ object LeaveEndpoint:
 
   /** How many codes one person may enter a minute, on one node. */
   val AnswersAMinute: Int = 20
+
+  /** How many leaves one service may ask for a minute, on one node. */
+  val RequestsAMinute: Int = 30
 
   /** How many tokens may be taken under one leave a minute, on one node. */
   val TokensAMinute: Int = 60

@@ -41,3 +41,9 @@ object LeaveRows
       "AND payload::jsonb->'service'->>'project' = :project " +
       "AND payload::jsonb->'service'->>'name' = :name"
   )
+
+  /** The leaves given to an organization's services that nothing has ended. */
+  val standingIn = query("standing-in")(
+    s"SELECT payload FROM $table WHERE payload::jsonb->>'state' = 'given' " +
+      "AND payload::jsonb->'service'->>'organization' = :organization"
+  )

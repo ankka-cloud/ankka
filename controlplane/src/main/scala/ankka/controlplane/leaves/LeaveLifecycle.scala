@@ -1,8 +1,8 @@
 package ankka.controlplane.leaves
 
 import ankka.controlplane.api.LeaveEnd
-import ankka.controlplane.application.ServiceEntity
-import ankka.controlplane.domain.{Attribution, ServiceEvent, ServiceKey}
+import ankka.controlplane.application.{OrganizationEntity, ServiceEntity}
+import ankka.controlplane.domain.{Attribution, OrganizationEvent, ServiceEvent, ServiceKey}
 import ankka.core.{Codecs, CommandError, ComponentId, EntityId, ErrorCode, Serializer}
 import ankka.runtime.{AnkkaService, RuntimeExtension}
 import ankka.sdk.*
@@ -20,10 +20,17 @@ final case class ServiceGone(project: String, name: String, at: Instant)
 object ServiceGone:
   given Serializer[ServiceGone] = Codecs.serializer[ServiceGone]("service-gone")
 
+/** An organization whose owner refused acting for people for it, and when. */
+final case class ActingEnded(organization: String, at: Instant)
+
+object ActingEnded:
+  given Serializer[ActingEnded] = Codecs.serializer[ActingEnded]("acting-ended")
+
 /**
- * Ends leaves nobody asked to end (feature 073): a service's, with the service, and every one, when
- * the installation comes to refuse acting for people. Each leave is found in the listing and ended
- * by the leave itself, so ending one twice changes nothing.
+ * Ends leaves nobody asked to end (feature 073): a service's, with the service; those of an
+ * organization's services, when its owner refuses acting for people; and every one, when the
+ * installation comes to refuse it. Each leave is found in the listing and ended by the leave
+ * itself, so ending one twice changes nothing.
  *
  * The refusal is a setting, so it arrives with a restart: every instance looks while the setting
  * says so, and a leave an instance of the release before still gave is ended at the next look. The
@@ -77,6 +84,16 @@ final class LeaveEnding(
       .ask(LeaveRows.standingOf, "project" -> gone.project, "name" -> gone.name)
       .filter(_.givenAt.forall(!_.isAfter(gone.at)))
       .foreach(end(_, LeaveEnd.WithService))
+
+  /**
+   * Ends what the services of an organization were given before it refused acting for people, and
+   * nothing they were given since it was admitted again.
+   */
+  def withRefusal(refused: ActingEnded): Unit =
+    rows
+      .ask(LeaveRows.standingIn, "organization" -> refused.organization)
+      .filter(_.givenAt.forall(!_.isAfter(refused.at)))
+      .foreach(end(_, LeaveEnd.Refused))
 
   private def service: AnkkaService =
     running.getOrElse(throw IllegalStateException("the control plane has not started"))
@@ -140,3 +157,36 @@ object LeaveLifecycle:
     ):
       def create(ctx: ConsumerContext): LeaveLifecycle =
         new LeaveLifecycle(ending, timers, clock)
+
+/**
+ * Ends the leaves of an organization's own services when an owner refuses acting for people for it.
+ * Admitting it again brings none back. The listing follows a moment behind, so a second look
+ * follows, as it does for a service that went; the routes refuse by the organization meanwhile.
+ */
+final class LeaveRefusals(
+    ending: LeaveEnding,
+    timers: () => TimerScheduler,
+    clock: () => Clock
+) extends Consumer[OrganizationEvent, Nothing]:
+
+  def onMessage(event: OrganizationEvent): Effect =
+    event match
+      case OrganizationEvent.ActingRefused(_, at) =>
+        val refused = ActingEnded(messageContext.subject, at.getOrElse(clock().instant()))
+        ending.withRefusal(refused)
+        LeaveTimers.lookAgain(timers(), refused)
+      case _ => ()
+    effects.ignore()
+
+object LeaveRefusals:
+  def companion(
+      ending: LeaveEnding,
+      timers: () => TimerScheduler,
+      clock: () => Clock
+  ): Consumer.Companion[LeaveRefusals, OrganizationEvent, Nothing] =
+    new Consumer.Companion[LeaveRefusals, OrganizationEvent, Nothing](
+      componentId = ComponentId("leave-refusals"),
+      source = ChangeSource.eventsOf(OrganizationEntity)
+    ):
+      def create(ctx: ConsumerContext): LeaveRefusals =
+        new LeaveRefusals(ending, timers, clock)
