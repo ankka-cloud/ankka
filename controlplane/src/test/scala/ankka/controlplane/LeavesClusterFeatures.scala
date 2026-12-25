@@ -574,16 +574,15 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
 
   When("one client address enters more codes in a minute than the request limit allows") { () =>
     // With no token, so the control plane's own limit for each person is never what answers: it
-    // refuses each as not signed in, until the gateway lets no more through. It counts by the
-    // minute of the clock, so codes entered across two of them are over the limit in neither.
-    val second = java.time.LocalTime.now().getSecond
-    if second > 40 then Thread.sleep((61 - second) * 1000L)
-    statuses = clients.send(Hasty, Api, Guess, times = 140)
+    // refuses each as not signed in, until the gateway lets no more through. The gateway gives the
+    // limit back evenly, a code every half second, so only codes entered at once are over it: a
+    // request of its own afterwards can be the one that was given back.
+    statuses = clients.send(Hasty, Api, Guess, times = 200)
     assertEquals(statuses.take(120).toSet, Set(401), statuses.toString)
   }
   Then("the next code from that client address is refused as over the request limit") { () =>
-    assertEquals(statuses.last, 429, statuses.toString)
-    assertEquals(asks(fresh(), "GET", Guess, from = Hasty)._1, 429)
+    assert(statuses.indexOf(429) >= 120, statuses.toString)
+    assertEquals(statuses.toSet, Set(401, 429), statuses.toString)
   }
   Then("a code entered from another client address is answered") { () =>
     val (status, said) = asks(fresh(), "GET", Guess)
