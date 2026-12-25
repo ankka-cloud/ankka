@@ -1,15 +1,15 @@
 {
   "signer": "Trevor Burton-McCreadie",
-  "signed-at": "2026-12-25T07:59:51Z",
+  "signed-at": "2026-12-25T11:54:49Z",
   "design": {
-    "digest": "sha256:4ce5ea507ed679daf755eddc5c85e4ea7a9ef4fb25a6a3df5f4b1e89a12eaf9a",
+    "digest": "sha256:e34e088c0b523762302019a9b2bdf8ecbf9f5056226ffad4e2ab876409305a41",
     "parts": {
-      "contracts/control-plane.md": "sha256:54cd7c39f78f3b3fb38b5562316579fc4d47142084c3558c3da6d1d9a605b9ae",
+      "contracts/control-plane.md": "sha256:a4bb35a3a0ab0be3c57153c97ad340861eb27217172348bba8610550f2eb4db8",
       "contracts/local.md": "sha256:542430dfa5d4e018610f9cd317dc1a18681d5ea902f94bb79d8d9ebccbf1f690",
       "contracts/protocol.md": "sha256:3e1b9fc0f297d6aa6a7739837bd013eb5d48f76197ae717bb569565c85c725ca",
       "contracts/runtime.md": "sha256:52dc1fae769822077b535cf2981d8fd7f284c488cfd0c0f26ec9d35ac2997b75",
       "contracts/sdks.md": "sha256:813b7ad8ed25beb0f8cf29ce747c71943ee4c614034115d6427649e725e29c8a",
-      "contracts/token.md": "sha256:914ef79793cbc7bc1692912653c883b034aada78accc7049888da897e7f13943",
+      "contracts/token.md": "sha256:9dc83775f767d06c629908ae14c26b4dfc3ab70a528bf2a55ca4b41fb2c9e4ef",
       "features/deploying/status.feature#a report that restates the same lifecycle state does not change when the status began": "sha256:d160e4be01cf1eee319eb8a25b17bb61c935c0dba153a49bc15eaef767b72afa",
       "features/deploying/status.feature#the status of a service last reported before statuses were timed says no time until its lifecycle state next changes": "sha256:071d9ccff00d6b1169b20a7d84ebf81056691715a115405f5aef47e7d07d3f73",
       "features/deploying/status.feature#the status of a service says since when it has been in its lifecycle state": "sha256:79c0127e825cacc8e8819460f6b9a11519f8db3a872598a60198d31932357194",
@@ -25,6 +25,7 @@
       "features/leaves/declaring.feature#an installation that refuses acting for people refuses a descriptor that declares it, naming the setting": "sha256:97d7a382f7812b2c66ca28faedad811ebf441ce1a6fe53362c758c72bacbc22a",
       "features/leaves/declaring.feature#an organization that refuses acting for people is opened by no token under a leave": "sha256:d060e21d457a44b6f744ed05f863baa6a12c43a76ca21c47445d95d3e79bfc75",
       "features/leaves/declaring.feature#only an owner changes whether their organization admits acting for people": "sha256:cda0813e89c625f845693e6bd626026ab1ff33a26f0925fbc43d65da74d10f5f",
+      "features/leaves/declaring.feature#the leaves of an organization's own services end when it comes to refuse acting for people": "sha256:6e68490b379b69701d49d82337b0bd83e558ee79ba956738dad617f82c916d62",
       "features/leaves/declaring.feature#the report of a service says that it acts for people": "sha256:c7e94f75a8b3b7299c46f06e48584a5d28038a87e0d1ed5f8e8f1483e023ccfb",
       "features/leaves/ending.feature#a leave ends by itself at its bound": "sha256:def25b0f393a93ef082c32ebacc8d371bab73d49ba2a5605fe88d4a097d0d1fa",
       "features/leaves/ending.feature#a leave ends when its service is deleted": "sha256:1bc73e04963e6236171a6cb1e500b8d140581f9f0e2d7e4d8722424372262141",
@@ -43,6 +44,7 @@
       "features/leaves/giving.feature#a leave asked for without a length lasts as long as the installation allows": "sha256:f3d84e684670cb60279bbf527333dcf44cb5698714b78321259aaf7b5dedc65e",
       "features/leaves/giving.feature#a leave request nobody answers lapses": "sha256:ad5167164e0ca467c47bef4c0da5d96c9b3583381d91da7db8d54da5c5cce9e8",
       "features/leaves/giving.feature#a leave that would allow changes cannot be asked for": "sha256:63e780be48835b94071f24155cef1ce956a8a7891f505a45cb698945d2a36ce9",
+      "features/leaves/giving.feature#a member of named projects cannot give a leave to a service of another project": "sha256:e69de40a733e9b8fccf824bdc1dca26a95e2675dd38cc59893fc540b065d738a",
       "features/leaves/giving.feature#a person cannot give a leave to a service of an organization they are not a member of": "sha256:fa3a0c04d5c403b24eb9fc5368ccf68b560eac48d2bbf2553adfc48dba46702a",
       "features/leaves/giving.feature#a person declines and the service learns that it was declined": "sha256:ad133207116f108bbff558c61952eeb5eb2e0884de7ffeb628b395f2f132fa37",
       "features/leaves/giving.feature#a person gives a leave to a service the installation names as its own, whatever organization it is in": "sha256:ccfae318324f572a0f803c81d726193acbe5c04aa4cc1cdad73448af84473405",
@@ -100,6 +102,7 @@
       "features/leaves/using.feature#a token under a leave gives no leave, ends none and lists none": "sha256:98d8e3a7a7517410d54c44423f64cd64a79ef2dddd080f9e31630d640d92be42",
       "features/leaves/using.feature#a token under a leave lives no longer than a person's own": "sha256:385c7615c018e693f497d5e3ce1ac30e6d50106a2be8743c88d56a307819322a",
       "features/leaves/using.feature#a token under a leave names the person as its subject and the acting service": "sha256:2641e6427950752f78d5edcf9e8fe8d67f2467718ea5bb6ee0fbd36bbfe7736a",
+      "features/leaves/using.feature#a token under a leave opens nothing for a service it does not name": "sha256:ccbdeb920e68fc18b5be11db3fce9e994b2881391cf521715965750e432943c8",
       "features/leaves/using.feature#a token under a platform administrator's leave reaches only the organizations they are a member of": "sha256:3150b6bae692de792adad94dae211dbd90855fd07da518a2d1df40979b4fb26c",
       "features/leaves/using.feature#a token under a read-only leave is refused on every route of the control plane that changes anything": "sha256:1478cd08fdcff250869d5c637107fe40fae2761928943d94367b86807571f466",
       "features/openapi-documents/marks.feature#a mark stated for an endpoint applies to every route in it": "sha256:dd3df239e4f01687ffbe95537018b2f8c9b0723b8750b56a192adb3accbe6aef",
@@ -123,7 +126,7 @@
       "features/organizations/project-members.feature#an owner limits a member to named projects and widens them again": "sha256:eaa0bc29f7e103d8e294cac182c498bd0fcfb738dc6ca5b98a5013f9d3f9753b",
       "features/organizations/project-members.feature#the members of an organization are listed with the projects each is limited to": "sha256:8e0ec8a0eb46a941f8882ee17fb740e572868c10ca4e6609eb97cca55b9dfeeb",
       "plan.md": "sha256:0e5fad9067b285a690d52bad43b9c6d602f91c63befd65298e96933fb188b94d",
-      "spec.md": "sha256:690cb202fc081379de3f06a40c8e3139ec176ca589682c4df5300a01250405ed",
+      "spec.md": "sha256:16c96f5377d4a05cf2abefd0898b8304f4e3dccdb5600c6286772aeea2dc59a3",
       "tasks.md": "sha256:7e40a6ecc7455d1cb26740177208e0de2cba4a178eecfb49685ea85c3d24edd7"
     }
   }
