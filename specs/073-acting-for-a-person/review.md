@@ -53,6 +53,7 @@
 - `specs/073-acting-for-a-person/tasks.md:246` — todo (non-blocking): T095, the cluster suites, is not done.
   The delay before a new key signs and the wait before a leave's first token exist because of a second control plane instance, and `LeavesClusterFeatures` is the only suite that runs two. Nothing on this branch shows them passing. T107 is open too, and is the run in progress.
   Suggestion: run the suites T095 names before the pull request leaves draft, and link the run.
+  Resolved: all four pass on amd64 and arm64: [LeavesClusterFeatures](https://github.com/ankka-cloud/ankka/actions/runs/51770073901) on 7741a77, once its check of the code limit was corrected there; [CrossProjectRouteGrantsFeatures](https://github.com/ankka-cloud/ankka/actions/runs/51757317911), [CrossProjectMachinesFeatures](https://github.com/ankka-cloud/ankka/actions/runs/51757321141) and [EndToEndClusterSuite](https://github.com/ankka-cloud/ankka/actions/runs/51757324327) on 0c8207b, 7741a77
 - `specs/073-acting-for-a-person/spec.md:712` — issue (non-blocking): SC-003 is not what was built.
   It says no token is admitted "anywhere more than five minutes" after a leave ends. A service admits one for its five minutes and a minute of clock difference, and both pages and `limitations.md` say six. FR-039 has the same drift: it asks for the answer the person's own token would get, and a platform administrator is answered `false`, as `control-plane-api.md:1012` says.
   Suggestion: correct both in the spec, since the documentation is right.

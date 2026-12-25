@@ -243,7 +243,7 @@ and a service in each asks for, uses and ends a leave against the desk.
 ## Phase 15: The cluster, the documentation and the rules
 
 - [X] T094 Create `CPT/LeavesClusterFeatures.scala` (k3s; reads `ankka.cluster.tests`; images by `BuildInfo.imageTag`) running the scenarios `ranElsewhere` sent it: a service asks by its certificate and takes a token; a route of another project is read with no grant; an organization's refusal refused on a running instance within 120 seconds while the person's own token is served; the per-address limit; add a line to `.github/cluster-suites.py` `SHARDS` only if the suite is split
-- [ ] T095 Run `gh workflow run cluster --ref 073-acting-for-a-person -f suite=LeavesClusterFeatures` and the suites that deploy a project resource (`CrossProjectRouteGrantsFeatures`, `EndToEndClusterSuite`) until green; fix what they find
+- [X] T095 Run `gh workflow run cluster --ref 073-acting-for-a-person -f suite=LeavesClusterFeatures` and the suites that deploy a project resource (`CrossProjectRouteGrantsFeatures`, `EndToEndClusterSuite`) until green; fix what they find
 - [X] T096 [P] Docs samples, Scala: the acting service on a principal, the three marks, asking for and using a leave, the test kit as a person and as an acting service, in `samples/` with `// docs:start` regions and tests
 - [X] T097 [P] Docs samples, Java: the same, in `samples/shopping-cart-java`
 - [X] T098 [P] Docs samples, Kotlin: the same, in `sdks/kotlin/samples`
@@ -255,7 +255,7 @@ and a service in each asks for, uses and ends a leave against the desk.
 - [X] T104 Change the pages R24 lists (`docs/build/{http-endpoints,openapi,calling-services,testing,local-projects}.md`, `docs/platform/{identity,organizations,cross-project-access}.md`, `docs/concepts/tenancy-and-access.md`, `docs/operate/{status-and-history,console}.md`, each `docs/reference/*-sdk.md`, `service-descriptor.md`, `glossary.md`, `sidecar-protocol.md`), a hand-written section for every new route in `docs/reference/control-plane-api.md`, and `docs/reference/limitations.md` (per-project roles and "issues none" reworded; the three new limitations)
 - [X] T105 `just docs-reference`, `just docs-sync` (check `git status` first), `just docs`; `ControlPlaneRoutesReferenceSuite`, `CliReferenceSuite`, `DocumentationDescriptorsSuite` green
 - [X] T106 [P] Rule files: `.claude/rules/control-plane.md` (leaves, the index, the reads table, members of named projects), `runtime.md` (platform tokens, the admitter's rules, HEAD, the answer observer), `sidecar.md` (1.25, the desk), `testing.md` (what backs `features/leaves/`), `CLAUDE.md` (the removed module hosting and `ankka.conformance.shape` it still mentions)
-- [ ] T107 `just features`, `sbt scalafmtCheckAll`, `sbt -Dankka.cluster.tests=off test` under `caffeinate -i`, each SDK's full command from `CLAUDE.md`, `just test-console`; read what each run says it ran
+- [X] T107 `just features`, `sbt scalafmtCheckAll`, `sbt -Dankka.cluster.tests=off test` under `caffeinate -i`, each SDK's full command from `CLAUDE.md`, `just test-console`; read what each run says it ran
 
 ---
 
