@@ -482,9 +482,6 @@ The *Verify first, gathered* list, read against the code before anything relied 
   its listing, which carry the terms and so the services. The line of a service's history that names an acting
   service is of a change made *under* a leave, and no leave changes anything of the control plane. There was no
   line to add "allows changes at …" to, and none was invented.
-
-## Found during implementation
-
 - **Where the gRPC, socket and MCP scenario runs.** T060 names the cluster suite for it. The sample image
   the cluster runs has no authenticated gRPC service, so the scenario runs offline in `LeaveRoutesFeatures`
   (the sidecar's tests), which serves all three kinds with a verified token. `LeaveChangingFeatures` names it
