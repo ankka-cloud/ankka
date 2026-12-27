@@ -65,6 +65,12 @@ carries no administrator's standing, and how a leave ends.
 - Q: Does a leave that allows changes read the control plane? → A: No. A token under it is refused
   on every route of the control plane, reads included. A service that also reads for the person
   holds a second, read-only leave.
+- Q: Do the five proposed glossary terms stand ("leave that allows changes", "named service",
+  "marked as changing for a person", "change counts", "refuses leaves that allow changes")? → A:
+  All accepted as written.
+- Q: Must a service say more in its descriptor before it may ask for a leave that allows changes? →
+  A: No. "Acts for people" covers both kinds of leave; no second declaration.
+- Q: How long may a leave that allows changes last when the operator has set nothing? → A: One hour.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -344,11 +350,11 @@ through. In a unit test, call a marked and an unmarked route as a service acting
   names. A request that allows changes and states organizations MUST be refused. A read-only leave
   names no service, and a read-only request that names one MUST be refused.
 - **FR-004**: Who may ask and who may give MUST be as for a read-only leave: the asking service
-  declares that it acts for people, and the person is a member of its organization who may read
+  declares that it acts for people (the one declaration serves both kinds of leave), and the person is a member of its organization who may read
   its project, or the service is the installation's own. The person need not be a member of a
   named service's organization, and need not be able to read its project.
 - **FR-005**: The installation MUST set a bound for leaves that allow changes, no longer than its
-  bound on a leave. A request for longer MUST be refused, naming the bound, and a request that
+  bound on a leave, and one hour until its operator sets another. A request for longer MUST be refused, naming the bound, and a request that
   states no length MUST be given it.
 
 **What the person sees**
