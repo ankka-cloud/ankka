@@ -508,21 +508,26 @@ class SurfaceParitySuite extends munit.FunSuite:
     rows("HTTP endpoint", "http.Principal")(
       "acting" -> j(classOf[jhttp.Principal], "acting")
     ) ++ rows("HTTP endpoint", "http.Acting")(
-      "project"   -> j(classOf[jhttp.Acting], "project"),
-      "service"   -> j(classOf[jhttp.Acting], "service"),
-      "leave"     -> j(classOf[jhttp.Acting], "leave"),
-      "reference" -> j(classOf[jhttp.Acting], "reference"),
-      "allows"    -> j(classOf[jhttp.Acting], "allows")
+      "project"       -> j(classOf[jhttp.Acting], "project"),
+      "service"       -> j(classOf[jhttp.Acting], "service"),
+      "leave"         -> j(classOf[jhttp.Acting], "leave"),
+      "reference"     -> j(classOf[jhttp.Acting], "reference"),
+      "allows"        -> j(classOf[jhttp.Acting], "allows"),
+      "services"      -> j(classOf[jhttp.Acting], "services"),
+      "allowsChanges" -> j(classOf[jhttp.Acting], "allowsChanges")
     ) ++ rows("HTTP endpoint", "http.HttpEndpoint")(
       "onlyReading"            -> j(classOf[annotations.OnlyReads]),
       "onlyReads"              -> j(classOf[annotations.OnlyReads]),
       "refusingActingServices" -> j(classOf[annotations.RefusesActingServices]),
-      "refusesActing"          -> j(classOf[annotations.RefusesActingServices])
+      "refusesActing"          -> j(classOf[annotations.RefusesActingServices]),
+      "changingForPerson"      -> j(classOf[annotations.ChangesForPerson]),
+      "changesForPerson"       -> j(classOf[annotations.ChangesForPerson])
     ) ++ rows("HTTP endpoint", "http.openapi.Description")(
       "answersForCaller" -> j(classOf[annotations.AnswersForCaller])
     ) ++ rows("HTTP endpoint", "grpc.GrpcEndpoint")(
       "onlyReading"            -> j(classOf[jgrpc.GrpcEndpoint], "onlyReading"),
-      "refusingActingServices" -> j(classOf[jgrpc.GrpcEndpoint], "refusingActingServices")
+      "refusingActingServices" -> j(classOf[jgrpc.GrpcEndpoint], "refusingActingServices"),
+      "changingForPerson"      -> j(classOf[jgrpc.GrpcEndpoint], "changingForPerson")
     ) ++ rows("HTTP endpoint", "http.EndpointClients")(
       "leaves" -> j(classOf[jhttp.HttpEndpoint], "leaves")
     ) ++ rows("HTTP endpoint", "sdk.Leaves")(
@@ -531,7 +536,10 @@ class SurfaceParitySuite extends munit.FunSuite:
       "token"   -> j(classOf[leaves.Leaves], "token"),
       "end"     -> j(classOf[leaves.Leaves], "end"),
       "reads"   -> j(classOf[leaves.Leaves], "reads"),
+      "changes" -> j(classOf[leaves.Leaves], "changes"),
       "acting"  -> j(classOf[leaves.Leaves], "acting")
+    ) ++ rows("HTTP endpoint", "sdk.LeaveTerms$")(
+      "changing" -> j(classOf[leaves.LeaveTerms], "changing")
     ) ++ rows("HTTP endpoint", "sdk.ActingClients")(
       "service"      -> j(classOf[leaves.ActingClients], "service"),
       "controlPlane" -> j(classOf[leaves.ActingClients], "controlPlane")
@@ -540,9 +548,10 @@ class SurfaceParitySuite extends munit.FunSuite:
     ) ++ rows("HTTP endpoint", "sdk.LeavesUnavailable")(
       "LeavesUnavailable" -> j(classOf[leaves.LeavesUnavailable])
     ) ++ rows("Testing", "testkit.AnkkaTestKit")(
-      "asPerson" -> j(classOf[AnkkaTestKit], "asPerson"),
-      "asActing" -> j(classOf[AnkkaTestKit], "asActing"),
-      "leaves"   -> j(classOf[AnkkaTestKit], "leaves")
+      "asPerson"   -> j(classOf[AnkkaTestKit], "asPerson"),
+      "asActing"   -> j(classOf[AnkkaTestKit], "asActing"),
+      "leaves"     -> j(classOf[AnkkaTestKit], "leaves"),
+      "serviceRef" -> j(classOf[AnkkaTestKit], "serviceRef")
     ) ++ rows("Testing", "testkit.TestLeaves")(
       "next"    -> j(classOf[TestLeaves], "next"),
       "give"    -> j(classOf[TestLeaves], "give"),

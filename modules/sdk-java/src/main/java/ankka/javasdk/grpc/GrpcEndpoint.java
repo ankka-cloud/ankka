@@ -81,6 +81,14 @@ public abstract class GrpcEndpoint {
   }
 
   /**
+   * Declares methods that a leave that allows changes opens where it names this service (feature
+   * 074). {@code @ChangesForPerson} on the class says it of every method.
+   */
+  protected final void changingForPerson(Runnable declare) {
+    cell.changingForPerson(declare);
+  }
+
+  /**
    * Declares methods that refuse a service acting for a person, whatever its leave allows, and
    * admit the person's own token as before. {@code @RefusesActingServices} on the class says it of
    * every method.

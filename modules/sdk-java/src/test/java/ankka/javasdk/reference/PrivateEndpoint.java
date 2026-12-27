@@ -1,6 +1,7 @@
 package ankka.javasdk.reference;
 
 import ankka.javasdk.annotations.Body;
+import ankka.javasdk.annotations.ChangesForPerson;
 import ankka.javasdk.annotations.Get;
 import ankka.javasdk.annotations.OnlyReads;
 import ankka.javasdk.annotations.Post;
@@ -15,7 +16,10 @@ import ankka.javasdk.http.WebSocket;
 import ankka.javasdk.leaves.LeaveOutcome;
 import ankka.javasdk.leaves.LeaveRefused;
 import ankka.javasdk.leaves.LeaveTerms;
+import ankka.javasdk.leaves.ServiceRef;
+import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Admits only a verified token from the suite's test issuer, and says what its principal carried. */
 public class PrivateEndpoint extends HttpEndpoint {
@@ -67,6 +71,11 @@ public class PrivateEndpoint extends HttpEndpoint {
                         + Wire.quoted(a.reference())
                         + ",\"allows\":"
                         + Wire.quoted(a.allows())
+                        // Under a leave that allows changes, where it allows them (feature 074).
+                        + ",\"allowsChanges\":"
+                        + a.allowsChanges()
+                        + ",\"services\":"
+                        + services(a.services())
                         + "}")
             .orElse("null");
     return "{\"subject\":" + Wire.quoted(p.subject()) + ",\"acting\":" + acting + "}";
@@ -101,12 +110,33 @@ public class PrivateEndpoint extends HttpEndpoint {
         .invoke("viewed");
   }
 
+  // Opened by a leave that allows changes here, because its author marked it; the other is not.
+  @Post("/private/changes")
+  @ChangesForPerson
+  public String change() {
+    return "changed";
+  }
+
+  @Post("/private/settings")
+  public String set() {
+    return "set";
+  }
+
   // Acting for a person: the service asks for their leave, learns what became of the request, and
   // calls another service under it. A refusal is a 409 in the control plane's words.
   @Post("/private/leaves")
   public String ask(@Body String reference) {
     return leave(
         () -> "{\"code\":" + Wire.quoted(leaves().ask(LeaveTerms.of(reference)).code()) + "}");
+  }
+
+  // The same, to change what the person may at one service and nowhere else.
+  @Post("/private/leaves/changing")
+  public String askChanging(@Body String reference) {
+    var at =
+        ServiceRef.of(request().requiredQuery("project"), request().requiredQuery("service"));
+    var terms = LeaveTerms.changing(List.of(at), reference);
+    return leave(() -> "{\"code\":" + Wire.quoted(leaves().ask(terms).code()) + "}");
   }
 
   @Get("/private/leaves/requests/{code}")
@@ -124,6 +154,10 @@ public class PrivateEndpoint extends HttpEndpoint {
                       + Wire.quoted(g.person().subject())
                       + ",\"boundMillis\":"
                       + g.bound().toEpochMilli()
+                      + ",\"allows\":"
+                      + Wire.quoted(g.allows())
+                      + ",\"services\":"
+                      + services(g.services())
                       + "}";
             });
   }
@@ -138,6 +172,31 @@ public class PrivateEndpoint extends HttpEndpoint {
     var service = request().requiredQuery("service");
     var path = request().requiredQuery("path");
     return leave(() -> leaves().acting(leave).service(service).getText(path));
+  }
+
+  @Post("/private/leaves/{leave}/change")
+  public String changeUnder(String leave) {
+    var service = request().requiredQuery("service");
+    var path = request().requiredQuery("path");
+    return leave(() -> leaves().acting(leave).service(service).request("POST", path, null, null).text());
+  }
+
+  // How often each service the leave names answered and refused a change under it.
+  @Get("/private/leaves/{leave}/changes")
+  public String changes(String leave) {
+    return leave(
+        () ->
+            leaves().changes(leave).services().stream()
+                .map(
+                    s ->
+                        "{\"service\":"
+                            + Wire.quoted(s.service().toString())
+                            + ",\"answered\":"
+                            + s.answered()
+                            + ",\"refused\":"
+                            + s.refused()
+                            + "}")
+                .collect(Collectors.joining(",", "[", "]")));
   }
 
   @Post("/private/leaves/{leave}/end")
@@ -157,10 +216,16 @@ public class PrivateEndpoint extends HttpEndpoint {
     }
   }
 
+  private static String services(List<ServiceRef> services) {
+    return services.stream()
+        .map(s -> Wire.quoted(s.toString()))
+        .collect(Collectors.joining(",", "[", "]"));
+  }
+
   private static String state(String state) {
     return "{\"state\":"
         + Wire.quoted(state)
-        + ",\"leave\":null,\"person\":null,\"boundMillis\":null}";
+        + ",\"leave\":null,\"person\":null,\"boundMillis\":null,\"allows\":null,\"services\":[]}";
   }
 
   // The principal and the caller, sent once when the socket opens.

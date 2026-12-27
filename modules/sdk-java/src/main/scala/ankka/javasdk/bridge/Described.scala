@@ -128,22 +128,35 @@ private[bridge] object Described:
     else None
 
   /**
-   * Whether a service acting for a person may read here, and whether it is refused (feature 073).
+   * Whether a service acting for a person may read here, whether it is refused (feature 073), and
+   * whether it may change (feature 074).
    */
   def marks(element: AnnotatedElement): Marks =
     Marks(
       element.isAnnotationPresent(classOf[annotations.OnlyReads]),
-      element.isAnnotationPresent(classOf[annotations.RefusesActingServices])
+      element.isAnnotationPresent(classOf[annotations.RefusesActingServices]),
+      element.isAnnotationPresent(classOf[annotations.ChangesForPerson])
     )
 
   private def any(s: ShapeOf[?]): ShapeOf[Any] = s.asInstanceOf[ShapeOf[Any]]
 
-/** `@OnlyReads` and `@RefusesActingServices`, as a class or one of its routes says them. */
-private[ankka] final case class Marks(onlyReads: Boolean, refusesActing: Boolean):
+/**
+ * `@OnlyReads`, `@RefusesActingServices` and `@ChangesForPerson`, as a class or one of its routes
+ * says them.
+ */
+private[ankka] final case class Marks(
+    onlyReads: Boolean,
+    refusesActing: Boolean,
+    changes: Boolean
+):
 
   /** These on a class, and `route`'s own: a route has a mark when either says it. */
   def and(route: Marks): Marks =
-    Marks(onlyReads || route.onlyReads, refusesActing || route.refusesActing)
+    Marks(
+      onlyReads || route.onlyReads,
+      refusesActing || route.refusesActing,
+      changes || route.changes
+    )
 
 private[ankka] object Marks:
-  val none: Marks = Marks(false, false)
+  val none: Marks = Marks(false, false, false)

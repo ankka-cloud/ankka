@@ -5,6 +5,7 @@ import ankka.http.AuthDecision
 import ankka.http.RequestContext
 import ankka.http.TokenAuthenticator
 import ankka.javasdk.Ankka
+import ankka.javasdk.annotations.ChangesForPerson
 import ankka.javasdk.annotations.Command
 import ankka.javasdk.annotations.ComponentId
 import ankka.javasdk.annotations.Get
@@ -16,6 +17,7 @@ import ankka.javasdk.component.EventSourcedEntity
 import ankka.javasdk.effect.Effect
 import ankka.javasdk.http.Acl
 import ankka.javasdk.http.HttpEndpoint
+import ankka.javasdk.leaves.ServiceRef
 import ankka.javasdk.spi.RouteRegistrar
 import ankka.javasdk.testkit.AnkkaTestKit
 import ankka.kotlin.actingOrNull
@@ -82,7 +84,13 @@ class MarkedOrders : HttpEndpoint(), RouteRegistrar {
     @RefusesActingServices
     fun mine(): String = "mine"
 
+    @Post("/orders/{id}/change")
+    @ChangesForPerson
+    fun change(id: String): String =
+        id + (principal().orNull()?.actingOrNull?.let { " ${it.allowsChanges()} at ${it.services}" } ?: " hers")
+
     override fun routes() = routes {
+        changingForPerson { post("/coded/change") { "changed" } }
         onlyReading {
             post("/coded/search") { "found" }
             refusingActingServices { post("/coded/both") { "both" } }
@@ -134,6 +142,19 @@ class ActingTest {
     @Test
     fun `an entity's contexts name the person and the service that acted`() {
         assertEquals(200 to """{"by":["ada for meeting-42","by smith"]}""", send("POST", "/orders/o1/viewed", smith))
+    }
+
+    @Test
+    fun `a leave that allows changes opens the routes marked for it, where it names this service`() {
+        val here = kit.asActing("ada", "meetings", "smith", "meeting-42", listOf(kit.serviceRef()))
+        assertEquals(200 to "o1 true at [${kit.serviceRef()}]", send("POST", "/orders/o1/change", here))
+        assertEquals(200 to "o1 hers", send("POST", "/orders/o1/change", ada))
+        assertEquals(200 to "changed", send("POST", "/coded/change", here))
+        refused("not marked as changing for a person", send("POST", "/coded/plain", here))
+        refused("the leave is read only", send("POST", "/coded/change", smith))
+        val elsewhere = kit.asActing("ada", "meetings", "smith", "m", listOf(ServiceRef.of("shop", "core")))
+        refused("the leave does not name this service", send("POST", "/coded/change", elsewhere))
+        refused("the leave does not name this service", send("GET", "/coded/read", elsewhere))
     }
 
     @Test

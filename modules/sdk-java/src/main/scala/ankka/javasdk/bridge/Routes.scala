@@ -550,7 +550,8 @@ private[ankka] object Routes:
               acl,
               shape = r.shape,
               onlyReads = Some(r.marks.onlyReads),
-              refusesActing = Some(r.marks.refusesActing)
+              refusesActing = Some(r.marks.refusesActing),
+              changesForPerson = Some(r.marks.changes)
             )
           )
         case RouteKind.Streamed =>
@@ -580,7 +581,8 @@ private[ankka] object Routes:
               ),
               shape = r.shape,
               onlyReads = Some(r.marks.onlyReads),
-              refusesActing = Some(r.marks.refusesActing)
+              refusesActing = Some(r.marks.refusesActing),
+              changesForPerson = Some(r.marks.changes)
             )
           )
         case RouteKind.Sse =>
@@ -612,7 +614,8 @@ private[ankka] object Routes:
               acl,
               r.shape,
               onlyReads = Some(r.marks.onlyReads),
-              refusesActing = Some(r.marks.refusesActing)
+              refusesActing = Some(r.marks.refusesActing),
+              changesForPerson = Some(r.marks.changes)
             )
           )
         case RouteKind.Socket =>
@@ -690,7 +693,7 @@ private[ankka] object Routes:
               val reader    = read.flatMap(_.toOption)
               val described = classScope +: d.described.asScala.toVector.map(scopeOf(member, _))
               described.foreach(_.recorded())
-              val marks = plan.marks.and(Marks(d.onlyReads, d.refusesActing))
+              val marks = plan.marks.and(Marks(d.onlyReads, d.refusesActing, d.changesForPerson))
               Some(
                 Route(
                   d.verb,
@@ -729,7 +732,8 @@ private[ankka] object Routes:
                     described
                   ),
                   onlyReads = Some(marks.onlyReads),
-                  refusesActing = Some(marks.refusesActing)
+                  refusesActing = Some(marks.refusesActing),
+                  changesForPerson = Some(marks.changes)
                 )
               )
     }

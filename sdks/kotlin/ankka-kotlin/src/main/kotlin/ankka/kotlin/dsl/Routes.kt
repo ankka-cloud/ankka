@@ -143,6 +143,7 @@ class RouteScope internal constructor() {
     // The marks of the scopes around the routes being declared (feature 073).
     private var onlyReads = false
     private var refusesActing = false
+    private var changesForPerson = false
 
     /**
      * Routes that carry [describe]'s description into the service's OpenAPI document; scopes nest,
@@ -193,6 +194,25 @@ class RouteScope internal constructor() {
         }
     }
 
+    /**
+     * Routes that a leave that allows changes opens where it names this service (feature 074): the
+     * handler decides what the person may change by who the principal is, as it does for their own
+     * request.
+     *
+     * ```kotlin
+     * changingForPerson { post<Order>("/orders") { order -> ... } }
+     * ```
+     */
+    fun changingForPerson(routes: RouteScope.() -> Unit) {
+        val outer = changesForPerson
+        changesForPerson = true
+        try {
+            routes()
+        } finally {
+            changesForPerson = outer
+        }
+    }
+
     fun get(template: String, handler: suspend RouteCall.() -> Any?) = without("GET", template, handler)
 
     fun delete(template: String, handler: suspend RouteCall.() -> Any?) = without("DELETE", template, handler)
@@ -221,7 +241,7 @@ class RouteScope internal constructor() {
         declarations +=
             RouteRegistrar.Declaration(verb, template, null, { request, path, _ ->
                 onHandlerThread { RouteCall(request, path).handler() }
-            }, scopes.toList(), onlyReads, refusesActing)
+            }, scopes.toList(), onlyReads, refusesActing, changesForPerson)
     }
 
     @PublishedApi
@@ -235,6 +255,6 @@ class RouteScope internal constructor() {
             RouteRegistrar.Declaration(verb, template, body, { request, path, read ->
                 @Suppress("UNCHECKED_CAST")
                 onHandlerThread { RouteCall(request, path).handler(read as B) }
-            }, scopes.toList(), onlyReads, refusesActing)
+            }, scopes.toList(), onlyReads, refusesActing, changesForPerson)
     }
 }

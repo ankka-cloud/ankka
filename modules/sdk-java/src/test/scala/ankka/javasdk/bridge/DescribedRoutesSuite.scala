@@ -161,10 +161,26 @@ class DescribedRoutesSuite extends munit.FunSuite:
       Map(
         "/marked/search" -> (true, true),
         "/marked/save"   -> (false, false),
+        "/marked/change" -> (false, false),
         "/marked/coded"  -> (true, true),
         "/marked/plain"  -> (false, false)
       )
     )
+  }
+
+  test("a route marked @ChangesForPerson says so in the document, and no other does") {
+    val written = JavaServiceBuilder
+      .read(Vector.empty, Map.empty, Vector(classOf[MarkedRoutes]))
+      .httpServer(None)
+      .openApi(Map.empty)
+      .fold(p => fail(p.mkString("\n")), _.render)
+    at(GraphJson.parse(written.getBytes("UTF-8")).fold(fail(_), identity), "paths") match
+      case GraphJson.Obj(paths) =>
+        val marked = paths.collect {
+          case (path, ops) if has(ops, "post", "x-ankka-changes-for-person") => path
+        }
+        assertEquals(marked.toVector, Vector("/marked/change"))
+      case other => fail(s"paths are $other")
   }
 
   test("a mark on the class is every route's, and @OnlyReads is inherited") {

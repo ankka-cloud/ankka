@@ -1,6 +1,7 @@
 package ankka.kotlin.reference
 
 import ankka.javasdk.annotations.Body
+import ankka.javasdk.annotations.ChangesForPerson
 import ankka.javasdk.annotations.Get
 import ankka.javasdk.annotations.OnlyReads
 import ankka.javasdk.annotations.Post
@@ -15,6 +16,7 @@ import ankka.javasdk.http.WebSocket
 import ankka.javasdk.leaves.LeaveOutcome
 import ankka.javasdk.leaves.LeaveRefused
 import ankka.javasdk.leaves.LeaveTerms
+import ankka.javasdk.leaves.ServiceRef
 import ankka.kotlin.actingOrNull
 import ankka.kotlin.orNull
 import ankka.kotlin.receiveOrNull
@@ -43,7 +45,9 @@ class PrivateEndpoint : HttpEndpoint() {
         val p = who()
         val acting = p.actingOrNull?.let {
             """{"project":${quoted(it.project)},"service":${quoted(it.service)},"leave":${quoted(it.leave)},""" +
-                """"reference":${quoted(it.reference)},"allows":${quoted(it.allows)}}"""
+                """"reference":${quoted(it.reference)},"allows":${quoted(it.allows)},""" +
+                // Under a leave that allows changes, where it allows them (feature 074).
+                """"allowsChanges":${it.allowsChanges()},"services":${services(it.services)}}"""
         }
         return """{"subject":${quoted(p.subject)},"acting":$acting}"""
     }
@@ -67,11 +71,26 @@ class PrivateEndpoint : HttpEndpoint() {
     fun viewed(id: String): String =
         componentClient().forEventSourcedEntity(id).call(ConformanceEntity::record).invoke("viewed")
 
+    // Opened by a leave that allows changes here, because its author marked it; the other is not.
+    @Post("/private/changes")
+    @ChangesForPerson
+    fun change(): String = "changed"
+
+    @Post("/private/settings")
+    fun set(): String = "set"
+
     // Acting for a person: the service asks for their leave, learns what became of the request, and
     // calls another service under it. A refusal is a 409 in the control plane's words.
     @Post("/private/leaves")
     fun ask(@Body reference: String): String = leave {
         """{"code":${quoted(leaves().ask(LeaveTerms.of(reference)).code)}}"""
+    }
+
+    // The same, to change what the person may at one service and nowhere else.
+    @Post("/private/leaves/changing")
+    fun askChanging(@Body reference: String): String {
+        val at = ServiceRef.of(request().requiredQuery("project"), request().requiredQuery("service"))
+        return leave { """{"code":${quoted(leaves().ask(LeaveTerms.changing(listOf(at), reference)).code)}}""" }
     }
 
     @Get("/private/leaves/requests/{code}")
@@ -82,7 +101,8 @@ class PrivateEndpoint : HttpEndpoint() {
             is LeaveOutcome.Lapsed -> state("lapsed")
             is LeaveOutcome.Given ->
                 """{"state":"given","leave":${quoted(outcome.leave)},"person":${quoted(outcome.person.subject)},""" +
-                    """"boundMillis":${outcome.bound.toEpochMilli()}}"""
+                    """"boundMillis":${outcome.bound.toEpochMilli()},"allows":${quoted(outcome.allows)},""" +
+                    """"services":${services(outcome.services)}}"""
         }
     }
 
@@ -94,6 +114,21 @@ class PrivateEndpoint : HttpEndpoint() {
         val service = request().requiredQuery("service")
         val path = request().requiredQuery("path")
         return leave { leaves().acting(leave).service(service).getText(path) }
+    }
+
+    @Post("/private/leaves/{leave}/change")
+    fun changeUnder(leave: String): String {
+        val service = request().requiredQuery("service")
+        val path = request().requiredQuery("path")
+        return leave { leaves().acting(leave).service(service).request("POST", path, null, null).text() }
+    }
+
+    // How often each service the leave names answered and refused a change under it.
+    @Get("/private/leaves/{leave}/changes")
+    fun changes(leave: String): String = leave {
+        leaves().changes(leave).services.joinToString(",", "[", "]") {
+            """{"service":${quoted("${it.service}")},"answered":${it.answered},"refused":${it.refused}}"""
+        }
     }
 
     @Post("/private/leaves/{leave}/end")
@@ -109,8 +144,11 @@ class PrivateEndpoint : HttpEndpoint() {
             throw ProblemException(Problem.conflict(refused.reason()))
         }
 
+    private fun services(services: List<ServiceRef>): String =
+        services.joinToString(",", "[", "]") { quoted("$it") }
+
     private fun state(state: String): String =
-        """{"state":${quoted(state)},"leave":null,"person":null,"boundMillis":null}"""
+        """{"state":${quoted(state)},"leave":null,"person":null,"boundMillis":null,"allows":null,"services":[]}"""
 
     // The principal and the caller, sent once when the socket opens.
     @Socket("/private/socket")

@@ -22,6 +22,12 @@ public class MarkedRoutes extends HttpEndpoint implements RouteRegistrar {
     return Done.done();
   }
 
+  @Post("/marked/change")
+  @ChangesForPerson
+  public Done change() {
+    return Done.done();
+  }
+
   @Post("/marked/save")
   public Done save() {
     return Done.done();

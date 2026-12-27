@@ -101,6 +101,8 @@ final class GrpcCell private[bridge] (
   def refusingActingServices(declare: Runnable): Unit =
     marking(marks.copy(refusesActing = true), declare)
 
+  def changingForPerson(declare: Runnable): Unit = marking(marks.copy(changes = true), declare)
+
   private def marking(scope: Marks, declare: Runnable): Unit =
     val enclosing = marks
     marks = scope
@@ -204,7 +206,9 @@ private final class ScalaGrpcEndpoint(
 
   declared.foreach { d =>
     def marked(): Unit =
-      reading(d.marks.onlyReads)(refusing(d.marks.refusesActing)(declare(d)))
+      reading(d.marks.onlyReads)(
+        refusing(d.marks.refusesActing)(changing(d.marks.changes)(declare(d)))
+      )
     d.acl match
       case Some(a) => withAcl(Acls.scalaOf(a))(marked())
       case None    => marked()
@@ -215,6 +219,9 @@ private final class ScalaGrpcEndpoint(
 
   private def refusing(on: Boolean)(declare: => Unit): Unit =
     if on then refusingActingServices(declare) else declare
+
+  private def changing(on: Boolean)(declare: => Unit): Unit =
+    if on then changingForPerson(declare) else declare
 
   private def declare(d: GrpcDeclared): Unit = d.kind match
     case GrpcDeclared.Kind.Unary(run) =>
