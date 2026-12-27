@@ -54,8 +54,8 @@ class CompatibilitySuite extends munit.FunSuite:
     )
   }
 
-  test("the sidecar protocol is 1.25, and an SDK on an earlier minor is still supported") {
-    assertEquals(Protocol.version, ProtocolVersion(1, 25))
+  test("the sidecar protocol is 1.26, and an SDK on an earlier minor is still supported") {
+    assertEquals(Protocol.version, ProtocolVersion(1, 26))
     assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 0)))
     assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 1)))
     assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 2)))
@@ -81,5 +81,6 @@ class CompatibilitySuite extends munit.FunSuite:
     assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 23)))
     assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 24)))
     assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 25)))
-    assert(!Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 26)))
+    assert(Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 26)))
+    assert(!Compatibility.supportsProtocol(Protocol.version, ProtocolVersion(1, 27)))
   }

@@ -1,1 +1,1 @@
-{"type":"LeaveTerms","json":{"organizations":["acme"],"reference":"meeting-42","lasts":3600}}
+{"type":"LeaveTerms","json":{"allows":"change","reference":"meeting-42","lasts":3600,"services":[{"project":"shop","name":"instance"}]}}

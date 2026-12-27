@@ -1338,7 +1338,14 @@ final case class Installation(
      */
     actingForPeople: Option[String] = None,
     /** The longest a leave lasts, in seconds. */
-    leaveBound: Option[Long] = None
+    leaveBound: Option[Long] = None,
+    /**
+     * Whether a leave may allow changes here: `admitted` or `refused` (feature 074). Absent from a
+     * control plane older than such leaves.
+     */
+    changingForPeople: Option[String] = None,
+    /** The longest a leave that allows changes lasts, in seconds. */
+    changeLeaveBound: Option[Long] = None
 )
 
 /**
@@ -2427,5 +2434,9 @@ object Wire:
   given mayReadCodec: JsonValueCodec[MayRead]                       = Codecs.make[MayRead]
   given organizationActingCodec: JsonValueCodec[OrganizationActing] =
     Codecs.make[OrganizationActing]
-  given memberProjectsCodec: JsonValueCodec[MemberProjects] = Codecs.make[MemberProjects]
-  given jwksCodec: JsonValueCodec[JsonWebKeySet]            = Codecs.make[JsonWebKeySet]
+  given organizationChangingCodec: JsonValueCodec[OrganizationChanging] =
+    Codecs.make[OrganizationChanging]
+  given leaveChangeCountsCodec: JsonValueCodec[LeaveChangeCounts] = Codecs.make[LeaveChangeCounts]
+  given changeReportCodec: JsonValueCodec[ChangeReport]           = Codecs.make[ChangeReport]
+  given memberProjectsCodec: JsonValueCodec[MemberProjects]       = Codecs.make[MemberProjects]
+  given jwksCodec: JsonValueCodec[JsonWebKeySet]                  = Codecs.make[JsonWebKeySet]

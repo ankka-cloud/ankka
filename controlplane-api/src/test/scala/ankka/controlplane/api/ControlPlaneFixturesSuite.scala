@@ -172,7 +172,9 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
         broker = Some(InstallationBroker(Some(3), defaultCopies = 3, minInSync = 2)),
         retention = Some(InstallationRetention(Some("30d"))),
         actingForPeople = Some("admitted"),
-        leaveBound = Some(28800L)
+        leaveBound = Some(28800L),
+        changingForPeople = Some("admitted"),
+        changeLeaveBound = Some(3600L)
       ),
       Installation("0.12.0")
     ),
@@ -886,11 +888,23 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
       Some(Vector("acme")),
       Some(LeaveEnded(LeaveEnd.ByPerson, later))
     )
+    val instance = ServiceName("shop", "instance")
+    val changing = LeaveView(
+      id,
+      smith,
+      "change",
+      "meeting-42",
+      person,
+      at,
+      later,
+      ended = Some(LeaveEnded(LeaveEnd.Refused, later, Some(LeaveEnd.OfChanges))),
+      services = Vector(instance)
+    )
     val least = LeaveView(id, smith, "read", "meeting-42", LeavePerson("ada"), at, later)
     Vector(
       fixture(
         "LeaveTerms",
-        LeaveTerms("read", Some(Vector("acme")), "meeting-42", Some(3600L)),
+        LeaveTerms("change", None, "meeting-42", Some(3600L), Vector(instance)),
         LeaveTerms(reference = "meeting-42")
       ),
       fixture(
@@ -904,7 +918,14 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
       ),
       fixture(
         "LeaveOutcome",
-        LeaveOutcome(LeaveRequestState.Given, Some(id), Some(person), Some(later)),
+        LeaveOutcome(
+          LeaveRequestState.Given,
+          Some(id),
+          Some(person),
+          Some(later),
+          Some("change"),
+          Vector(instance)
+        ),
         LeaveOutcome(LeaveRequestState.Open)
       ),
       fixture(
@@ -917,12 +938,13 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
           "meeting-42",
           later,
           at,
-          Some(Vector("acme"))
+          Some(Vector("acme")),
+          Vector(instance)
         ),
         LeaveAsked("smith", "meetings", "acme", "read", "meeting-42", later, at)
       ),
       fixture("LeaveView", view, least),
-      fixture("LeaveViews", Vector(view), Vector.empty[LeaveView]),
+      fixture("LeaveViews", Vector(view, changing), Vector.empty[LeaveView]),
       fixture("LeaveToken", LeaveToken("eyJ.e30.sig", later), LeaveToken("t", later)),
       fixture(
         "LeaveReadCounts",
@@ -931,6 +953,24 @@ class ControlPlaneFixturesSuite extends munit.FunSuite:
           Vector(LeaveReading("GET /projects/shop", 3, 1, Some(at), Some(later)))
         ),
         LeaveReadCounts(id)
+      ),
+      fixture(
+        "LeaveChangeCounts",
+        LeaveChangeCounts(
+          id,
+          Vector(ServiceChanges("shop", "instance", 3, 1, Some(at), Some(later)))
+        ),
+        LeaveChangeCounts(id, Vector(ServiceChanges("shop", "instance", 0, 0)))
+      ),
+      fixture(
+        "ChangeReport",
+        ChangeReport("5d41402a", Vector(LeaveTotals(id, 3, 1, at, later))),
+        ChangeReport("5d41402a")
+      ),
+      fixture(
+        "OrganizationChanging",
+        OrganizationChanging(admitted = false),
+        OrganizationChanging(admitted = true)
       ),
       fixture("MayRead", MayRead("ada", mayRead = true), MayRead("ada", mayRead = false)),
       fixture(

@@ -145,6 +145,13 @@ private[ankka] object PlatformVariables:
   val ServiceName: String = "ANKKA_SERVICE_NAME"
 
   /**
+   * The project a service run on a developer's machine is of, which `ankka local up` gives beside
+   * its name: together they are what a leave that allows changes names it by (feature 074). A
+   * deployed service's project is its certificate's.
+   */
+  val ServiceProject: String = "ANKKA_SERVICE_PROJECT"
+
+  /**
    * Where a service finds the grants that name it: a file in the project's ConfigMap, which every
    * platform container mounts. The platform's program reads it; a process never does.
    */
@@ -270,6 +277,13 @@ private[ankka] object PlatformVariables:
   val LeaveBound: String        = "ANKKA_LEAVE_BOUND"
   val ActingOwnServices: String = "ANKKA_ACTING_OWN_SERVICES"
 
+  /**
+   * Whether a leave may allow changes at this installation (feature 074), `admitted` or `refused`,
+   * and the longest such a leave lasts. The control plane's own settings, never a service's.
+   */
+  val ChangingForPeople: String = "ANKKA_CHANGING_FOR_PEOPLE"
+  val ChangeLeaveBound: String  = "ANKKA_CHANGE_LEAVE_BOUND"
+
   /** Where the installation's console is, when it runs one: the control plane's own setting. */
   val ConsoleUrl: String = "ANKKA_CONSOLE_URL"
 
@@ -333,7 +347,11 @@ private[ankka] object PlatformVariables:
     ActingForPeople,
     LeaveBound,
     ActingOwnServices,
-    ConsoleUrl
+    ChangingForPeople,
+    ChangeLeaveBound,
+    ConsoleUrl,
+    // Which project a local service is of: `ankka local up`'s to say.
+    ServiceProject
   ) ++ SecretStoreSettings
 
   /**
