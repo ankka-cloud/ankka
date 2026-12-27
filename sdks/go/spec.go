@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/ankka-cloud/ankka-go/internal/kit"
 	"github.com/ankka-cloud/ankka-go/internal/pb"
@@ -31,6 +32,8 @@ type declarations struct {
 	mcp        []*pb.McpEndpoint
 	problems   []Problem
 	needs      []need
+	// runtime is the protocol the sidecar stated at its last discovery; nil before one.
+	runtime atomic.Pointer[string]
 
 	// personal is whether a declared codec holds a personal field; erasure the erasure handler.
 	personal bool
@@ -187,6 +190,23 @@ func protocolMinor(version string) (int, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+// tooOldFor is an error when the sidecar's last discovery stated a protocol older than minor, for a
+// call whose terms such a sidecar would drop rather than refuse. Before a discovery, and for a client
+// of no service (NewClient), the version is not known and nothing is refused.
+func (d *declarations) tooOldFor(what string, minor int) error {
+	if d == nil {
+		return nil
+	}
+	stated := d.runtime.Load()
+	if stated == nil {
+		return nil
+	}
+	if spoken, ok := protocolMinor(*stated); ok && spoken >= minor {
+		return nil
+	}
+	return &ProtocolTooOldError{What: what, Needs: fmt.Sprintf("1.%d", minor), Message: fmt.Sprintf("the runtime speaks %q", *stated)}
 }
 
 // refusal is why a sidecar speaking version cannot host d, naming the oldest version it lacks

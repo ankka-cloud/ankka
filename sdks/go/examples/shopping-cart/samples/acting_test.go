@@ -60,3 +60,39 @@ func TestAnAssistantAsksForALeaveReadsUnderItAndEndsIt(t *testing.T) {
 		t.Fatalf("a call under an ended leave answered %d %q", r.Status, r.Text())
 	}
 }
+
+func TestAnAssistantPlacesAnOrderUnderALeaveThatAllowsChanges(t *testing.T) {
+	ctx := context.Background()
+	var sent ankka.ServiceRequest
+	status := 200
+	kit := testkit.EndpointWith(ErrandsEndpoint,
+		testkit.AnswerLeave("errand-7", testkit.LeaveAnswer{
+			Standing: ankka.LeaveStanding{State: ankka.LeaveGiven, Leave: "leave-1", Person: ankka.LeavePerson{Subject: "ada"}},
+			Changes:  []ankka.ServiceChanges{{Service: orders, Answered: 1, Refused: 2}}}),
+		testkit.AnswerService("shop/orders", func(r ankka.ServiceRequest) (*ankka.ServiceResponse, error) {
+			sent = r
+			return &ankka.ServiceResponse{Status: status, ContentType: "text/plain", Body: []byte("the orders service's answer")}, nil
+		}))
+	defer kit.Close()
+	as := func(person, method, path string, body any) *testkit.Response {
+		return kit.Do(ctx, testkit.Request{Method: method, Path: path, Body: body,
+			Principal: &ankka.Principal{Subject: person, Issuer: "corp"}})
+	}
+	code := as("ada", http.MethodPost, "/errands/errand-7/leave", nil).Text()
+	if r := as("bob", http.MethodPost, "/errands/orders/"+code, "pens"); r.Status != 403 || sent.Path != "" {
+		t.Fatalf("another person was answered %d %q, and %+v was sent", r.Status, r.Text(), sent)
+	}
+	if r := as("ada", http.MethodPost, "/errands/orders/"+code, "pens"); r.Text() != "the orders service's answer" {
+		t.Fatalf("placing answered %d %q", r.Status, r.Text())
+	}
+	if sent.Method != http.MethodPost || sent.Path != "/orders/" || string(sent.Body) != "pens" || sent.Headers.Get("Authorization") != "Bearer token-under-leave-1" {
+		t.Fatalf("sent %+v", sent)
+	}
+	status = 403
+	if r := as("ada", http.MethodPost, "/errands/orders/"+code, "pens"); r.Status != 403 {
+		t.Fatalf("a refused order answered %d %q", r.Status, r.Text())
+	}
+	if r := as("ada", http.MethodGet, "/errands/changes/"+code, nil); r.Text() != "shop/orders: 1 made, 2 refused" {
+		t.Fatalf("the counts answered %d %q", r.Status, r.Text())
+	}
+}

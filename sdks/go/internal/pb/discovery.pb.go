@@ -2067,8 +2067,10 @@ type Endpoint struct {
 	// 1.25: what every route of the endpoint is, unless the route states its own.
 	OnlyReads     bool `protobuf:"varint,6,opt,name=only_reads,json=onlyReads,proto3" json:"only_reads,omitempty"`
 	RefusesActing bool `protobuf:"varint,7,opt,name=refuses_acting,json=refusesActing,proto3" json:"refuses_acting,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 1.26: every route may be used to change something for a person, unless it states its own.
+	ChangesForPerson bool `protobuf:"varint,8,opt,name=changes_for_person,json=changesForPerson,proto3" json:"changes_for_person,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Endpoint) Reset() {
@@ -2146,6 +2148,13 @@ func (x *Endpoint) GetOnlyReads() bool {
 func (x *Endpoint) GetRefusesActing() bool {
 	if x != nil {
 		return x.RefusesActing
+	}
+	return false
+}
+
+func (x *Endpoint) GetChangesForPerson() bool {
+	if x != nil {
+		return x.ChangesForPerson
 	}
 	return false
 }
@@ -2355,8 +2364,11 @@ type Route struct {
 	OnlyReads *bool `protobuf:"varint,9,opt,name=only_reads,json=onlyReads,proto3,oneof" json:"only_reads,omitempty"`
 	// 1.25: the route admits no service acting for a person. Absent: the endpoint's.
 	RefusesActing *bool `protobuf:"varint,10,opt,name=refuses_acting,json=refusesActing,proto3,oneof" json:"refuses_acting,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 1.26: the route may be used to change something for a person, so a leave that allows changes and
+	// names this service opens it. Never with only_reads or refuses_acting. Absent: the endpoint's.
+	ChangesForPerson *bool `protobuf:"varint,11,opt,name=changes_for_person,json=changesForPerson,proto3,oneof" json:"changes_for_person,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Route) Reset() {
@@ -2455,6 +2467,13 @@ func (x *Route) GetOnlyReads() bool {
 func (x *Route) GetRefusesActing() bool {
 	if x != nil && x.RefusesActing != nil {
 		return *x.RefusesActing
+	}
+	return false
+}
+
+func (x *Route) GetChangesForPerson() bool {
+	if x != nil && x.ChangesForPerson != nil {
+		return *x.ChangesForPerson
 	}
 	return false
 }
@@ -3263,7 +3282,7 @@ const file_ankka_protocol_v1_discovery_proto_rawDesc = "" +
 	"\x1e_dependency_stuck_after_millisB\x0f\n" +
 	"\r_instructionsB\v\n" +
 	"\t_settingsB\b\n" +
-	"\x06_model\"\xe8\x02\n" +
+	"\x06_model\"\x96\x03\n" +
 	"\bEndpoint\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06prefix\x18\x02 \x01(\tR\x06prefix\x121\n" +
@@ -3272,7 +3291,8 @@ const file_ankka_protocol_v1_discovery_proto_rawDesc = "" +
 	"\rallow_callers\x18\x05 \x03(\v2 .ankka.protocol.v1.CallerMatcherR\fallowCallers\x12\x1d\n" +
 	"\n" +
 	"only_reads\x18\x06 \x01(\bR\tonlyReads\x12%\n" +
-	"\x0erefuses_acting\x18\a \x01(\bR\rrefusesActing\"B\n" +
+	"\x0erefuses_acting\x18\a \x01(\bR\rrefusesActing\x12,\n" +
+	"\x12changes_for_person\x18\b \x01(\bR\x10changesForPerson\"B\n" +
 	"\x03Acl\x12\r\n" +
 	"\tALLOW_ALL\x10\x00\x12\f\n" +
 	"\bDENY_ALL\x10\x01\x12\x11\n" +
@@ -3289,7 +3309,7 @@ const file_ankka_protocol_v1_discovery_proto_rawDesc = "" +
 	"\aproject\x18\x01 \x01(\tH\x00R\aproject\x88\x01\x01\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04nameB\n" +
 	"\n" +
-	"\b_project\"\x95\x03\n" +
+	"\b_project\"\xdf\x03\n" +
 	"\x05Route\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x1a\n" +
@@ -3302,10 +3322,12 @@ const file_ankka_protocol_v1_discovery_proto_rawDesc = "" +
 	"\n" +
 	"only_reads\x18\t \x01(\bH\x01R\tonlyReads\x88\x01\x01\x12*\n" +
 	"\x0erefuses_acting\x18\n" +
-	" \x01(\bH\x02R\rrefusesActing\x88\x01\x01B\x06\n" +
+	" \x01(\bH\x02R\rrefusesActing\x88\x01\x01\x121\n" +
+	"\x12changes_for_person\x18\v \x01(\bH\x03R\x10changesForPerson\x88\x01\x01B\x06\n" +
 	"\x04_aclB\r\n" +
 	"\v_only_readsB\x11\n" +
-	"\x0f_refuses_acting\"#\n" +
+	"\x0f_refuses_actingB\x15\n" +
+	"\x13_changes_for_person\"#\n" +
 	"\aProblem\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage*\x8f\x01\n" +
 	"\x04Kind\x12\x18\n" +

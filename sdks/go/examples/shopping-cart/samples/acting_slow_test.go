@@ -56,3 +56,30 @@ func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
 }
 
 // docs:end acting-kit
+
+// docs:start acting-change-test
+
+func TestAnOrderIsPlacedForAPersonWhereTheirLeaveNamesTheService(t *testing.T) {
+	kit := testkit.StartT(t, ankka.NewService(OrdersEndpoint), testkit.Env(map[string]string{
+		"ANKKA_AUTH_ISSUERS":       "corp",
+		"ANKKA_AUTH_CORP_ISSUER":   "https://corp.invalid",
+		"ANKKA_AUTH_CORP_JWKS_URL": "https://corp.invalid/jwks.json",
+		"ANKKA_AUTH_CORP_AUDIENCE": "orders",
+	}))
+	under := func(at ankka.ServiceRef) http.Header {
+		return kit.ActingHeader("ada", "corp", "errands", "smith", "errand-7", testkit.ChangesAt(at))
+	}
+
+	// ServiceRef is the service under test: a leave that names it opens the marked route.
+	r, err := kit.HTTP().Do(t.Context(), "POST", "/orders/", "pens", under(kit.ServiceRef()))
+	if err != nil || r.Status != 200 || r.Text() != "ordered pens for ada" {
+		t.Fatalf("where the leave names the service: %+v, %v", r, err)
+	}
+	// One that names another service opens nothing here.
+	r, err = kit.HTTP().Do(t.Context(), "POST", "/orders/", "pens", under(ankka.ServiceRef{Project: "shop", Name: "stock"}))
+	if err != nil || r.Status != 403 {
+		t.Fatalf("where the leave names another: %+v, %v", r, err)
+	}
+}
+
+// docs:end acting-change-test

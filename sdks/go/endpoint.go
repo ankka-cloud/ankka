@@ -22,9 +22,10 @@ type Endpoint struct {
 	routes  []*Route
 	issuers []string
 	options []Part
-	// onlyReads and refusesActing are what every route is, unless it states its own.
-	onlyReads     bool
-	refusesActing bool
+	// onlyReads, refusesActing and changesForPerson are what every route is, unless it states its own.
+	onlyReads        bool
+	refusesActing    bool
+	changesForPerson bool
 	// ident and reserved are the SDK's own endpoint's: an id of its own, and leave to sit under /_ankka.
 	ident    string
 	reserved bool
@@ -55,6 +56,13 @@ func EndpointOnlyReads() EndpointOption {
 // A route's own RefusesActing replaces it.
 func EndpointRefusesActing() EndpointOption {
 	return EndpointOption{apply: func(e *Endpoint) { e.refusesActing = true }}
+}
+
+// EndpointChangesForPerson marks every route of the endpoint as one a service may use to change
+// something for a person, under a leave that allows changes and names this service (1.26). A route's
+// own ChangesForPerson replaces it, and a socket route is not covered: no leave opens one.
+func EndpointChangesForPerson() EndpointOption {
+	return EndpointOption{apply: func(e *Endpoint) { e.changesForPerson = true }}
 }
 
 // RouteOrOption is a route of an endpoint, or one of its options.
@@ -102,12 +110,13 @@ type Route struct {
 	hasBody  bool
 	kind     routeKind
 	acl      *ACL
-	// onlyReads and refusesActing are nil for the endpoint's.
-	onlyReads     *bool
-	refusesActing *bool
-	problems      []string
-	describe      string
-	run           func(ctx context.Context, req *Request) (*pb.HttpResponse, error)
+	// onlyReads, refusesActing and changesForPerson are nil for the endpoint's.
+	onlyReads        *bool
+	refusesActing    *bool
+	changesForPerson *bool
+	problems         []string
+	describe         string
+	run              func(ctx context.Context, req *Request) (*pb.HttpResponse, error)
 	// encodeBody encodes a value as the route's body, for the endpoint test kit.
 	encodeBody func(v any) ([]byte, string, error)
 	stream     func(ctx context.Context, req *Request, send func(*pb.StreamFrame) error) error
@@ -125,9 +134,12 @@ func (r *Route) ACL(acl *ACL) *Route {
 	return r
 }
 
-// actingSince is the protocol minor whose runtime reads the two marks; an older one would read
-// either as absent.
-const actingSince = 25
+// actingSince is the protocol minor whose runtime reads OnlyReads and RefusesActing, changingSince
+// the one that reads ChangesForPerson; an older one would read a mark as absent.
+const (
+	actingSince   = 25
+	changingSince = 26
+)
 
 // OnlyReads marks the route as one that only reads, whatever its method, so a service acting for a
 // person under a read-only leave may call it (1.25); such a leave opens a GET route without it.
@@ -142,6 +154,17 @@ func (r *Route) OnlyReads(on ...bool) *Route {
 // marked EndpointRefusesActing.
 func (r *Route) RefusesActing(on ...bool) *Route {
 	r.refusesActing = r.mark("RefusesActing", on)
+	return r
+}
+
+// ChangesForPerson marks the route as one a service may use to change something for a person (1.26).
+// A leave that allows changes opens a route of a method other than GET only when it is marked, and
+// only when the leave names this service; without the mark the sidecar refuses the service before the
+// handler runs. A read-only leave never opens it by the mark. A route is not marked both this and
+// OnlyReads or RefusesActing: the service does not start. ChangesForPerson(false) says the route is
+// not, in an endpoint marked EndpointChangesForPerson.
+func (r *Route) ChangesForPerson(on ...bool) *Route {
+	r.changesForPerson = r.mark("ChangesForPerson", on)
 	return r
 }
 
@@ -329,12 +352,15 @@ func (e *Endpoint) declare(d *declarations) {
 	if len(e.routes) == 0 {
 		d.problem(where, "an endpoint has at least one route")
 	}
-	out := &pb.Endpoint{Id: e.id(), Prefix: e.prefix, OnlyReads: e.onlyReads, RefusesActing: e.refusesActing}
+	out := &pb.Endpoint{Id: e.id(), Prefix: e.prefix, OnlyReads: e.onlyReads, RefusesActing: e.refusesActing, ChangesForPerson: e.changesForPerson}
 	if e.onlyReads {
 		d.require(actingSince, "endpoint %s is marked as only reading", e.prefix)
 	}
 	if e.refusesActing {
 		d.require(actingSince, "endpoint %s refuses services acting for a person", e.prefix)
+	}
+	if e.changesForPerson {
+		d.require(changingSince, "endpoint %s is marked as changing for a person", e.prefix)
 	}
 	if e.acl != nil {
 		out.Acl, out.AllowCallers = e.acl.endpointACL()
@@ -355,12 +381,18 @@ func (e *Endpoint) declare(d *declarations) {
 			d.problem(at, "%s", p)
 		}
 		route := &pb.Route{Id: r.routeID(), Method: r.method, Template: r.template, HasBody: r.hasBody, Streaming: r.kind == routeStream, Socket: r.kind == routeSocket,
-			OnlyReads: r.onlyReads, RefusesActing: r.refusesActing}
+			OnlyReads: r.onlyReads, RefusesActing: r.refusesActing, ChangesForPerson: r.changesForPerson}
 		if r.onlyReads != nil {
 			d.require(actingSince, "route %s %s says whether it only reads", e.prefix, r.describe)
 		}
 		if r.refusesActing != nil {
 			d.require(actingSince, "route %s %s says whether it refuses services acting for a person", e.prefix, r.describe)
+		}
+		if r.changesForPerson != nil {
+			d.require(changingSince, "route %s %s says whether it changes for a person", e.prefix, r.describe)
+		}
+		for _, p := range e.markProblems(r) {
+			d.problem(where, "%s", p)
 		}
 		if r.acl != nil {
 			for _, p := range r.acl.httpProblems(e.issuers) {
@@ -380,6 +412,35 @@ func (e *Endpoint) declare(d *declarations) {
 	d.endpoints = append(d.endpoints, out)
 	d.routes[e.id()] = routes
 	d.endpointDecls[e.id()] = e
+}
+
+// markProblems is what is wrong with a route's marks together, each the endpoint's where the route
+// says nothing itself, in the platform's words.
+func (e *Endpoint) markProblems(r *Route) []string {
+	at := r.method + " " + e.prefix + r.template
+	if r.kind == routeSocket {
+		if r.changesForPerson != nil && *r.changesForPerson {
+			return []string{at + " opens a socket, which no leave opens; it cannot be marked as changing for a person"}
+		}
+		return nil
+	}
+	effective := func(own *bool, endpoints bool) bool {
+		if own != nil {
+			return *own
+		}
+		return endpoints
+	}
+	if !effective(r.changesForPerson, e.changesForPerson) {
+		return nil
+	}
+	var out []string
+	if effective(r.onlyReads, e.onlyReads) {
+		out = append(out, at+" is marked as only reading and as changing for a person; it can be one or the other")
+	}
+	if effective(r.refusesActing, e.refusesActing) {
+		out = append(out, at+" is marked as changing for a person and refuses acting services; it can be one or the other")
+	}
+	return out
 }
 
 // aclFor is the ACL that governs r.
@@ -418,7 +479,7 @@ func principalFromPb(p *pb.Principal) *Principal {
 	}
 	out := &Principal{Subject: p.GetSubject(), Name: p.GetName(), Email: p.GetEmail(), EmailVerified: p.GetEmailVerified(), Roles: p.GetRoles(), Claims: p.GetClaims(), Issuer: p.GetIssuer()}
 	if a := p.GetActing(); a != nil {
-		out.Acting = &Acting{Project: a.GetProject(), Service: a.GetService(), Leave: a.GetLeave(), Reference: a.GetReference(), Allows: a.GetAllows()}
+		out.Acting = &Acting{Project: a.GetProject(), Service: a.GetService(), Leave: a.GetLeave(), Reference: a.GetReference(), Allows: a.GetAllows(), Services: serviceRefsFromPb(a.GetServices())}
 	}
 	return out
 }

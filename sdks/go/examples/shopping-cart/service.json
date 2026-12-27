@@ -3,7 +3,7 @@
   "service": {
     "image": "sample-shopping-cart-go:latest",
     "hosting": "process",
-    "protocol": "1.25",
+    "protocol": "1.26",
     "provisionObjectStorage": true,
     "buckets": [
       { "name": "photos", "exposure": "public" }

@@ -347,6 +347,8 @@ func (s *Service) discover(_ context.Context, info *pb.SidecarInfo) (*pb.Spec, e
 	s.mu.Lock()
 	s.sidecar = info.GetProtocolVersion()
 	s.mu.Unlock()
+	stated := info.GetProtocolVersion()
+	s.decls.runtime.Store(&stated)
 	// Discovered, by a sidecar that may be new: one that stopped before it handed on a notice hands
 	// it never again, and this process may not yet have seen the old notice stream end. Every key
 	// held is forgotten, so an erased subject is asked for again and reads as erased.

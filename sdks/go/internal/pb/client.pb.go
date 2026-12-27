@@ -3900,11 +3900,14 @@ func (*ReplicationReply_Error) isReplicationReply_Result() {}
 // 1.25: the terms of a leave asked for. The service asking is the one whose certificate this is.
 type AskLeaveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Allows        string                 `protobuf:"bytes,1,opt,name=allows,proto3" json:"allows,omitempty"`                                        // "read", the only value there is
+	Allows        string                 `protobuf:"bytes,1,opt,name=allows,proto3" json:"allows,omitempty"`                                        // "read", or since 1.26 "change"
 	Organizations []string               `protobuf:"bytes,2,rep,name=organizations,proto3" json:"organizations,omitempty"`                          // empty: every organization the person is a member of
 	Reference     string                 `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`                                  // the service's own word for what it is for
 	LastsSeconds  *int64                 `protobuf:"varint,4,opt,name=lasts_seconds,json=lastsSeconds,proto3,oneof" json:"lasts_seconds,omitempty"` // absent: as long as the installation allows
 	Metadata      *Metadata              `protobuf:"bytes,5,opt,name=metadata,proto3" json:"metadata,omitempty"`                                    // what the handler asking was given
+	// 1.26: where the leave allows changes, one to ten; empty under "read". An older runtime drops
+	// them, so an SDK refuses to ask one for a leave that allows changes.
+	Services      []*ServiceRef `protobuf:"bytes,6,rep,name=services,proto3" json:"services,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3970,6 +3973,13 @@ func (x *AskLeaveRequest) GetLastsSeconds() int64 {
 func (x *AskLeaveRequest) GetMetadata() *Metadata {
 	if x != nil {
 		return x.Metadata
+	}
+	return nil
+}
+
+func (x *AskLeaveRequest) GetServices() []*ServiceRef {
+	if x != nil {
+		return x.Services
 	}
 	return nil
 }
@@ -4257,6 +4267,8 @@ type LeaveStanding struct {
 	Leave         *string                `protobuf:"bytes,2,opt,name=leave,proto3,oneof" json:"leave,omitempty"`
 	Person        *LeavePerson           `protobuf:"bytes,3,opt,name=person,proto3,oneof" json:"person,omitempty"`
 	BoundMillis   *int64                 `protobuf:"varint,4,opt,name=bound_millis,json=boundMillis,proto3,oneof" json:"bound_millis,omitempty"`
+	Allows        string                 `protobuf:"bytes,5,opt,name=allows,proto3" json:"allows,omitempty"`     // 1.26: "read" or "change"; empty before
+	Services      []*ServiceRef          `protobuf:"bytes,6,rep,name=services,proto3" json:"services,omitempty"` // 1.26: where it allows changes
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4317,6 +4329,20 @@ func (x *LeaveStanding) GetBoundMillis() int64 {
 		return *x.BoundMillis
 	}
 	return 0
+}
+
+func (x *LeaveStanding) GetAllows() string {
+	if x != nil {
+		return x.Allows
+	}
+	return ""
+}
+
+func (x *LeaveStanding) GetServices() []*ServiceRef {
+	if x != nil {
+		return x.Services
+	}
+	return nil
 }
 
 type LeavePerson struct {
@@ -4817,6 +4843,179 @@ func (x *LeaveReading) GetRefused() int64 {
 	return 0
 }
 
+// 1.26: what each service a leave names reported of the changes asked of it under the leave.
+type LeaveChangesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Leave         string                 `protobuf:"bytes,1,opt,name=leave,proto3" json:"leave,omitempty"`
+	Metadata      *Metadata              `protobuf:"bytes,2,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LeaveChangesRequest) Reset() {
+	*x = LeaveChangesRequest{}
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeaveChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeaveChangesRequest) ProtoMessage() {}
+
+func (x *LeaveChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeaveChangesRequest.ProtoReflect.Descriptor instead.
+func (*LeaveChangesRequest) Descriptor() ([]byte, []int) {
+	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *LeaveChangesRequest) GetLeave() string {
+	if x != nil {
+		return x.Leave
+	}
+	return ""
+}
+
+func (x *LeaveChangesRequest) GetMetadata() *Metadata {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+type LeaveChangesReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Services      []*ServiceChanges      `protobuf:"bytes,1,rep,name=services,proto3" json:"services,omitempty"` // every named service, one that reported nothing too
+	Error         *Error                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`       // unset: success
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LeaveChangesReply) Reset() {
+	*x = LeaveChangesReply{}
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeaveChangesReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeaveChangesReply) ProtoMessage() {}
+
+func (x *LeaveChangesReply) ProtoReflect() protoreflect.Message {
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeaveChangesReply.ProtoReflect.Descriptor instead.
+func (*LeaveChangesReply) Descriptor() ([]byte, []int) {
+	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *LeaveChangesReply) GetServices() []*ServiceChanges {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *LeaveChangesReply) GetError() *Error {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+type ServiceChanges struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Answered      int64                  `protobuf:"varint,3,opt,name=answered,proto3" json:"answered,omitempty"`
+	Refused       int64                  `protobuf:"varint,4,opt,name=refused,proto3" json:"refused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceChanges) Reset() {
+	*x = ServiceChanges{}
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceChanges) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceChanges) ProtoMessage() {}
+
+func (x *ServiceChanges) ProtoReflect() protoreflect.Message {
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceChanges.ProtoReflect.Descriptor instead.
+func (*ServiceChanges) Descriptor() ([]byte, []int) {
+	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *ServiceChanges) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *ServiceChanges) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ServiceChanges) GetAnswered() int64 {
+	if x != nil {
+		return x.Answered
+	}
+	return 0
+}
+
+func (x *ServiceChanges) GetRefused() int64 {
+	if x != nil {
+		return x.Refused
+	}
+	return 0
+}
+
 // A GET of the control plane under a leave: `path` starts with "/", the query part of it.
 type ControlPlaneReadRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4829,7 +5028,7 @@ type ControlPlaneReadRequest struct {
 
 func (x *ControlPlaneReadRequest) Reset() {
 	*x = ControlPlaneReadRequest{}
-	mi := &file_ankka_protocol_v1_client_proto_msgTypes[65]
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4841,7 +5040,7 @@ func (x *ControlPlaneReadRequest) String() string {
 func (*ControlPlaneReadRequest) ProtoMessage() {}
 
 func (x *ControlPlaneReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_client_proto_msgTypes[65]
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4854,7 +5053,7 @@ func (x *ControlPlaneReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlPlaneReadRequest.ProtoReflect.Descriptor instead.
 func (*ControlPlaneReadRequest) Descriptor() ([]byte, []int) {
-	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{65}
+	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ControlPlaneReadRequest) GetLeave() string {
@@ -4891,7 +5090,7 @@ type ControlPlaneReadReply struct {
 
 func (x *ControlPlaneReadReply) Reset() {
 	*x = ControlPlaneReadReply{}
-	mi := &file_ankka_protocol_v1_client_proto_msgTypes[66]
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4903,7 +5102,7 @@ func (x *ControlPlaneReadReply) String() string {
 func (*ControlPlaneReadReply) ProtoMessage() {}
 
 func (x *ControlPlaneReadReply) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_client_proto_msgTypes[66]
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4916,7 +5115,7 @@ func (x *ControlPlaneReadReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlPlaneReadReply.ProtoReflect.Descriptor instead.
 func (*ControlPlaneReadReply) Descriptor() ([]byte, []int) {
-	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{66}
+	return file_ankka_protocol_v1_client_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ControlPlaneReadReply) GetReply() isControlPlaneReadReply_Reply {
@@ -4970,7 +5169,7 @@ type IssueClientKeyReply_Issued struct {
 
 func (x *IssueClientKeyReply_Issued) Reset() {
 	*x = IssueClientKeyReply_Issued{}
-	mi := &file_ankka_protocol_v1_client_proto_msgTypes[68]
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4982,7 +5181,7 @@ func (x *IssueClientKeyReply_Issued) String() string {
 func (*IssueClientKeyReply_Issued) ProtoMessage() {}
 
 func (x *IssueClientKeyReply_Issued) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_client_proto_msgTypes[68]
+	mi := &file_ankka_protocol_v1_client_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5306,13 +5505,14 @@ const file_ankka_protocol_v1_client_proto_rawDesc = "" +
 	"\x10ReplicationReply\x12>\n" +
 	"\x06status\x18\x01 \x01(\v2$.ankka.protocol.v1.ReplicationStatusH\x00R\x06status\x120\n" +
 	"\x05error\x18\x02 \x01(\v2\x18.ankka.protocol.v1.ErrorH\x00R\x05errorB\b\n" +
-	"\x06result\"\xe2\x01\n" +
+	"\x06result\"\x9d\x02\n" +
 	"\x0fAskLeaveRequest\x12\x16\n" +
 	"\x06allows\x18\x01 \x01(\tR\x06allows\x12$\n" +
 	"\rorganizations\x18\x02 \x03(\tR\rorganizations\x12\x1c\n" +
 	"\treference\x18\x03 \x01(\tR\treference\x12(\n" +
 	"\rlasts_seconds\x18\x04 \x01(\x03H\x00R\flastsSeconds\x88\x01\x01\x127\n" +
-	"\bmetadata\x18\x05 \x01(\v2\x1b.ankka.protocol.v1.MetadataR\bmetadataB\x10\n" +
+	"\bmetadata\x18\x05 \x01(\v2\x1b.ankka.protocol.v1.MetadataR\bmetadata\x129\n" +
+	"\bservices\x18\x06 \x03(\v2\x1d.ankka.protocol.v1.ServiceRefR\bservicesB\x10\n" +
 	"\x0e_lasts_seconds\"\x81\x01\n" +
 	"\rAskLeaveReply\x125\n" +
 	"\x05asked\x18\x01 \x01(\v2\x1d.ankka.protocol.v1.LeaveAskedH\x00R\x05asked\x120\n" +
@@ -5331,12 +5531,14 @@ const file_ankka_protocol_v1_client_proto_rawDesc = "" +
 	"\x11LeaveOutcomeReply\x12>\n" +
 	"\bstanding\x18\x01 \x01(\v2 .ankka.protocol.v1.LeaveStandingH\x00R\bstanding\x120\n" +
 	"\x05error\x18\x02 \x01(\v2\x18.ankka.protocol.v1.ErrorH\x00R\x05errorB\a\n" +
-	"\x05reply\"\xea\x01\n" +
+	"\x05reply\"\xbd\x02\n" +
 	"\rLeaveStanding\x123\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1d.ankka.protocol.v1.LeaveStateR\x05state\x12\x19\n" +
 	"\x05leave\x18\x02 \x01(\tH\x00R\x05leave\x88\x01\x01\x12;\n" +
 	"\x06person\x18\x03 \x01(\v2\x1e.ankka.protocol.v1.LeavePersonH\x01R\x06person\x88\x01\x01\x12&\n" +
-	"\fbound_millis\x18\x04 \x01(\x03H\x02R\vboundMillis\x88\x01\x01B\b\n" +
+	"\fbound_millis\x18\x04 \x01(\x03H\x02R\vboundMillis\x88\x01\x01\x12\x16\n" +
+	"\x06allows\x18\x05 \x01(\tR\x06allows\x129\n" +
+	"\bservices\x18\x06 \x03(\v2\x1d.ankka.protocol.v1.ServiceRefR\bservicesB\b\n" +
 	"\x06_leaveB\t\n" +
 	"\a_personB\x0f\n" +
 	"\r_bound_millis\"R\n" +
@@ -5369,7 +5571,18 @@ const file_ankka_protocol_v1_client_proto_rawDesc = "" +
 	"\fLeaveReading\x12\x18\n" +
 	"\areading\x18\x01 \x01(\tR\areading\x12\x1a\n" +
 	"\banswered\x18\x02 \x01(\x03R\banswered\x12\x18\n" +
-	"\arefused\x18\x03 \x01(\x03R\arefused\"|\n" +
+	"\arefused\x18\x03 \x01(\x03R\arefused\"d\n" +
+	"\x13LeaveChangesRequest\x12\x14\n" +
+	"\x05leave\x18\x01 \x01(\tR\x05leave\x127\n" +
+	"\bmetadata\x18\x02 \x01(\v2\x1b.ankka.protocol.v1.MetadataR\bmetadata\"\x82\x01\n" +
+	"\x11LeaveChangesReply\x12=\n" +
+	"\bservices\x18\x01 \x03(\v2!.ankka.protocol.v1.ServiceChangesR\bservices\x12.\n" +
+	"\x05error\x18\x02 \x01(\v2\x18.ankka.protocol.v1.ErrorR\x05error\"t\n" +
+	"\x0eServiceChanges\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\banswered\x18\x03 \x01(\x03R\banswered\x12\x18\n" +
+	"\arefused\x18\x04 \x01(\x03R\arefused\"|\n" +
 	"\x17ControlPlaneReadRequest\x12\x14\n" +
 	"\x05leave\x18\x01 \x01(\tR\x05leave\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x127\n" +
@@ -5400,7 +5613,7 @@ const file_ankka_protocol_v1_client_proto_rawDesc = "" +
 	"LEAVE_OPEN\x10\x01\x12\x0f\n" +
 	"\vLEAVE_GIVEN\x10\x02\x12\x12\n" +
 	"\x0eLEAVE_DECLINED\x10\x03\x12\x10\n" +
-	"\fLEAVE_LAPSED\x10\x042\xc2\x14\n" +
+	"\fLEAVE_LAPSED\x10\x042\xa0\x15\n" +
 	"\x06Client\x12J\n" +
 	"\x06Invoke\x12 .ankka.protocol.v1.InvokeRequest\x1a\x1e.ankka.protocol.v1.InvokeReply\x12R\n" +
 	"\fInvokeStream\x12 .ankka.protocol.v1.InvokeRequest\x1a\x1e.ankka.protocol.v1.StreamToken0\x01\x12G\n" +
@@ -5434,7 +5647,8 @@ const file_ankka_protocol_v1_client_proto_rawDesc = "" +
 	"\bEndLeave\x12\".ankka.protocol.v1.EndLeaveRequest\x1a .ankka.protocol.v1.EndLeaveReply\x12V\n" +
 	"\n" +
 	"LeaveReads\x12$.ankka.protocol.v1.LeaveReadsRequest\x1a\".ankka.protocol.v1.LeaveReadsReply\x12h\n" +
-	"\x10ControlPlaneRead\x12*.ankka.protocol.v1.ControlPlaneReadRequest\x1a(.ankka.protocol.v1.ControlPlaneReadReplyB\xb7\x01\n" +
+	"\x10ControlPlaneRead\x12*.ankka.protocol.v1.ControlPlaneReadRequest\x1a(.ankka.protocol.v1.ControlPlaneReadReply\x12\\\n" +
+	"\fLeaveChanges\x12&.ankka.protocol.v1.LeaveChangesRequest\x1a$.ankka.protocol.v1.LeaveChangesReplyB\xb7\x01\n" +
 	"\x15com.ankka.protocol.v1B\vClientProtoP\x01Z+github.com/ankka-cloud/ankka-go/internal/pb\xa2\x02\x03APX\xaa\x02\x11Ankka.Protocol.V1\xca\x02\x11Ankka\\Protocol\\V1\xe2\x02\x1dAnkka\\Protocol\\V1\\GPBMetadata\xea\x02\x13Ankka::Protocol::V1b\x06proto3"
 
 var (
@@ -5450,7 +5664,7 @@ func file_ankka_protocol_v1_client_proto_rawDescGZIP() []byte {
 }
 
 var file_ankka_protocol_v1_client_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_ankka_protocol_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
+var file_ankka_protocol_v1_client_proto_msgTypes = make([]protoimpl.MessageInfo, 76)
 var file_ankka_protocol_v1_client_proto_goTypes = []any{
 	(Overflow)(0),                      // 0: ankka.protocol.v1.Overflow
 	(WorkflowStatus)(0),                // 1: ankka.protocol.v1.WorkflowStatus
@@ -5521,174 +5735,185 @@ var file_ankka_protocol_v1_client_proto_goTypes = []any{
 	(*LeaveReadsRequest)(nil),          // 66: ankka.protocol.v1.LeaveReadsRequest
 	(*LeaveReadsReply)(nil),            // 67: ankka.protocol.v1.LeaveReadsReply
 	(*LeaveReading)(nil),               // 68: ankka.protocol.v1.LeaveReading
-	(*ControlPlaneReadRequest)(nil),    // 69: ankka.protocol.v1.ControlPlaneReadRequest
-	(*ControlPlaneReadReply)(nil),      // 70: ankka.protocol.v1.ControlPlaneReadReply
-	nil,                                // 71: ankka.protocol.v1.IssueClientKeyRequest.AttributesEntry
-	(*IssueClientKeyReply_Issued)(nil), // 72: ankka.protocol.v1.IssueClientKeyReply.Issued
-	nil,                                // 73: ankka.protocol.v1.ClientKeySummary.AttributesEntry
-	nil,                                // 74: ankka.protocol.v1.QueryRequest.ValuesEntry
-	nil,                                // 75: ankka.protocol.v1.Named.ValuesEntry
-	nil,                                // 76: ankka.protocol.v1.WorkflowLifecycle.RetriesEntry
-	(*Metadata)(nil),                   // 77: ankka.protocol.v1.Metadata
-	(*Error)(nil),                      // 78: ankka.protocol.v1.Error
-	(Kind)(0),                          // 79: ankka.protocol.v1.Kind
-	(*Payload)(nil),                    // 80: ankka.protocol.v1.Payload
-	(*Outcome_Reply)(nil),              // 81: ankka.protocol.v1.Outcome.Reply
-	(*Empty)(nil),                      // 82: ankka.protocol.v1.Empty
-	(*HttpRequest_Pair)(nil),           // 83: ankka.protocol.v1.HttpRequest.Pair
-	(*HttpResponse)(nil),               // 84: ankka.protocol.v1.HttpResponse
+	(*LeaveChangesRequest)(nil),        // 69: ankka.protocol.v1.LeaveChangesRequest
+	(*LeaveChangesReply)(nil),          // 70: ankka.protocol.v1.LeaveChangesReply
+	(*ServiceChanges)(nil),             // 71: ankka.protocol.v1.ServiceChanges
+	(*ControlPlaneReadRequest)(nil),    // 72: ankka.protocol.v1.ControlPlaneReadRequest
+	(*ControlPlaneReadReply)(nil),      // 73: ankka.protocol.v1.ControlPlaneReadReply
+	nil,                                // 74: ankka.protocol.v1.IssueClientKeyRequest.AttributesEntry
+	(*IssueClientKeyReply_Issued)(nil), // 75: ankka.protocol.v1.IssueClientKeyReply.Issued
+	nil,                                // 76: ankka.protocol.v1.ClientKeySummary.AttributesEntry
+	nil,                                // 77: ankka.protocol.v1.QueryRequest.ValuesEntry
+	nil,                                // 78: ankka.protocol.v1.Named.ValuesEntry
+	nil,                                // 79: ankka.protocol.v1.WorkflowLifecycle.RetriesEntry
+	(*Metadata)(nil),                   // 80: ankka.protocol.v1.Metadata
+	(*Error)(nil),                      // 81: ankka.protocol.v1.Error
+	(Kind)(0),                          // 82: ankka.protocol.v1.Kind
+	(*Payload)(nil),                    // 83: ankka.protocol.v1.Payload
+	(*Outcome_Reply)(nil),              // 84: ankka.protocol.v1.Outcome.Reply
+	(*Empty)(nil),                      // 85: ankka.protocol.v1.Empty
+	(*HttpRequest_Pair)(nil),           // 86: ankka.protocol.v1.HttpRequest.Pair
+	(*HttpResponse)(nil),               // 87: ankka.protocol.v1.HttpResponse
+	(*ServiceRef)(nil),                 // 88: ankka.protocol.v1.ServiceRef
 }
 var file_ankka_protocol_v1_client_proto_depIdxs = []int32{
-	71,  // 0: ankka.protocol.v1.IssueClientKeyRequest.attributes:type_name -> ankka.protocol.v1.IssueClientKeyRequest.AttributesEntry
-	77,  // 1: ankka.protocol.v1.IssueClientKeyRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	72,  // 2: ankka.protocol.v1.IssueClientKeyReply.issued:type_name -> ankka.protocol.v1.IssueClientKeyReply.Issued
-	78,  // 3: ankka.protocol.v1.IssueClientKeyReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 4: ankka.protocol.v1.ListClientKeysRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	74,  // 0: ankka.protocol.v1.IssueClientKeyRequest.attributes:type_name -> ankka.protocol.v1.IssueClientKeyRequest.AttributesEntry
+	80,  // 1: ankka.protocol.v1.IssueClientKeyRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	75,  // 2: ankka.protocol.v1.IssueClientKeyReply.issued:type_name -> ankka.protocol.v1.IssueClientKeyReply.Issued
+	81,  // 3: ankka.protocol.v1.IssueClientKeyReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 4: ankka.protocol.v1.ListClientKeysRequest.metadata:type_name -> ankka.protocol.v1.Metadata
 	8,   // 5: ankka.protocol.v1.ListClientKeysReply.keys:type_name -> ankka.protocol.v1.ClientKeySummary
-	78,  // 6: ankka.protocol.v1.ListClientKeysReply.error:type_name -> ankka.protocol.v1.Error
-	73,  // 7: ankka.protocol.v1.ClientKeySummary.attributes:type_name -> ankka.protocol.v1.ClientKeySummary.AttributesEntry
-	77,  // 8: ankka.protocol.v1.RevokeClientKeyRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	78,  // 9: ankka.protocol.v1.RevokeClientKeyReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 10: ankka.protocol.v1.AwaitEndRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	79,  // 11: ankka.protocol.v1.InvokeRequest.kind:type_name -> ankka.protocol.v1.Kind
-	80,  // 12: ankka.protocol.v1.InvokeRequest.payload:type_name -> ankka.protocol.v1.Payload
-	77,  // 13: ankka.protocol.v1.InvokeRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	81,  // 14: ankka.protocol.v1.InvokeReply.reply:type_name -> ankka.protocol.v1.Outcome.Reply
-	78,  // 15: ankka.protocol.v1.InvokeReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 6: ankka.protocol.v1.ListClientKeysReply.error:type_name -> ankka.protocol.v1.Error
+	76,  // 7: ankka.protocol.v1.ClientKeySummary.attributes:type_name -> ankka.protocol.v1.ClientKeySummary.AttributesEntry
+	80,  // 8: ankka.protocol.v1.RevokeClientKeyRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	81,  // 9: ankka.protocol.v1.RevokeClientKeyReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 10: ankka.protocol.v1.AwaitEndRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	82,  // 11: ankka.protocol.v1.InvokeRequest.kind:type_name -> ankka.protocol.v1.Kind
+	83,  // 12: ankka.protocol.v1.InvokeRequest.payload:type_name -> ankka.protocol.v1.Payload
+	80,  // 13: ankka.protocol.v1.InvokeRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	84,  // 14: ankka.protocol.v1.InvokeReply.reply:type_name -> ankka.protocol.v1.Outcome.Reply
+	81,  // 15: ankka.protocol.v1.InvokeReply.error:type_name -> ankka.protocol.v1.Error
 	15,  // 16: ankka.protocol.v1.InvokeReply.approval:type_name -> ankka.protocol.v1.ApprovalAwaited
-	82,  // 17: ankka.protocol.v1.StreamToken.completed:type_name -> ankka.protocol.v1.Empty
-	78,  // 18: ankka.protocol.v1.StreamToken.failed:type_name -> ankka.protocol.v1.Error
+	85,  // 17: ankka.protocol.v1.StreamToken.completed:type_name -> ankka.protocol.v1.Empty
+	81,  // 18: ankka.protocol.v1.StreamToken.failed:type_name -> ankka.protocol.v1.Error
 	15,  // 19: ankka.protocol.v1.StreamToken.approval:type_name -> ankka.protocol.v1.ApprovalAwaited
-	82,  // 20: ankka.protocol.v1.StreamToken.heartbeat:type_name -> ankka.protocol.v1.Empty
-	80,  // 21: ankka.protocol.v1.StreamToken.ended:type_name -> ankka.protocol.v1.Payload
+	85,  // 20: ankka.protocol.v1.StreamToken.heartbeat:type_name -> ankka.protocol.v1.Empty
+	83,  // 21: ankka.protocol.v1.StreamToken.ended:type_name -> ankka.protocol.v1.Payload
 	16,  // 22: ankka.protocol.v1.ApprovalAwaited.requests:type_name -> ankka.protocol.v1.ApprovalRequest
-	79,  // 23: ankka.protocol.v1.DecideRequest.kind:type_name -> ankka.protocol.v1.Kind
-	77,  // 24: ankka.protocol.v1.DecideRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	80,  // 25: ankka.protocol.v1.QueryRequest.payload:type_name -> ankka.protocol.v1.Payload
-	77,  // 26: ankka.protocol.v1.QueryRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	74,  // 27: ankka.protocol.v1.QueryRequest.values:type_name -> ankka.protocol.v1.QueryRequest.ValuesEntry
-	80,  // 28: ankka.protocol.v1.QueryReply.rows:type_name -> ankka.protocol.v1.Payload
-	78,  // 29: ankka.protocol.v1.QueryReply.error:type_name -> ankka.protocol.v1.Error
+	82,  // 23: ankka.protocol.v1.DecideRequest.kind:type_name -> ankka.protocol.v1.Kind
+	80,  // 24: ankka.protocol.v1.DecideRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	83,  // 25: ankka.protocol.v1.QueryRequest.payload:type_name -> ankka.protocol.v1.Payload
+	80,  // 26: ankka.protocol.v1.QueryRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	77,  // 27: ankka.protocol.v1.QueryRequest.values:type_name -> ankka.protocol.v1.QueryRequest.ValuesEntry
+	83,  // 28: ankka.protocol.v1.QueryReply.rows:type_name -> ankka.protocol.v1.Payload
+	81,  // 29: ankka.protocol.v1.QueryReply.error:type_name -> ankka.protocol.v1.Error
 	21,  // 30: ankka.protocol.v1.RowFrame.row:type_name -> ankka.protocol.v1.WatchedRow
 	22,  // 31: ankka.protocol.v1.RowFrame.removed:type_name -> ankka.protocol.v1.Removed
-	82,  // 32: ankka.protocol.v1.RowFrame.caught_up:type_name -> ankka.protocol.v1.Empty
+	85,  // 32: ankka.protocol.v1.RowFrame.caught_up:type_name -> ankka.protocol.v1.Empty
 	23,  // 33: ankka.protocol.v1.RowFrame.ended:type_name -> ankka.protocol.v1.Ended
-	78,  // 34: ankka.protocol.v1.RowFrame.failed:type_name -> ankka.protocol.v1.Error
-	80,  // 35: ankka.protocol.v1.WatchedRow.payload:type_name -> ankka.protocol.v1.Payload
-	77,  // 36: ankka.protocol.v1.WatchRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	81,  // 34: ankka.protocol.v1.RowFrame.failed:type_name -> ankka.protocol.v1.Error
+	83,  // 35: ankka.protocol.v1.WatchedRow.payload:type_name -> ankka.protocol.v1.Payload
+	80,  // 36: ankka.protocol.v1.WatchRequest.metadata:type_name -> ankka.protocol.v1.Metadata
 	25,  // 37: ankka.protocol.v1.WatchRequest.named:type_name -> ankka.protocol.v1.Named
 	0,   // 38: ankka.protocol.v1.WatchRequest.overflow:type_name -> ankka.protocol.v1.Overflow
-	75,  // 39: ankka.protocol.v1.Named.values:type_name -> ankka.protocol.v1.Named.ValuesEntry
-	79,  // 40: ankka.protocol.v1.ScheduleRequest.kind:type_name -> ankka.protocol.v1.Kind
-	80,  // 41: ankka.protocol.v1.ScheduleRequest.payload:type_name -> ankka.protocol.v1.Payload
-	80,  // 42: ankka.protocol.v1.ScheduleRecurringRequest.payload:type_name -> ankka.protocol.v1.Payload
-	78,  // 43: ankka.protocol.v1.ScheduleRecurringReply.error:type_name -> ankka.protocol.v1.Error
-	82,  // 44: ankka.protocol.v1.GetSecretReply.absent:type_name -> ankka.protocol.v1.Empty
-	78,  // 45: ankka.protocol.v1.GetSecretReply.error:type_name -> ankka.protocol.v1.Error
-	78,  // 46: ankka.protocol.v1.PutSecretReply.error:type_name -> ankka.protocol.v1.Error
-	78,  // 47: ankka.protocol.v1.DeleteSecretReply.error:type_name -> ankka.protocol.v1.Error
-	83,  // 48: ankka.protocol.v1.ServiceRequest.headers:type_name -> ankka.protocol.v1.HttpRequest.Pair
-	77,  // 49: ankka.protocol.v1.ServiceRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	84,  // 50: ankka.protocol.v1.ServiceReply.response:type_name -> ankka.protocol.v1.HttpResponse
+	78,  // 39: ankka.protocol.v1.Named.values:type_name -> ankka.protocol.v1.Named.ValuesEntry
+	82,  // 40: ankka.protocol.v1.ScheduleRequest.kind:type_name -> ankka.protocol.v1.Kind
+	83,  // 41: ankka.protocol.v1.ScheduleRequest.payload:type_name -> ankka.protocol.v1.Payload
+	83,  // 42: ankka.protocol.v1.ScheduleRecurringRequest.payload:type_name -> ankka.protocol.v1.Payload
+	81,  // 43: ankka.protocol.v1.ScheduleRecurringReply.error:type_name -> ankka.protocol.v1.Error
+	85,  // 44: ankka.protocol.v1.GetSecretReply.absent:type_name -> ankka.protocol.v1.Empty
+	81,  // 45: ankka.protocol.v1.GetSecretReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 46: ankka.protocol.v1.PutSecretReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 47: ankka.protocol.v1.DeleteSecretReply.error:type_name -> ankka.protocol.v1.Error
+	86,  // 48: ankka.protocol.v1.ServiceRequest.headers:type_name -> ankka.protocol.v1.HttpRequest.Pair
+	80,  // 49: ankka.protocol.v1.ServiceRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	87,  // 50: ankka.protocol.v1.ServiceReply.response:type_name -> ankka.protocol.v1.HttpResponse
 	38,  // 51: ankka.protocol.v1.ServiceReply.failure:type_name -> ankka.protocol.v1.ServiceFailure
-	78,  // 52: ankka.protocol.v1.ServiceReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 52: ankka.protocol.v1.ServiceReply.error:type_name -> ankka.protocol.v1.Error
 	3,   // 53: ankka.protocol.v1.ServiceFailure.reason:type_name -> ankka.protocol.v1.ServiceFailure.Reason
-	77,  // 54: ankka.protocol.v1.SubjectKeyRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	78,  // 55: ankka.protocol.v1.SubjectKeyReply.error:type_name -> ankka.protocol.v1.Error
-	78,  // 56: ankka.protocol.v1.SubjectNoticeAckReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 57: ankka.protocol.v1.AskErasureRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	80,  // 54: ankka.protocol.v1.SubjectKeyRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	81,  // 55: ankka.protocol.v1.SubjectKeyReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 56: ankka.protocol.v1.SubjectNoticeAckReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 57: ankka.protocol.v1.AskErasureRequest.metadata:type_name -> ankka.protocol.v1.Metadata
 	47,  // 58: ankka.protocol.v1.AskErasureReply.ok:type_name -> ankka.protocol.v1.ErasureAsked
-	78,  // 59: ankka.protocol.v1.AskErasureReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 59: ankka.protocol.v1.AskErasureReply.error:type_name -> ankka.protocol.v1.Error
 	1,   // 60: ankka.protocol.v1.WorkflowLifecycle.status:type_name -> ankka.protocol.v1.WorkflowStatus
-	76,  // 61: ankka.protocol.v1.WorkflowLifecycle.retries:type_name -> ankka.protocol.v1.WorkflowLifecycle.RetriesEntry
+	79,  // 61: ankka.protocol.v1.WorkflowLifecycle.retries:type_name -> ankka.protocol.v1.WorkflowLifecycle.RetriesEntry
 	49,  // 62: ankka.protocol.v1.LifecycleReply.lifecycle:type_name -> ankka.protocol.v1.WorkflowLifecycle
-	78,  // 63: ankka.protocol.v1.LifecycleReply.error:type_name -> ankka.protocol.v1.Error
+	81,  // 63: ankka.protocol.v1.LifecycleReply.error:type_name -> ankka.protocol.v1.Error
 	52,  // 64: ankka.protocol.v1.ReplicationReply.status:type_name -> ankka.protocol.v1.ReplicationStatus
-	78,  // 65: ankka.protocol.v1.ReplicationReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 66: ankka.protocol.v1.AskLeaveRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	56,  // 67: ankka.protocol.v1.AskLeaveReply.asked:type_name -> ankka.protocol.v1.LeaveAsked
-	78,  // 68: ankka.protocol.v1.AskLeaveReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 69: ankka.protocol.v1.LeaveOutcomeRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	59,  // 70: ankka.protocol.v1.LeaveOutcomeReply.standing:type_name -> ankka.protocol.v1.LeaveStanding
-	78,  // 71: ankka.protocol.v1.LeaveOutcomeReply.error:type_name -> ankka.protocol.v1.Error
-	2,   // 72: ankka.protocol.v1.LeaveStanding.state:type_name -> ankka.protocol.v1.LeaveState
-	60,  // 73: ankka.protocol.v1.LeaveStanding.person:type_name -> ankka.protocol.v1.LeavePerson
-	77,  // 74: ankka.protocol.v1.LeaveTokenRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	63,  // 75: ankka.protocol.v1.LeaveTokenReply.token:type_name -> ankka.protocol.v1.TokenUnderLeave
-	78,  // 76: ankka.protocol.v1.LeaveTokenReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 77: ankka.protocol.v1.EndLeaveRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	78,  // 78: ankka.protocol.v1.EndLeaveReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 79: ankka.protocol.v1.LeaveReadsRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	68,  // 80: ankka.protocol.v1.LeaveReadsReply.readings:type_name -> ankka.protocol.v1.LeaveReading
-	78,  // 81: ankka.protocol.v1.LeaveReadsReply.error:type_name -> ankka.protocol.v1.Error
-	77,  // 82: ankka.protocol.v1.ControlPlaneReadRequest.metadata:type_name -> ankka.protocol.v1.Metadata
-	84,  // 83: ankka.protocol.v1.ControlPlaneReadReply.response:type_name -> ankka.protocol.v1.HttpResponse
-	78,  // 84: ankka.protocol.v1.ControlPlaneReadReply.error:type_name -> ankka.protocol.v1.Error
-	12,  // 85: ankka.protocol.v1.Client.Invoke:input_type -> ankka.protocol.v1.InvokeRequest
-	12,  // 86: ankka.protocol.v1.Client.InvokeStream:input_type -> ankka.protocol.v1.InvokeRequest
-	18,  // 87: ankka.protocol.v1.Client.Query:input_type -> ankka.protocol.v1.QueryRequest
-	26,  // 88: ankka.protocol.v1.Client.Schedule:input_type -> ankka.protocol.v1.ScheduleRequest
-	27,  // 89: ankka.protocol.v1.Client.Cancel:input_type -> ankka.protocol.v1.CancelRequest
-	30,  // 90: ankka.protocol.v1.Client.GetSecret:input_type -> ankka.protocol.v1.GetSecretRequest
-	32,  // 91: ankka.protocol.v1.Client.PutSecret:input_type -> ankka.protocol.v1.PutSecretRequest
-	34,  // 92: ankka.protocol.v1.Client.DeleteSecret:input_type -> ankka.protocol.v1.DeleteSecretRequest
-	36,  // 93: ankka.protocol.v1.Client.Request:input_type -> ankka.protocol.v1.ServiceRequest
-	17,  // 94: ankka.protocol.v1.Client.Decide:input_type -> ankka.protocol.v1.DecideRequest
-	28,  // 95: ankka.protocol.v1.Client.ScheduleRecurring:input_type -> ankka.protocol.v1.ScheduleRecurringRequest
-	18,  // 96: ankka.protocol.v1.Client.QueryStream:input_type -> ankka.protocol.v1.QueryRequest
-	24,  // 97: ankka.protocol.v1.Client.Watch:input_type -> ankka.protocol.v1.WatchRequest
-	11,  // 98: ankka.protocol.v1.Client.AwaitEnd:input_type -> ankka.protocol.v1.AwaitEndRequest
-	11,  // 99: ankka.protocol.v1.Client.AwaitEndStream:input_type -> ankka.protocol.v1.AwaitEndRequest
-	4,   // 100: ankka.protocol.v1.Client.IssueClientKey:input_type -> ankka.protocol.v1.IssueClientKeyRequest
-	6,   // 101: ankka.protocol.v1.Client.ListClientKeys:input_type -> ankka.protocol.v1.ListClientKeysRequest
-	9,   // 102: ankka.protocol.v1.Client.RevokeClientKey:input_type -> ankka.protocol.v1.RevokeClientKeyRequest
-	39,  // 103: ankka.protocol.v1.Client.GetSubjectKey:input_type -> ankka.protocol.v1.SubjectKeyRequest
-	41,  // 104: ankka.protocol.v1.Client.SubjectNotices:input_type -> ankka.protocol.v1.SubjectNoticesRequest
-	43,  // 105: ankka.protocol.v1.Client.AckSubjectNotice:input_type -> ankka.protocol.v1.SubjectNoticeAck
-	45,  // 106: ankka.protocol.v1.Client.AskErasure:input_type -> ankka.protocol.v1.AskErasureRequest
-	48,  // 107: ankka.protocol.v1.Client.Lifecycle:input_type -> ankka.protocol.v1.LifecycleRequest
-	51,  // 108: ankka.protocol.v1.Client.Replication:input_type -> ankka.protocol.v1.ReplicationRequest
-	54,  // 109: ankka.protocol.v1.Client.AskLeave:input_type -> ankka.protocol.v1.AskLeaveRequest
-	57,  // 110: ankka.protocol.v1.Client.LeaveOutcome:input_type -> ankka.protocol.v1.LeaveOutcomeRequest
-	61,  // 111: ankka.protocol.v1.Client.LeaveToken:input_type -> ankka.protocol.v1.LeaveTokenRequest
-	64,  // 112: ankka.protocol.v1.Client.EndLeave:input_type -> ankka.protocol.v1.EndLeaveRequest
-	66,  // 113: ankka.protocol.v1.Client.LeaveReads:input_type -> ankka.protocol.v1.LeaveReadsRequest
-	69,  // 114: ankka.protocol.v1.Client.ControlPlaneRead:input_type -> ankka.protocol.v1.ControlPlaneReadRequest
-	13,  // 115: ankka.protocol.v1.Client.Invoke:output_type -> ankka.protocol.v1.InvokeReply
-	14,  // 116: ankka.protocol.v1.Client.InvokeStream:output_type -> ankka.protocol.v1.StreamToken
-	19,  // 117: ankka.protocol.v1.Client.Query:output_type -> ankka.protocol.v1.QueryReply
-	82,  // 118: ankka.protocol.v1.Client.Schedule:output_type -> ankka.protocol.v1.Empty
-	82,  // 119: ankka.protocol.v1.Client.Cancel:output_type -> ankka.protocol.v1.Empty
-	31,  // 120: ankka.protocol.v1.Client.GetSecret:output_type -> ankka.protocol.v1.GetSecretReply
-	33,  // 121: ankka.protocol.v1.Client.PutSecret:output_type -> ankka.protocol.v1.PutSecretReply
-	35,  // 122: ankka.protocol.v1.Client.DeleteSecret:output_type -> ankka.protocol.v1.DeleteSecretReply
-	37,  // 123: ankka.protocol.v1.Client.Request:output_type -> ankka.protocol.v1.ServiceReply
-	13,  // 124: ankka.protocol.v1.Client.Decide:output_type -> ankka.protocol.v1.InvokeReply
-	29,  // 125: ankka.protocol.v1.Client.ScheduleRecurring:output_type -> ankka.protocol.v1.ScheduleRecurringReply
-	20,  // 126: ankka.protocol.v1.Client.QueryStream:output_type -> ankka.protocol.v1.RowFrame
-	20,  // 127: ankka.protocol.v1.Client.Watch:output_type -> ankka.protocol.v1.RowFrame
-	13,  // 128: ankka.protocol.v1.Client.AwaitEnd:output_type -> ankka.protocol.v1.InvokeReply
-	14,  // 129: ankka.protocol.v1.Client.AwaitEndStream:output_type -> ankka.protocol.v1.StreamToken
-	5,   // 130: ankka.protocol.v1.Client.IssueClientKey:output_type -> ankka.protocol.v1.IssueClientKeyReply
-	7,   // 131: ankka.protocol.v1.Client.ListClientKeys:output_type -> ankka.protocol.v1.ListClientKeysReply
-	10,  // 132: ankka.protocol.v1.Client.RevokeClientKey:output_type -> ankka.protocol.v1.RevokeClientKeyReply
-	40,  // 133: ankka.protocol.v1.Client.GetSubjectKey:output_type -> ankka.protocol.v1.SubjectKeyReply
-	42,  // 134: ankka.protocol.v1.Client.SubjectNotices:output_type -> ankka.protocol.v1.SubjectNotice
-	44,  // 135: ankka.protocol.v1.Client.AckSubjectNotice:output_type -> ankka.protocol.v1.SubjectNoticeAckReply
-	46,  // 136: ankka.protocol.v1.Client.AskErasure:output_type -> ankka.protocol.v1.AskErasureReply
-	50,  // 137: ankka.protocol.v1.Client.Lifecycle:output_type -> ankka.protocol.v1.LifecycleReply
-	53,  // 138: ankka.protocol.v1.Client.Replication:output_type -> ankka.protocol.v1.ReplicationReply
-	55,  // 139: ankka.protocol.v1.Client.AskLeave:output_type -> ankka.protocol.v1.AskLeaveReply
-	58,  // 140: ankka.protocol.v1.Client.LeaveOutcome:output_type -> ankka.protocol.v1.LeaveOutcomeReply
-	62,  // 141: ankka.protocol.v1.Client.LeaveToken:output_type -> ankka.protocol.v1.LeaveTokenReply
-	65,  // 142: ankka.protocol.v1.Client.EndLeave:output_type -> ankka.protocol.v1.EndLeaveReply
-	67,  // 143: ankka.protocol.v1.Client.LeaveReads:output_type -> ankka.protocol.v1.LeaveReadsReply
-	70,  // 144: ankka.protocol.v1.Client.ControlPlaneRead:output_type -> ankka.protocol.v1.ControlPlaneReadReply
-	115, // [115:145] is the sub-list for method output_type
-	85,  // [85:115] is the sub-list for method input_type
-	85,  // [85:85] is the sub-list for extension type_name
-	85,  // [85:85] is the sub-list for extension extendee
-	0,   // [0:85] is the sub-list for field type_name
+	81,  // 65: ankka.protocol.v1.ReplicationReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 66: ankka.protocol.v1.AskLeaveRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	88,  // 67: ankka.protocol.v1.AskLeaveRequest.services:type_name -> ankka.protocol.v1.ServiceRef
+	56,  // 68: ankka.protocol.v1.AskLeaveReply.asked:type_name -> ankka.protocol.v1.LeaveAsked
+	81,  // 69: ankka.protocol.v1.AskLeaveReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 70: ankka.protocol.v1.LeaveOutcomeRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	59,  // 71: ankka.protocol.v1.LeaveOutcomeReply.standing:type_name -> ankka.protocol.v1.LeaveStanding
+	81,  // 72: ankka.protocol.v1.LeaveOutcomeReply.error:type_name -> ankka.protocol.v1.Error
+	2,   // 73: ankka.protocol.v1.LeaveStanding.state:type_name -> ankka.protocol.v1.LeaveState
+	60,  // 74: ankka.protocol.v1.LeaveStanding.person:type_name -> ankka.protocol.v1.LeavePerson
+	88,  // 75: ankka.protocol.v1.LeaveStanding.services:type_name -> ankka.protocol.v1.ServiceRef
+	80,  // 76: ankka.protocol.v1.LeaveTokenRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	63,  // 77: ankka.protocol.v1.LeaveTokenReply.token:type_name -> ankka.protocol.v1.TokenUnderLeave
+	81,  // 78: ankka.protocol.v1.LeaveTokenReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 79: ankka.protocol.v1.EndLeaveRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	81,  // 80: ankka.protocol.v1.EndLeaveReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 81: ankka.protocol.v1.LeaveReadsRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	68,  // 82: ankka.protocol.v1.LeaveReadsReply.readings:type_name -> ankka.protocol.v1.LeaveReading
+	81,  // 83: ankka.protocol.v1.LeaveReadsReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 84: ankka.protocol.v1.LeaveChangesRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	71,  // 85: ankka.protocol.v1.LeaveChangesReply.services:type_name -> ankka.protocol.v1.ServiceChanges
+	81,  // 86: ankka.protocol.v1.LeaveChangesReply.error:type_name -> ankka.protocol.v1.Error
+	80,  // 87: ankka.protocol.v1.ControlPlaneReadRequest.metadata:type_name -> ankka.protocol.v1.Metadata
+	87,  // 88: ankka.protocol.v1.ControlPlaneReadReply.response:type_name -> ankka.protocol.v1.HttpResponse
+	81,  // 89: ankka.protocol.v1.ControlPlaneReadReply.error:type_name -> ankka.protocol.v1.Error
+	12,  // 90: ankka.protocol.v1.Client.Invoke:input_type -> ankka.protocol.v1.InvokeRequest
+	12,  // 91: ankka.protocol.v1.Client.InvokeStream:input_type -> ankka.protocol.v1.InvokeRequest
+	18,  // 92: ankka.protocol.v1.Client.Query:input_type -> ankka.protocol.v1.QueryRequest
+	26,  // 93: ankka.protocol.v1.Client.Schedule:input_type -> ankka.protocol.v1.ScheduleRequest
+	27,  // 94: ankka.protocol.v1.Client.Cancel:input_type -> ankka.protocol.v1.CancelRequest
+	30,  // 95: ankka.protocol.v1.Client.GetSecret:input_type -> ankka.protocol.v1.GetSecretRequest
+	32,  // 96: ankka.protocol.v1.Client.PutSecret:input_type -> ankka.protocol.v1.PutSecretRequest
+	34,  // 97: ankka.protocol.v1.Client.DeleteSecret:input_type -> ankka.protocol.v1.DeleteSecretRequest
+	36,  // 98: ankka.protocol.v1.Client.Request:input_type -> ankka.protocol.v1.ServiceRequest
+	17,  // 99: ankka.protocol.v1.Client.Decide:input_type -> ankka.protocol.v1.DecideRequest
+	28,  // 100: ankka.protocol.v1.Client.ScheduleRecurring:input_type -> ankka.protocol.v1.ScheduleRecurringRequest
+	18,  // 101: ankka.protocol.v1.Client.QueryStream:input_type -> ankka.protocol.v1.QueryRequest
+	24,  // 102: ankka.protocol.v1.Client.Watch:input_type -> ankka.protocol.v1.WatchRequest
+	11,  // 103: ankka.protocol.v1.Client.AwaitEnd:input_type -> ankka.protocol.v1.AwaitEndRequest
+	11,  // 104: ankka.protocol.v1.Client.AwaitEndStream:input_type -> ankka.protocol.v1.AwaitEndRequest
+	4,   // 105: ankka.protocol.v1.Client.IssueClientKey:input_type -> ankka.protocol.v1.IssueClientKeyRequest
+	6,   // 106: ankka.protocol.v1.Client.ListClientKeys:input_type -> ankka.protocol.v1.ListClientKeysRequest
+	9,   // 107: ankka.protocol.v1.Client.RevokeClientKey:input_type -> ankka.protocol.v1.RevokeClientKeyRequest
+	39,  // 108: ankka.protocol.v1.Client.GetSubjectKey:input_type -> ankka.protocol.v1.SubjectKeyRequest
+	41,  // 109: ankka.protocol.v1.Client.SubjectNotices:input_type -> ankka.protocol.v1.SubjectNoticesRequest
+	43,  // 110: ankka.protocol.v1.Client.AckSubjectNotice:input_type -> ankka.protocol.v1.SubjectNoticeAck
+	45,  // 111: ankka.protocol.v1.Client.AskErasure:input_type -> ankka.protocol.v1.AskErasureRequest
+	48,  // 112: ankka.protocol.v1.Client.Lifecycle:input_type -> ankka.protocol.v1.LifecycleRequest
+	51,  // 113: ankka.protocol.v1.Client.Replication:input_type -> ankka.protocol.v1.ReplicationRequest
+	54,  // 114: ankka.protocol.v1.Client.AskLeave:input_type -> ankka.protocol.v1.AskLeaveRequest
+	57,  // 115: ankka.protocol.v1.Client.LeaveOutcome:input_type -> ankka.protocol.v1.LeaveOutcomeRequest
+	61,  // 116: ankka.protocol.v1.Client.LeaveToken:input_type -> ankka.protocol.v1.LeaveTokenRequest
+	64,  // 117: ankka.protocol.v1.Client.EndLeave:input_type -> ankka.protocol.v1.EndLeaveRequest
+	66,  // 118: ankka.protocol.v1.Client.LeaveReads:input_type -> ankka.protocol.v1.LeaveReadsRequest
+	72,  // 119: ankka.protocol.v1.Client.ControlPlaneRead:input_type -> ankka.protocol.v1.ControlPlaneReadRequest
+	69,  // 120: ankka.protocol.v1.Client.LeaveChanges:input_type -> ankka.protocol.v1.LeaveChangesRequest
+	13,  // 121: ankka.protocol.v1.Client.Invoke:output_type -> ankka.protocol.v1.InvokeReply
+	14,  // 122: ankka.protocol.v1.Client.InvokeStream:output_type -> ankka.protocol.v1.StreamToken
+	19,  // 123: ankka.protocol.v1.Client.Query:output_type -> ankka.protocol.v1.QueryReply
+	85,  // 124: ankka.protocol.v1.Client.Schedule:output_type -> ankka.protocol.v1.Empty
+	85,  // 125: ankka.protocol.v1.Client.Cancel:output_type -> ankka.protocol.v1.Empty
+	31,  // 126: ankka.protocol.v1.Client.GetSecret:output_type -> ankka.protocol.v1.GetSecretReply
+	33,  // 127: ankka.protocol.v1.Client.PutSecret:output_type -> ankka.protocol.v1.PutSecretReply
+	35,  // 128: ankka.protocol.v1.Client.DeleteSecret:output_type -> ankka.protocol.v1.DeleteSecretReply
+	37,  // 129: ankka.protocol.v1.Client.Request:output_type -> ankka.protocol.v1.ServiceReply
+	13,  // 130: ankka.protocol.v1.Client.Decide:output_type -> ankka.protocol.v1.InvokeReply
+	29,  // 131: ankka.protocol.v1.Client.ScheduleRecurring:output_type -> ankka.protocol.v1.ScheduleRecurringReply
+	20,  // 132: ankka.protocol.v1.Client.QueryStream:output_type -> ankka.protocol.v1.RowFrame
+	20,  // 133: ankka.protocol.v1.Client.Watch:output_type -> ankka.protocol.v1.RowFrame
+	13,  // 134: ankka.protocol.v1.Client.AwaitEnd:output_type -> ankka.protocol.v1.InvokeReply
+	14,  // 135: ankka.protocol.v1.Client.AwaitEndStream:output_type -> ankka.protocol.v1.StreamToken
+	5,   // 136: ankka.protocol.v1.Client.IssueClientKey:output_type -> ankka.protocol.v1.IssueClientKeyReply
+	7,   // 137: ankka.protocol.v1.Client.ListClientKeys:output_type -> ankka.protocol.v1.ListClientKeysReply
+	10,  // 138: ankka.protocol.v1.Client.RevokeClientKey:output_type -> ankka.protocol.v1.RevokeClientKeyReply
+	40,  // 139: ankka.protocol.v1.Client.GetSubjectKey:output_type -> ankka.protocol.v1.SubjectKeyReply
+	42,  // 140: ankka.protocol.v1.Client.SubjectNotices:output_type -> ankka.protocol.v1.SubjectNotice
+	44,  // 141: ankka.protocol.v1.Client.AckSubjectNotice:output_type -> ankka.protocol.v1.SubjectNoticeAckReply
+	46,  // 142: ankka.protocol.v1.Client.AskErasure:output_type -> ankka.protocol.v1.AskErasureReply
+	50,  // 143: ankka.protocol.v1.Client.Lifecycle:output_type -> ankka.protocol.v1.LifecycleReply
+	53,  // 144: ankka.protocol.v1.Client.Replication:output_type -> ankka.protocol.v1.ReplicationReply
+	55,  // 145: ankka.protocol.v1.Client.AskLeave:output_type -> ankka.protocol.v1.AskLeaveReply
+	58,  // 146: ankka.protocol.v1.Client.LeaveOutcome:output_type -> ankka.protocol.v1.LeaveOutcomeReply
+	62,  // 147: ankka.protocol.v1.Client.LeaveToken:output_type -> ankka.protocol.v1.LeaveTokenReply
+	65,  // 148: ankka.protocol.v1.Client.EndLeave:output_type -> ankka.protocol.v1.EndLeaveReply
+	67,  // 149: ankka.protocol.v1.Client.LeaveReads:output_type -> ankka.protocol.v1.LeaveReadsReply
+	73,  // 150: ankka.protocol.v1.Client.ControlPlaneRead:output_type -> ankka.protocol.v1.ControlPlaneReadReply
+	70,  // 151: ankka.protocol.v1.Client.LeaveChanges:output_type -> ankka.protocol.v1.LeaveChangesReply
+	121, // [121:152] is the sub-list for method output_type
+	90,  // [90:121] is the sub-list for method input_type
+	90,  // [90:90] is the sub-list for extension type_name
+	90,  // [90:90] is the sub-list for extension extendee
+	0,   // [0:90] is the sub-list for field type_name
 }
 
 func init() { file_ankka_protocol_v1_client_proto_init() }
@@ -5789,7 +6014,7 @@ func file_ankka_protocol_v1_client_proto_init() {
 		(*LeaveTokenReply_Token)(nil),
 		(*LeaveTokenReply_Error)(nil),
 	}
-	file_ankka_protocol_v1_client_proto_msgTypes[66].OneofWrappers = []any{
+	file_ankka_protocol_v1_client_proto_msgTypes[69].OneofWrappers = []any{
 		(*ControlPlaneReadReply_Response)(nil),
 		(*ControlPlaneReadReply_Error)(nil),
 	}
@@ -5799,7 +6024,7 @@ func file_ankka_protocol_v1_client_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ankka_protocol_v1_client_proto_rawDesc), len(file_ankka_protocol_v1_client_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   73,
+			NumMessages:   76,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

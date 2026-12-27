@@ -92,6 +92,9 @@ service Client {
   rpc EndLeave         (EndLeaveRequest)         returns (EndLeaveReply);
   rpc LeaveReads       (LeaveReadsRequest)       returns (LeaveReadsReply);
   rpc ControlPlaneRead (ControlPlaneReadRequest) returns (ControlPlaneReadReply);
+  // How often each service a leave names answered and refused a change under it (protocol 1.26,
+  // feature 074); a runtime older than 1.26 answers UNIMPLEMENTED.
+  rpc LeaveChanges     (LeaveChangesRequest)     returns (LeaveChangesReply);
 }
 
 // 1.20: a client key for `subject`. Exactly one expiry is set.
@@ -459,11 +462,14 @@ message ReplicationReply {
 
 // 1.25: the terms of a leave asked for. The service asking is the one whose certificate this is.
 message AskLeaveRequest {
-  string allows = 1;                          // "read", the only value there is
+  string allows = 1;                          // "read", or since 1.26 "change"
   repeated string organizations = 2;          // empty: every organization the person is a member of
   string reference = 3;                       // the service's own word for what it is for
   optional int64 lasts_seconds = 4;           // absent: as long as the installation allows
   Metadata metadata = 5;                      // what the handler asking was given
+  // 1.26: where the leave allows changes, one to ten; empty under "read". An older runtime drops
+  // them, so an SDK refuses to ask one for a leave that allows changes.
+  repeated ServiceRef services = 6;
 }
 
 message AskLeaveReply {
@@ -505,6 +511,8 @@ message LeaveStanding {
   optional string leave = 2;
   optional LeavePerson person = 3;
   optional int64 bound_millis = 4;
+  string allows = 5;                          // 1.26: "read" or "change"; empty before
+  repeated ServiceRef services = 6;           // 1.26: where it allows changes
 }
 
 message LeavePerson {
@@ -550,6 +558,24 @@ message LeaveReading {
   string reading = 1;                         // "GET /projects/shop"
   int64 answered = 2;
   int64 refused = 3;
+}
+
+// 1.26: what each service a leave names reported of the changes asked of it under the leave.
+message LeaveChangesRequest {
+  string leave = 1;
+  Metadata metadata = 2;
+}
+
+message LeaveChangesReply {
+  repeated ServiceChanges services = 1;       // every named service, one that reported nothing too
+  Error error = 2;                            // unset: success
+}
+
+message ServiceChanges {
+  string project = 1;
+  string name = 2;
+  int64 answered = 3;
+  int64 refused = 4;
 }
 
 // A GET of the control plane under a leave: `path` starts with "/", the query part of it.

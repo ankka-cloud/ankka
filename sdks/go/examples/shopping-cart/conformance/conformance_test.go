@@ -42,6 +42,8 @@ func TestTheReferenceDeclaresTheRoutesTheSuiteNames(t *testing.T) {
 	for _, r := range []string{
 		"POST /carts/{cartId}/items", "GET /carts/awkward", "GET /conformance/echo", "GET /private/",
 		"GET /private/acting", "GET /private/mine", "POST /private/orders/search", "POST /private/leaves/{leave}/call",
+		"POST /private/changes", "POST /private/settings", "POST /private/leaves/changing",
+		"POST /private/leaves/{leave}/change", "GET /private/leaves/{leave}/changes",
 		"POST /conformance/personal/{id}", "GET /conformance/personal/{id}",
 		"GET /callers/whoami", "GET /callers/granted", "POST /autonomous/tasks/{taskType}", "GET /autonomous/tasks/{id}",
 	} {

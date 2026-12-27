@@ -476,7 +476,8 @@ type Acting struct {
 	Service       string                 `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
 	Leave         string                 `protobuf:"bytes,3,opt,name=leave,proto3" json:"leave,omitempty"`         // the leave's id
 	Reference     string                 `protobuf:"bytes,4,opt,name=reference,proto3" json:"reference,omitempty"` // the service's own word for what the leave is for
-	Allows        string                 `protobuf:"bytes,5,opt,name=allows,proto3" json:"allows,omitempty"`       // "read"
+	Allows        string                 `protobuf:"bytes,5,opt,name=allows,proto3" json:"allows,omitempty"`       // "read", or since 1.26 "change"
+	Services      []*ServiceRef          `protobuf:"bytes,6,rep,name=services,proto3" json:"services,omitempty"`   // 1.26: where the leave allows changes
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -544,6 +545,13 @@ func (x *Acting) GetAllows() string {
 		return x.Allows
 	}
 	return ""
+}
+
+func (x *Acting) GetServices() []*ServiceRef {
+	if x != nil {
+		return x.Services
+	}
+	return nil
 }
 
 type HttpReply struct {
@@ -1282,13 +1290,14 @@ const file_ankka_protocol_v1_endpoint_proto_rawDesc = "" +
 	"\x05_nameB\b\n" +
 	"\x06_emailB\t\n" +
 	"\a_issuerB\t\n" +
-	"\a_acting\"\x88\x01\n" +
+	"\a_acting\"\xc3\x01\n" +
 	"\x06Acting\x12\x18\n" +
 	"\aproject\x18\x01 \x01(\tR\aproject\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x14\n" +
 	"\x05leave\x18\x03 \x01(\tR\x05leave\x12\x1c\n" +
 	"\treference\x18\x04 \x01(\tR\treference\x12\x16\n" +
-	"\x06allows\x18\x05 \x01(\tR\x06allows\"\x8d\x01\n" +
+	"\x06allows\x18\x05 \x01(\tR\x06allows\x129\n" +
+	"\bservices\x18\x06 \x03(\v2\x1d.ankka.protocol.v1.ServiceRefR\bservices\"\x8d\x01\n" +
 	"\tHttpReply\x12=\n" +
 	"\bresponse\x18\x01 \x01(\v2\x1f.ankka.protocol.v1.HttpResponseH\x00R\bresponse\x126\n" +
 	"\afailure\x18\x02 \x01(\v2\x1a.ankka.protocol.v1.FailureH\x00R\afailureB\t\n" +
@@ -1360,8 +1369,9 @@ var file_ankka_protocol_v1_endpoint_proto_goTypes = []any{
 	nil,                      // 15: ankka.protocol.v1.Principal.ClaimsEntry
 	(*Metadata)(nil),         // 16: ankka.protocol.v1.Metadata
 	(*Empty)(nil),            // 17: ankka.protocol.v1.Empty
-	(*Failure)(nil),          // 18: ankka.protocol.v1.Failure
-	(*Error)(nil),            // 19: ankka.protocol.v1.Error
+	(*ServiceRef)(nil),       // 18: ankka.protocol.v1.ServiceRef
+	(*Failure)(nil),          // 19: ankka.protocol.v1.Failure
+	(*Error)(nil),            // 20: ankka.protocol.v1.Error
 }
 var file_ankka_protocol_v1_endpoint_proto_depIdxs = []int32{
 	14, // 0: ankka.protocol.v1.HttpRequest.query:type_name -> ankka.protocol.v1.HttpRequest.Pair
@@ -1375,29 +1385,30 @@ var file_ankka_protocol_v1_endpoint_proto_depIdxs = []int32{
 	3,  // 8: ankka.protocol.v1.Caller.machine:type_name -> ankka.protocol.v1.MachineCaller
 	15, // 9: ankka.protocol.v1.Principal.claims:type_name -> ankka.protocol.v1.Principal.ClaimsEntry
 	5,  // 10: ankka.protocol.v1.Principal.acting:type_name -> ankka.protocol.v1.Acting
-	7,  // 11: ankka.protocol.v1.HttpReply.response:type_name -> ankka.protocol.v1.HttpResponse
-	18, // 12: ankka.protocol.v1.HttpReply.failure:type_name -> ankka.protocol.v1.Failure
-	14, // 13: ankka.protocol.v1.HttpResponse.headers:type_name -> ankka.protocol.v1.HttpRequest.Pair
-	17, // 14: ankka.protocol.v1.StreamFrame.completed:type_name -> ankka.protocol.v1.Empty
-	19, // 15: ankka.protocol.v1.StreamFrame.failed:type_name -> ankka.protocol.v1.Error
-	9,  // 16: ankka.protocol.v1.StreamFrame.event:type_name -> ankka.protocol.v1.SseEvent
-	0,  // 17: ankka.protocol.v1.SocketIn.open:type_name -> ankka.protocol.v1.HttpRequest
-	12, // 18: ankka.protocol.v1.SocketIn.frame:type_name -> ankka.protocol.v1.SocketFrame
-	13, // 19: ankka.protocol.v1.SocketIn.closed:type_name -> ankka.protocol.v1.SocketClosed
-	12, // 20: ankka.protocol.v1.SocketOut.frame:type_name -> ankka.protocol.v1.SocketFrame
-	17, // 21: ankka.protocol.v1.SocketOut.completed:type_name -> ankka.protocol.v1.Empty
-	19, // 22: ankka.protocol.v1.SocketOut.failed:type_name -> ankka.protocol.v1.Error
-	0,  // 23: ankka.protocol.v1.Http.Handle:input_type -> ankka.protocol.v1.HttpRequest
-	0,  // 24: ankka.protocol.v1.Http.HandleStream:input_type -> ankka.protocol.v1.HttpRequest
-	10, // 25: ankka.protocol.v1.Http.HandleSocket:input_type -> ankka.protocol.v1.SocketIn
-	6,  // 26: ankka.protocol.v1.Http.Handle:output_type -> ankka.protocol.v1.HttpReply
-	8,  // 27: ankka.protocol.v1.Http.HandleStream:output_type -> ankka.protocol.v1.StreamFrame
-	11, // 28: ankka.protocol.v1.Http.HandleSocket:output_type -> ankka.protocol.v1.SocketOut
-	26, // [26:29] is the sub-list for method output_type
-	23, // [23:26] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	18, // 11: ankka.protocol.v1.Acting.services:type_name -> ankka.protocol.v1.ServiceRef
+	7,  // 12: ankka.protocol.v1.HttpReply.response:type_name -> ankka.protocol.v1.HttpResponse
+	19, // 13: ankka.protocol.v1.HttpReply.failure:type_name -> ankka.protocol.v1.Failure
+	14, // 14: ankka.protocol.v1.HttpResponse.headers:type_name -> ankka.protocol.v1.HttpRequest.Pair
+	17, // 15: ankka.protocol.v1.StreamFrame.completed:type_name -> ankka.protocol.v1.Empty
+	20, // 16: ankka.protocol.v1.StreamFrame.failed:type_name -> ankka.protocol.v1.Error
+	9,  // 17: ankka.protocol.v1.StreamFrame.event:type_name -> ankka.protocol.v1.SseEvent
+	0,  // 18: ankka.protocol.v1.SocketIn.open:type_name -> ankka.protocol.v1.HttpRequest
+	12, // 19: ankka.protocol.v1.SocketIn.frame:type_name -> ankka.protocol.v1.SocketFrame
+	13, // 20: ankka.protocol.v1.SocketIn.closed:type_name -> ankka.protocol.v1.SocketClosed
+	12, // 21: ankka.protocol.v1.SocketOut.frame:type_name -> ankka.protocol.v1.SocketFrame
+	17, // 22: ankka.protocol.v1.SocketOut.completed:type_name -> ankka.protocol.v1.Empty
+	20, // 23: ankka.protocol.v1.SocketOut.failed:type_name -> ankka.protocol.v1.Error
+	0,  // 24: ankka.protocol.v1.Http.Handle:input_type -> ankka.protocol.v1.HttpRequest
+	0,  // 25: ankka.protocol.v1.Http.HandleStream:input_type -> ankka.protocol.v1.HttpRequest
+	10, // 26: ankka.protocol.v1.Http.HandleSocket:input_type -> ankka.protocol.v1.SocketIn
+	6,  // 27: ankka.protocol.v1.Http.Handle:output_type -> ankka.protocol.v1.HttpReply
+	8,  // 28: ankka.protocol.v1.Http.HandleStream:output_type -> ankka.protocol.v1.StreamFrame
+	11, // 29: ankka.protocol.v1.Http.HandleSocket:output_type -> ankka.protocol.v1.SocketOut
+	27, // [27:30] is the sub-list for method output_type
+	24, // [24:27] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_ankka_protocol_v1_endpoint_proto_init() }
