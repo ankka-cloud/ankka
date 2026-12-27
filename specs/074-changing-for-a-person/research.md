@@ -429,3 +429,7 @@ so is beside it.
    new variable: the one 073 uses), and a service without it counts nothing and logs so once.
 8. **The answer path can see the final status on HTTP and gRPC** where `ChangeCounts` needs it
    (`withAnswerObserver` exists for HTTP; gRPC's close status is in `grpc/Binding`).
+
+## Design finished
+
+2026-12-27: analyze reported nothing above LOW.
