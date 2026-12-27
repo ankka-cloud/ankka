@@ -467,3 +467,18 @@ The *Verify first, gathered* list, read against the code before anything relied 
    records of secret reads take the same path (`SecretsClusterSuite`).
 8. **gRPC's status is seen in two places** in `Binding.calls`: the refusal, before a handler, and
    `Outgoing`'s `ended` callback, called once with the status the call closed with.
+
+## Found during implementation
+
+- **A leave forgotten by a service and used again would lose counts** (T046, R10). An entry is dropped ten
+  minutes after its last request once acknowledged, and a leave may last an hour: counted again from one under
+  the same instance name, its totals would be lower than those the control plane holds, which keeps the greater.
+  The name a report carries as `instance` is therefore of a *run* of counting: a process takes a new one whenever
+  it drops an entry, for what it counts from then on, and entries it kept go on in their own. The wire and the
+  table are as the contract says.
+- **An ended leave names its services for ten minutes on every node** (T049). `LeaveIndex` keeps where an ended
+  leave allowed changes from the time of its end, not of its replay, so a node that starts later agrees.
+- **No history or audit line is written about a leave today** (T052, R14). A leave's record is its own journal and
+  its listing, which carry the terms and so the services. The line of a service's history that names an acting
+  service is of a change made *under* a leave, and no leave changes anything of the control plane. There was no
+  line to add "allows changes at …" to, and none was invented.

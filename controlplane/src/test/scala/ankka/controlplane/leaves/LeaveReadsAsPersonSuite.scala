@@ -23,13 +23,14 @@ class LeaveReadsAsPersonSuite extends munit.FunSuite with LogCapturing:
 
   /** Routes that are not a person's to read, each with why. */
   private val notAPersons = Map(
-    "GET /leaves"                 -> "a leave lists no leaves (FR-015)",
-    "GET /leaves/answer/{code}"   -> "a leave answers no request (FR-015)",
-    "GET /leaves/{leaveId}/reads" -> "a leave reads no counts (FR-015)",
-    "GET /leaves/requests/{code}" -> "a service's, by its certificate",
-    "GET /internal/erasure-log"   -> "the keyring's, by its certificate",
-    "GET /auth/whoami"            -> "says the email of the token itself: held to below",
-    "GET /.well-known/jwks.json"  -> "public"
+    "GET /leaves"                   -> "a leave lists no leaves (FR-015)",
+    "GET /leaves/answer/{code}"     -> "a leave answers no request (FR-015)",
+    "GET /leaves/{leaveId}/reads"   -> "a leave reads no counts (FR-015)",
+    "GET /leaves/{leaveId}/changes" -> "nor of changes",
+    "GET /leaves/requests/{code}"   -> "a service's, by its certificate",
+    "GET /internal/erasure-log"     -> "the keyring's, by its certificate",
+    "GET /auth/whoami"              -> "says the email of the token itself: held to below",
+    "GET /.well-known/jwks.json"    -> "public"
   )
 
   private def readings: Seq[String] =

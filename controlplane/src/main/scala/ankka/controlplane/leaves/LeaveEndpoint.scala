@@ -28,6 +28,7 @@ final class LeaveEndpoint(
     tokens: LeaveSigner,
     index: Option[LeaveIndex],
     reads: LeaveReads,
+    changes: LeaveChanges,
     clock: Clock = Clock.systemUTC(),
     /** How soon every instance has heard of a leave another was given: none, where there is one. */
     heardWithin: Duration = Duration.ZERO
@@ -42,6 +43,7 @@ final class LeaveEndpoint(
   private val answers   = TokenBucket(AnswersAMinute, clock)
   private val issued    = TokenBucket(TokensAMinute, clock)
   private val requests  = TokenBucket(RequestsAMinute, clock)
+  private val reports   = TokenBucket(ReportsAMinute, clock)
   private lazy val rows = clients.viewClient.forView(LeaveRows)
 
   // ── the service's ─────────────────────────────────────────────────────────
@@ -135,6 +137,19 @@ final class LeaveEndpoint(
     Respond(tokens.issue(leave), 200, Vector("Cache-Control" -> "no-store"))
   }
 
+  // What an instance of a named service was asked to change under leaves. An entry of a leave that
+  // does not name the caller is dropped and not said: the answer would tell it which leaves stand.
+  postBody("/changes") { (report: ChangeReport) =>
+    val (project, name) = service()
+    reports.take(s"$project/$name").foreach(wait => throw tooMany("reports of changes", wait))
+    LeaveChanges.problem(report).foreach(why => throw CommandError(why))
+    val caller = ServiceName(project, name)
+    val named  = report.counts.filter(c => index.exists(_.names(c.leave, caller)))
+    if named.nonEmpty then
+      changes.record(caller, report.instance, named.map(LeaveChanges.within(_, clock.instant())))
+    Done: Done
+  }
+
   // ── the person's ──────────────────────────────────────────────────────────
 
   get("/answer/{code}") { (code: String) =>
@@ -202,6 +217,21 @@ final class LeaveEndpoint(
   get("/{leaveId}/reads") { (leaveId: String) =>
     val leave = mine(leaveId)
     LeaveReadCounts(leave.id, reads.of(leave.id))
+  }
+
+  get("/{leaveId}/changes") { (leaveId: String) =>
+    val leave = mine(leaveId)
+    // A read-only leave changes nothing anywhere: there is no such thing to read of one.
+    if !leave.terms.allowsChanges then throw CommandError(Leave.NoSuchLeave, ErrorCode.NotFound)
+    val told = changes.of(leave.id)
+    LeaveChangeCounts(
+      leave.id,
+      leave.terms.services.map(s =>
+        told
+          .find(t => t.project == s.project && t.name == s.name)
+          .getOrElse(ServiceChanges(s.project, s.name, 0, 0))
+      )
+    )
   }
 
   // ── who asks ──────────────────────────────────────────────────────────────
@@ -340,6 +370,12 @@ object LeaveEndpoint:
 
   /** How many leaves one service may ask for a minute, on one node. */
   val RequestsAMinute: Int = 30
+
+  /**
+   * How many reports of changes one service may make a minute, on one node: a hundred instances of
+   * it, each reporting every ten seconds.
+   */
+  val ReportsAMinute: Int = 600
 
   /** How many tokens may be taken under one leave a minute, on one node. */
   val TokensAMinute: Int = 60

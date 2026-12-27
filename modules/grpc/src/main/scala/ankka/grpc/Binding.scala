@@ -161,7 +161,11 @@ private[grpc] object Binding:
       .contextFor(call, headers, facts.name)
       .left
       .map(_ -> Metadata())
-      .flatMap(context => admission.decide(acl, context, facts))
+      .flatMap { context =>
+        val decided = admission.decide(acl, context, facts)
+        decided.left.foreach((status, _) => admission.refused(context, facts, status))
+        decided
+      }
 
   private def handlerFor(
       endpoint: GrpcEndpoint,
@@ -316,6 +320,7 @@ private[grpc] object Binding:
               call,
               status =>
                 hosting.live.foreach(_.remove(out))
+                admission.ended(context, declared.facts, status)
                 span.complete(status)
             )
             hosting.live.foreach(_.add(out))

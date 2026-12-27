@@ -29,6 +29,16 @@ private[ankka] object LeaveWire:
   final case class Token(token: String, expiresAt: Instant)
   final case class Reading(reading: String, answered: Long, refused: Long)
   final case class Reads(leave: String, readings: Vector[Reading] = Vector.empty)
+
+  /** What an instance counted under one leave, in its `Report` (feature 074). */
+  final case class Counted(
+      leave: String,
+      answered: Long,
+      refused: Long,
+      first: Instant,
+      last: Instant
+  )
+  final case class Report(instance: String, counts: Vector[Counted] = Vector.empty)
   final case class Service(project: String, name: String)
   final case class Ended(how: String, at: Instant)
   final case class View(
@@ -68,5 +78,6 @@ private[ankka] object LeaveWire:
   given JsonValueCodec[View]                    = JsonCodecMaker.make(lenient)
   given views: JsonValueCodec[Vector[View]]     = JsonCodecMaker.make(lenient)
   given openAsks: JsonValueCodec[Vector[Asked]] = JsonCodecMaker.make(lenient)
+  given JsonValueCodec[Report]                  = JsonCodecMaker.make(lenient)
   given JsonValueCodec[Subject]                 = JsonCodecMaker.make(lenient)
   given JsonValueCodec[Problem]                 = JsonCodecMaker.make(lenient)

@@ -1,5 +1,6 @@
 package ankka.grpc
 
+import ankka.core.{CommandError, ErrorCode}
 import ankka.fixtures.v1.cart.*
 import ankka.http.*
 import com.typesafe.config.ConfigFactory
@@ -43,10 +44,12 @@ class ActingAdmissionSuite extends munit.FunSuite:
   private def outcome(
       headers: Seq[(String, String)],
       standing: ActingStanding = ActingStanding(),
-      carts: => GrpcEndpoint = new Carts
+      carts: => GrpcEndpoint = new Carts,
+      counts: Option[ChangeCounts] = None
   )(call: io.grpc.Channel => Any): (Status.Code, String) =
-    val server = GrpcServer
-      .at("127.0.0.1", 0)()
+    val plain  = GrpcServer.at("127.0.0.1", 0)()
+    val server = counts
+      .fold(plain)(plain.withChangeCounts)
       .withMachines(MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey)))
       .withActing(ActingSource.fixed(standing))
     server.serve(Vector(carts, new Orders), "127.0.0.1", 0, ConfigFactory.load())
@@ -204,4 +207,51 @@ class ActingAdmissionSuite extends munit.FunSuite:
       outcome(bearer(Some(Vector("acme"))), ActingStanding(Some("acme")))(get)._1,
       Status.Code.OK
     )
+  }
+
+  /** One method marked as changing for a person, which answers as the cart's id says. */
+  private final class Changing extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    unary(CartServiceGrpc.METHOD_GET_CART)(request => Cart(request.cartId))
+    changingForPerson {
+      unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
+        request.cartId match
+          case "missing" => throw CommandError("no such cart", ErrorCode.NotFound)
+          case "closed"  => throw CommandError("the cart is closed", ErrorCode.Conflict)
+          case "broken"  => throw IllegalStateException("broken")
+          case "blank"   => throw CommandError("no cart", ErrorCode.BadRequest)
+          case id        => Cart(id)
+      }
+    }
+
+  test("what a marked method answers under a leave that allows changes is counted by its status") {
+    val leave = MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/orders")))
+    val token = signer.sign(signer.leaveClaims(issuer, leave = Some(leave)))
+    val under = Seq("authorization" -> s"Bearer $token")
+    val named = ActingStanding(self = Some(ankka.sdk.ServiceRef("shop", "orders")))
+
+    val counts                                     = ChangeCounts()
+    def add(id: String)(carrying: io.grpc.Channel) =
+      CartServiceGrpc.blockingStub(carrying).addItem(AddItemRequest(id))
+    def asked(call: io.grpc.Channel => Any) =
+      outcome(under, named, new Changing, Some(counts))(call)._1
+    assertEquals(asked(add("c1")), Status.Code.OK)
+    assertEquals(asked(add("missing")), Status.Code.NOT_FOUND)
+    assertEquals(asked(add("closed")), Status.Code.FAILED_PRECONDITION)
+    assertEquals(asked(add("broken")), Status.Code.INTERNAL)
+    assertEquals(asked(add("blank")), Status.Code.INVALID_ARGUMENT)
+    // Neither marked: refused by the leave's rules, and counted as that.
+    assertEquals(asked(get), denied)
+    assertEquals(outcome(Nil, named, new Changing, Some(counts))(add("c1"))._1, Status.Code.OK)
+
+    // A call is counted as it ends, which its caller may hear of first.
+    var seen     = (0L, 0L)
+    val deadline = System.nanoTime() + 5_000_000_000L
+    while seen != (1L, 3L) && System.nanoTime() < deadline do
+      counts.report { totals =>
+        seen = (totals.map(_.answered).sum, totals.map(_.refused).sum)
+        false
+      }
+      Thread.sleep(10)
+    assertEquals(seen, (1L, 3L))
   }

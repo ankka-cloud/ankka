@@ -1,8 +1,13 @@
 package ankka.controlplane.leaves
 
 import ankka.auth.oidc.Oidc
+import ankka.controlplane.api.{ChangeReport, LeaveTotals}
+import ankka.controlplane.api.Wire.given
+import ankka.core.*
+import ankka.core.Serializers.given
 import ankka.http.*
-import ankka.sdk.ServiceRef
+import ankka.sdk.*
+import com.github.plokhotnyuk.jsoniter_scala.core.writeToString
 import ankka.testkit.AnkkaTestKit
 
 import org.apache.pekko.NotUsed
@@ -30,6 +35,14 @@ final class NamedServices(world: LeavesHarness):
   /** What each service knows of itself and its organization, read on every request. */
   @volatile private var standings = Map.empty[String, ActingStanding]
 
+  /** Whether `core`'s marked route records an event, through the clients its server was given. */
+  @volatile var recording: Boolean                       = false
+  @volatile private var clients: Option[EndpointClients] = None
+
+  /** What each service counts of the changes it is asked for, as its server counts them. */
+  private lazy val counts: Map[String, ChangeCounts] =
+    endpoints.map((name, _) => name -> ChangeCounts(world.clock))
+
   private lazy val people: Acl = Oidc.authenticate(world.cp.identity.verifier(), "ankka")
 
   private abstract class Serving(service: String, prefix: String) extends HttpEndpoint(prefix):
@@ -39,7 +52,16 @@ final class NamedServices(world: LeavesHarness):
       route
 
   private final class Changes extends Serving("core", "/changes"):
-    changingForPerson(post("/")(() => tell("POST /changes")))
+    changingForPerson(post("/") { () =>
+      if recording then
+        clients
+          .getOrElse(sys.error("not started"))
+          .componentClient
+          .forEventSourcedEntity(EntityId("changes"))
+          .call(Recorded.change)
+          .invoke(): Unit
+      tell("POST /changes")
+    })
     get("/")(() => tell("GET /changes"))
     onlyReading(post("/search")(() => tell("POST /changes/search")))
     refusingActingServices(post("/mine")(() => tell("POST /changes/mine")))
@@ -72,7 +94,14 @@ final class NamedServices(world: LeavesHarness):
   private var kit: AnkkaTestKit = null
   private lazy val servers      = endpoints.map { (name, made) =>
     name -> HttpServer
-      .at("127.0.0.1", 0)(made.map(make => (_: EndpointClients) => make())*)
+      .at("127.0.0.1", 0)(
+        made.map(make =>
+          (given_ : EndpointClients) =>
+            clients = Some(given_)
+            make()
+        )*
+      )
+      .withChangeCounts(counts(name))
       .withMachines(
         // Holding the keys: one that fetches them challenges the first token under a new key, which
         // `LeaveEndingFeatures` has a service do.
@@ -89,13 +118,44 @@ final class NamedServices(world: LeavesHarness):
   }
   private val http = HttpClient.newHttpClient()
 
-  def start(): Unit = kit = AnkkaTestKit.start(Seq.empty, servers.values.toSeq)
+  def start(): Unit = kit = AnkkaTestKit.start(Seq(Recorded.descriptor), servers.values.toSeq)
   def stop(): Unit  = if kit != null then kit.stop()
 
   /** A scenario begins: no service is anyone's, and no handler has run. */
   def begin(): Unit =
+    // What the last scenario did not report is no part of this one.
+    counts.values.foreach(_.report(_ => true))
     standings = Map.empty
+    recording = false
     told.clear()
+
+  /**
+   * Every service tells the control plane what it counted, as itself, as one does while it runs.
+   */
+  def report(): Unit =
+    for (name, held) <- counts; self <- standings.get(name).flatMap(_.self) do
+      held.report { totals =>
+        totals.groupBy(_.run).forall { (run, of) =>
+          val told = of.map(t => LeaveTotals(t.leave, t.answered, t.refused, t.first, t.last))
+          val sent = world.cp.sendAsService(
+            "POST",
+            "/leaves/changes",
+            Some(writeToString(ChangeReport(run, told))),
+            self.project,
+            self.name
+          )
+          if sent._1 != 204 then sys.error(s"$name's report: $sent")
+          true
+        }
+      }
+
+  /** Whom each event `core` recorded is attributed to, by the events' own records. */
+  def recorded: Vector[String] =
+    kit.componentClient
+      .forEventSourcedEntity(EntityId("changes"))
+      .call(Recorded.list)
+      .invoke()
+      .by
 
   /** `name` is a service of `project`, of an organization that stands so. */
   def is(name: String, project: String, standing: ActingStanding = ActingStanding()): Unit =
@@ -154,3 +214,27 @@ final class NamedServices(world: LeavesHarness):
       .thenApply(sent => (sent.statusCode, sent.body))
 
   def ran: Vector[Told] = told.asScala.toVector
+
+/** What a change of `core` records: an event, which carries no more than that there was one. */
+final class Recorded extends EventSourcedEntity[Recorded.Events, Recorded.Changed]:
+  def emptyState: Recorded.Events                          = Recorded.Events(Vector.empty)
+  def applyEvent(event: Recorded.Changed): Recorded.Events =
+    val by = eventContext.attribution.getOrElse("nobody")
+    Recorded.Events(
+      currentState.by :+ eventContext.acting
+        .fold(by)(a => s"$by by ${a.project}/${a.service} for ${a.reference}")
+    )
+  def change: Effect[Done] = effects.persist(Recorded.Changed(1)).thenReply(_ => Done)
+  def list: ReadOnlyEffect[Recorded.Events] = effects.reply(currentState)
+
+object Recorded
+    extends EventSourcedEntity.Companion[Recorded, Recorded.Events, Recorded.Changed](
+      componentId = ComponentId("named-changes"),
+      stateSerializer = Codecs.serializer[Recorded.Events]("named-changes-state"),
+      eventSerializer = Codecs.serializer[Recorded.Changed]("named-changed")
+    ):
+  final case class Changed(times: Int)
+  final case class Events(by: Vector[String])
+  def create(context: EventSourcedEntityContext): Recorded = Recorded()
+  val change                                               = command("change")(_.change)
+  val list                                                 = query("list")(_.list)

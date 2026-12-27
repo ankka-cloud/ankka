@@ -76,6 +76,21 @@ private[ankka] final class ControlPlaneLeaves(
     val counts = read[LeaveWire.Reads](send("GET", s"/leaves/${segment(leave)}/reads"))
     LeaveReadCounts(counts.readings.map(r => LeaveReading(r.reading, r.answered, r.refused)))
 
+  /**
+   * What this service's own servers were asked to change under leaves (feature 074): taken, or why
+   * not. `run` stands for the instance: totals of one run only grow.
+   */
+  private[leaves] def report(run: String, totals: Vector[LeaveTotals]): Either[String, Unit] =
+    val counts =
+      totals.map(t => LeaveWire.Counted(t.leave, t.answered, t.refused, t.first, t.last))
+    try
+      Right(
+        answered(
+          send("POST", "/leaves/changes", Some(writeToArray(LeaveWire.Report(run, counts))))
+        ): Unit
+      )
+    catch case failure: (LeavesUnavailable | LeaveRefused) => Left(failure.getMessage)
+
   def acting(leave: String): ActingClients = new ActingClients:
     def service(name: String): ServiceClient                  = as(services(name))
     def service(project: String, name: String): ServiceClient = as(services(project, name))
@@ -178,15 +193,21 @@ private[ankka] object ControlPlaneLeaves:
       config: Config,
       identity: Either[String, ServiceIdentity],
       services: => ServiceClients
-  ): Leaves =
-    ControlPlaneHttp.at(config, "ankka.controlplane.url") match
-      case None        => Leaves.unavailable
-      case Some(plane) =>
-        val local = Option.unless(plane.secured) {
-          val named   = identity.toOption
-          val project = named.flatMap(_.project).getOrElse(ServiceIdentity.LocalProject)
-          // A service run locally that states no name is still one service to the desk.
-          val name = named.flatMap(_.service).getOrElse("service")
-          LocalCallerToken.CallerHeader -> s"${LocalCallerToken.value} service:$project/$name"
-        }
-        ControlPlaneLeaves(plane, services, local)
+  ): Leaves = client(config, identity, services).getOrElse(Leaves.unavailable)
+
+  /** The same, or none where no control plane is named. */
+  private[leaves] def client(
+      config: Config,
+      identity: Either[String, ServiceIdentity],
+      services: => ServiceClients
+  ): Option[ControlPlaneLeaves] =
+    ControlPlaneHttp.at(config, "ankka.controlplane.url").map { plane =>
+      val local = Option.unless(plane.secured) {
+        val named   = identity.toOption
+        val project = named.flatMap(_.project).getOrElse(ServiceIdentity.LocalProject)
+        // A service run locally that states no name is still one service to the desk.
+        val name = named.flatMap(_.service).getOrElse("service")
+        LocalCallerToken.CallerHeader -> s"${LocalCallerToken.value} service:$project/$name"
+      }
+      ControlPlaneLeaves(plane, services, local)
+    }

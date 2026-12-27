@@ -97,7 +97,7 @@ class LeaveIndexSuite extends munit.FunSuite with LogCapturing:
   }
 
   test(
-    "a standing leave names the services it allows changes at, and an ended or a read-only one none"
+    "a standing leave names the services it allows changes at, and a read-only one none"
   ) {
     val core  = ServiceName("instance", "core")
     val other = ServiceName("shop", "core")
@@ -109,9 +109,42 @@ class LeaveIndexSuite extends munit.FunSuite with LogCapturing:
     assert(i.names("l1", core))
     assert(!i.names("l1", other))
     assert(!i.names("l2", core))
-    i.applyEvent("l1", LeaveEnded(LeaveEnd.ByPerson))
-    assert(!i.names("l1", core))
     i.applyEvent("l3", asked)
     i.applyEvent("l3", answered)
     assert(!i.names("l3", core))
+  }
+
+  test("a leave names its services for ten minutes after it is over, and no longer") {
+    val core  = ServiceName("instance", "core")
+    val terms = LeaveTerms(allows = "change", reference = "m", services = Vector(core))
+    def given_(i: LeaveIndex, id: String): Unit =
+      i.applyEvent(id, LeaveAsked(smith, terms, now.plusSeconds(600)))
+      i.applyEvent(id, answered)
+    var at    = now
+    val clock = new java.time.Clock:
+      def instant()                                                  = at
+      def getZone                                                    = java.time.ZoneOffset.UTC
+      override def withZone(zone: java.time.ZoneId): java.time.Clock = this
+    val i = LeaveIndex(clock)
+    given_(i, "ended")
+    given_(i, "evicted")
+    given_(i, "left")
+    i.applyEvent("ended", LeaveEnded(LeaveEnd.ByPerson, None, Some(now)))
+    i.evict("evicted")
+    at = now.plusSeconds(599)
+    Vector("ended", "evicted", "left").foreach(id => assert(i.names(id, core), id))
+    assert(!i.names("ended", ServiceName("shop", "core")))
+    at = now.plusSeconds(600)
+    Vector("ended", "evicted").foreach(id => assert(!i.names(id, core), id))
+    // One nothing has ended is over at its bound.
+    at = bound.plusSeconds(599)
+    assert(i.names("left", core))
+    at = bound.plusSeconds(600)
+    assert(!i.names("left", core))
+    // Replayed by a node that starts later: the end is when it was, not when it was read.
+    at = now.plusSeconds(601)
+    val later = LeaveIndex(clock)
+    given_(later, "ended")
+    later.applyEvent("ended", LeaveEnded(LeaveEnd.ByPerson, None, Some(now)))
+    assert(!later.names("ended", core))
   }

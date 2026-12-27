@@ -218,3 +218,80 @@ class LeaveEndpointSuite extends munit.FunSuite with LogCapturing:
       assertEquals(said, (Some("refused"), Some("refused"), Some(3600L)))
     finally world.settings = before
   }
+
+  private val coreOf = ServiceName("meetings", "core")
+
+  private def changeLeave(services: ServiceName*): LeaveView =
+    val terms = LeaveTerms(allows = "change", reference = "m", services = services.toVector)
+    val asked = world.read[LeaveRequested](world.ask("meetings", "smith", terms), 201)
+    world.read[LeaveView](world.give("ada", asked.code))
+
+  private def tells(name: String, instance: String, counts: LeaveTotals*): (Int, String) =
+    import com.github.plokhotnyuk.jsoniter_scala.core.writeToString
+    val report = writeToString(ChangeReport(instance, counts.toVector))
+    cp.sendAsService("POST", "/leaves/changes", Some(report), "meetings", name)
+
+  private def total(leave: String, answered: Long, refused: Long = 0): LeaveTotals =
+    val at = world.clock.instant().truncatedTo(SECONDS)
+    LeaveTotals(leave, answered, refused, at, at)
+
+  private def counts(leave: LeaveView): Vector[(String, Long, Long)] =
+    world
+      .read[LeaveChangeCounts](
+        cp.sendAsService("GET", s"/leaves/${leave.id}/changes", None, "meetings", "smith")
+      )
+      .services
+      .map(s => (s.name, s.answered, s.refused))
+
+  test("a service's report counts only under leaves that name it, and says nothing of the others") {
+    val both  = changeLeave(coreOf, ServiceName("meetings", "orders"))
+    val other = changeLeave(ServiceName("meetings", "orders"))
+    val reads = world.granted("meetings", "smith", "ada", "m")
+    val sent  =
+      Vector(total(both.id, 3, 1), total(other.id, 5), total(reads.id, 7), total("0" * 64, 9))
+    assertEquals(tells("core", "a", sent*), (204, ""))
+    assertEquals(tells("core", "a", total("0" * 64, 9)), (204, ""))
+    assertEquals(counts(both), Vector(("core", 3L, 1L), ("orders", 0L, 0L)))
+    assertEquals(counts(other), Vector(("orders", 0L, 0L)))
+    // Another instance adds to it, and the same one told again does not.
+    assertEquals(tells("core", "b", total(both.id, 2))._1, 204)
+    assertEquals(tells("core", "b", total(both.id, 2))._1, 204)
+    assertEquals(counts(both).head, ("core", 5L, 1L))
+    // A read-only leave has none, as a leave that never existed.
+    val none = cp.send("GET", s"/leaves/${"0" * 64}/changes", as = "ada")
+    assertEquals(none._1, 404)
+    assertEquals(cp.send("GET", s"/leaves/${reads.id}/changes", as = "ada"), none)
+  }
+
+  test("what was changed under a leave may be told for ten minutes after it ended") {
+    val leave = changeLeave(coreOf)
+    assertEquals(world.end("ada", leave.id)._1, 204)
+    world.advance(Duration.ofMinutes(9))
+    assertEquals(tells("core", "a", total(leave.id, 2))._1, 204)
+    assertEquals(counts(leave), Vector(("core", 2L, 0L)))
+    world.advance(Duration.ofMinutes(2))
+    assertEquals(tells("core", "a", total(leave.id, 4))._1, 204)
+    assertEquals(counts(leave), Vector(("core", 2L, 0L)))
+  }
+
+  test("only a service reports, within the bounds of a report") {
+    val leave = changeLeave(coreOf)
+    val body  = Some("""{"instance":"a","counts":[]}""")
+    assert(Set(401, 403)(cp.send("POST", "/leaves/changes", body, as = "ada")._1))
+    assertEquals(tells("core", "", total(leave.id, 1))._1, 400)
+    assertEquals(tells("core", "a", total(leave.id, -1))._1, 400)
+    assertEquals(tells("core", "a", Vector.fill(1001)(total(leave.id, 1))*)._1, 400)
+    assertEquals(tells("core", "a", Vector.fill(1000)(total(leave.id, 1))*)._1, 204)
+    assertEquals(counts(leave), Vector(("core", 1L, 0L)))
+  }
+
+  test("a service reports six hundred times a minute, apart from the leaves it asks for") {
+    val sent = (1 to LeaveEndpoint.ReportsAMinute).map(_ => tells("busy", "a")._1).toSet
+    assertEquals(sent, Set(204))
+    assertEquals(tells("busy", "a")._1, 429)
+    assertEquals(tells("core", "a")._1, 204)
+    world.deploy("meetings", "busy", "olga")
+    assertEquals(world.ask("meetings", "busy", LeaveTerms(reference = "m"))._1, 201)
+    world.advance(Duration.ofMinutes(1))
+    assertEquals(tells("busy", "a")._1, 204)
+  }

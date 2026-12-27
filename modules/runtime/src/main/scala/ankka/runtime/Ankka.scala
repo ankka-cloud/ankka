@@ -1064,6 +1064,10 @@ final class AnkkaService private[ankka] (
           case failure: Throwable =>
             system.log.warn(s"extension '${extension.name}' failed to stop", failure)
       }
+      // After them all: nothing is served any more, so what was changed under leaves is all
+      // counted, and this instance has no later moment to tell the control plane.
+      try if system.hasExtension(leaves.ChangeReporter) then leaves.ChangeReporter(system).stop()
+      catch case failure: Throwable => system.log.warn("the last change counts were lost", failure)
       Done
     }(using AnkkaExecutors.virtual)
 
