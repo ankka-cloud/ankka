@@ -433,3 +433,37 @@ so is beside it.
 ## Design finished
 
 2026-12-27: analyze reported nothing above LOW.
+
+## Verified during implementation
+
+The *Verify first, gathered* list, read against the code before anything relied on it.
+
+1. **The control plane's own identity** is `ankka://platform/controlplane`
+   (`ControlPlaneHttp.ControlPlaneUri`), so as a service it is `platform/controlplane`. `platform` is a
+   reserved project id (`ProjectId.Reserved`), so the shape rule refuses every service of `platform`,
+   which covers the control plane, the console, the gateway and the operator without a list of names.
+2. **A deployed service knows its project and name** from its certificate: `Admitter.self` (HTTP) and
+   `Admission.self` (gRPC) hold it, and neither starts under TLS without one. No setting is read.
+   Outside TLS both are `local/local`, which is not a statement of who the service is: there the
+   project and the name come from `ankka.service.project` and `ankka.service.name`, and with no name
+   stated the service does not know which it is and admits no leave that allows changes.
+3. **The acting client's spare is a full minute, not ten seconds** (`ControlPlaneLeaves.Spare`), so a
+   one-minute token would never be fresh and every call would take another. T038 changes it to ten
+   seconds. No SDK keeps a token of its own: Python, TypeScript, Go and Rust each ask the sidecar,
+   which holds this one cache, so the one change is enough. The limit on tokens is sixty a minute
+   under one leave (`LeaveEndpoint.TokensAMinute`), not thirty for each service as R3 says.
+4. **`ankka local up` tells a service its name and not its project** (`LocalPlan`,
+   `PlatformVariables.ServiceName`). The fallback taken: a new variable `ANKKA_SERVICE_PROJECT`
+   (`ankka.service.project`), given beside the name; a service run alone is of project `local`.
+5. **A stopping server can still report.** `HttpServer.stop` unbinds, closes sockets and terminates
+   within extensions' own stop, which coordinated shutdown starts in its first phase and waits for in
+   its last, up to 20 seconds. The runtime's HTTP client is the JDK's and outlives the server, so the
+   last report is sent by an extension stopped after the servers.
+6. **The released sample can be deployed.** `ghcr.io/ankka-cloud/sample-shopping-cart:0.23.0` is public
+   for amd64 and arm64, so `LeavesClusterFeatures` deploys it for the two older-release scenarios
+   (T054), and `OlderReleaseActingSuite` holds the rule offline as well.
+7. **Every pod is given the control plane's address** by the Kubernetes overlay
+   (`ankka.controlplane.url`, a runtime default the operator does not render), and may reach it:
+   records of secret reads take the same path (`SecretsClusterSuite`).
+8. **gRPC's status is seen in two places** in `Binding.calls`: the refusal, before a handler, and
+   `Outgoing`'s `ended` callback, called once with the status the call closed with.
