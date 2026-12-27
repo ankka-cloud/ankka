@@ -236,8 +236,8 @@ UPDATE SET answered = GREATEST(leave_changes.answered, EXCLUDED.answered)`, like
 and `last_at`, `LEAST` for `first_at`.
 
 *What bounds what a named service writes.* A report holds at most 1,000 entries; a service sends
-at most thirty reports a minute on each instance of the control plane (the limit 073 puts on leave
-requests, counted apart); and a leave keeps at most 100 instance rows for one named service: a
+at most 600 reports a minute on each instance of the control plane (a hundred instances, each
+reporting every ten seconds), counted apart from its leave requests; and a leave keeps at most 100 instance rows for one named service: a
 report from an instance beyond that is added into one row, `other`, by the greater-value rule, so
 a service that invents instance ids fills one row and no more.
 
