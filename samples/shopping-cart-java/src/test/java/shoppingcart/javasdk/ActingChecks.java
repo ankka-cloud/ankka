@@ -1,9 +1,11 @@
 package shoppingcart.javasdk;
 
 import ankka.javasdk.http.Acl;
+import ankka.javasdk.leaves.ServiceRef;
 import ankka.javasdk.testkit.AnkkaTestKit;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Map;
 
 /** Requests a test makes as a person, and as a service acting for one. */
@@ -56,4 +58,20 @@ public final class ActingChecks {
     return asked.code();
   }
   // docs:end acting-kit
+
+  // docs:start acting-change-test
+  /** A leave that allows changes places an order where it names this service, and nowhere else. */
+  public static void changingWhereNamed(AnkkaTestKit kit) throws Exception {
+    var here = List.of(kit.serviceRef());
+    var assistant = kit.asActing("ada", "support", "assistant", "chat-7", here);
+    var placed = send(kit, "POST", "/customer/orders", assistant);
+    check(placed.body().equals("placed for ada"), placed);
+
+    var elsewhere = List.of(new ServiceRef("shop", "billing"));
+    var other = kit.asActing("ada", "support", "assistant", "chat-7", elsewhere);
+    var refused = send(kit, "POST", "/customer/orders", other);
+    check(refused.statusCode() == 403, refused);
+    check(refused.body().contains("the leave does not name this service"), refused);
+  }
+  // docs:end acting-change-test
 }

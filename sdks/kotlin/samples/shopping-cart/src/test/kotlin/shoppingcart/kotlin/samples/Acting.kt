@@ -1,6 +1,7 @@
 package shoppingcart.kotlin.samples
 
 import ankka.javasdk.Done
+import ankka.javasdk.annotations.ChangesForPerson
 import ankka.javasdk.annotations.Get
 import ankka.javasdk.annotations.Post
 import ankka.javasdk.http.Acl
@@ -10,6 +11,7 @@ import ankka.javasdk.http.ProblemException
 import ankka.javasdk.leaves.LeaveOutcome
 import ankka.javasdk.leaves.LeaveRefused
 import ankka.javasdk.leaves.LeaveTerms
+import ankka.javasdk.leaves.ServiceRef
 import ankka.javasdk.spi.RouteRegistrar
 import ankka.kotlin.actingOrNull
 import ankka.kotlin.dsl.routes
@@ -52,9 +54,19 @@ class CustomerOrdersEndpoint : HttpEndpoint(), RouteRegistrar {
     }
     // docs:end acting-marks
 
-    /** Neither mark, and not a GET: a read-only leave does not open it. */
+    // docs:start acting-change-route
+    /**
+     * Places an order as the person. A leave that allows changes opens it where it names this
+     * service, because the route says so. A read-only leave does not open it.
+     */
     @Post("/customer/orders")
-    fun place(): String = "placed"
+    @ChangesForPerson
+    fun place(): String = "placed for ${principal().orNull()?.subject}"
+    // docs:end acting-change-route
+
+    /** No mark, and not a GET: no leave opens it. The person changes their address themselves. */
+    @Post("/customer/addresses")
+    fun move(): String = "moved"
 
     companion object {
         /** The issuers the service's environment lists; a test holds a rule of its own here. */
@@ -110,5 +122,36 @@ class AssistantEndpoint : HttpEndpoint() {
         leaves().end(givenByCaller(code))
         return Done.DONE
     }
+    // docs:end acting-leaves
+
+    // docs:start acting-change-ask
+    /** The one service the leave allows changes at, by its project and its name. */
+    private val shop = ServiceRef("shop", "orders")
+
+    /** Asks to change what the person may change at the orders service, and nowhere else. */
+    @Post("/assistant/{conversation}/leave/orders")
+    fun askToOrder(conversation: String): String =
+        leaves().ask(LeaveTerms.changing(listOf(shop), conversation)).code
+
+    /** Places an order as the person. The orders service decides, and may refuse. */
+    @Post("/assistant/orders/{code}/place")
+    fun place(code: String): String {
+        val leave = givenByCaller(code)
+        try {
+            val orders = leaves().acting(leave).service(shop.project, shop.name)
+            val answer = orders.request("POST", "/customer/orders", null, null)
+            if (answer.status != 200) throw ProblemException(Problem.conflict(answer.text()))
+            return answer.text()
+        } catch (refused: LeaveRefused) {
+            throw ProblemException(refused.problem())
+        }
+    }
+
+    /** How often the orders service made a change under the leave, and how often it was refused. */
+    @Get("/assistant/orders/{code}/changes")
+    fun changes(code: String): String =
+        leaves().changes(givenByCaller(code)).services.joinToString { at ->
+            "${at.service.name}: ${at.answered} made, ${at.refused} refused"
+        }
+    // docs:end acting-change-ask
 }
-// docs:end acting-leaves

@@ -172,7 +172,7 @@ languages; the mark in the document where there is one.
 
 **Independent test**: `sbt 'http/testOnly *OlderReleaseActingSuite'`; the cluster case.
 
-- [ ] T053 [US7] Extend `HTTPT/OlderReleaseActingSuite.scala` (T007) with the token path: a token signed as T020 signs one is read by the released `LeaveTokens.verify` logic (copied beside the rule, with the tag) into an `Acting` whose `allows` is `change`, and the copied rule refuses it on a GET and a POST route, named and not; the two scenarios of `FEAT/leaves/changing.feature` are test names in this suite when T003 found no released image to deploy
+- [X] T053 [US7] Extend `HTTPT/OlderReleaseActingSuite.scala` (T007) with the token path: a token signed as T020 signs one is read by the released `LeaveTokens.verify` logic (copied beside the rule, with the tag) into an `Acting` whose `allows` is `change`, and the copied rule refuses it on a GET and a POST route, named and not; the two scenarios of `FEAT/leaves/changing.feature` are test names in this suite when T003 found no released image to deploy
 - [ ] T054 [US7] Where T003 found a released image: a case in `CPT/` `LeavesClusterFeatures` that deploys the `0.23.0` shopping cart beside the branch's, gives a leave that allows changes naming it, and asserts every route of it refuses the token while the branch's named service serves its marked route
 
 ---
@@ -204,9 +204,9 @@ regions on `docs/build/acting-for-a-person.md`: `acting-changes` (ask naming a s
 `acting-changing-mark` (the mark, and a handler reading that the leave allows changes),
 `acting-changes-kit` (a test of a marked and an unmarked route).
 
-- [ ] T061 [P] Scala samples: the three regions in `samples/shopping-cart/src/main/scala/shoppingcart/api/{AssistantEndpoint,CustomerOrdersEndpoint}.scala` and `samples/shopping-cart/src/test/scala/shoppingcart/ActingSuite.scala`
-- [ ] T062 [P] Java samples: the three regions in `samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/{AssistantEndpoint,CustomerOrdersEndpoint,ActingChecks}.java`
-- [ ] T063 [P] Kotlin samples: the three regions in `sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/{Acting.kt,ActingSamplesTest.kt}`
+- [X] T061 [P] Scala samples: the three regions in `samples/shopping-cart/src/main/scala/shoppingcart/api/{AssistantEndpoint,CustomerOrdersEndpoint}.scala` and `samples/shopping-cart/src/test/scala/shoppingcart/ActingSuite.scala`
+- [X] T062 [P] Java samples: the three regions in `samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/{AssistantEndpoint,CustomerOrdersEndpoint,ActingChecks}.java`
+- [X] T063 [P] Kotlin samples: the three regions in `sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/{Acting.kt,ActingSamplesTest.kt}`
 - [ ] T064 [P] Python samples: the three regions in `sdks/python/examples/shopping_cart/{acting.py,test_acting.py}`
 - [X] T065 [P] TypeScript samples: the three regions in `sdks/typescript/examples/shopping-cart/{acting.ts,acting.test.ts}`
 - [ ] T066 [P] Go samples: the three regions in `sdks/go/examples/shopping-cart/samples/{acting.go,acting_slow_test.go}`

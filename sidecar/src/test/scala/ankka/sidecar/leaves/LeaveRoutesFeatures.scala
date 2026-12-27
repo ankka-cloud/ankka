@@ -108,6 +108,16 @@ final class LeaveRoutesFeatures
       Cart(r.cartId)
     }
 
+  /** `ChangeService` of `changing.feature`: `Confirm` marked, `Discard` not. */
+  private final class ChangeConfirm extends GrpcEndpoint(OrderServiceGrpc.SERVICE):
+    val acl: Acl = people
+    changingForPerson {
+      unary(OrderServiceGrpc.METHOD_GET_ORDER) { _ =>
+        told.add(Told("Confirm", call.principal)): Unit
+        Order()
+      }
+    }
+
   private final class OrderTools extends McpEndpoint("/mcp"):
     val acl: Acl = people
     tool("list_orders").describedAs("Lists the orders").handle { () =>
@@ -133,7 +143,7 @@ final class LeaveRoutesFeatures
       .at("127.0.0.1", 0)(_ => Single("/results", people))
       .withActing(ActingFile(file, 1.second))
   private val ledger = HttpServer.at("127.0.0.1", 0)(_ => Single("/ledger", listing(customers)))
-  private val grpc   = GrpcServer.at("127.0.0.1", 0)(_ => OrderService())
+  private val grpc   = GrpcServer.at("127.0.0.1", 0)(_ => OrderService(), _ => ChangeConfirm())
 
   override def beforeAll(): Unit =
     kit = AnkkaTestKit.start(
@@ -171,8 +181,10 @@ final class LeaveRoutesFeatures
   private val smith = LocalCallers.header(Caller.Service("meetings", "smith"))
 
   private def ask(reference: String, organizations: Option[Vector[String]]): String =
-    val terms = LeaveWire.Terms(organizations = organizations, reference = reference)
-    val said  = desk.desk.answer(
+    ask(LeaveWire.Terms(organizations = organizations, reference = reference))
+
+  private def ask(terms: LeaveWire.Terms): String =
+    val said = desk.desk.answer(
       "POST",
       "/leaves",
       name => Option.when(name == smith._1)(smith._2),
@@ -292,7 +304,7 @@ final class LeaveRoutesFeatures
     assert(socket.isRight && tools._1 == 200, s"$socket $tools")
     assertEquals(
       handlers.map(_.route).toSet,
-      Set("Find", "Place", "SOCKET /orders/events", "list_orders")
+      Set("Find", "Place", "Confirm", "SOCKET /orders/events", "list_orders")
     )
     told.clear()
   }
@@ -380,9 +392,11 @@ final class LeaveRoutesFeatures
         ClientInterceptors.intercept(channel, MetadataUtils.newAttachHeadersInterceptor(metadata))
       val stub                 = CartServiceGrpc.blockingStub(channelWith)
       def status(call: => Any) = Try(call).fold(Status.fromThrowable, _ => Status.OK)
+      val changes              = OrderServiceGrpc.blockingStub(channelWith)
       grpcSaid = Map(
-        "Find"  -> status(stub.getCart(GetCartRequest("c1"))),
-        "Place" -> status(stub.addItem(AddItemRequest("c1")))
+        "Find"    -> status(stub.getCart(GetCartRequest("c1"))),
+        "Place"   -> status(stub.addItem(AddItemRequest("c1"))),
+        "Confirm" -> status(changes.getOrder(GetOrderRequest()))
       )
     finally channel.shutdownNow(): Unit
     val socket = TestSocket.open(
@@ -507,3 +521,34 @@ final class LeaveRoutesFeatures
   Then("the trace names the leave")(() =>
     assertEquals(traced.attributes.get("leave"), Some(leaves("meeting-42")))
   )
+
+  // ── changing.feature's scenario of a method, a socket and a tool ──────────
+
+  test(
+    "a leave that allows changes opens a gRPC method marked as changing for a person, and no socket and no MCP tool"
+  ) {
+    told.clear()
+    val own                = issuer.token("ada")
+    val (socket, tools, _) = presented(own)
+    assert(socket.isRight && tools._1 == 200, s"$socket $tools")
+    assertEquals(handlers.size, 5, "the person's own token opens each")
+    told.clear()
+
+    val here  = kit.serviceRef
+    val terms = LeaveWire.Terms(
+      reference = "meeting-42",
+      allows = "change",
+      services = Some(Vector(LeaveWire.Service(here.project, here.name)))
+    )
+    leaves += "meeting-42" -> desk.desk.give(ask(terms), "ada", Some(issuer.issuer)).id
+    val (refusedSocket, tool, methods) = presented(take())
+    assertEquals(methods("Confirm"), Status.OK)
+    val unmarked = methods("Place")
+    assertEquals(unmarked.getCode, Status.Code.PERMISSION_DENIED)
+    assert(unmarked.getDescription.contains("not marked as changing for a person"), unmarked)
+    assert(refusedSocket.isLeft, refusedSocket.toString)
+    assertEquals(tool._1, 403, tool.toString)
+    // It reads at a service it names, by the method marked as only reading.
+    assertEquals(handlers.map(_.route).toSet, Set("Find", "Confirm"))
+    assertEquals(handlers.flatMap(_.principal).map(_.subject).distinct, Vector("ada"))
+  }

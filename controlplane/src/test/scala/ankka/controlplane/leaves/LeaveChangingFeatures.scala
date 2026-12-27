@@ -15,7 +15,7 @@ class LeaveChangingFeatures extends LeaveSteps("../features/leaves/changing.feat
 
   override protected lazy val ranElsewhere: Map[String, String] = Map(
     "a leave that allows changes opens a gRPC method marked as changing for a person, and no socket and no MCP tool" ->
-      "LeavesClusterFeatures",
+      "LeaveRoutesFeatures",
     "a service of a release before leaves that allow changes opens no route that changes something to a token under one" ->
       "OlderReleaseActingSuite",
     "a service of a release before leaves that allow changes opens nothing to a token under one that does not name it" ->

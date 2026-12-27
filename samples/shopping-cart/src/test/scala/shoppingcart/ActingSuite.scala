@@ -2,7 +2,9 @@ package shoppingcart
 
 import ankka.auth.oidc.{Issuer, Oidc, OidcConfig}
 import ankka.http.HttpServer
+import ankka.sdk.ServiceRef
 import ankka.testkit.{AnkkaTestKit, LogCapturing}
+import com.typesafe.config.ConfigFactory
 import shoppingcart.api.{AssistantEndpoint, CustomerOrdersEndpoint}
 
 import java.net.URI
@@ -95,4 +97,67 @@ class ActingSuite extends munit.FunSuite with LogCapturing:
     val (status, said) = send(assistant, "GET", s"/assistant/orders/$code", ada)
     assertEquals(status, 403, said)
     assert(said.contains("ended"), said)
+  }
+
+  // docs:start acting-change-test
+  test("a leave that allows changes places an order where it names this service") {
+    val here      = Seq(testKit.serviceRef)
+    val elsewhere = Seq(ServiceRef("shop", "billing"))
+    val assistant = testKit.asActing("ada", "support", "assistant", "chat-7", changesAt = here)
+    val placed    = send(orders, "POST", "/customer/orders", Some(assistant))
+    assertEquals(placed, (200, "placed for ada"))
+
+    val other = testKit.asActing("ada", "support", "assistant", "chat-7", changesAt = elsewhere)
+    val (status, why) = send(orders, "POST", "/customer/orders", Some(other))
+    assertEquals(status, 403)
+    assert(why.contains("the leave does not name this service"), why)
+  }
+  // docs:end acting-change-test
+
+  test("a route with no mark is the person's alone, and a named service is read under the leave") {
+    val here      = Seq(testKit.serviceRef)
+    val assistant = Some(testKit.asActing("ada", "support", "assistant", "c", changesAt = here))
+    assertEquals(send(orders, "GET", "/customer/orders", assistant)._1, 200)
+    val (status, why) = send(orders, "POST", "/customer/addresses", assistant)
+    assertEquals(status, 403)
+    assert(why.contains("this route is not marked as changing for a person"), why)
+    val ada = Some(testKit.asPerson("ada"))
+    assertEquals(send(orders, "POST", "/customer/addresses", ada), (200, "moved"))
+  }
+
+  test("the assistant asks to change at the orders service, and places an order there") {
+    // The orders in a service of their own, which is `orders` of `shop` as the leave names it.
+    val own  = HttpServer.at("127.0.0.1", 0)(_ => CustomerOrdersEndpoint(authenticate))
+    val shop = AnkkaTestKit.start(
+      Nil,
+      Seq(own),
+      settings = ConfigFactory.parseString(
+        "ankka.service.project = shop, ankka.service.name = orders"
+      )
+    )
+    val asking =
+      HttpServer.at("127.0.0.1", 0)(clients => AssistantEndpoint(clients.leaves, authenticate))
+    val kit = AnkkaTestKit.start(
+      Nil,
+      Seq(asking),
+      localServices = Map("orders" -> s"http://127.0.0.1:${own.boundPort.get}")
+    )
+    try
+      val ada       = Some(kit.asPerson("ada"))
+      val (_, code) = send(asking, "POST", "/assistant/chat-7/leave/orders", ada)
+      val asked     = kit.leaves.next()
+      assertEquals((asked.allows, asked.services), ("change", Vector(ServiceRef("shop", "orders"))))
+      kit.leaves.give(code, person = "ada")
+      // The token is this kit's desk's, which the other kit's service has no reason to trust.
+      assertEquals(send(asking, "POST", s"/assistant/orders/$code/place", ada)._1, 401)
+      assertEquals(
+        send(asking, "GET", s"/assistant/orders/$code/changes", ada),
+        (200, "orders: 0 made, 0 refused")
+      )
+      val bob = Some(kit.asPerson("bob"))
+      assertEquals(send(asking, "POST", s"/assistant/orders/$code/place", bob)._1, 403)
+      assertEquals(send(asking, "GET", s"/assistant/orders/$code/changes", bob)._1, 403)
+    finally
+      kit.stop()
+      shop.stop()
   }

@@ -2,6 +2,7 @@ package shoppingcart.javasdk;
 
 import ankka.javasdk.annotations.AnswersForCaller;
 import ankka.javasdk.annotations.Body;
+import ankka.javasdk.annotations.ChangesForPerson;
 import ankka.javasdk.annotations.Get;
 import ankka.javasdk.annotations.OnlyReads;
 import ankka.javasdk.annotations.Post;
@@ -60,9 +61,21 @@ public class CustomerOrdersEndpoint extends HttpEndpoint {
   }
   // docs:end acting-marks
 
-  /** Neither mark, and not a GET: a read-only leave does not open it. */
+  // docs:start acting-change-route
+  /**
+   * Places an order as the person. A leave that allows changes opens it where it names this
+   * service, because the route says so. A read-only leave does not open it.
+   */
   @Post("/customer/orders")
+  @ChangesForPerson
   public String place() {
-    return "placed";
+    return "placed for " + principal().orElseThrow().subject();
+  }
+  // docs:end acting-change-route
+
+  /** No mark, and not a GET: no leave opens it. The person changes their address themselves. */
+  @Post("/customer/addresses")
+  public String move() {
+    return "moved";
   }
 }

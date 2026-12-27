@@ -73,3 +73,66 @@ class OlderReleaseActingSuite extends munit.FunSuite:
     assertEquals(answers.size, 32)
     assert(answers.forall(_.isDefined), answers.toString)
   }
+
+  /** `LeaveTokens.verify` of the tag `v0.23.0`, verbatim: it has no word for what a leave names. */
+  private def read(platform: PlatformTokens, token: String): Either[String, VerifiedLeave] =
+    for
+      claims  <- platform.verify(token)
+      actor   <- claims.act.toRight("no service acts in it")
+      service <- Caller.decode(actor.sub) match
+        case Some(s: Caller.Service) => Right(s)
+        case _                       => Left(s"'${actor.sub}' is not a service")
+      leave <- claims.leave.toRight("it names no leave")
+      _     <- Either.cond(
+        leave.id.nonEmpty && leave.reference.nonEmpty && leave.allows.nonEmpty && leave.issuer.nonEmpty,
+        (),
+        "the leave it names is not whole"
+      )
+      _ <- Either.cond(
+        claims.sub.nonEmpty && Caller.decode(claims.sub).isEmpty,
+        (),
+        s"subject '${claims.sub}' is not a person"
+      )
+      expires <- claims.exp.toRight("it does not expire")
+    yield VerifiedLeave(
+      claims.sub,
+      claims.name.filter(_.nonEmpty),
+      leave.issuer,
+      Acting(service.project, service.name, leave.id, leave.reference, leave.allows),
+      leave.organizations,
+      java.time.Instant.ofEpochSecond(expires)
+    )
+
+  /** What the released service makes of a token on a `GET` and a `POST` route with no mark. */
+  private def answers(named: String): Vector[Option[String]] =
+    val signer   = MachineTokenSigner()
+    val issuer   = "https://api.example.test"
+    val platform = MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey)).platform
+    val leave    = MachineTokenSigner.leave("change", services = Some(Vector(named)))
+    val token    = signer.sign(signer.leaveClaims(issuer, leave = Some(leave)))
+    // Read, and understood to be under a leave: refused for what it allows, not as a bad token.
+    val verified = read(platform, token).fold(fail(_), identity)
+    assertEquals(verified.acting.allows, "change")
+    Vector(true, false).map { reads =>
+      released(
+        Principal(verified.subject, acting = Some(verified.acting)),
+        Some(verified),
+        RouteFacts("/entries", reads, false),
+        ActingSource.fixed(ActingStanding(Some("acme"), false, true))
+      )
+    }
+
+  private val unknown =
+    Some("this service does not know what a leave that allows 'change' allows")
+
+  test(
+    "a service of a release before leaves that allow changes opens no route that changes something to a token under one"
+  ) {
+    assertEquals(answers("instance/ledger"), Vector(unknown, unknown))
+  }
+
+  test(
+    "a service of a release before leaves that allow changes opens nothing to a token under one that does not name it"
+  ) {
+    assertEquals(answers("instance/core"), Vector(unknown, unknown))
+  }
