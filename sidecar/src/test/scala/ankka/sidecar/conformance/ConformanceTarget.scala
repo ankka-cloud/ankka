@@ -137,6 +137,9 @@ trait ConformanceTarget:
    */
   def leaves: ankka.testkit.TestLeaves
 
+  /** The target's service as a leave that allows changes names it (feature 074). */
+  def serviceRef: ankka.sdk.ServiceRef
+
   /** The project the target's service runs in, which its keys are made for. */
   def project: String
 
@@ -275,7 +278,8 @@ object ConformanceTarget:
    */
   val installation: com.typesafe.config.Config =
     com.typesafe.config.ConfigFactory.parseString(
-      "ankka.replication { installation = a, installations.b {} }"
+      "ankka.replication { installation = a, installations.b {} }\n" +
+        "ankka.leaves.changes-report-interval = 1s"
     )
 
   /** A replication transport that reaches no other installation. */
@@ -468,6 +472,7 @@ object ConformanceTarget:
     def isProcess: Boolean                 = false
     def keyring                            = kit.keyring
     def leaves                             = kit.leaves
+    def serviceRef                         = kit.serviceRef
     def project: String                    = kit.project
     override def declaresPersonal: Boolean = reference.declaresPersonal
     def problems: Vector[String]           = Vector.empty
@@ -621,6 +626,7 @@ object ConformanceTarget:
     def isProcess: Boolean       = true
     def keyring                  = kit.keyring
     def leaves                   = kit.leaves
+    def serviceRef               = kit.serviceRef
     def project: String          = kit.project
     def problems: Vector[String] =
       val client = HttpClient.newHttpClient()

@@ -68,6 +68,39 @@ final class ControlPlaneLeavesSuite extends FunSuite:
     assertEquals(w.leaves.outcome(third.code), LeaveOutcome.Lapsed)
   }
 
+  world.test("a leave that allows changes is asked for with its services, and lasts an hour") { w =>
+    val at    = Vector(ServiceRef("shop", "core"))
+    val asked = w.leaves.ask(LeaveTerms.changing(at, "meeting-42"))
+    val leave = w.serving.desk.give(asked.code, "ada").id
+    assertEquals(
+      w.leaves.outcome(asked.code),
+      LeaveOutcome.Given(leave, LeavePerson("ada"), w.clock.at.plusSeconds(3600), "change", at)
+    )
+    assertEquals(
+      w.leaves.changes(leave),
+      LeaveChangeCounts(Vector(ServiceChanges(at.head, 0, 0)))
+    )
+  }
+
+  world.test("a token of one minute is kept until ten seconds before it ends") { w =>
+    val asked = w.leaves.ask(LeaveTerms.changing(Seq(ServiceRef("shop", "core")), "m"))
+    val leave = w.serving.desk.give(asked.code, "ada").id
+    val first = w.leaves.token(leave)
+    assertEquals(first.expiresAt, w.clock.at.plusSeconds(60))
+    w.clock.at = w.clock.at.plusSeconds(49)
+    assertEquals(w.leaves.token(leave).value, first.value)
+    w.clock.at = w.clock.at.plusSeconds(1)
+    assertNotEquals(w.leaves.token(leave).value, first.value)
+  }
+
+  world.test("the control plane is not read under a leave that allows changes") { w =>
+    val asked   = w.leaves.ask(LeaveTerms.changing(Seq(ServiceRef("shop", "core")), "m"))
+    val leave   = w.serving.desk.give(asked.code, "ada").id
+    val refused = intercept[LeaveRefused](w.leaves.acting(leave).controlPlane.get("/projects/shop"))
+    assertEquals(refused.reason, "a leave that allows changes opens nothing of the control plane")
+    assertEquals(refused.code, ErrorCode.Forbidden)
+  }
+
   world.test("a refusal is the control plane's own words, with its kind") { w =>
     def refused(body: => Any) = intercept[LeaveRefused](body)
     assertEquals(

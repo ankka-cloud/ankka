@@ -1,6 +1,7 @@
 package ankka.testkit
 
 import ankka.runtime.leaves.LeaveDesk
+import ankka.sdk.ServiceRef
 import com.typesafe.config.{Config, ConfigFactory}
 
 import java.time.Instant
@@ -21,7 +22,8 @@ import scala.jdk.CollectionConverters.*
  * }}}
  *
  * There is no control plane behind it: `leaves.reads` is empty and `acting(leave).controlPlane` is
- * refused.
+ * refused. `leaves.changes` says what the services a leave names told of it, the one under test
+ * included.
  */
 final class TestLeaves private (serving: LeaveDesk.Serving):
 
@@ -45,7 +47,9 @@ final class TestLeaves private (serving: LeaveDesk.Serving):
       asked.service.name,
       asked.reference,
       asked.organizations,
-      asked.openUntil
+      asked.openUntil,
+      asked.allows,
+      asked.services.map(s => ServiceRef(s.project, s.name))
     )
 
   /**
@@ -82,7 +86,10 @@ object TestLeaves:
       service: String,
       reference: String,
       organizations: Option[Vector[String]],
-      openUntil: Instant
+      openUntil: Instant,
+      /** `"read"`, or `"change"` at `services`. */
+      allows: String = "read",
+      services: Vector[ServiceRef] = Vector.empty
   )
 
   private[testkit] def start(): TestLeaves = TestLeaves(LeaveDesk.serve("127.0.0.1", 0))

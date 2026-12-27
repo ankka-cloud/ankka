@@ -953,7 +953,8 @@ final class ClientLogic(
           request.reference,
           Option.when(request.organizations.nonEmpty)(request.organizations.toVector),
           request.lastsSeconds.map(_.seconds),
-          request.allows
+          request.allows,
+          request.services.map(s => sdk.ServiceRef(s.project, s.name)).toVector
         )
       )
       AskLeaveReply(
@@ -969,12 +970,14 @@ final class ClientLogic(
         case sdk.LeaveOutcome.Open     => LeaveStanding(LeaveState.LEAVE_OPEN)
         case sdk.LeaveOutcome.Declined => LeaveStanding(LeaveState.LEAVE_DECLINED)
         case sdk.LeaveOutcome.Lapsed   => LeaveStanding(LeaveState.LEAVE_LAPSED)
-        case sdk.LeaveOutcome.Given(leave, person, bound) =>
+        case sdk.LeaveOutcome.Given(leave, person, bound, allows, services) =>
           LeaveStanding(
             LeaveState.LEAVE_GIVEN,
             Some(leave),
             Some(LeavePerson(person.subject, person.display)),
-            Some(bound.toEpochMilli)
+            Some(bound.toEpochMilli),
+            allows,
+            services.map(s => pb.ServiceRef(s.project, s.name))
           )
       LeaveOutcomeReply(LeaveOutcomeReply.Reply.Standing(standing))
     }(e => LeaveOutcomeReply(LeaveOutcomeReply.Reply.Error(e)))
@@ -1001,6 +1004,16 @@ final class ClientLogic(
           .map(r => LeaveReading(r.reading, r.answered, r.refused))
       )
     }(e => LeaveReadsReply(error = Some(e)))
+
+  def leaveChanges(request: LeaveChangesRequest): Future[LeaveChangesReply] =
+    onLeaves(request.metadata) {
+      LeaveChangesReply(
+        leaves
+          .changes(request.leave)
+          .services
+          .map(s => ServiceChanges(s.service.project, s.service.name, s.answered, s.refused))
+      )
+    }(e => LeaveChangesReply(error = Some(e)))
 
   def controlPlaneRead(request: ControlPlaneReadRequest): Future[ControlPlaneReadReply] =
     onLeaves(request.metadata) {

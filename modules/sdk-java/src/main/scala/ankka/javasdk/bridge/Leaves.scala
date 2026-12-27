@@ -30,10 +30,10 @@ private[ankka] final class JavaLeaves(
     LeaveRequest(asked.code, asked.address.toJava, asked.openUntil)
 
   def outcome(code: String): LeaveOutcome = javaFailures(scala.outcome(code)) match
-    case sdk.LeaveOutcome.Open                        => LeaveOutcome.Open()
-    case sdk.LeaveOutcome.Declined                    => LeaveOutcome.Declined()
-    case sdk.LeaveOutcome.Lapsed                      => LeaveOutcome.Lapsed()
-    case sdk.LeaveOutcome.Given(leave, person, bound) =>
+    case sdk.LeaveOutcome.Open                              => LeaveOutcome.Open()
+    case sdk.LeaveOutcome.Declined                          => LeaveOutcome.Declined()
+    case sdk.LeaveOutcome.Lapsed                            => LeaveOutcome.Lapsed()
+    case sdk.LeaveOutcome.Given(leave, person, bound, _, _) =>
       LeaveOutcome.Given(leave, LeavePerson(person.subject, person.display.toJava), bound)
 
   def token(leave: String): LeaveToken =

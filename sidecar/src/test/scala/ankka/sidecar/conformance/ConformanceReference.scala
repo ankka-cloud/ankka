@@ -1629,7 +1629,10 @@ object ConformanceReference:
               "service"   -> Json.Str(a.service),
               "leave"     -> Json.Str(a.leave),
               "reference" -> Json.Str(a.reference),
-              "allows"    -> Json.Str(a.allows)
+              "allows"    -> Json.Str(a.allows),
+              // Under a leave that allows changes, where it allows them (feature 074).
+              "allowsChanges" -> Json.Bool(a.allowsChanges),
+              "services"      -> Json.Arr(a.services.map(s => Json.Str(s.toString)))
             )
           )
         )
@@ -1651,6 +1654,11 @@ object ConformanceReference:
           .invoke("viewed")
       }
     }
+    // Opened by a leave that allows changes here, because its author marked it; the other is not.
+    changingForPerson {
+      post("/changes")(() => "changed")
+    }
+    post("/settings")(() => "set")
     // docs:end acting-service
 
     // docs:start leaves
@@ -1661,14 +1669,21 @@ object ConformanceReference:
         Json.obj("code" -> Json.Str(clients.leaves.ask(LeaveTerms(reference)).code)).render
       }
     }
+    // The same, to change what the person may at one service and nowhere else.
+    postBody("/leaves/changing") { (reference: String) =>
+      leave {
+        val at    = ServiceRef(query.required[String]("project"), query.required[String]("service"))
+        val asked = clients.leaves.ask(LeaveTerms.changing(Seq(at), reference))
+        Json.obj("code" -> Json.Str(asked.code)).render
+      }
+    }
     get("/leaves/requests/{code}") { (code: String) =>
       leave {
         clients.leaves.outcome(code) match
-          case LeaveOutcome.Open                     => outcome("open")
-          case LeaveOutcome.Declined                 => outcome("declined")
-          case LeaveOutcome.Lapsed                   => outcome("lapsed")
-          case LeaveOutcome.Given(id, person, bound) =>
-            outcome("given", Some(id), Some(person.subject), Some(bound.toEpochMilli))
+          case LeaveOutcome.Open          => outcome("open")
+          case LeaveOutcome.Declined      => outcome("declined")
+          case LeaveOutcome.Lapsed        => outcome("lapsed")
+          case answer: LeaveOutcome.Given => outcome("given", Some(answer))
       }
     }
     post("/leaves/{leave}/token") { (id: String) =>
@@ -1682,6 +1697,34 @@ object ConformanceReference:
           .getText(query.required[String]("path"))
       }
     }
+    post("/leaves/{leave}/change") { (id: String) =>
+      leave {
+        clients.leaves
+          .acting(id)
+          .service(query.required[String]("service"))
+          .request("POST", query.required[String]("path"), None, None, Nil)
+          .text
+      }
+    }
+    // How often each service the leave names answered and refused a change under it.
+    get("/leaves/{leave}/changes") { (id: String) =>
+      leave {
+        Json
+          .Arr(
+            clients.leaves
+              .changes(id)
+              .services
+              .map(s =>
+                Json.obj(
+                  "service"  -> Json.Str(s.service.toString),
+                  "answered" -> Json.Num(s.answered.toDouble),
+                  "refused"  -> Json.Num(s.refused.toDouble)
+                )
+              )
+          )
+          .render
+      }
+    }
     post("/leaves/{leave}/end") { (id: String) =>
       leave { clients.leaves.end(id); "ended" }
     }
@@ -1690,18 +1733,15 @@ object ConformanceReference:
       try work
       catch case e: LeaveRefused => throw HttpProblem(409, e.reason)
 
-    private def outcome(
-        state: String,
-        leave: Option[String] = None,
-        person: Option[String] = None,
-        boundMillis: Option[Long] = None
-    ): String =
+    private def outcome(state: String, answer: Option[LeaveOutcome.Given] = None): String =
       Json
         .obj(
           "state"       -> Json.Str(state),
-          "leave"       -> leave.fold(Json.Null)(Json.Str(_)),
-          "person"      -> person.fold(Json.Null)(Json.Str(_)),
-          "boundMillis" -> boundMillis.fold(Json.Null)(b => Json.Num(b.toDouble))
+          "leave"       -> answer.fold(Json.Null)(a => Json.Str(a.leave)),
+          "person"      -> answer.fold(Json.Null)(a => Json.Str(a.person.subject)),
+          "boundMillis" -> answer.fold(Json.Null)(a => Json.Num(a.bound.toEpochMilli.toDouble)),
+          "allows"      -> answer.fold(Json.Null)(a => Json.Str(a.allows)),
+          "services" -> Json.Arr(answer.toVector.flatMap(_.services.map(s => Json.Str(s.toString))))
         )
         .render
     // docs:end leaves

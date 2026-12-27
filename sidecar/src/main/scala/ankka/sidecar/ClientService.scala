@@ -109,13 +109,11 @@ final class ClientService(
     logic.leaveOutcome(request)
   def leaveToken(request: LeaveTokenRequest): Future[LeaveTokenReply] = logic.leaveToken(request)
   def endLeave(request: EndLeaveRequest): Future[EndLeaveReply]       = logic.endLeave(request)
-  // T048 answers it, with the counts themselves; until then as a runtime before 1.26 does.
-  def leaveChanges(
-      request: ankka.protocol.v1.client.LeaveChangesRequest
-  ): scala.concurrent.Future[ankka.protocol.v1.client.LeaveChangesReply] =
-    scala.concurrent.Future.failed(io.grpc.Status.UNIMPLEMENTED.asRuntimeException())
-
   def leaveReads(request: LeaveReadsRequest): Future[LeaveReadsReply] = logic.leaveReads(request)
+
+  // What the services a leave names were asked to change under it (1.26).
+  def leaveChanges(request: LeaveChangesRequest): Future[LeaveChangesReply] =
+    logic.leaveChanges(request)
   def controlPlaneRead(request: ControlPlaneReadRequest): Future[ControlPlaneReadReply] =
     logic.controlPlaneRead(request)
 

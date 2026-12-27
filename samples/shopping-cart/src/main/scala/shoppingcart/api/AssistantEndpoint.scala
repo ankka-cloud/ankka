@@ -29,18 +29,18 @@ final class AssistantEndpoint(
   // What became of it. Once it is given, the outcome names the leave and the person it is from.
   get("/leaves/{code}") { (code: String) =>
     leaves.outcome(code) match
-      case LeaveOutcome.Given(_, _, _) => "given"
-      case LeaveOutcome.Open           => "not answered yet"
-      case LeaveOutcome.Declined       => "declined"
-      case LeaveOutcome.Lapsed         => "nobody answered in time"
+      case _: LeaveOutcome.Given => "given"
+      case LeaveOutcome.Open     => "not answered yet"
+      case LeaveOutcome.Declined => "declined"
+      case LeaveOutcome.Lapsed   => "nobody answered in time"
   }
 
   // The leave given under a code, to the person who gave it and to nobody else.
   private def givenByCaller(code: String): String =
     leaves.outcome(code) match
-      case LeaveOutcome.Given(leave, person, _)
-          if request.principal.exists(_.subject == person.subject) =>
-        leave
+      case answer: LeaveOutcome.Given
+          if request.principal.exists(_.subject == answer.person.subject) =>
+        answer.leave
       case _ => throw HttpProblem(403, "you gave no leave under this code")
 
   // Reads the person's orders from another service, as the person.

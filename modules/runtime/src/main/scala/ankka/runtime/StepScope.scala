@@ -7,6 +7,7 @@ import ankka.sdk.{
   Bucket,
   BucketExposure,
   LeaveOutcome,
+  LeaveChangeCounts,
   LeaveReadCounts,
   LeaveRequest,
   LeaveTerms,
@@ -91,12 +92,13 @@ private[ankka] object StepScope:
             ErrorCode.BadRequest
           )
         underlying.leaves
-      def ask(terms: LeaveTerms): LeaveRequest  = inner.ask(terms)
-      def outcome(code: String): LeaveOutcome   = inner.outcome(code)
-      def token(leave: String): LeaveToken      = inner.token(leave)
-      def end(leave: String): Unit              = inner.end(leave)
-      def reads(leave: String): LeaveReadCounts = inner.reads(leave)
-      def acting(leave: String): ActingClients  =
+      def ask(terms: LeaveTerms): LeaveRequest      = inner.ask(terms)
+      def outcome(code: String): LeaveOutcome       = inner.outcome(code)
+      def token(leave: String): LeaveToken          = inner.token(leave)
+      def end(leave: String): Unit                  = inner.end(leave)
+      def reads(leave: String): LeaveReadCounts     = inner.reads(leave)
+      def changes(leave: String): LeaveChangeCounts = inner.changes(leave)
+      def acting(leave: String): ActingClients      =
         val clients = inner.acting(leave)
         new ActingClients:
           def service(name: String): ServiceClient                  = guarded(clients.service(name))

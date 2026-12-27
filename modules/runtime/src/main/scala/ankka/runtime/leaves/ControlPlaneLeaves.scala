@@ -4,6 +4,7 @@ import ankka.core.ErrorCode
 import ankka.runtime.{ControlPlaneHttp, LocalCallerToken, ServiceIdentity}
 import ankka.sdk.*
 import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArray, writeToArray, JsonValueCodec}
+import com.github.plokhotnyuk.jsoniter_scala.macros.{named, CodecMakerConfig, JsonCodecMaker}
 import com.typesafe.config.Config
 
 import java.net.URI
@@ -35,7 +36,10 @@ private[ankka] final class ControlPlaneLeaves(
       terms.allows,
       terms.organizations,
       terms.reference,
-      terms.lasts.map(_.toSeconds)
+      terms.lasts.map(_.toSeconds),
+      Option.when(terms.services.nonEmpty)(
+        terms.services.map(s => LeaveWire.Service(s.project, s.name))
+      )
     )
     val asked = read[LeaveWire.Requested](send("POST", "/leaves", Some(writeToArray(body))))
     LeaveRequest(asked.code, asked.address, asked.openUntil)
@@ -46,7 +50,14 @@ private[ankka] final class ControlPlaneLeaves(
     (said.state, said.leave, said.person, said.bound) match
       case ("open", _, _, _)                                 => LeaveOutcome.Open
       case ("given", Some(leave), Some(person), Some(until)) =>
-        LeaveOutcome.Given(leave, LeavePerson(person.subject, person.display), until)
+        LeaveOutcome.Given(
+          leave,
+          LeavePerson(person.subject, person.display),
+          until,
+          // A control plane of before leaves that allow changes says nothing: it knows no other.
+          said.allows.getOrElse("read"),
+          said.services.map(s => ServiceRef(s.project, s.name))
+        )
       case ("declined", _, _, _) => LeaveOutcome.Declined
       case ("lapsed", _, _, _)   => LeaveOutcome.Lapsed
       case (other, _, _, _)      =>
@@ -76,6 +87,12 @@ private[ankka] final class ControlPlaneLeaves(
     val counts = read[LeaveWire.Reads](send("GET", s"/leaves/${segment(leave)}/reads"))
     LeaveReadCounts(counts.readings.map(r => LeaveReading(r.reading, r.answered, r.refused)))
 
+  def changes(leave: String): LeaveChangeCounts =
+    val counts = read[LeaveWire.Changes](send("GET", s"/leaves/${segment(leave)}/changes"))
+    LeaveChangeCounts(
+      counts.services.map(s => ServiceChanges(ServiceRef(s.project, s.name), s.answered, s.refused))
+    )
+
   /**
    * What this service's own servers were asked to change under leaves (feature 074): taken, or why
    * not. `run` stands for the instance: totals of one run only grow.
@@ -95,7 +112,10 @@ private[ankka] final class ControlPlaneLeaves(
     def service(name: String): ServiceClient                  = as(services(name))
     def service(project: String, name: String): ServiceClient = as(services(project, name))
     val controlPlane: ActingControlPlane                      = (path: String) =>
-      val answer = send("GET", path, bearer = Some(token(leave).value))
+      val under = token(leave).value
+      if allowsChanges(under) then
+        throw LeaveRefused(LeaveWords.NothingOfTheControlPlane, ErrorCode.Forbidden)
+      val answer = send("GET", path, bearer = Some(under))
       ServiceResponse(
         answer.statusCode,
         answer.headers.firstValue("content-type").orElse(""),
@@ -177,6 +197,18 @@ private[ankka] object ControlPlaneLeaves:
    * it is sent to checks it as the request arrives and allows a minute between clocks.
    */
   val Spare: Duration = Duration.ofSeconds(10)
+
+  private final case class Claims(@named("ankka_leave") leave: Option[Allows] = None)
+  private final case class Allows(allows: String = "read")
+  private given JsonValueCodec[Claims] =
+    JsonCodecMaker.make(CodecMakerConfig.withSkipUnexpectedFields(true))
+
+  /** What the control plane put in a token it gave this service, which nothing here decides by. */
+  private def allowsChanges(token: String): Boolean =
+    try
+      val payload = java.util.Base64.getUrlDecoder.decode(token.split('.')(1))
+      readFromArray[Claims](payload).leave.exists(_.allows == "change")
+    catch case NonFatal(_) => false
 
   private def segment(text: String): String =
     java.net.URLEncoder.encode(text, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20")
