@@ -71,6 +71,10 @@ carries no administrator's standing, and how a leave ends.
 - Q: Must a service say more in its descriptor before it may ask for a leave that allows changes? →
   A: No. "Acts for people" covers both kinds of leave; no second declaration.
 - Q: How long may a leave that allows changes last when the operator has set nothing? → A: One hour.
+- Q: How exact must change counts be when an instance of a named service stops without warning?
+  (asked while planning) → A: Each instance reports its running totals every ten seconds and a
+  repeated report cannot count twice; a change never waits on the control plane. An instance that
+  stops without warning loses what it had not reported, at most ten seconds of counts.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -531,7 +535,9 @@ through. In a unit test, call a marked and an unmarked route as a service acting
   ankka).
 - **Change counts are kept by service, not by route**, and are the platform's count of requests it
   admitted to marked routes and refused, not of what a handler went on to do. A named service that
-  cannot reach the control plane goes on serving; its counts arrive when it can.
+  cannot reach the control plane goes on serving; its counts arrive when it can. An instance that
+  stops without warning loses the counts it had not yet reported, at most ten seconds of them; the
+  change itself is still attributed in the named service's own record.
 - **A named service's organization that refuses leaves that allow changes closes its services
   within two minutes**, as an organization that refuses acting for people does today; the leave
   itself is ended only when the asking service's organization refuses.
