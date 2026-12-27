@@ -394,7 +394,7 @@ object LocalPlan:
    * A service container's environment (research R9): the descriptor's literals, then the command's
    * own, which nobody else may give, then `JAVA_TOOL_OPTIONS` with every other service's address.
    */
-  private[local] def environment(
+  private[ankka] def environment(
       project: LocalProject,
       name: String,
       state: LocalState,
@@ -417,7 +417,11 @@ object LocalPlan:
           "ANKKA_DB_USER"     -> DatabaseUser,
           "ANKKA_DB_PASSWORD" -> DatabasePassword
         )
-    val own = ListMap(PlatformVariables.ServiceName -> name) ++
+    val own = ListMap(
+      PlatformVariables.ServiceName -> name,
+      // What a leave that allows changes names the service by, beside its name (feature 074).
+      PlatformVariables.ServiceProject -> project.name
+    ) ++
       Option.when(spec.http)(PlatformVariables.HttpPort -> spec.port.toString) ++
       Option.when(spec.grpc)(PlatformVariables.GrpcPort -> spec.grpcPort.toString) ++
       database ++

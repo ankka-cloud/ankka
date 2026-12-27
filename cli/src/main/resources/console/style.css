@@ -355,6 +355,8 @@ table.facts td:nth-child(-n+2), table.facts th:nth-child(-n+2) { white-space: no
 /* Leaves */
 .leave { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 8px; }
 .leave p { margin: 0 0 6px; }
+.leave.changes { border-left-width: 6px; }
+.leave ul { margin: 0 0 6px; padding-left: 20px; }
 .answer {
   font: inherit;
   font-size: 12px;

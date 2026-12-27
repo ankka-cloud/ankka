@@ -95,7 +95,11 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
     assert(body.contains("the leave is read only"), body)
   }
 
-  test("the test kit calls a route as a service acting under a leave that allows changes") {
+  test(
+    "the test kit calls a route as a service acting for a person under a leave that allows " +
+      "changes at the service under test, and the test kit is an acting service under a leave " +
+      "that allows changes in every language (Scala)"
+  ) {
     def smith(at: ServiceRef*) =
       Some(testKit.asActing("ada", "meetings", "smith", "meeting-42", changesAt = at))
     assertEquals(testKit.serviceRef, ServiceRef("local", "ankka-test"))
@@ -104,14 +108,27 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
     val (unmarked, why) = send("POST", "/orders/", named)
     assertEquals(unmarked, 403)
     assert(why.contains("this route is not marked as changing for a person"), why)
-    val (away, unnamed) = send("POST", "/orders/confirm", smith(ServiceRef("shop", "stock")))
-    assertEquals(away, 403)
-    assert(unnamed.contains("the leave does not name this service"), unnamed)
     assertEquals(
       send("POST", "/orders/confirm", Some(testKit.asActing("ada", "m", "smith", "r")))._1,
       403,
       "a read-only leave"
     )
+  }
+
+  test(
+    "the test kit calls a route under a leave that allows changes and does not name the service " +
+      "under test, and is refused"
+  ) {
+    val smith = testKit.asActing(
+      "ada",
+      "meetings",
+      "smith",
+      "meeting-42",
+      changesAt = Seq(ServiceRef("shop", "stock"))
+    )
+    val (away, unnamed) = send("POST", "/orders/confirm", Some(smith))
+    assertEquals(away, 403)
+    assert(unnamed.contains("the leave does not name this service"), unnamed)
   }
 
   test("the test kit gives, declines and ends the leaves the service under test asks for") {
