@@ -108,6 +108,63 @@ test("the person who gave a leave reads what was read under it, answered and ref
   await audit(page);
 });
 
+/** As `smith`, asking to change things at the project's own service and at one of another project. */
+function changing(target: Target, unique: (prefix: string) => string, given?: string) {
+  const asked = smith(target, unique, given);
+  const at = [
+    { project: asked.project, name: "smith" },
+    { project: "instance", name: "core" },
+  ];
+  Object.assign(asked.leave, { organizations: undefined, services: at });
+  return { ...asked, at };
+}
+
+test("a person asked for a leave that allows changes is shown each service, and that it is not read only", async ({ page, target, signIn, unique, audit }) => {
+  const { project, code, leave } = changing(target, unique);
+  await signIn(page, "member", `/leaves/answer?code=${code}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("smith asks to change things as you");
+  const at = body(page).getByRole("region", { name: "This leave allows changes" });
+  await expect(at.getByRole("listitem")).toHaveText([`smith of ${project}`, "core of instance"]);
+  await expect(at).toContainText("It can also read there. It reaches nothing else.");
+  await expect(body(page).locator("[data-allows]")).toHaveAttribute("data-allows", "change");
+  await expect(body(page)).not.toContainText("changes nothing");
+  await expect(body(page)).not.toContainText("every organization");
+  await audit(page);
+  await body(page).getByRole("button", { name: "Give leave" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("You gave the leave");
+  expect(leave.state).toBe("given");
+});
+
+test("a read-only request is shown as it always was, with nothing of changes", async ({ page, target, signIn, unique }) => {
+  const { code } = smith(target, unique);
+  await signIn(page, "member", `/leaves/answer?code=${code}`);
+  await expect(body(page).locator("[data-allows]")).toHaveText("Read what you may read. It changes nothing.");
+  await expect(body(page).locator("[data-changes-at]")).toHaveCount(0);
+});
+
+test("the leaves a person gave say which allow changes and where, and what was changed", async ({ page, target, signIn, unique, audit }) => {
+  const { project, leave } = changing(target, unique, "member");
+  const reading = smith(target, unique, "member");
+  const at = new Date().toISOString();
+  leave.changes = { "instance/core": { answered: 4, refused: 2, first: at, last: at } };
+  await signIn(page, "member", "/leaves");
+  const row = body(page).locator(`tr[data-leave="${leave.id}"]`);
+  await expect(row.locator("[data-changes-at]")).toHaveText(`smith of ${project}, core of instance`);
+  await expect(body(page).locator(`tr[data-leave="${reading.leave.id}"] [data-changes-at]`)).toHaveText("Nowhere");
+  await row.getByRole("link", { name: "what smith changed for meeting-42" }).click();
+  const changes = body(page).locator(`[data-changes="${leave.id}"]`);
+  await expect(changes.getByRole("row").nth(1).getByRole("cell")).toHaveText([`smith of ${project}`, "0", "0", "Never"]);
+  await expect(changes.getByRole("row").nth(2).getByRole("cell")).toContainText(["core of instance", "4", "2"]);
+  await audit(page);
+});
+
+test("a leave ended by a refusal of leaves that allow changes says which refusal it was", async ({ page, target, signIn, unique }) => {
+  const { leave } = changing(target, unique, "member");
+  Object.assign(leave, { state: "ended", ended: { how: "refused", of: "changes", at: new Date().toISOString() } });
+  await signIn(page, "member", "/leaves");
+  await expect(body(page).locator(`tr[data-leave="${leave.id}"]`)).toContainText("Ended by a refusal of leaves that allow changes");
+});
+
 test("a service's history names the service that acted for a person", async ({ page, target, signIn, unique }) => {
   const { project, leave } = smith(target, unique, "member");
   const service = [...target.controlPlane!.state.services.values()].find((s) => s.projectId === project)!;

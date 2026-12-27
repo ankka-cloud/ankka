@@ -358,6 +358,10 @@ final class ControlPlaneClient(settings: Settings):
   def leaveReads(leave: String): LeaveReadCounts =
     get[LeaveReadCounts](s"/leaves/${segment(leave)}/reads")
 
+  /** What each service a leave names was asked to change under it (feature 074). */
+  def leaveChanges(leave: String): LeaveChangeCounts =
+    get[LeaveChangeCounts](s"/leaves/${segment(leave)}/changes")
+
   /** A code as it is sent: the spaces a person may type in it say nothing. */
   private def typed(code: String): String = segment(code.filterNot(_.isWhitespace))
 

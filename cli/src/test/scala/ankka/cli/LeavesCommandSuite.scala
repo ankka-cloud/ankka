@@ -71,7 +71,19 @@ final class LeavesCommandSuite extends FunSuite:
             )
           case "POST /leaves/9f86d081/end"                                                 => None
           case "PUT /organizations/acme/acting" | "PUT /organizations/acme/acting/changes" => None
-          case "GET /leaves/9f86d081/reads"                                                =>
+          case "GET /leaves/9f86d081/changes"                                              =>
+            Some(
+              writeToString(
+                LeaveChangeCounts(
+                  "9f86d081",
+                  Vector(
+                    ServiceChanges("instance", "core", 4, 2, Some(until), Some(until)),
+                    ServiceChanges("shop", "orders", 0, 0)
+                  )
+                )
+              )
+            )
+          case "GET /leaves/9f86d081/reads" =>
             Some(
               writeToString(
                 LeaveReadCounts(
@@ -186,6 +198,17 @@ final class LeavesCommandSuite extends FunSuite:
     assertEquals(code, 0, err)
     assert(out.linesIterator.toVector(1).matches("GET /projects/shop +3 +1 +.*"), out)
     assert(run("", "reads", "9f86d081", "-o", "json")._2.contains("\"answered\":3"))
+  }
+
+  test("changes shows every service the leave names, answered and refused apart") {
+    val (code, out, err) = run("", "changes", "9f86d081")
+    assertEquals(code, 0, err)
+    val lines = out.linesIterator.toVector
+    assert(lines(1).matches("core +instance +4 +2 +.*"), out)
+    assert(lines(2).matches("orders +shop +0 +0 +- +- *"), out)
+    val json = run("", "changes", "9f86d081", "-o", "json")._2
+    assert(json.contains("\"answered\":4") && json.contains("\"answered\":0"), json)
+    assertEquals(run("", "changes", "0000")._1, 1)
   }
 
   private val core    = ServiceName("instance", "core")

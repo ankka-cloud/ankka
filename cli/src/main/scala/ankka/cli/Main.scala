@@ -1271,7 +1271,17 @@ object Main:
       }
     }
 
-    give.orElse(decline).orElse(list).orElse(end).orElse(reads)
+    val changes = Opts.subcommand(
+      "changes",
+      "Show what each service a leave you gave names was asked to change under it, answered and " +
+        "refused."
+    ) {
+      (leave, contextWithoutProject).mapN { (leave, ctx) => () =>
+        Output.leaveChanges(ctx.client.leaveChanges(leave), ctx.format)
+      }
+    }
+
+    give.orElse(decline).orElse(list).orElse(end).orElse(reads).orElse(changes)
   }
 
   // ── services ──────────────────────────────────────────────────────────────

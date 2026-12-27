@@ -150,6 +150,9 @@ export const installationSchema = z.object({
   /** Whether services may act for people here, `admitted` or `refused`, and the longest a leave lasts, in seconds (feature 073). */
   actingForPeople: optional(z.string()),
   leaveBound: optional(z.number().int()),
+  /** The same of leaves that allow changes, whose bound is never longer than a leave's (feature 074). */
+  changingForPeople: optional(z.string()),
+  changeLeaveBound: optional(z.number().int()),
 });
 export type Installation = z.infer<typeof installationSchema>;
 
@@ -176,6 +179,7 @@ export const organizationDetailSchema = z.object({
   quota: optional(quotaSchema),
   usage: usageSchema.default(zeroUsage),
   actingRefused: z.boolean().default(false),
+  changesRefused: z.boolean().default(false),
 });
 export type OrganizationDetail = z.infer<typeof organizationDetailSchema>;
 
@@ -189,6 +193,8 @@ export const organizationSummarySchema = z.object({
   usage: usageSchema.default(zeroUsage),
   /** Whether an owner has refused acting for people here (feature 073). */
   actingRefused: z.boolean().default(false),
+  /** Whether an owner has refused leaves that allow changes here (feature 074). */
+  changesRefused: z.boolean().default(false),
 });
 export type OrganizationSummary = z.infer<typeof organizationSummarySchema>;
 
@@ -1242,6 +1248,8 @@ export const leaveTermsSchema = z.object({
   organizations: optional(z.array(z.string())),
   reference: z.string().default(""),
   lasts: optional(z.number().int()),
+  /** Where a leave that allows changes allows them (feature 074); empty for a read-only one. */
+  services: z.array(serviceNameSchema).default([]),
 });
 export type LeaveTerms = z.infer<typeof leaveTermsSchema>;
 
@@ -1252,6 +1260,8 @@ export const leaveOutcomeSchema = z.object({
   leave: optional(z.string()),
   person: optional(leavePersonSchema),
   bound: optional(z.string()),
+  allows: optional(z.string()),
+  services: z.array(serviceNameSchema).default([]),
 });
 
 /** `GET /leaves/answer/{code}`: what a person is shown before they give or decline. */
@@ -1264,6 +1274,7 @@ export const leaveAskedSchema = z.object({
   until: z.string(),
   openUntil: z.string(),
   organizations: optional(z.array(z.string())),
+  services: z.array(serviceNameSchema).default([]),
 });
 export type LeaveAsked = z.infer<typeof leaveAskedSchema>;
 
@@ -1277,7 +1288,9 @@ export const leaveViewSchema = z.object({
   givenAt: z.string(),
   bound: z.string(),
   organizations: optional(z.array(z.string())),
-  ended: optional(z.object({ how: z.string(), at: z.string() })),
+  /** `of` is `changes` when the refusal that ended it was of leaves that allow changes. */
+  ended: optional(z.object({ how: z.string(), at: z.string(), of: optional(z.string()) })),
+  services: z.array(serviceNameSchema).default([]),
 });
 export type LeaveView = z.infer<typeof leaveViewSchema>;
 
@@ -1289,12 +1302,35 @@ export const leaveReadCountsSchema = z.object({
 });
 export type LeaveReadCounts = z.infer<typeof leaveReadCountsSchema>;
 
+/** What one named service was asked to change under a leave (feature 074). */
+export const serviceChangesSchema = z.object({
+  project: z.string(),
+  name: z.string(),
+  answered: z.number().int(),
+  refused: z.number().int(),
+  first: optional(z.string()),
+  last: optional(z.string()),
+});
+
+/** `GET /leaves/{leaveId}/changes`: every service the leave names. */
+export const leaveChangeCountsSchema = z.object({ leave: z.string(), services: z.array(serviceChangesSchema).default([]) });
+export type LeaveChangeCounts = z.infer<typeof leaveChangeCountsSchema>;
+
+/** `POST /leaves/changes`, which a named service's own instances send. */
+export const changeReportSchema = z.object({
+  instance: z.string(),
+  counts: z.array(z.object({ leave: z.string(), answered: z.number().int(), refused: z.number().int(), first: z.string(), last: z.string() })).default([]),
+});
+
 /** `GET /projects/{projectId}/readers/{subject}`. */
 export const mayReadSchema = z.object({ subject: z.string(), mayRead: z.boolean() });
 export type MayRead = z.infer<typeof mayReadSchema>;
 
 /** `PUT /organizations/{organizationId}/acting`. */
 export const organizationActingSchema = z.object({ admitted: z.boolean() });
+
+/** `PUT /organizations/{organizationId}/acting/changes` (feature 074). */
+export const organizationChangingSchema = z.object({ admitted: z.boolean() });
 
 /** `PUT /organizations/{organizationId}/members/{subject}/projects`. */
 export const memberProjectsSchema = z.object({ projects: z.array(z.string()) });
@@ -1387,7 +1423,10 @@ export const schemasByType: Record<string, z.ZodType> = {
   LeaveViews: leaveViewSchema,
   LeaveToken: leaveTokenSchema,
   LeaveReadCounts: leaveReadCountsSchema,
+  LeaveChangeCounts: leaveChangeCountsSchema,
+  ChangeReport: changeReportSchema,
   MayRead: mayReadSchema,
   OrganizationActing: organizationActingSchema,
+  OrganizationChanging: organizationChangingSchema,
   MemberProjects: memberProjectsSchema,
 };

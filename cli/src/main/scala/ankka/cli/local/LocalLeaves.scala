@@ -1,6 +1,6 @@
 package ankka.cli.local
 
-import ankka.cli.{Format, Output}
+import ankka.cli.{Format, LeavesCommand, Output}
 import ankka.controlplane.api.{LeaveToken, LeaveView, ServiceName}
 import com.github.plokhotnyuk.jsoniter_scala.core.{
   JsonReaderException,
@@ -65,10 +65,27 @@ object LocalLeaves:
 
   def give(dir: Path, code: String, person: String, out: PrintStream, err: PrintStream): Int =
     at(dir, err) { desk =>
-      desk("POST", s"/requests/${segment(code)}/give", Some(subject(person)))
-        .flatMap(read[LeaveView])
-        .map(l => out.println(s"$person gave ${l.service.name} leave ${l.id}, until ${l.bound}"))
+      for
+        asked <- desk("GET", "/requests", None).flatMap(read[Vector[Asked]])
+        // Said first, as `ankka leaves give` does. A code that is not open the desk refuses below.
+        _ = asked.find(a => folded(a.code) == folded(code)).foreach(a => out.println(terms(a)))
+        leave <- desk("POST", s"/requests/${segment(code)}/give", Some(subject(person)))
+          .flatMap(read[LeaveView])
+      yield out.println(
+        s"$person gave ${leave.service.name} leave ${leave.id}, until ${leave.bound}"
+      )
     }
+
+  /** What a request asks: who acts, what it may do and where, and what for. */
+  private def terms(asked: Asked): String =
+    val allows = LeavesCommand.allowed(asked.allows, asked.services).mkString("\n           ")
+    s"""Service '${LeavesCommand.plain(asked.service.name)}' asks to act for a person.
+       |  allows:  $allows
+       |  for:     ${LeavesCommand.plain(asked.reference)}""".stripMargin
+
+  /** A code as the desk compares it: case, spaces and the hyphen say nothing. */
+  private def folded(code: String): String =
+    code.filterNot(c => c.isWhitespace || c == '-').toUpperCase
 
   def decline(dir: Path, code: String, person: String, out: PrintStream, err: PrintStream): Int =
     at(dir, err) { desk =>
@@ -97,7 +114,8 @@ object LocalLeaves:
       allows: String,
       reference: String,
       openUntil: Instant,
-      organizations: Option[Vector[String]] = None
+      organizations: Option[Vector[String]] = None,
+      services: Vector[ServiceName] = Vector.empty
   )
   private final case class Subject(subject: String)
   private final case class Problem(error: String = "")

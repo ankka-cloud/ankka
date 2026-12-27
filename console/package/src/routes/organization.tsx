@@ -84,6 +84,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       case "acting-refuse":
         await ctx.client.setActing(id, intent === "acting-admit");
         return redirect(self);
+      case "changing-admit":
+      case "changing-refuse":
+        await ctx.client.setChanging(id, intent === "changing-admit");
+        return redirect(self);
       case "repair":
         await ctx.client.repair(id, text(form, "subject"), "owner");
         return redirect(self);
@@ -217,7 +221,7 @@ export default function Organization() {
         <p data-acting={o.actingRefused ? "refused" : "admitted"}>
           {o.actingRefused
             ? "Refused: no service reaches this organization as one of its members, whatever leave they gave it."
-            : "Admitted: a service that a member has given leave reads what they may read here, and changes nothing."}
+            : "Admitted: a service that a member has given leave reads what they may read here. It changes nothing unless the leave allows changes."}
         </p>
         {owner && shows("organization.acting") ? (
           <ConsoleForm intent={o.actingRefused ? "acting-admit" : "acting-refuse"}>
@@ -226,6 +230,23 @@ export default function Organization() {
         ) : null}
         <Refused intent="acting-admit" />
         <Refused intent="acting-refuse" />
+        <h3 id="changing">Leaves that allow changes</h3>
+        <p data-changing={o.actingRefused || o.changesRefused ? "refused" : "admitted"}>
+          {o.actingRefused
+            ? "Refused with acting for people: admit that first to change this."
+            : o.changesRefused
+              ? "Refused: no leave lets a service change anything here, and a read-only leave is as it was."
+              : "Admitted: a service changes things for a person at the services their leave names."}
+        </p>
+        {owner && shows("organization.acting") ? (
+          <ConsoleForm intent={o.changesRefused ? "changing-admit" : "changing-refuse"}>
+            <Submit intent={o.changesRefused ? "changing-admit" : "changing-refuse"} disabled={o.actingRefused}>
+              {o.changesRefused ? "Admit leaves that allow changes" : "Refuse leaves that allow changes"}
+            </Submit>
+          </ConsoleForm>
+        ) : null}
+        <Refused intent="changing-admit" />
+        <Refused intent="changing-refuse" />
       </section>
 
       <section className="ac-card">

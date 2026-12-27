@@ -70,6 +70,8 @@ interface Org {
   hidden: boolean;
   /** An owner has refused acting for people here (feature 073). */
   actingRefused?: boolean;
+  /** An owner has refused leaves that allow changes here (feature 074). */
+  changesRefused?: boolean;
 }
 
 interface Registry {
@@ -148,7 +150,11 @@ interface LeaveRecord {
   person?: { subject: string; display?: string };
   givenAt?: string;
   bound?: string;
-  ended?: { how: string; at: string };
+  ended?: { how: string; at: string; of?: string };
+  /** Where it allows changes; with none it only reads (feature 074). */
+  services?: { project: string; name: string }[];
+  /** What each named service has told of, by `project/name`. */
+  changes?: Record<string, { answered: number; refused: number; first: string; last: string }>;
   readings?: { reading: string; answered: number; refused: number; first: string; last: string }[];
 }
 
@@ -606,7 +612,7 @@ export interface FakeSeed {
    */
   erasures?: { projectId: string; subject: string; state: "held" | "applied" | "withdrawn"; notBefore?: string; reason?: string; correlation?: string; askedBy?: string }[];
   /** Leaves a service asked for under `code`, open until answered; `givenBy` gives one at once. */
-  leaves?: { code: string; projectId: string; service: string; reference: string; organizations?: string[]; givenBy?: string }[];
+  leaves?: { code: string; projectId: string; service: string; reference: string; organizations?: string[]; services?: { project: string; name: string }[]; givenBy?: string }[];
 }
 
 export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): Promise<FakeControlPlane> {
@@ -648,6 +654,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
       role: member?.role ?? null,
       quota: limit === undefined ? (org.quota ?? null) : null,
       actingRefused: org.actingRefused ?? false,
+      changesRefused: org.changesRefused ?? false,
       usage: {
         projects: projectCount,
         services: svc.length,
@@ -1021,6 +1028,13 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     const org = requireOwner(c, p.organizationId);
     requireWrite(org);
     org.actingRefused = !(body as { admitted: boolean }).admitted;
+    return "done";
+  });
+
+  route("PUT", "/organizations/{organizationId}/acting/changes", (c, p, body) => {
+    const org = requireOwner(c, p.organizationId);
+    requireWrite(org);
+    org.changesRefused = !(body as { admitted: boolean }).admitted;
     return "done";
   });
 
@@ -1926,13 +1940,14 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
   }
 
   function giveLeave(leave: LeaveRecord, person: { subject: string; display?: string }) {
-    Object.assign(leave, { state: "given", person, givenAt: now(), bound: later(8 * 3_600) });
+    Object.assign(leave, { state: "given", person, givenAt: now(), bound: later(leave.services ? 3_600 : 8 * 3_600) });
   }
 
   const leaveView = (l: LeaveRecord) => ({
     id: l.id,
     service: { project: l.project, name: l.service },
-    allows: "read",
+    allows: l.services ? "change" : "read",
+    services: l.services,
     reference: l.reference,
     person: l.person,
     givenAt: l.givenAt,
@@ -1949,9 +1964,10 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
       service: leave.service,
       project: leave.project,
       organization,
-      allows: "read",
+      allows: leave.services ? "change" : "read",
+      services: leave.services,
       reference: leave.reference,
-      until: later(8 * 3_600),
+      until: later(leave.services ? 3_600 : 8 * 3_600),
       openUntil: leave.openUntil,
       organizations: leave.organizations,
     };
@@ -1979,6 +1995,12 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
     const leave = leaves.get(p.leaveId);
     if (!leave || leave.person?.subject !== c.subject) throw new HttpError(404, "no such leave");
     return { leave: leave.id, readings: leave.readings ?? [] };
+  });
+
+  route("GET", "/leaves/{leaveId}/changes", (c, p) => {
+    const leave = leaves.get(p.leaveId);
+    if (!leave || leave.person?.subject !== c.subject || !leave.services) throw new HttpError(404, "no such leave");
+    return { leave: leave.id, services: leave.services.map((s) => ({ ...s, ...(leave.changes?.[`${s.project}/${s.name}`] ?? { answered: 0, refused: 0 }) })) };
   });
 
   function grantProject(c: Caller, id: string, owner: boolean): { project: Project; org: Org } {
@@ -2698,7 +2720,7 @@ export async function fakeControlPlane(options: FakeControlPlaneOptions = {}): P
       if (seed.erasure !== undefined) erasureOn = seed.erasure;
       for (const l of seed.leaves ?? []) {
         const id = leaveIdOf(l.code);
-        const record: LeaveRecord = { id, code: l.code, project: l.projectId, service: l.service, reference: l.reference, organizations: l.organizations, state: "asked", openUntil: later(600) };
+        const record: LeaveRecord = { id, code: l.code, project: l.projectId, service: l.service, reference: l.reference, organizations: l.organizations, services: l.services, state: "asked", openUntil: later(600) };
         leaves.set(id, record);
         if (l.givenBy) giveLeave(record, { subject: l.givenBy });
       }

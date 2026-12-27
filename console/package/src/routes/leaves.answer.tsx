@@ -104,21 +104,48 @@ export default function AnswerLeave() {
       </Page>
     );
   }
+  const changes = asked.allows === "change";
   return (
     <Page>
       <h1>
-        <code>{asked.service}</code> asks to act as you
+        <code>{asked.service}</code> asks to {changes ? "change things" : "act"} as you
       </h1>
       <p className="ac-lede">You are signed in as {name}. If you did not start this with the service, decline.</p>
+      {changes ? (
+        <section className="ac-card ac-leave-changes" aria-labelledby="changes" data-changes-at>
+          <h2 id="changes">
+            <span aria-hidden="true">⚠ </span>This leave allows changes
+          </h2>
+          <p>Change things at:</p>
+          <ul>
+            {asked.services.map((s) => (
+              <li key={`${s.project}/${s.name}`}>
+                <code>{s.name}</code> of <code>{s.project}</code>
+              </li>
+            ))}
+          </ul>
+          <p>It can also read there. It reaches nothing else.</p>
+        </section>
+      ) : null}
       <dl className="ac-card ac-facts" data-leave-asked>
         <dt>Service</dt>
         <dd data-service>
           <code>{asked.service}</code> of the project <code>{asked.project}</code>, in the organization <code>{asked.organization}</code>
         </dd>
         <dt>What it may do</dt>
-        <dd data-allows={asked.allows}>{asked.allows === "read" ? "Read what you may read. It changes nothing." : asked.allows}</dd>
-        <dt>Where</dt>
-        <dd data-reach>{asked.organizations ? `Only in ${asked.organizations.join(", ")}` : "In every organization you are a member of"}</dd>
+        <dd data-allows={asked.allows}>
+          {asked.allows === "read"
+            ? "Read what you may read. It changes nothing."
+            : changes
+              ? "Change what you may change, at the services listed above"
+              : `${asked.allows} (this version does not know what that allows)`}
+        </dd>
+        {changes ? null : (
+          <>
+            <dt>Where</dt>
+            <dd data-reach>{asked.organizations ? `Only in ${asked.organizations.join(", ")}` : "In every organization you are a member of"}</dd>
+          </>
+        )}
         <dt>What for</dt>
         <dd data-reference>
           <code>{asked.reference}</code>
