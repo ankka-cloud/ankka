@@ -5,6 +5,9 @@ service reads as them, never more than they may read, until the leave ends. Offe
 ``services`` is, as ``self.leaves``: to endpoints, workflow steps, consumers, timed actions and
 agents, and not to an entity or a view. The service's descriptor must declare ``actsForPeople``.
 
+A leave that allows changes (protocol 1.26) names the services it allows them at. There, and nowhere
+else, it opens what the person reads and the routes marked ``changes_for_person``.
+
 What the control plane refuses is a ``LeaveRefused`` in its words; where none is reachable, or it
 does not answer, a ``LeavesUnavailable``. Both are a ``CommandError``, so a route that catches
 neither answers with the refusal's own status.
@@ -21,12 +24,16 @@ import grpc
 
 from ankka._proto.ankka.protocol.v1 import client_pb2, payload_pb2
 from ankka.client import CommandError, _error
+from ankka.context import ServiceRef
 from ankka.effects.common import Error, ErrorCode
+from ankka.start_from import older_than
 from ankka.services import ScriptedServices, ServiceClient, ServiceResponse, Services
 
 R = TypeVar("R")
 
 LEAVES_SINCE = "1.25"
+CHANGING_SINCE = "1.26"
+"""The protocol version whose runtimes know a leave that allows changes, and count what was changed."""
 
 
 class LeaveRefused(CommandError):
@@ -74,11 +81,14 @@ class LeaveOpen:
 
 @dataclass(frozen=True)
 class LeaveGiven:
-    """``leave`` is what every other call names; ``bound`` is when it ends by itself."""
+    """``leave`` is what every other call names; ``bound`` is when it ends by itself. It ``allows``
+    ``"read"`` or ``"change"``, the second at ``services``."""
 
     leave: str
     person: LeavePerson
     bound: datetime
+    allows: str = "read"
+    services: tuple[ServiceRef, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,16 @@ class LeaveReading:
     refused: int
 
 
+@dataclass(frozen=True)
+class ServiceChanges:
+    """What ``service`` was asked to change under a leave: how often it did, and how often it or the
+    leave refused. A failure of the service is neither."""
+
+    service: ServiceRef
+    answered: int
+    refused: int
+
+
 def _moment(millis: int) -> datetime:
     return datetime.fromtimestamp(millis / 1000, tz=timezone.utc)
 
@@ -129,24 +149,24 @@ def _nothing(what: str) -> CommandError:
     return CommandError(Error(f"the runtime answered {what} with nothing", ErrorCode.INTERNAL))
 
 
-def _too_old(failure: grpc.aio.AioRpcError) -> CommandError:
+def _too_old(because: str, what: str = "act for a person", since: str = LEAVES_SINCE) -> CommandError:
     from ankka.service import PROTOCOL_VERSION
 
     return CommandError(
         Error(
-            f"the runtime beside this process cannot act for a person, which needs protocol "
-            f"{LEAVES_SINCE} (this SDK speaks {PROTOCOL_VERSION}): {failure.details()}",
+            f"the runtime beside this process cannot {what}, which needs protocol "
+            f"{since} (this SDK speaks {PROTOCOL_VERSION}): {because}",
             ErrorCode.INTERNAL,
         )
     )
 
 
-async def _asked(call: Awaitable[R]) -> R:
+async def _asked(call: Awaitable[R], what: str = "act for a person", since: str = LEAVES_SINCE) -> R:
     try:
         return await call
     except grpc.aio.AioRpcError as failure:
         if failure.code() == grpc.StatusCode.UNIMPLEMENTED:
-            raise _too_old(failure) from failure
+            raise _too_old(failure.details() or "", what, since) from failure
         raise
 
 
@@ -176,7 +196,8 @@ class ActingClients:
 
     @property
     def control_plane(self) -> ActingControlPlane:
-        """The control plane, as the person may read it."""
+        """The control plane, as the person may read it. A leave that allows changes opens nothing of
+        it: a read under one is a ``LeaveRefused``."""
         return ActingControlPlane(lambda path: self._leaves._read_control_plane(self.leave, path))
 
     async def _send(
@@ -219,12 +240,21 @@ class Leaves:
         organizations: Sequence[str] | None = None,
         lasts: timedelta | None = None,
         allows: str = "read",
+        changes_at: Sequence[tuple[str, str]] | None = None,
     ) -> LeaveRequest:
         """Asks a person's leave, under a code that is open for ten minutes. ``reference`` is the
         service's own word for what the leave is for: the person is shown it, and every record of an
         act under the leave names it. ``organizations`` are those it reaches, omitted for every one
         the person is a member of; ``lasts`` is how long it lasts from when it is given, omitted for
-        as long as the installation allows. ``"read"`` is the only thing a leave can allow."""
+        as long as the installation allows.
+
+        The leave is read only unless ``changes_at`` names services, one to ten, each by its project
+        and its name: ``changes_at=[("shop", "orders")]``. Then it lets this service change there what
+        the person may, at the routes marked ``changes_for_person``, and read there; it opens nothing
+        anywhere else, and takes no ``organizations``. It needs protocol 1.26 of the runtime."""
+        if changes_at is not None:
+            allows = "change"
+        services = tuple(dict.fromkeys(ServiceRef(*s) for s in changes_at or ()))
         if organizations is not None and not organizations:
             # The protocol reads no organizations as every one of them, so an empty choice is
             # refused here, in the control plane's words, and not sent as the widest there is.
@@ -234,13 +264,28 @@ class Leaves:
                     ErrorCode.BAD_REQUEST,
                 )
             )
-        return await self._ask(reference, tuple(organizations or ()), lasts, allows)
+        return await self._ask(reference, tuple(organizations or ()), lasts, allows, services)
 
     async def _ask(
-        self, reference: str, organizations: tuple[str, ...], lasts: timedelta | None, allows: str
+        self,
+        reference: str,
+        organizations: tuple[str, ...],
+        lasts: timedelta | None,
+        allows: str,
+        services: tuple[ServiceRef, ...],
     ) -> LeaveRequest:
+        if allows == "change":
+            # An older runtime reads no services. One this process has not been discovered by is
+            # asked: the control plane refuses a leave that allows changes and names no service.
+            spoken = self._services._client._runtime_protocol
+            if spoken is not None and older_than(spoken, (1, 26)):
+                raise _too_old(f"it speaks {spoken}", "ask for a leave that allows changes", CHANGING_SINCE)
         request = client_pb2.AskLeaveRequest(
-            allows=allows, organizations=organizations, reference=reference, metadata=self._metadata_pb()
+            allows=allows,
+            organizations=organizations,
+            reference=reference,
+            metadata=self._metadata_pb(),
+            services=[payload_pb2.ServiceRef(project=s.project, name=s.name) for s in services],
         )
         if lasts is not None:
             request.lasts_seconds = int(lasts.total_seconds())
@@ -270,6 +315,8 @@ class Leaves:
                 standing.leave,
                 LeavePerson(person.subject, person.display if person.HasField("display") else None),
                 _moment(standing.bound_millis),
+                standing.allows or "read",  # an older runtime says nothing, and knows no other
+                tuple(ServiceRef(s.project, s.name) for s in standing.services),
             )
         if standing.state == client_pb2.LEAVE_DECLINED:
             return LeaveDeclined()
@@ -278,9 +325,9 @@ class Leaves:
         raise CommandError(Error(f"a leave's state the SDK does not know: {standing.state}", ErrorCode.INTERNAL))
 
     async def token(self, leave: str) -> LeaveToken:
-        """A token under a leave, to send as a bearer. It lives five minutes; the runtime keeps one
-        and hands it out again until ten seconds before its life ends, so do not keep it. ``acting``
-        takes and sends it for you."""
+        """A token under a leave, to send as a bearer. It lives five minutes, or one under a
+        leave that allows changes; the runtime keeps one and hands it out again until ten seconds
+        before its life ends, so do not keep it. ``acting`` takes and sends it for you."""
         reply = await _asked(self._stub.LeaveToken(client_pb2.LeaveTokenRequest(leave=leave, metadata=self._metadata_pb())))
         which = reply.WhichOneof("reply")
         if which == "error":
@@ -301,6 +348,20 @@ class Leaves:
         if reply.HasField("error"):
             _raise(reply.error)
         return tuple(LeaveReading(r.reading, r.answered, r.refused) for r in reply.readings)
+
+    async def changes(self, leave: str) -> tuple[ServiceChanges, ...]:
+        """How often each service a leave names answered and refused a change under it, one entry for
+        every service named. Each tells of a change some ten seconds after it, and what an instance
+        had not told yet is lost if it stops without warning. Refused, as a leave that is none, of a
+        read-only one."""
+        reply = await _asked(
+            self._stub.LeaveChanges(client_pb2.LeaveChangesRequest(leave=leave, metadata=self._metadata_pb())),
+            "say what was changed under a leave",
+            CHANGING_SINCE,
+        )
+        if reply.HasField("error"):
+            _raise(reply.error)
+        return tuple(ServiceChanges(ServiceRef(s.project, s.name), s.answered, s.refused) for s in reply.services)
 
     def acting(self, leave: str) -> ActingClients:
         """Clients whose requests are made for the person who gave the leave."""
@@ -332,6 +393,8 @@ class AskedLeave:
     reference: str
     organizations: tuple[str, ...] | None = None
     lasts: timedelta | None = None
+    allows: str = "read"
+    services: tuple[ServiceRef, ...] = ()
 
 
 _NOT_OPEN = "no leave request is open to you under that code"
@@ -358,8 +421,10 @@ class ScriptedLeaves(Leaves):
         """Gives the leave asked for under ``code``, as ``person``; answers the leave's id."""
         self._open(code)
         leave = f"leave-{code}"
-        bound = datetime.now(timezone.utc) + (self._terms(code).lasts or timedelta(hours=8))
-        self._outcomes[code] = LeaveGiven(leave, LeavePerson(person, display), bound)
+        terms = self._terms(code)
+        longest = timedelta(hours=1 if terms.allows == "change" else 8)
+        bound = datetime.now(timezone.utc) + (terms.lasts or longest)
+        self._outcomes[code] = LeaveGiven(leave, LeavePerson(person, display), bound, terms.allows, terms.services)
         self._ended[leave] = ""
         return leave
 
@@ -383,17 +448,31 @@ class ScriptedLeaves(Leaves):
     # What the component asks.
 
     async def _ask(
-        self, reference: str, organizations: tuple[str, ...], lasts: timedelta | None, allows: str
+        self,
+        reference: str,
+        organizations: tuple[str, ...],
+        lasts: timedelta | None,
+        allows: str,
+        services: tuple[ServiceRef, ...],
     ) -> LeaveRequest:
         self._reached()
-        if allows != "read":
-            raise LeaveRefused(Error("only a read-only leave can be asked for", ErrorCode.BAD_REQUEST))
-        if not reference.strip():
-            raise LeaveRefused(
-                Error("a leave needs a reference: the service's own word for what it is for", ErrorCode.BAD_REQUEST)
-            )
+        wrong: str | None = None
+        if allows not in ("read", "change"):
+            wrong = "a leave allows 'read' or 'change'"
+        elif allows == "change" and not services:
+            wrong = "a leave that allows changes names the services it allows them at"
+        elif len(services) > 10:
+            wrong = "a leave names at most 10 services"
+        elif any(s.project == "platform" for s in services):
+            wrong = "a leave cannot name the control plane"
+        elif allows == "change" and organizations:
+            wrong = "a leave that allows changes states no reach"
+        elif not reference.strip():
+            wrong = "a leave needs a reference: the service's own word for what it is for"
+        if wrong is not None:
+            raise LeaveRefused(Error(wrong, ErrorCode.BAD_REQUEST))
         code = f"code-{len(self.asked) + 1}"
-        self.asked.append(AskedLeave(code, reference, organizations or None, lasts))
+        self.asked.append(AskedLeave(code, reference, organizations or None, lasts, allows, services))
         self._outcomes[code] = LeaveOpen()
         return LeaveRequest(code, None, datetime.now(timezone.utc) + timedelta(minutes=10))
 
@@ -407,7 +486,8 @@ class ScriptedLeaves(Leaves):
         self._reached()
         if self._ending(leave):
             raise LeaveRefused(Error(f"the leave was ended by the {self._ended[leave]}", ErrorCode.CONFLICT))
-        return LeaveToken(f"token-{leave}", datetime.now(timezone.utc) + timedelta(minutes=5))
+        life = timedelta(minutes=1 if self._given(leave).allows == "change" else 5)
+        return LeaveToken(f"token-{leave}", datetime.now(timezone.utc) + life)
 
     async def end(self, leave: str) -> None:
         self._reached()
@@ -419,8 +499,21 @@ class ScriptedLeaves(Leaves):
         self._ending(leave)
         return ()
 
+    async def changes(self, leave: str) -> tuple[ServiceChanges, ...]:
+        """Every service the leave names, with nothing counted: a unit test's services are a script."""
+        self._reached()
+        self._ending(leave)
+        given = self._given(leave)
+        if given.allows != "change":
+            raise LeaveRefused(Error(_NO_SUCH_LEAVE, ErrorCode.NOT_FOUND))
+        return tuple(ServiceChanges(s, 0, 0) for s in given.services)
+
     async def _read_control_plane(self, leave: str, path: str) -> ServiceResponse:
         await self.token(leave)
+        if self._given(leave).allows == "change":
+            raise LeaveRefused(
+                Error("a leave that allows changes opens nothing of the control plane", ErrorCode.FORBIDDEN)
+            )
         if self._control_plane is None:
             raise AssertionError(
                 f"the test read '{path}' on the control plane, and nothing is scripted for it: "
@@ -434,6 +527,9 @@ class ScriptedLeaves(Leaves):
 
     def _terms(self, code: str) -> AskedLeave:
         return next(a for a in self.asked if a.code == code)
+
+    def _given(self, leave: str) -> LeaveGiven:
+        return next(o for o in self._outcomes.values() if isinstance(o, LeaveGiven) and o.leave == leave)
 
     def _open(self, code: str) -> None:
         if not isinstance(self._outcomes.get(code), LeaveOpen):
@@ -450,6 +546,7 @@ class ScriptedLeaves(Leaves):
 
 
 __all__ = [
+    "CHANGING_SINCE",
     "LEAVES_SINCE",
     "ActingClients",
     "ActingControlPlane",
@@ -467,4 +564,5 @@ __all__ = [
     "Leaves",
     "LeavesUnavailable",
     "ScriptedLeaves",
+    "ServiceChanges",
 ]

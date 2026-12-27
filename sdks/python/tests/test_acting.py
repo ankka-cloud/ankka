@@ -1,4 +1,4 @@
-"""Acting for a person (protocol 1.25): what the SDK declares, reads and sends. The rules a leave is
+"""Acting for a person (protocol 1.25, and 1.26 for a leave that allows changes): what the SDK declares, reads and sends. The rules a leave is
 held to are the sidecar's, held by the conformance suite's ``http.*`` and ``leave.*`` cases."""
 
 from __future__ import annotations
@@ -36,6 +36,8 @@ from ankka import (
     Principal,
     ScriptedLeaves,
     ScriptedServices,
+    ServiceChanges,
+    ServiceRef,
     Services,
     Socket,
     command,
@@ -52,8 +54,9 @@ from ankka.consumer import Consumer
 from ankka.effects.workflow import WorkflowEffect, WorkflowStepEffect
 from ankka.graph import GraphConsumer
 from ankka.key_value_entity import KeyValueEntity
-from ankka.server import _principal, acting_refusal
+from ankka.server import _principal, acting_refusal, changing_refusal
 from ankka.service import Registry
+from ankka.event_sourced_entity import RegistrationError
 from ankka.testkit import EndpointTestKit, WorkflowTestKit
 from ankka.testkit.integration import AnkkaTestKit, encode_principal
 from ankka.timed_action import TimedAction
@@ -74,6 +77,16 @@ def test_a_principal_carries_the_acting_service_the_sidecar_sent() -> None:
     assert read.acting == Acting("meetings", "smith", "l1", "meeting-42", "read")
     assert read.acting is not None and read.acting.read_only
     assert _principal(endpoint_pb2.Principal(subject="ada")).acting is None
+
+
+def test_a_principal_carries_what_a_leave_that_allows_changes_names() -> None:
+    named = [payload_pb2.ServiceRef(project="shop", name="core")]
+    acting = endpoint_pb2.Acting(project="meetings", service="smith", leave="l1", reference="m", allows="change", services=named)
+    read = _principal(endpoint_pb2.Principal(subject="ada", acting=acting)).acting
+    assert read == Acting("meetings", "smith", "l1", "m", "change", [ServiceRef("shop", "core")])
+    assert read is not None and read.allows_changes and not read.read_only
+    assert [str(s) for s in read.services] == ["shop/core"]
+    assert not Acting("meetings", "smith", "l1", "m").allows_changes
 
 
 class Rooms(Endpoint):
@@ -186,9 +199,122 @@ async def test_discovery_by_a_runtime_at_1_24_refuses_the_marks() -> None:
             assert refused.value.code() == grpc.StatusCode.FAILED_PRECONDITION
             assert "need 1.25" in (refused.value.details() or "")
             spec = await stub.Discover(discovery_pb2.SidecarInfo(protocol_version="1.25"))
-            assert spec.protocol_version == "1.25"
+            assert spec.protocol_version == "1.26"
     finally:
         await server.stop()
+
+
+class Changing(Endpoint):
+    prefix = "/changing"
+    acl = Acl.AUTHENTICATED
+
+    @post("/order", changes_for_person=True)
+    def order(self) -> str:
+        return ""
+
+    @post("/settings")
+    def settings(self) -> str:
+        return ""
+
+
+class ChangingWhole(Endpoint):
+    prefix = "/changing-whole"
+    acl = Acl.AUTHENTICATED
+    changes_for_person = True
+
+    @post("/order")
+    def order(self) -> str:
+        return ""
+
+    @post("/search", changes_for_person=False, only_reads=True)
+    def search(self) -> str:
+        return ""
+
+    @socket("/socket")
+    async def open(self, socket: Socket) -> None:
+        return None
+
+
+def test_the_mark_of_changing_for_a_person_is_sent_as_stated_and_left_out_when_unset() -> None:
+    def marks(cls: type[Endpoint]) -> dict[str, bool | None]:
+        routes = cls.to_endpoint().routes
+        return {r.id: r.changes_for_person if r.HasField("changes_for_person") else None for r in routes}
+
+    assert not Changing.to_endpoint().changes_for_person and ChangingWhole.to_endpoint().changes_for_person
+    assert marks(Changing) == {"order": True, "settings": None}
+    assert marks(ChangingWhole) == {"order": None, "search": False, "open": None}
+
+
+def test_marks_that_contradict_each_other_are_refused_naming_the_route_and_both() -> None:
+    with pytest.raises(RegistrationError, match="POST /both/a is marked as only reading and as changing for a person"):
+
+        class Reads(Endpoint):
+            prefix = "/both"
+            acl = Acl.AUTHENTICATED
+
+            @post("/a", only_reads=True, changes_for_person=True)
+            def a(self) -> str:
+                return ""
+
+    with pytest.raises(
+        RegistrationError, match="POST /both/a is marked as changing for a person and refuses acting services"
+    ):
+
+        class Refuses(Endpoint):
+            prefix = "/both"
+            acl = Acl.AUTHENTICATED
+            refuses_acting = True
+
+            @post("/a", changes_for_person=True)
+            def a(self) -> str:
+                return ""
+
+
+def test_a_socket_route_marked_as_changing_for_a_person_is_refused() -> None:
+    with pytest.raises(RegistrationError, match="a socket route cannot be marked as changing for a person"):
+
+        class Live(Endpoint):
+            prefix = "/live"
+            acl = Acl.AUTHENTICATED
+
+            @socket("/s", changes_for_person=True)
+            async def s(self, socket: Socket) -> None:
+                return None
+
+
+@pytest.mark.parametrize("cls", [Changing, ChangingWhole])
+def test_a_runtime_before_1_26_is_refused_a_service_that_changes_for_a_person(cls: type[Endpoint]) -> None:
+    registry = Registry()
+    registry.endpoints[cls.endpoint_id()] = cls
+    refusal = changing_refusal(registry, "1.25")
+    assert refusal is not None and "protocol 1.25" in refusal and "needs 1.26" in refusal and cls.__name__ in refusal
+    assert changing_refusal(registry, "") is not None
+    assert changing_refusal(registry, "1.26") is None
+
+
+async def test_discovery_refuses_the_mark_before_1_26_and_tells_the_client_what_the_runtime_speaks() -> None:
+    from ankka import Ankka
+    from ankka._proto.ankka.protocol.v1 import discovery_pb2, discovery_pb2_grpc
+
+    async def discovered(cls: type[Endpoint], runtime: str) -> tuple[grpc.StatusCode | None, str, str | None]:
+        server = Ankka.service().register(cls).server()
+        assert server.client._runtime_protocol is None
+        port = await server.start("127.0.0.1", 0)
+        try:
+            async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
+                stub = discovery_pb2_grpc.DiscoveryStub(channel)  # type: ignore[no-untyped-call]
+                try:
+                    await stub.Discover(discovery_pb2.SidecarInfo(protocol_version=runtime))
+                except grpc.aio.AioRpcError as refused:
+                    return refused.code(), refused.details() or "", None
+                return None, "", server.client.with_metadata(TRACE)._runtime_protocol
+        finally:
+            await server.stop()
+
+    code, said, _ = await discovered(Changing, "1.25")
+    assert code == grpc.StatusCode.FAILED_PRECONDITION and "needs 1.26" in said
+    assert await discovered(Changing, "1.26") == (None, "", "1.26")
+    assert await discovered(Marked, "1.25") == (None, "", "1.25")
 
 
 # ── Leaves, as the runtime is asked ──────────────────────────────────────────
@@ -213,14 +339,15 @@ class _Stub:
 
 
 class _Client:
-    def __init__(self, stub: _Stub, metadata: Metadata = TRACE) -> None:
+    def __init__(self, stub: _Stub, metadata: Metadata = TRACE, runtime: str | None = "1.26") -> None:
         self._stub = stub
+        self._runtime_protocol = runtime
         self._metadata = metadata
 
 
-def _leaves(**replies: Any) -> tuple[Leaves, _Stub]:
+def _leaves(runtime: str | None = "1.26", **replies: Any) -> tuple[Leaves, _Stub]:
     stub = _Stub(**replies)
-    return Leaves(Services(_Client(stub))), stub  # type: ignore[arg-type]
+    return Leaves(Services(_Client(stub, runtime=runtime))), stub  # type: ignore[arg-type]
 
 
 TOKEN = client_pb2.LeaveTokenReply(token=client_pb2.TokenUnderLeave(token="t-1", expires_at_millis=BOUND_MILLIS))
@@ -236,6 +363,44 @@ async def test_a_leave_is_asked_for_with_its_terms() -> None:
     first, second = stub.sent
     assert (first.allows, list(first.organizations), first.reference, first.lasts_seconds) == ("read", ["acme"], "meeting-42", 7200)
     assert (list(second.organizations), second.HasField("lasts_seconds")) == ([], False)
+
+
+ASKED = client_pb2.AskLeaveReply(asked=client_pb2.LeaveAsked(code="AB", open_until_millis=BOUND_MILLIS))
+
+
+async def test_a_leave_that_allows_changes_is_asked_for_at_the_services_it_names() -> None:
+    leaves, stub = _leaves(AskLeave=ASKED)
+    at = [("shop", "orders"), ("shop", "core"), ("shop", "orders")]
+    await leaves.ask(changes_at=at, reference="meeting-42", lasts=timedelta(minutes=10))
+    await leaves.ask("meeting-43")
+    first, second = stub.sent
+    assert (first.allows, [(s.project, s.name) for s in first.services]) == ("change", at[:2])
+    assert (first.reference, first.lasts_seconds, list(first.organizations)) == ("meeting-42", 600, [])
+    assert (second.allows, list(second.services)) == ("read", [])
+
+
+async def test_an_older_runtime_is_not_asked_for_a_leave_that_allows_changes() -> None:
+    leaves, stub = _leaves(runtime="1.25", AskLeave=ASKED)
+    for ask in (leaves.ask("m", changes_at=[("shop", "orders")]), leaves.ask("m", allows="change")):
+        with pytest.raises(CommandError, match="needs protocol 1.26.*it speaks 1.25") as refused:
+            await ask
+        assert not isinstance(refused.value, LeaveRefused)
+    assert stub.sent == []
+    assert (await leaves.ask("m")).code == "AB"
+    unknown, asked = _leaves(runtime=None, AskLeave=ASKED)
+    await unknown.ask("m", changes_at=[("shop", "orders")])
+    assert len(asked.sent) == 1
+
+
+async def test_what_was_changed_is_counted_by_service() -> None:
+    counted = client_pb2.ServiceChanges(project="shop", name="core", answered=2, refused=1)
+    silent = client_pb2.ServiceChanges(project="shop", name="orders")
+    leaves, stub = _leaves(LeaveChanges=client_pb2.LeaveChangesReply(services=[counted, silent]))
+    assert await leaves.changes("l1") == (
+        ServiceChanges(ServiceRef("shop", "core"), 2, 1),
+        ServiceChanges(ServiceRef("shop", "orders"), 0, 0),
+    )
+    assert stub.sent[0].leave == "l1"
 
 
 async def test_an_empty_choice_of_organizations_is_refused_and_not_sent_as_all_of_them() -> None:
@@ -258,7 +423,18 @@ async def test_an_empty_choice_of_organizations_is_refused_and_not_sent_as_all_o
                 person=client_pb2.LeavePerson(subject="ada", display="Ada"),
                 bound_millis=BOUND_MILLIS,
             ),
-            LeaveGiven("l1", LeavePerson("ada", "Ada"), BOUND),
+            LeaveGiven("l1", LeavePerson("ada", "Ada"), BOUND, "read", ()),
+        ),
+        (
+            client_pb2.LeaveStanding(
+                state=client_pb2.LEAVE_GIVEN,
+                leave="l1",
+                person=client_pb2.LeavePerson(subject="ada"),
+                bound_millis=BOUND_MILLIS,
+                allows="change",
+                services=[payload_pb2.ServiceRef(project="shop", name="core")],
+            ),
+            LeaveGiven("l1", LeavePerson("ada"), BOUND, "change", (ServiceRef("shop", "core"),)),
         ),
     ],
 )
@@ -318,6 +494,7 @@ CALLS: dict[str, tuple[Any, Any]] = {
     "LeaveToken": (client_pb2.LeaveTokenReply, lambda x: x.token("l1")),
     "EndLeave": (client_pb2.EndLeaveReply, lambda x: x.end("l1")),
     "LeaveReads": (client_pb2.LeaveReadsReply, lambda x: x.reads("l1")),
+    "LeaveChanges": (client_pb2.LeaveChangesReply, lambda x: x.changes("l1")),
     "ControlPlaneRead": (client_pb2.ControlPlaneReadReply, lambda x: x.acting("l1").control_plane.get("/p")),
 }
 
@@ -343,7 +520,7 @@ async def test_every_call_carries_the_handlers_metadata_and_reports_each_way_it_
 
     old = grpc.aio.AioRpcError(grpc.StatusCode.UNIMPLEMENTED, grpc.aio.Metadata(), grpc.aio.Metadata(), "Method not found")
     before, _ = _leaves(**{name: old})
-    with pytest.raises(CommandError, match="needs protocol 1.25") as too_old:
+    with pytest.raises(CommandError, match="needs protocol 1.26" if name == "LeaveChanges" else "needs protocol 1.25") as too_old:
         await call(before)
     assert not isinstance(too_old.value, LeaveRefused)
 
@@ -418,6 +595,60 @@ async def test_scripted_leaves_are_answered_by_the_test() -> None:
         await leaves.ask("m-4")
 
 
+async def test_scripted_leaves_that_allow_changes_are_given_declined_and_ended() -> None:
+    at = [("shop", "orders")]
+    services = ScriptedServices().answer("orders", lambda _: ScriptedServices.text("placed"), project="shop")
+    leaves = ScriptedLeaves(services).answer_control_plane(lambda _: ScriptedServices.text("read"))
+    given, declined, reading = [
+        (await leaves.ask("m", changes_at=c)).code for c in (at, at, None)
+    ]
+    assert [(a.allows, a.services) for a in leaves.asked] == [("change", (("shop", "orders"),))] * 2 + [("read", ())]
+    leave = leaves.give(given, "ada")
+    outcome = await leaves.outcome(given)
+    assert isinstance(outcome, LeaveGiven) and (outcome.allows, outcome.services) == ("change", (("shop", "orders"),))
+    now = datetime.now(timezone.utc)
+    assert outcome.bound - now <= timedelta(hours=1)
+    assert (await leaves.token(leave)).expires_at - now <= timedelta(minutes=2)
+    leaves.decline(declined)
+    assert await leaves.outcome(declined) == LeaveDeclined()
+
+    acting = leaves.acting(leave)
+    assert (await acting.service("orders", project="shop").request("POST", "/orders")).text == "placed"
+    with pytest.raises(LeaveRefused, match="opens nothing of the control plane"):
+        await acting.control_plane.get("/projects")
+    assert await leaves.changes(leave) == (ServiceChanges(ServiceRef("shop", "orders"), 0, 0),)
+    with pytest.raises(LeaveRefused, match="no such leave"):
+        await leaves.changes(leaves.give(reading, "ada"))
+    leaves.end_as_person(leave)
+    with pytest.raises(LeaveRefused, match="ended by the person"):
+        await acting.service("orders", project="shop").request("POST", "/orders")
+
+
+@pytest.mark.parametrize(
+    ("terms", "why"),
+    [
+        ({"changes_at": []}, "names the services"),
+        ({"changes_at": [("shop", f"s{n}") for n in range(11)]}, "at most 10"),
+        ({"changes_at": [("platform", "controlplane")]}, "cannot name the control plane"),
+        ({"changes_at": [("shop", "orders")], "organizations": ["acme"]}, "states no reach"),
+        ({"allows": "own"}, "allows 'read' or 'change'"),
+    ],
+)
+async def test_scripted_leaves_refuse_terms_the_control_plane_refuses(terms: dict[str, Any], why: str) -> None:
+    leaves = ScriptedLeaves()
+    with pytest.raises(LeaveRefused, match=why) as refused:
+        await leaves.ask("m", **terms)
+    assert refused.value.code == ErrorCode.BAD_REQUEST and leaves.asked == []
+
+
+def test_the_integration_kit_knows_which_service_it_starts() -> None:
+    from ankka import Ankka
+
+    assert AnkkaTestKit(Ankka.service(), "unused").service_ref == ("local", "ankka-test")
+    env = {"ANKKA_SERVICE_PROJECT": "shop", "ANKKA_SERVICE_NAME": "orders"}
+    assert str(AnkkaTestKit(Ankka.service(), "unused", env=env).service_ref) == "shop/orders"
+
+
 def test_the_integration_kits_headers_name_a_person_and_an_acting_service() -> None:
     from ankka import Ankka
 
@@ -439,6 +670,8 @@ def test_the_integration_kits_headers_name_a_person_and_an_acting_service() -> N
             "project": "meetings", "service": "smith", "leave": "leave-meeting-42", "reference": "meeting-42", "allows": "read",
         },
     }
+    changing = said(kit.acting_headers("ada", "meetings", "smith", "meeting-42", changes_at=[("shop", "core")]))["acting"]
+    assert (changing["allows"], changing["services"]) == ("change", [{"project": "shop", "name": "core"}])
     full = Principal("ada", email="ada@example.com", email_verified=True)
     assert said({"X-Ankka-Local-Principal": f"tok {encode_principal(full)}"}) == {
         "subject": "ada", "email": "ada@example.com", "emailVerified": True,

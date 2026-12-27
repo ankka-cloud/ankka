@@ -843,6 +843,13 @@ class ComponentClient:
         self._channel: grpc.aio.Channel | None = None
         self._stub_cache: client_pb2_grpc.ClientStub | None = None
         self._metadata = metadata or Metadata()
+        self._discovered_by: str | None = None
+
+    @property
+    def _runtime_protocol(self) -> str | None:
+        """The protocol of the runtime that discovered this process, or None before one has: a
+        process that restarts beside a running sidecar is not discovered again."""
+        return self._discovered_by
 
     @property
     def _stub(self) -> client_pb2_grpc.ClientStub:
@@ -940,6 +947,10 @@ class _Scoped(ComponentClient):
     @property
     def address(self) -> str:  # type: ignore[override]
         return self._parent.address
+
+    @property
+    def _runtime_protocol(self) -> str | None:
+        return self._parent._runtime_protocol
 
     @property
     def _stub(self) -> client_pb2_grpc.ClientStub:

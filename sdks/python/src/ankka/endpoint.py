@@ -227,17 +227,27 @@ def _route(
     method: str, streaming: bool = False, is_socket: bool = False
 ) -> Callable[..., Callable[[Callable[..., Any]], Callable[..., Any]]]:
     def with_template(
-        template: str, *, acl: Acl | None = None, only_reads: bool | None = None, refuses_acting: bool | None = None
+        template: str,
+        *,
+        acl: Acl | None = None,
+        only_reads: bool | None = None,
+        refuses_acting: bool | None = None,
+        changes_for_person: bool | None = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """``acl`` replaces the endpoint's for this route alone; omitted, the endpoint's applies.
 
         ``only_reads`` says the route changes nothing, whatever its method, so a service acting for a
         person under a read-only leave may call it, as it may any GET. ``refuses_acting`` says the
         route admits no service acting for a person. Each replaces the endpoint's for this route
-        alone, and needs protocol 1.25 of the runtime."""
+        alone, and needs protocol 1.25 of the runtime.
+
+        ``changes_for_person`` says a service acting for a person may use the route to change
+        something for them, under a leave that allows changes and names this service. It replaces the
+        endpoint's too, needs protocol 1.26, goes with neither of the other two, and is refused on a
+        socket route, which no leave opens."""
 
         def decorate(fn: Callable[..., Any]) -> Callable[..., Any]:
-            setattr(fn, _MARK, (method, template, streaming, acl, is_socket, only_reads, refuses_acting))
+            setattr(fn, _MARK, (method, template, streaming, acl, is_socket, only_reads, refuses_acting, changes_for_person))
             return fn
 
         return decorate
@@ -284,6 +294,7 @@ class RouteSpec:
     socket_param: str | None = None  # the parameter annotated Socket
     only_reads: bool | None = None  # None: the endpoint's
     refuses_acting: bool | None = None  # None: the endpoint's
+    changes_for_person: bool | None = None  # None: the endpoint's
 
     @property
     def has_body(self) -> bool:
@@ -303,11 +314,13 @@ class RouteSpec:
         if self.acl is not None:
             route.acl = self.acl.kind
             route.allow_callers.extend(self.acl.callers_pb())
-        # The same of the two marks: unset is "the endpoint's", and false is an answer of its own.
+        # The same of the marks: unset is "the endpoint's", and false is an answer of its own.
         if self.only_reads is not None:
             route.only_reads = self.only_reads
         if self.refuses_acting is not None:
             route.refuses_acting = self.refuses_acting
+        if self.changes_for_person is not None:
+            route.changes_for_person = self.changes_for_person
         return route
 
 
@@ -317,7 +330,7 @@ def collect_routes(cls: type) -> dict[str, RouteSpec]:
         mark = getattr(member, _MARK, None)
         if mark is None:
             continue
-        method, template, streaming, route_acl, is_socket, only_reads, refuses_acting = mark
+        method, template, streaming, route_acl, is_socket, only_reads, refuses_acting, changes_for_person = mark
         if not template.startswith("/"):
             raise RegistrationError(f"{cls.__name__}.{attr}: template '{template}' must start with '/'")
         names = _PLACEHOLDER.findall(template)
@@ -329,6 +342,10 @@ def collect_routes(cls: type) -> dict[str, RouteSpec]:
                 raise RegistrationError(f"{cls.__name__}.{attr}: template names '{{{n}}}' but the handler has no parameter '{n}'")
         extra = [p.name for p in params if p.name not in names]
         socket_param: str | None = None
+        if is_socket and changes_for_person:
+            raise RegistrationError(
+                f"{cls.__name__}.{attr}: a socket route cannot be marked as changing for a person; no leave opens a socket"
+            )
         if is_socket:
             sockets = [n for n in extra if hints.get(n) is Socket]
             if len(sockets) != 1:
@@ -361,22 +378,40 @@ def collect_routes(cls: type) -> dict[str, RouteSpec]:
             socket_param=socket_param,
             only_reads=only_reads,
             refuses_acting=refuses_acting,
+            changes_for_person=changes_for_person,
         )
     return found
+
+
+def _contradiction(cls: type[Endpoint], spec: RouteSpec) -> str | None:
+    """What is wrong with a route's marks together, each the endpoint's where the route says nothing."""
+
+    def effective(own: bool | None, whole: bool) -> bool:
+        return whole if own is None else own
+
+    if spec.socket or not effective(spec.changes_for_person, cls.changes_for_person):
+        return None
+    route = f"{spec.method} {cls.prefix}{spec.template}"
+    if effective(spec.only_reads, cls.only_reads):
+        return f"{route} is marked as only reading and as changing for a person; it can be one or the other"
+    if effective(spec.refuses_acting, cls.refuses_acting):
+        return f"{route} is marked as changing for a person and refuses acting services; it can be one or the other"
+    return None
 
 
 _current: ContextVar[RequestContext | None] = ContextVar("ankka_request", default=None)
 
 
 class Endpoint(HasSecrets, HasStorage, HasServices, HasErasures, HasClientKeys):
-    """Subclass this. Class attributes: ``prefix`` and ``acl``, and optionally ``only_reads`` and
-    ``refuses_acting``, which are every route's unless the route states its own. Routes are decorated
-    methods."""
+    """Subclass this. Class attributes: ``prefix`` and ``acl``, and optionally ``only_reads``,
+    ``refuses_acting`` and ``changes_for_person``, which are every route's unless the route states its
+    own. Routes are decorated methods."""
 
     prefix: ClassVar[str]
     acl: ClassVar[Acl]
     only_reads: ClassVar[bool] = False
     refuses_acting: ClassVar[bool] = False
+    changes_for_person: ClassVar[bool] = False
     _routes: ClassVar[dict[str, RouteSpec]]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -395,6 +430,10 @@ class Endpoint(HasSecrets, HasStorage, HasServices, HasErasures, HasClientKeys):
                 "endpoint, or Acl.AUTHENTICATED, Acl.DENY_ALL or Acl.allow_callers(...)"
             )
         cls._routes = collect_routes(cls)
+        for spec in cls._routes.values():
+            contradiction = _contradiction(cls, spec)
+            if contradiction is not None:
+                raise RegistrationError(f"{cls.__name__}: {contradiction}")
         owned = [cls.acl] + [r.acl for r in cls._routes.values() if r.acl is not None]
         if any(a.mcp_only for a in owned):
             raise RegistrationError(
@@ -427,6 +466,7 @@ class Endpoint(HasSecrets, HasStorage, HasServices, HasErasures, HasClientKeys):
             allow_callers=cls.acl.callers_pb(),
             only_reads=cls.only_reads,
             refuses_acting=cls.refuses_acting,
+            changes_for_person=cls.changes_for_person,
         )
 
     async def _handle(self, spec: RouteSpec, path_args: list[str], body: bytes, ctx: RequestContext) -> tuple[int, str, bytes]:

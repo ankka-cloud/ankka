@@ -467,6 +467,17 @@ The *Verify first, gathered* list, read against the code before anything relied 
    records of secret reads take the same path (`SecretsClusterSuite`).
 8. **gRPC's status is seen in two places** in `Binding.calls`: the refusal, before a handler, and
    `Outgoing`'s `ended` callback, called once with the status the call closed with.
+9. **The quickstart's walk, on a laptop** (2026-12-27). Three containers of this branch's shopping cart
+   (`smith`, `core`, `till`, all of `shop`) and the desk, by `ankka local up`. `smith` asked for a leave
+   that allows changes at `core`; `ankka local leaves give` said "changes at core of shop" and gave it for
+   an hour. Through `smith` an order was placed, 200. With the token `smith` takes (a life of 60 seconds):
+   `core`'s marked route and a plain read 200; its unmarked `POST` 403 "this route is not marked as changing
+   for a person"; a route that refuses acting services 403; `till`'s marked route 403 "the leave does not
+   name this service". The counts read 2 made and 2 refused. After `ankka local leaves end` a token `smith`
+   already held was still good, as agreed, and refused with a 401 106 seconds later, inside the two minutes.
+10. **Each process's reference conforms at 1.26** (2026-12-27): TypeScript, Python and Go 217 cases, 0
+   failed, as Scala, Java and Kotlin; two runs cannot share a machine, since the sidecar's callback port,
+   9011, is fixed.
 
 ## Found during implementation
 
