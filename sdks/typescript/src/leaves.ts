@@ -191,7 +191,7 @@ export class Leaves {
 
   /**
    * A token under a leave, to send as a bearer. It lives five minutes; the runtime keeps one and hands
-   * it out again until a minute before its life ends, so ask each time rather than keep it. `acting`
+   * it out again until ten seconds before its life ends, so ask each time rather than keep it. `acting`
    * takes and sends it for you.
    */
   async token(leave: string): Promise<LeaveToken> {

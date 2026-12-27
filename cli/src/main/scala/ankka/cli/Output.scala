@@ -24,19 +24,31 @@ object Output:
       case Format.Json  => writeToString(rows)
       case Format.Table =>
         table(
-          Vector("LEAVE", "SERVICE", "PROJECT", "ALLOWS", "REFERENCE", "GIVEN", "UNTIL", "STATE"),
+          Vector(
+            "LEAVE",
+            "SERVICE",
+            "PROJECT",
+            "ALLOWS",
+            "AT",
+            "REFERENCE",
+            "GIVEN",
+            "UNTIL",
+            "STATE"
+          ),
           rows.map(l =>
             Vector(
               l.id,
               l.service.name,
               l.service.project,
-              l.allows + l.organizations.fold("")(named =>
+              LeavesCommand.allowsWord(l.allows) + l.organizations.fold("")(named =>
                 s" in ${named.map(LeavesCommand.plain).mkString(", ")}"
               ),
+              if l.services.isEmpty then "-"
+              else l.services.map(LeavesCommand.at).mkString(", "),
               LeavesCommand.plain(l.reference),
               l.givenAt.toString,
               l.bound.toString,
-              l.ended.fold("standing")(e => s"ended ${LeavesCommand.ended(e.how)}, ${e.at}")
+              l.ended.fold("standing")(e => s"ended ${LeavesCommand.ended(e)}, ${e.at}")
             )
           )
         )
@@ -92,7 +104,9 @@ object Output:
               row.quota.fold("-")(quotaCell),
               row.role.fold("-")(Role.name),
               (if row.disabled then "disabled" else "active") +
-                (if row.actingRefused then ", refuses acting for people" else "")
+                (if row.actingRefused then ", refuses acting for people"
+                 else if row.changesRefused then ", refuses leaves that allow changes"
+                 else "")
             )
           )
         )
@@ -1208,9 +1222,16 @@ object Output:
           val bound = installation.leaveBound.filter(_ => said == "admitted")
           "acting" -> (said + bound.fold("")(s => s", a leave lasts at most ${lasting(s)}"))
         }
+        // Feature 074: the same of leaves that allow changes.
+        val changing = installation.changingForPeople.map { said =>
+          val bound = installation.changeLeaveBound.filter(_ => said == "admitted")
+          "changing" -> (said + bound.fold("")(s =>
+            s", a leave that allows changes lasts at most ${lasting(s)}"
+          ))
+        }
         val fields =
           (("platform" -> installation.platformVersion) +:
-            ((cloud ++ database ++ secrets ++ broker ++ retention :+ limits) ++ acting))
+            ((cloud ++ database ++ secrets ++ broker ++ retention :+ limits) ++ acting ++ changing))
             .map((label, value) => f"$label%-10s $value")
             .mkString("\n")
         fields + "\n" + models(installation.models)

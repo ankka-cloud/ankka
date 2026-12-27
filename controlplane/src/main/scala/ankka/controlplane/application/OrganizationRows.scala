@@ -39,10 +39,11 @@ final case class OrganizationRow(
     limits: Map[String, Set[String]] = Map.empty,
     /** The projects each invitation names, by its email, for its claim to take over. */
     invitedTo: Map[String, Set[String]] = Map.empty,
-    actingRefused: Boolean = false
+    actingRefused: Boolean = false,
+    changesRefused: Boolean = false
 ):
   def detail: OrganizationDetail =
-    OrganizationDetail(id, name, disabled, quota, record.usage, actingRefused)
+    OrganizationDetail(id, name, disabled, quota, record.usage, actingRefused, changesRefused)
 
   /** The projects `subject` is a member of, when they are not a member of every one. */
   def limitOf(subject: String): Option[Set[String]] = limits.get(subject)
@@ -117,8 +118,10 @@ final class OrganizationRowsView extends View[OrganizationEvent, OrganizationRow
       effects.updateRow(row.copy(limits = row.limits + (subject -> projects)))
     case MemberLimitRemoved(subject, _, _) =>
       effects.updateRow(row.copy(limits = row.limits - subject))
-    case _: ActingRefused  => effects.updateRow(row.copy(actingRefused = true))
-    case _: ActingAdmitted => effects.updateRow(row.copy(actingRefused = false))
+    case _: ActingRefused        => effects.updateRow(row.copy(actingRefused = true))
+    case _: ActingAdmitted       => effects.updateRow(row.copy(actingRefused = false))
+    case _: ChangeLeavesRefused  => effects.updateRow(row.copy(changesRefused = true))
+    case _: ChangeLeavesAdmitted => effects.updateRow(row.copy(changesRefused = false))
     case MemberRoleChanged(subject, role, _, _) => effects.updateRow(withMember(subject, role))
     case OrganizationDisabled(actor, at)        =>
       effects.updateRow(row.copy(disabled = true, disabledBy = actor, disabledAt = at))

@@ -188,7 +188,7 @@ class ActingClients:
         content_type: str | None,
         headers: tuple[tuple[str, str], ...],
     ) -> ServiceResponse:
-        # The runtime keeps the token until a minute before its life ends, so each call asks for it.
+        # The runtime keeps the token until ten seconds before its life ends, so each call asks for it.
         token = await self._leaves.token(self.leave)
         # The leave says who the request is for, so an Authorization given beside it is not sent.
         rest = tuple((k, v) for k, v in headers if k.lower() != "authorization")
@@ -279,7 +279,7 @@ class Leaves:
 
     async def token(self, leave: str) -> LeaveToken:
         """A token under a leave, to send as a bearer. It lives five minutes; the runtime keeps one
-        and hands it out again until a minute before its life ends, so do not keep it. ``acting``
+        and hands it out again until ten seconds before its life ends, so do not keep it. ``acting``
         takes and sends it for you."""
         reply = await _asked(self._stub.LeaveToken(client_pb2.LeaveTokenRequest(leave=leave, metadata=self._metadata_pb())))
         which = reply.WhichOneof("reply")

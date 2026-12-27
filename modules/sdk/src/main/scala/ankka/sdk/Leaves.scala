@@ -34,7 +34,7 @@ trait Leaves:
 
   /**
    * A token under a leave, to send as a bearer. It lives five minutes; one is kept and handed out
-   * again until a minute before its life ends. `acting` takes and sends it for you.
+   * again until ten seconds before its life ends. `acting` takes and sends it for you.
    */
   def token(leave: String): LeaveToken
 

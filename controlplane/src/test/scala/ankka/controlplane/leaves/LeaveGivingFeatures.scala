@@ -67,6 +67,25 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
       ("read", Some(Vector(id(org))), reference, now.plus(world.settings.bound))
     )
   }
+  Given("a deployed service {string} in the project {string} of {string}") {
+    (name: String, of: String, org: String) =>
+      project(of, org)
+      service(name, of, acts = false)
+  }
+  Then(
+    "{string} is shown that the leave allows changes, at the service {string} of the project {string}, is for {string}, and until when it lasts"
+  ) { (_: String, name: String, of: String, reference: String) =>
+    val shown = world.read[LeaveAsked](answered)
+    assertEquals(
+      (shown.allows, shown.services, shown.reference, shown.until),
+      ("change", Vector(ServiceName(id(of), name)), reference, now.plus(world.settings.changeBound))
+    )
+    assertEquals(shown.organizations, None)
+  }
+  Then("{string} is not shown that the leave is read only") { (_: String) =>
+    val words = ankka.cli.LeavesCommand.terms(world.read[LeaveAsked](answered))
+    assert(!words.contains("reading only") && !words.contains("changes nothing"), words)
+  }
   Then("{string} is told the leave request is not open to them and is shown nothing of it") {
     (person: String) => sameAsNeverIssued(person)
   }
@@ -154,13 +173,6 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
   Then("the refusal names the bound of {string} hours") { (hours: String) =>
     assertEquals(answered._1, 400)
     assert(answered._2.contains(s"a leave lasts at most ${hours}h"), answered._2)
-  }
-  Then("the leave ends by itself {string} hours after it was given") { (hours: String) =>
-    val leave = theLeave
-    assertEquals(leave.bound, leave.givenAt.plus(Duration.ofHours(hours.toLong)))
-    world.tokenUnder(leave): Unit
-    world.clock.set(leave.bound)
-    assertEquals(world.token(leave.service.project, leave.service.name, leave.id)._1, 409)
   }
   Then(
     "the refusal says that a leave that allows changes names the services it allows them at"
@@ -263,6 +275,15 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
     Vector("'smith'", s"'${id("meetings")}'", s"'${id("acme")}'", "reading only", "meeting-42")
       .foreach(said => assert(printed.indexOf(said) >= 0 && printed.indexOf(said) < question, said))
     assert(printed.contains(leaveOf("ada").id), printed)
+  }
+
+  Then(
+    "{string} is shown that the leave allows changes, at the service {string} of the project {string}, before she confirms"
+  ) { (_: String, name: String, of: String) =>
+    val question = printed.indexOf("Give this leave? [y/N]")
+    val said     = printed.indexOf(s"allows:  changes at $name of ${id(of)}")
+    assert(said >= 0 && said < question, printed)
+    assert(!printed.contains("reading only"), printed)
   }
 
   /** The real command line against this control plane, with a config file of its own. */

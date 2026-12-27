@@ -27,7 +27,7 @@ public interface Leaves {
 
   /**
    * A token under a leave, to send as a bearer. It lives five minutes; one is kept and handed out
-   * again until a minute before its life ends. {@link #acting} takes and sends it for you.
+   * again until ten seconds before its life ends. {@link #acting} takes and sends it for you.
    */
   LeaveToken token(String leave);
 

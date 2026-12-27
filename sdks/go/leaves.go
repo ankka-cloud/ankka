@@ -197,7 +197,7 @@ func LeaveOutcome(ctx context.Context, code string) (LeaveStanding, error) {
 }
 
 // LeaveToken is a token under leave, to send as a bearer. It lives five minutes; the sidecar keeps
-// one and hands it out again until a minute before its life ends, so ask for it at each use.
+// one and hands it out again until ten seconds before its life ends, so ask for it at each use.
 // CallServiceUnder takes and sends it for you.
 func LeaveToken(ctx context.Context, leave string) (TokenUnderLeave, error) {
 	_, rpc, err := clientOf(ctx)

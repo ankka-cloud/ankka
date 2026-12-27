@@ -248,6 +248,21 @@ final class OrganizationEndpoint(
       .invoke(): Done
   }
 
+  /**
+   * Whether a leave that allows changes may (feature 074): read-only ones are the route above's.
+   */
+  putBody("/{organizationId}/acting/changes") {
+    (organizationId: String, request: OrganizationChanging) =>
+      val access = authz.requireOwner(principal, organizationId, write = true)
+      entity(organizationId)
+        .call(
+          if request.admitted then OrganizationEntity.admitChangeLeaves
+          else OrganizationEntity.refuseChangeLeaves
+        )
+        .withMetadata(authz.metadata(access))
+        .invoke(): Done
+  }
+
   delete("/{organizationId}/invitations/{email}") { (organizationId: String, email: String) =>
     val access = authz.requireOwner(principal, organizationId, write = true)
     entity(organizationId)

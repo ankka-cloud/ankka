@@ -43,6 +43,8 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
     case MemberLimitRemoved(subject, _, _)      => currentState.onLimitRemoved(subject)
     case _: ActingRefused                       => currentState.onActing(refused = true)
     case _: ActingAdmitted                      => currentState.onActing(refused = false)
+    case _: ChangeLeavesRefused                 => currentState.onChangeLeaves(refused = true)
+    case _: ChangeLeavesAdmitted                => currentState.onChangeLeaves(refused = false)
     case _: OrganizationDisabled                => currentState.onDisabled
     case _: OrganizationEnabled                 => currentState.onEnabled
     case QuotaSet(quota, _, _)                  => currentState.onQuotaSet(quota)
@@ -275,6 +277,19 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
     else if !currentState.actingRefused then effects.reply(Done)
     else effects.persist(ActingAdmitted(actor, at)).thenReply(_ => Done)
 
+  /** Leaves that allow changes (feature 074), apart from acting for people as a whole. */
+  def refuseChangeLeaves: Effect[Done] =
+    if !currentState.exists then notFound
+    else if currentState.disabled then disabled
+    else if currentState.changesRefused then effects.reply(Done)
+    else effects.persist(ChangeLeavesRefused(actor, at)).thenReply(_ => Done)
+
+  def admitChangeLeaves: Effect[Done] =
+    if !currentState.exists then notFound
+    else if currentState.disabled then disabled
+    else if !currentState.changesRefused then effects.reply(Done)
+    else effects.persist(ChangeLeavesAdmitted(actor, at)).thenReply(_ => Done)
+
   // ── disabling ─────────────────────────────────────────────────────────────
 
   def disable: Effect[Done] =
@@ -420,7 +435,8 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
           currentState.disabled,
           currentState.quota,
           currentState.usage,
-          currentState.actingRefused
+          currentState.actingRefused,
+          currentState.changesRefused
         )
       )
 
@@ -434,7 +450,8 @@ final class OrganizationEntity(context: EventSourcedEntityContext)
         currentState.exists,
         currentState.disabled,
         currentState.members.get(subject).flatMap(_.projects),
-        currentState.actingRefused
+        currentState.actingRefused,
+        currentState.changesRefused
       )
     )
 
@@ -547,11 +564,15 @@ object OrganizationEntity
   val changeRole         = command("change-role")(_.changeRole)
   // A wire name of its own for an invitation to named projects: an instance from before it refuses
   // the command, where `invite` would have invited the person to every project (feature 073).
-  val inviteToProjects  = command("invite-to-projects")(_.invite)
-  val limitMember       = command("limit-member")(_.limitMember)
-  val unlimitMember     = command("unlimit-member")(_.unlimitMember)
-  val refuseActing      = command("refuse-acting")(_.refuseActing)
-  val admitActing       = command("admit-acting")(_.admitActing)
+  val inviteToProjects = command("invite-to-projects")(_.invite)
+  val limitMember      = command("limit-member")(_.limitMember)
+  val unlimitMember    = command("unlimit-member")(_.unlimitMember)
+  val refuseActing     = command("refuse-acting")(_.refuseActing)
+  val admitActing      = command("admit-acting")(_.admitActing)
+
+  val refuseChangeLeaves = command("refuse-change-leaves")(_.refuseChangeLeaves)
+  val admitChangeLeaves  = command("admit-change-leaves")(_.admitChangeLeaves)
+
   val usageWithin       = query("usage-within")(_.usageWithin)
   val disable           = command("disable")(_.disable)
   val enable            = command("enable")(_.enable)

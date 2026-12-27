@@ -86,6 +86,11 @@ data:
   # anyone signed in; every other only by members of its organization.
   actingForPeople: "admitted"
   leaveBound: "8h"
+  # Leaves that allow changes at the services they name (feature 074): "refused" ends those and
+  # leaves read-only ones. One lasts at most changeLeaveBound, from 1m to leaveBound; empty is an
+  # hour, or leaveBound where that is shorter.
+  changingForPeople: "admitted"
+  changeLeaveBound: ""
   actingOwnServices: ""
   # The broker exposed to machines (feature 040): where a machine's client connects, the
   # ClusterIssuer of the certificate it presents, and the caps on connections — per client address

@@ -260,9 +260,10 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
   Given("{string} has ended the leave")((who: String) => ends(who))
 
   /** The leave ended by the service it was given to, or by the person who gave it. */
-  protected def ends(who: String): Unit =
-    val leave = theLeave
-    val sent  =
+  protected def ends(who: String): Unit = endsOne(who, theLeave)
+
+  protected def endsOne(who: String, leave: LeaveView): Unit =
+    val sent =
       if services.contains(who) then world.endAsService(id(projectOf(who)), who, leave.id)
       else world.end(id(who), leave.id)
     assertEquals(sent._1, 204, sent._2)
@@ -419,6 +420,30 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
     asked(name, changing(reference, at -> project))
     gives(person)
   }
+  Then("the leave ends by itself {string} hour(s) after it was given") { (hours: String) =>
+    val leave = theLeave
+    assertEquals(leave.bound, leave.givenAt.plus(Duration.ofHours(hours.toLong)))
+    world.tokenUnder(leave): Unit
+    world.clock.set(leave.bound)
+    assertEquals(world.token(leave.service.project, leave.service.name, leave.id)._1, 409)
+  }
+  Then("{string} is refused a token under the leave with the reference {string}") {
+    (name: String, reference: String) => refusedToken(name, reference)
+  }
+  Then("{string} is refused a new token under the leave with the reference {string}") {
+    (name: String, reference: String) => refusedToken(name, reference)
+  }
+  private def refusedToken(name: String, reference: String): Unit =
+    answered = world.token(id(projectOf(name)), name, leaveFor(reference).id)
+    assertEquals(answered._1, 409, answered._2)
+
+  /** The person's listing, once it says so of the leave with that reference. */
+  protected def isListed(person: String, reference: String)(as: LeaveView => Boolean): LeaveView =
+    val leave = leaveFor(reference).id
+    cp.eventually(s"$person is shown the leave so") {
+      world.listed(id(person)).find(l => l.id == leave && as(l))
+    }
+
   Then("{string} learns that the leave allows changes at {string} of {string}") {
     (name: String, at: String, project: String) =>
       val known = outcome(name)

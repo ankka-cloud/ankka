@@ -111,11 +111,11 @@ final class ControlPlaneLeavesSuite extends FunSuite:
     assert(answer.text.contains("a local project has no control plane"), answer.text)
   }
 
-  world.test("one token is kept until a minute before its life ends, and handed out no later") {
+  world.test("one token is kept until ten seconds before its life ends, and handed out no later") {
     w =>
       val leave = w.granted()
       val first = w.leaves.token(leave)
-      w.clock.at = w.clock.at.plusSeconds(239)
+      w.clock.at = w.clock.at.plusSeconds(289)
       assertEquals(w.leaves.token(leave), first)
       // The control plane is out: the token still held is handed out, and then nothing is.
       w.serving.stop()

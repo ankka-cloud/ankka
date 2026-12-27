@@ -17,9 +17,21 @@ class ProjectConfigSuite extends munit.FunSuite:
 
   test("the project's organization and its refusal are a file of their own") {
     val admitted = files(AnkkaProjectSpec("lab", acting = Some(ProjectActing("globex", false))))
-    assertEquals(admitted("acting.json"), """{"organization":"globex","refused":false}""")
+    assertEquals(
+      admitted("acting.json"),
+      """{"organization":"globex","refused":false,"changesRefused":false}"""
+    )
     val refused = files(AnkkaProjectSpec("lab", acting = Some(ProjectActing("globex", true))))
-    assertEquals(refused("acting.json"), """{"organization":"globex","refused":true}""")
+    assertEquals(
+      refused("acting.json"),
+      """{"organization":"globex","refused":true,"changesRefused":false}"""
+    )
+    val changes =
+      files(AnkkaProjectSpec("lab", acting = Some(ProjectActing("globex", false, true))))
+    assertEquals(
+      changes("acting.json"),
+      """{"organization":"globex","refused":false,"changesRefused":true}"""
+    )
     assertEquals(admitted - "acting.json", refused - "acting.json", "and nothing else moves")
   }
 

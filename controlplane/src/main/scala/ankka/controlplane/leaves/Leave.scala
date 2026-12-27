@@ -35,7 +35,14 @@ object LeaveState:
     def nullValue: LeaveState                             = null.asInstanceOf[LeaveState]
 
 /** How a leave ended, who ended it, and when. */
-final case class LeaveClosed(how: LeaveEnd, at: Instant, by: Option[Actor] = None)
+final case class LeaveClosed(
+    how: LeaveEnd,
+    at: Instant,
+    by: Option[Actor] = None,
+    /** What a refusal was of, when not of acting for people: `LeaveEnd.OfChanges`. */
+    of: Option[String] = None
+):
+  def sentence: String = LeaveEnd.sentence(how, of)
 
 /**
  * A leave through its whole life, from asked to ended. One that its times have overtaken reads as
@@ -96,7 +103,7 @@ final case class Leave(
       since,
       until,
       terms.organizations,
-      ended.map(e => LeaveEnded(e.how, e.at)),
+      ended.map(e => LeaveEnded(e.how, e.at, e.of)),
       terms.services
     )
 
@@ -136,7 +143,12 @@ enum LeaveEvent:
       at: Option[Instant] = None
   )
   case LeaveLapsed(actor: Option[Actor] = None, at: Option[Instant] = None)
-  case LeaveEnded(how: LeaveEnd, actor: Option[Actor] = None, at: Option[Instant] = None)
+  case LeaveEnded(
+      how: LeaveEnd,
+      actor: Option[Actor] = None,
+      at: Option[Instant] = None,
+      of: Option[String] = None
+  )
 
 /** `ask`: the terms as the endpoint checked them. */
 final case class AskLeave(service: LeaveService, terms: LeaveTerms)

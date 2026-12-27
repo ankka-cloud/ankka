@@ -1454,7 +1454,9 @@ final case class OrganizationDetail(
     quota: Option[Quota] = None,
     usage: Usage = Usage.zero,
     /** Whether an owner has refused acting for people here (feature 073). */
-    actingRefused: Boolean = false
+    actingRefused: Boolean = false,
+    /** Whether an owner has refused leaves that allow changes here (feature 074). */
+    changesRefused: Boolean = false
 )
 
 /**
@@ -1520,7 +1522,9 @@ final case class OrganizationSummary(
     quota: Option[Quota] = None,
     usage: Usage = Usage.zero,
     /** Whether an owner has refused acting for people here (feature 073). */
-    actingRefused: Boolean = false
+    actingRefused: Boolean = false,
+    /** Whether an owner has refused leaves that allow changes here (feature 074). */
+    changesRefused: Boolean = false
 )
 
 final case class ProjectSummary(
@@ -1545,7 +1549,8 @@ object OrganizationSummary:
       role,
       detail.quota,
       detail.usage,
-      detail.actingRefused
+      detail.actingRefused,
+      detail.changesRefused
     )
 
 // ── Membership (feature 008) ───────────────────────────────────────────────

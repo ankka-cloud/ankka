@@ -53,7 +53,12 @@ final case class AnkkaProjectSpec(
 
 /** What a service of the project needs to judge a token under a leave (feature 073). */
 @JsonInclude(JsonInclude.Include.NON_ABSENT)
-final case class ProjectActing(organization: String = "", refused: Boolean = false)
+final case class ProjectActing(
+    organization: String = "",
+    refused: Boolean = false,
+    /** Whether its owner refused leaves that allow changes (feature 074). */
+    changesRefused: Boolean = false
+)
 
 /**
  * A project database's settings (feature 041), set by a member on the project, never a service.

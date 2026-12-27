@@ -5,19 +5,23 @@ import ankka.http.*
 import ankka.sdk.ServiceRef
 import ankka.testkit.AnkkaTestKit
 
+import org.apache.pekko.NotUsed
+import org.apache.pekko.stream.scaladsl.Source
+
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
-import java.time.Duration
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, TimeUnit}
+import scala.concurrent.duration.DurationInt
 import scala.jdk.CollectionConverters.*
 
 /** What a handler of a named service was told, by the route that ran it. */
 final case class Told(service: String, route: String, principal: Option[Principal])
 
 /**
- * The services a feature names in a leave that allows changes (feature 074): `core`, `orders` and
- * `kiln`, each a server of its own beside the control plane, verifying the control plane's tokens
- * by its published keys as every service does. Which project each is of is the scenario's to say.
+ * The services a feature names in a leave that allows changes (feature 074): `core`, `orders`,
+ * `kiln` and `results`, each a server of its own beside the control plane, verifying the control
+ * plane's tokens by its published keys as every service does. Which project each is of is the
+ * scenario's to say.
  */
 final class NamedServices(world: LeavesHarness):
 
@@ -39,6 +43,10 @@ final class NamedServices(world: LeavesHarness):
     get("/")(() => tell("GET /changes"))
     onlyReading(post("/search")(() => tell("POST /changes/search")))
     refusingActingServices(post("/mine")(() => tell("POST /changes/mine")))
+    sse("/feed") { () =>
+      tell("GET /changes/feed"): Unit
+      Source.tick(0.seconds, 100.millis, "still").mapMaterializedValue(_ => NotUsed)
+    }
 
   private final class Settings extends Serving("core", "/settings"):
     post("/")(() => tell("POST /settings"))
@@ -50,10 +58,15 @@ final class NamedServices(world: LeavesHarness):
   private final class Firings extends Serving("kiln", "/firings"):
     changingForPerson(post("/")(() => tell("POST /firings")))
 
+  private final class Results extends Serving("results", "/results"):
+    changingForPerson(post("/")(() => tell("POST /results")))
+    get("/")(() => tell("GET /results"))
+
   private val endpoints: Map[String, Vector[() => HttpEndpoint]] = Map(
-    "core"   -> Vector(() => Changes(), () => Settings()),
-    "orders" -> Vector(() => Orders()),
-    "kiln"   -> Vector(() => Firings())
+    "core"    -> Vector(() => Changes(), () => Settings()),
+    "orders"  -> Vector(() => Orders()),
+    "kiln"    -> Vector(() => Firings()),
+    "results" -> Vector(() => Results())
   )
 
   private var kit: AnkkaTestKit = null
@@ -101,23 +114,43 @@ final class NamedServices(world: LeavesHarness):
         )
       )
     }
-    found.find(_.name == route).getOrElse(sys.error(s"$name has no $route, only $found"))
+    val streams = endpoints(name)
+      .map(_())
+      .flatMap(e =>
+        e.streamRoutes.map(r =>
+          RouteFacts(
+            s"${r.method} ${e.prefix + r.template.render}",
+            reads = r.method == "GET",
+            refusesActing = false
+          )
+        )
+      )
+    (found ++ streams)
+      .find(_.name == route)
+      .getOrElse(sys.error(s"$name has no $route, only $found"))
 
   /** A request to a route, with a token, from the service that sends it. */
   def send(name: String, route: String, token: String, from: Caller): (Int, String) =
+    begun(name, route, token, from).get(20, TimeUnit.SECONDS)
+
+  /** The same, answered when the whole of it has arrived: for a stream, when the stream ends. */
+  def begun(
+      name: String,
+      route: String,
+      token: String,
+      from: Caller
+  ): CompletableFuture[(Int, String)] =
     val Array(method, path) = route.split(' '): @unchecked
     val (header, value)     = kit.asCaller(from)
     val port                = servers(name).boundPort.getOrElse(sys.error(s"$name is not bound"))
-    val sent                = http.send(
-      HttpRequest
-        .newBuilder(URI(s"http://127.0.0.1:$port$path"))
-        .header("Authorization", s"Bearer $token")
-        .header(header, value)
-        .method(method, HttpRequest.BodyPublishers.noBody())
-        .timeout(Duration.ofSeconds(20))
-        .build(),
-      HttpResponse.BodyHandlers.ofString()
-    )
-    (sent.statusCode, sent.body)
+    val request             = HttpRequest
+      .newBuilder(URI(s"http://127.0.0.1:$port$path"))
+      .header("Authorization", s"Bearer $token")
+      .header(header, value)
+      .method(method, HttpRequest.BodyPublishers.noBody())
+      .build()
+    http
+      .sendAsync(request, HttpResponse.BodyHandlers.ofString())
+      .thenApply(sent => (sent.statusCode, sent.body))
 
   def ran: Vector[Told] = told.asScala.toVector

@@ -69,8 +69,9 @@ final class LeavesCommandSuite extends FunSuite:
                 )
               )
             )
-          case "POST /leaves/9f86d081/end"  => None
-          case "GET /leaves/9f86d081/reads" =>
+          case "POST /leaves/9f86d081/end"                                                 => None
+          case "PUT /organizations/acme/acting" | "PUT /organizations/acme/acting/changes" => None
+          case "GET /leaves/9f86d081/reads"                                                =>
             Some(
               writeToString(
                 LeaveReadCounts(
@@ -185,6 +186,98 @@ final class LeavesCommandSuite extends FunSuite:
     assertEquals(code, 0, err)
     assert(out.linesIterator.toVector(1).matches("GET /projects/shop +3 +1 +.*"), out)
     assert(run("", "reads", "9f86d081", "-o", "json")._2.contains("\"answered\":3"))
+  }
+
+  private val core    = ServiceName("instance", "core")
+  private val orders  = ServiceName("shop", "orders")
+  private val changes =
+    asked.copy(allows = "change", organizations = None, services = Vector(core, orders))
+
+  test("a leave that allows changes says so at each service it names, and is never read only") {
+    val words = LeavesCommand.terms(changes)
+    val lines = words.linesIterator.toVector
+    assertEquals(lines(1), "  allows:  changes at core of instance")
+    assertEquals(lines(2), "           changes at orders of shop")
+    assert(!words.contains("reading only") && !words.contains("every organization"), words)
+    // A read-only one reads as it always has.
+    assertEquals(
+      LeavesCommand.terms(asked).linesIterator.toVector.drop(1),
+      Vector(
+        "  allows:  reading only; it changes nothing",
+        "  reaches: only the organizations acme",
+        "  for:     meeting-42",
+        s"  until:   $until, or until you end it"
+      )
+    )
+  }
+
+  test("the list says which leaves allow changes and at which services") {
+    val table = Output
+      .leaves(
+        Vector(granted, granted.copy(allows = "change", services = Vector(core, orders))),
+        Format.Table
+      )
+      .linesIterator
+      .toVector
+    assert(table(0).contains("ALLOWS") && table(0).contains(" AT "), table(0))
+    assert(table(1).matches(".* read +- +meeting-42.*"), table(1))
+    assert(table(2).matches(".* changes +core of instance, orders of shop +meeting-42.*"), table(2))
+    val json = Output.leaves(Vector(granted.copy(services = Vector(core))), Format.Json)
+    assert(json.contains(""""services":[{"project":"instance","name":"core"}]"""), json)
+  }
+
+  test("a word this version does not know is printed as sent, and said to be unknown") {
+    val words = LeavesCommand.terms(asked.copy(allows = "everything"))
+    assert(
+      words.contains("allows:  everything (this version does not know what that allows)"),
+      words
+    )
+    assert(
+      Output
+        .leaves(Vector(granted.copy(allows = "everything")), Format.Table)
+        .contains("everything (not known to this version)")
+    )
+  }
+
+  test("a leave ended by a refusal of leaves that allow changes says which refusal it was") {
+    assertEquals(
+      LeavesCommand.ended(LeaveEnded(LeaveEnd.Refused, until, Some(LeaveEnd.OfChanges))),
+      "by a refusal of leaves that allow changes"
+    )
+    assertEquals(
+      LeavesCommand.ended(LeaveEnded(LeaveEnd.Refused, until)),
+      "by a refusal of acting for people"
+    )
+  }
+
+  test("an owner refuses and admits leaves that allow changes with --changes, and nothing else") {
+    def acting(args: String*) =
+      seen.synchronized(seen.clear())
+      val out  = ByteArrayOutputStream()
+      val err  = ByteArrayOutputStream()
+      val url  = s"http://127.0.0.1:${server.getAddress.getPort}"
+      val code = Main.run(
+        Vector("organizations", "acting") ++ args ++ Vector("--url", url, "--token", "t"),
+        PrintStream(out),
+        PrintStream(err)
+      )
+      assertEquals(code, 0, err.toString)
+      (seen.toVector, out.toString("UTF-8").trim)
+    assertEquals(
+      acting("refuse", "acme", "--changes"),
+      (
+        Vector("PUT /organizations/acme/acting/changes"),
+        "'acme' refuses leaves that allow changes; its services learn of it within two minutes"
+      )
+    )
+    assertEquals(
+      acting("admit", "acme", "--changes"),
+      (
+        Vector("PUT /organizations/acme/acting/changes"),
+        "'acme' admits leaves that allow changes"
+      )
+    )
+    assertEquals(acting("refuse", "acme")._1, Vector("PUT /organizations/acme/acting"))
   }
 
   test("what a service wrote cannot redraw the terms the person reads") {

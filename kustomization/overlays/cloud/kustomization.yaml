@@ -934,6 +934,26 @@ replacements:
   - source:
       kind: ConfigMap
       name: ankka-platform
+      fieldPath: data.changingForPeople
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_CHANGING_FOR_PEOPLE].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
+      fieldPath: data.changeLeaveBound
+    targets:
+      - select:
+          kind: Deployment
+          name: ankka-controlplane
+        fieldPaths:
+          - spec.template.spec.containers.[name=ankka-controlplane].env.[name=ANKKA_CHANGE_LEAVE_BOUND].value
+  - source:
+      kind: ConfigMap
+      name: ankka-platform
       fieldPath: data.actingOwnServices
     targets:
       - select:

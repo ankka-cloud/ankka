@@ -69,6 +69,11 @@ data:
   # anyone signed in; every other only by members of its organization.
   actingForPeople: "admitted"
   leaveBound: "8h"
+  # Leaves that allow changes at the services they name (feature 074): "refused" ends those and
+  # leaves read-only ones. One lasts at most changeLeaveBound, from 1m to leaveBound; empty is an
+  # hour, or leaveBound where that is shorter.
+  changingForPeople: "admitted"
+  changeLeaveBound: ""
   actingOwnServices: ""
   # The installation's own authority signs every custom hostname's certificate too (feature 045):
   # it runs no challenge, so a name a developer points here with a hosts entry is served at once.

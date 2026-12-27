@@ -101,6 +101,10 @@ enum OrganizationEvent:
   case ActingRefused(actor: Option[Actor] = None, at: Option[Instant] = None)
   case ActingAdmitted(actor: Option[Actor] = None, at: Option[Instant] = None)
 
+  // Whether leaves that allow changes do, where acting for people is admitted (feature 074).
+  case ChangeLeavesRefused(actor: Option[Actor] = None, at: Option[Instant] = None)
+  case ChangeLeavesAdmitted(actor: Option[Actor] = None, at: Option[Instant] = None)
+
   // Only a platform administrator; every service in the organization's projects is suspended.
   case OrganizationDisabled(actor: Option[Actor] = None, at: Option[Instant] = None)
   case OrganizationEnabled(actor: Option[Actor] = None, at: Option[Instant] = None)
@@ -198,7 +202,9 @@ final case class MembershipAnswer(
     /** The projects the caller is a member of, when they are not a member of every one. */
     projects: Option[Set[String]] = None,
     /** Whether the organization refuses acting for people (feature 073). */
-    actingRefused: Boolean = false
+    actingRefused: Boolean = false,
+    /** Whether it refuses leaves that allow changes (feature 074). */
+    changesRefused: Boolean = false
 )
 
 enum ProjectEvent:

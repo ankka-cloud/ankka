@@ -238,7 +238,7 @@ export class KitLeaves {
 
   /**
    * Ends the leave, as the person who gave it. The service is given no new token under it; one the runtime
-   * already took is handed out until a minute before its five are up, as in a cluster.
+   * already took is handed out until ten seconds before its five minutes are up, as in a cluster.
    */
   async end(leave: string): Promise<void> {
     await this.#ask("POST", `/leaves/${encodeURIComponent(leave)}/end`)

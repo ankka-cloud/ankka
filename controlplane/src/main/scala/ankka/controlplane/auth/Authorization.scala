@@ -276,6 +276,7 @@ final class Authorization(clients: EndpointClients, clock: Clock):
           Option.unless(answer.role.isEmpty || principal.acting.isDefined && answer.actingRefused) {
             row.copy(
               actingRefused = answer.actingRefused,
+              changesRefused = answer.changesRefused,
               limits = answer.projects match
                 case Some(named) => row.limits.updated(principal.subject, named)
                 case None        => row.limits - principal.subject
@@ -309,6 +310,10 @@ object Authorization:
   /** What an organization whose owner refused it answers to anything asked by an acting service. */
   def actingRefused(organizationId: String): String =
     s"organization '$organizationId' refuses acting for people"
+
+  /** What a service of an organization is told that refuses leaves that allow changes. */
+  def changesRefused(organizationId: String): String =
+    s"organization '$organizationId' refuses leaves that allow changes"
 
 /** What a check is about: one project, the organization's own settings, or reading it. */
 private enum On:

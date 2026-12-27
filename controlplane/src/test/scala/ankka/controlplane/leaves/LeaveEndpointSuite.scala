@@ -204,3 +204,17 @@ class LeaveEndpointSuite extends munit.FunSuite with LogCapturing:
       assertEquals(known.expiresAt, token.expiresAt)
     }
   }
+
+  test("the installation says what it admits of leaves that allow changes, and for how long") {
+    def said =
+      val read = world.read[Installation](world.cp.send("GET", "/installation", as = "ada"))
+      (read.actingForPeople, read.changingForPeople, read.changeLeaveBound)
+    assertEquals(said, (Some("admitted"), Some("admitted"), Some(3600L)))
+    val before = world.settings
+    try
+      world.settings = before.copy(changing = false)
+      assertEquals(said, (Some("admitted"), Some("refused"), Some(3600L)))
+      world.settings = before.copy(admitted = false)
+      assertEquals(said, (Some("refused"), Some("refused"), Some(3600L)))
+    finally world.settings = before
+  }

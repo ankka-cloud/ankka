@@ -219,7 +219,7 @@ func (l *Leaves) Decline(ctx context.Context, code string) error {
 }
 
 // End ends leave, as the person who gave it. A token the service already took under it is handed out
-// again until a minute before its life ends, as in a cluster; no new one is given.
+// again until ten seconds before its life ends, as in a cluster; no new one is given.
 func (l *Leaves) End(ctx context.Context, leave string) error {
 	return l.desk(ctx, http.MethodPost, "/leaves/"+url.PathEscape(leave)+"/end", nil, nil)
 }

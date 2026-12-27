@@ -44,6 +44,11 @@ final class LeaveTimers(context: TimedActionContext, reads: LeaveReads, end: Lea
     end.withRefusal(organization)
     effects.done()
 
+  /** The same, where only leaves that allow changes are refused (feature 074). */
+  def changesRefused(organization: ActingEnded): Effect =
+    end.withChangesRefused(organization)
+    effects.done()
+
 /** Hosts the timed action, over where the counts are kept. */
 final class LeaveTimersHost(reads: LeaveReads, end: LeaveEnding)
     extends TimedAction.Companion[LeaveTimers](LeaveTimers.Id):
@@ -54,6 +59,9 @@ final class LeaveTimersHost(reads: LeaveReads, end: LeaveEnding)
   val ended = handler("service-gone")(_.ended)
 
   val refused = handler("acting-refused")(_.refused)
+
+  // A name of its own: an instance of the release before would end the read-only leaves as well.
+  val changesRefused = handler("change-leaves-refused")(_.changesRefused)
 
 object LeaveTimers:
 
@@ -82,6 +90,14 @@ object LeaveTimers:
       s"leaves-refused-by-${refused.organization}",
       LookAgainAfter,
       calls.refused.deferred(refused)
+    )
+
+  /** The same, for those of them that allow changes. */
+  def lookAgainAtChanges(timers: TimerScheduler, refused: ActingEnded): Unit =
+    timers.createSingleTimer(
+      s"change-leaves-refused-by-${refused.organization}",
+      LookAgainAfter,
+      calls.changesRefused.deferred(refused)
     )
 
   val LookAgainAfter: FiniteDuration = 1.minute

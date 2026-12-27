@@ -274,8 +274,8 @@ impl Leaves {
         }
     }
 
-    /// A token under `leave`. It lives five minutes, and the runtime hands one out again until a
-    /// minute before its life ends, so ask for it each time rather than keep it.
+    /// A token under `leave`. It lives five minutes, and the runtime hands one out again until
+    /// ten seconds before its life ends, so ask for it each time rather than keep it.
     /// [`acting`](Leaves::acting) takes and sends it for you.
     pub async fn token(&self, leave: &str) -> Result<LeaveToken, LeaveError> {
         use proto::leave_token_reply::Reply;

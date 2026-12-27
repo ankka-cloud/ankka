@@ -3,7 +3,7 @@ package ankka.controlplane.leaves
 import ankka.controlplane.api.*
 import ankka.controlplane.api.Wire.given
 import ankka.controlplane.application.{OrganizationEntity, ProjectEntity, ServiceEntity}
-import ankka.controlplane.auth.TokenBucket
+import ankka.controlplane.auth.{Authorization, TokenBucket}
 import ankka.controlplane.domain.{Actor, Attribution, ServiceKey}
 import ankka.core.{CommandError, Done, EntityId, ErrorCode, Metadata}
 import ankka.http.*
@@ -59,11 +59,16 @@ final class LeaveEndpoint(
     val organization = organizationOf(project).getOrElse(
       throw forbidden(s"service '$name' does not declare that it acts for people")
     )
-    if refuses(organization) then
-      throw forbidden(ankka.controlplane.auth.Authorization.actingRefused(organization))
+    val standing = membership(organization, "")
+    if standing.actingRefused then throw forbidden(Authorization.actingRefused(organization))
+    if terms.allowsChanges then
+      if !settings.changesAdmitted then throw forbidden(LeaveSettings.ChangesRefusal)
+      if standing.changesRefused then throw forbidden(Authorization.changesRefused(organization))
     terms.problems.headOption.foreach(problem => throw CommandError(problem))
-    if terms.lasts.exists(_ > settings.bound.toSeconds) then
-      throw CommandError(s"a leave lasts at most ${settings.boundText}")
+    val longest = settings.boundOf(terms)
+    if terms.lasts.exists(_ > longest.toSeconds) then
+      val leave = if terms.allowsChanges then "a leave that allows changes" else "a leave"
+      throw CommandError(s"$leave lasts at most ${LeaveSettings.text(longest)}")
     val asked         = AskLeave(LeaveService(project, name, organization), terms)
     val (code, leave) = ask(asked, actorOf(project, name))
     Respond(
@@ -114,8 +119,16 @@ final class LeaveEndpoint(
         standing
     // The installation or the service's organization refuses, or the service no longer declares it,
     // and what ends leaves for that has not reached this one yet.
-    if !settings.admitted || organizationOf(project).exists(refuses) then
+    val organization = organizationOf(project).map(membership(_, ""))
+    if !settings.admitted || organization.exists(_.actingRefused) then
       throw CommandError(LeaveEnd.Refused.sentence, ErrorCode.Conflict)
+    if leave.terms.allowsChanges &&
+      (!settings.changing || organization.exists(_.changesRefused))
+    then
+      throw CommandError(
+        LeaveEnd.sentence(LeaveEnd.Refused, Some(LeaveEnd.OfChanges)),
+        ErrorCode.Conflict
+      )
     if !declares(project, name) then
       throw CommandError(LeaveEnd.WithService.sentence, ErrorCode.Conflict)
     issued.take(leaveId).foreach(wait => throw tooMany("tokens asked for under this leave", wait))
@@ -227,7 +240,11 @@ final class LeaveEndpoint(
     answers.take(who.subject).foreach(wait => throw tooMany("codes entered", wait))
     byCode(code)
       .filter(_.state.contains(LeaveState.Asked))
-      .filter(leave => settings.admitted && !refuses(leave.service.organization))
+      .filter { leave =>
+        val organization = membership(leave.service.organization, "")
+        settings.admitted && !organization.actingRefused &&
+        (!leave.terms.allowsChanges || settings.changing && !organization.changesRefused)
+      }
       .filter(leave => mayGive(who, leave.service))
       .filter(leave => declares(leave.service.project, leave.service.name))
       .getOrElse(throw notOpen)
@@ -262,10 +279,6 @@ final class LeaveEndpoint(
   /** A path parameter arrives as it was sent, and a person may type a code with a space in it. */
   private def byCode(code: String): Option[Leave] =
     LeaveCodes.leaveOf(code.replace("%20", " ")).flatMap(find)
-
-  /** Whether an owner of the organization refused acting for people for it. */
-  private def refuses(organization: String): Boolean =
-    membership(organization, "").actingRefused
 
   /** Whether the service exists and its descriptor declares that it acts for people. */
   private def declares(project: String, name: String): Boolean =
@@ -306,7 +319,7 @@ final class LeaveEndpoint(
 
   /** How long the leave lasts, given now: as asked, and never past what the installation allows. */
   private def lengthOf(leave: Leave): Long =
-    val longest = settings.bound.toSeconds
+    val longest = settings.boundOf(leave.terms).toSeconds
     leave.terms.lasts.fold(longest)(_.min(longest))
 
   private def giver(who: Principal) = LeaveGiver(who.subject, displayOf(who), issuer)

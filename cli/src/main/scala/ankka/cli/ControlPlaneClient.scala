@@ -113,6 +113,14 @@ final class ControlPlaneClient(settings: Settings):
       Some(writeToString(OrganizationActing(admitted)))
     ): Unit
 
+  /** Admits or refuses leaves that allow changes in an organization (feature 074). */
+  def setChanging(id: String, admitted: Boolean): Unit =
+    send(
+      "PUT",
+      s"/organizations/${segment(id)}/acting/changes",
+      Some(writeToString(OrganizationChanging(admitted)))
+    ): Unit
+
   /** Whether a person may read a project, asked without reading it as them (feature 073). */
   def mayRead(projectId: String, subject: String): MayRead =
     get[MayRead](s"/projects/${segment(projectId)}/readers/${segment(subject)}")

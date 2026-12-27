@@ -117,8 +117,10 @@ class EventCompatibilitySuite extends munit.FunSuite with LogCapturing:
         OrganizationEvent.MemberLimited("bob", Set("shop")),
       """{"type":"MemberLimitRemoved","subject":"bob"}""" ->
         OrganizationEvent.MemberLimitRemoved("bob"),
-      """{"type":"ActingRefused"}"""  -> OrganizationEvent.ActingRefused(),
-      """{"type":"ActingAdmitted"}""" -> OrganizationEvent.ActingAdmitted()
+      """{"type":"ActingRefused"}"""        -> OrganizationEvent.ActingRefused(),
+      """{"type":"ActingAdmitted"}"""       -> OrganizationEvent.ActingAdmitted(),
+      """{"type":"ChangeLeavesRefused"}"""  -> OrganizationEvent.ChangeLeavesRefused(),
+      """{"type":"ChangeLeavesAdmitted"}""" -> OrganizationEvent.ChangeLeavesAdmitted()
     )
     (before ++ since).foreach { (json, event) =>
       assertEquals(read(json), event)

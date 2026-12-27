@@ -16,7 +16,7 @@ import scala.util.control.NonFatal
 /**
  * `Leaves` over the control plane's routes (feature 073), as this service: its certificate says who
  * asks, or, outside a cluster, the header the desk reads. One token is kept per leave, in memory,
- * and handed out until a minute before its life ends.
+ * and handed out until ten seconds before its life ends.
  */
 private[ankka] final class ControlPlaneLeaves(
     plane: ControlPlaneHttp,
@@ -156,8 +156,12 @@ private[ankka] final class ControlPlaneLeaves(
 
 private[ankka] object ControlPlaneLeaves:
 
-  /** A token is not handed out in the last minute of its life, which a request may outlast. */
-  val Spare: Duration = Duration.ofMinutes(1)
+  /**
+   * A token is not handed out in the last ten seconds of its life. Short because a token under a
+   * leave that allows changes lives one minute in all (feature 074), and enough because the service
+   * it is sent to checks it as the request arrives and allows a minute between clocks.
+   */
+  val Spare: Duration = Duration.ofSeconds(10)
 
   private def segment(text: String): String =
     java.net.URLEncoder.encode(text, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20")
