@@ -39,7 +39,7 @@ Discovery is the first conversation. The sidecar calls `Discovery.Discover` with
 runtime version, retrying with backoff until the process answers or `ANKKA_SIDECAR_DISCOVERY_TIMEOUT`
 (60 seconds by default) passes. The process answers with a `Spec`:
 
-- its protocol version, `"1.25"`;
+- its protocol version, `"1.26"`;
 - its SDK's name and version;
 - every component: its kind, its component id, and its handlers, each with a wire name and whether it is
   read-only or streaming, plus the kind's details — snapshot frequency, and whether it is replicated, for
@@ -98,6 +98,7 @@ The table is generated from the `.proto` files.
 | `Client` | `EndLeave` | `EndLeaveRequest` | `EndLeaveReply` | `client.proto` |
 | `Client` | `LeaveReads` | `LeaveReadsRequest` | `LeaveReadsReply` | `client.proto` |
 | `Client` | `ControlPlaneRead` | `ControlPlaneReadRequest` | `ControlPlaneReadReply` | `client.proto` |
+| `Client` | `LeaveChanges` | `LeaveChangesRequest` | `LeaveChangesReply` | `client.proto` |
 | `Consumer` | `Handle` | `ConsumerRequest` | `ConsumerEffect` | `consumer.proto` |
 | `Discovery` | `Discover` | `SidecarInfo` | `Spec` | `discovery.proto` |
 | `Discovery` | `ReportError` | `Problem` | `Empty` | `discovery.proto` |
@@ -241,7 +242,7 @@ made, and a failure is a handler that could not decide. See [Error codes](error-
 
 ## Versioning
 
-The protocol version is `MAJOR.MINOR`, currently `1.25`, and both sides state it in discovery. `1.1` added
+The protocol version is `MAJOR.MINOR`, currently `1.26`, and both sides state it in discovery. `1.1` added
 the caller to forwarded requests and caller-naming ACLs; `1.2` added the autonomous agent; `1.3` added a
 consumer's reply of several messages, each with an optional record key, and the `ankka.protocol` entry
 on a consumer's request; `1.4` added metadata to a workflow step, a tool call, a guardrail check, a result
@@ -324,6 +325,10 @@ handler and journals nothing, and carries a refusal in the reply. An earlier run
 `Event`. The sidecar enforces both marks, so an SDK refuses to answer discovery with either to a runtime that states an
 earlier version. An earlier runtime answers the six calls `UNIMPLEMENTED`. A process that declares an earlier minor sees
 the person and not the service acting for them. A `HEAD` reaches a process as its `GET`, at any version.
+`1.26` added changing for a person: `services` on `AskLeaveRequest`, `allows` and `services` on what a given leave says,
+`LeaveChanges` on `Client`, `services` on `Principal.acting`, and `changes_for_person` on a `Route` and an `Endpoint` in discovery.
+The sidecar enforces the mark and counts the changes, so an SDK refuses to answer discovery with it to a runtime that states
+an earlier version, and refuses to ask such a runtime for a leave that allows changes: it would drop the services named.
 
 - Adding an optional field, a message, an RPC or a fixture is a minor change. A sidecar speaking a later minor
   accepts an SDK that declares an earlier one.

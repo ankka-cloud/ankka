@@ -21,7 +21,7 @@ The SDK is on npm as [`ankka`](https://www.npmjs.com/package/ankka). Every ankka
 at the same version, so pin the version of the platform you deploy to:
 
 ```bash
-npm install ankka@0.22.0                                        # the SDK
+npm install ankka@0.23.0                                        # the SDK
 npm install -D testcontainers @testcontainers/postgresql        # only for the integration testkit
 ```
 
@@ -285,9 +285,9 @@ required, as it is in the Scala and Python SDKs: a class without one is refused 
 the type checker, rather than serving requests under a posture nobody chose. A route's `acl` option replaces
 the endpoint's for that route. See [HTTP endpoints](../build/http-endpoints.md).
 
-A service acting for a person is `request.principal?.acting`: `project`, `service`, `leave`, `reference` and `allows`, or
-`null`. The route options `onlyReads` and `refusesActing` mark a route, and the statics of the same names a whole class.
-Both need protocol 1.25: an earlier runtime is refused at discovery. See [Acting for a person](../build/acting-for-a-person.md).
+A service acting for a person is `request.principal?.acting`: `project`, `service`, `leave`, `reference`, `allows`, `services`
+and `allowsChanges`, or `null`. The route options `onlyReads`, `changesForPerson` and `refusesActing` mark a route, and the
+statics of the same names a whole class. They need protocol 1.25, and `changesForPerson` 1.26: an earlier runtime is refused at discovery. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## Calling components
 
@@ -342,10 +342,10 @@ a typed helper is `ServiceCallFailed`; all four extend `ServiceError`. For a uni
 an earlier runtime is reported as too old to call another service. See
 [Calling other services](../build/calling-services.md).
 
-`this.leaves`, wherever `this.services` is, acts for a person: `ask(…)`, `outcome(code)`, `token(leave)`, `end(leave)`,
-`reads(leave)`, and `acting(leave)`, whose `service(…)` and `controlPlane.get(path)` call as them. It rejects with
+`this.leaves`, wherever `this.services` is, acts for a person: `ask({ reference, … })`, which with `changesAt: [{ project, name }]` asks to change things there, `outcome(code)`, `token(leave)`, `end(leave)`,
+`reads(leave)`, `changes(leave)`, and `acting(leave)`, whose `service(…)` and `controlPlane.get(path)` call as them. It rejects with
 `LeaveRefused` and `LeavesUnavailable`. For a unit test, assign `component.leaves = new ScriptedLeaves()`. Needs protocol
-1.25. See [Acting for a person](../build/acting-for-a-person.md).
+1.25, and 1.26 for changes. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## Running a service
 
@@ -382,7 +382,7 @@ Unit testkits need nothing running and still round-trip every value through its 
 test runner: `node --test` and vitest both work. See [Testing](../build/testing.md).
 
 `kit.personHeaders(subject)` and `kit.actingHeaders(person, { … })` make a request to `kit.http` arrive from a person or
-from a service acting for one, and `kit.leaves` answers for the person when the service asks for a leave. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
+from a service acting for one, `changesAt: [kit.serviceRef]` making its leave one that allows changes at the service under test, and `kit.leaves` answers for the person when the service asks for a leave. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## Developing the SDK
 

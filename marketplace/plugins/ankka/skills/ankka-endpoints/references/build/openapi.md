@@ -84,15 +84,16 @@ described({
 }
 ```
 
-Two marks say how a route behaves, for a reader deciding what to call:
+Three marks say how a route behaves, for a reader deciding what to call:
 
 | In the document | From | Says |
 |---|---|---|
 | `x-ankka-reads: true` | `onlyReading { … }` around the route, `@OnlyReads` in Java | the route changes nothing, and a read-only [leave](acting-for-a-person.md#what-a-read-only-leave-opens) opens it whatever its method |
+| `x-ankka-changes-for-person: true` | `changingForPerson { … }` around the route, `@ChangesForPerson` in Java | the route changes something, and a [leave that allows changes](acting-for-a-person.md#a-leave-that-allows-changes) and names the service opens it |
 | `x-ankka-answers-for-caller: true` | `described(_.answersForCaller)`, `@AnswersForCaller` in Java | what the route answers depends on who asks |
 
 Neither key is written for a route without its mark, a plain `GET` included, and neither a tag nor a summary sets one.
-Unlike the rest of a description, the first is also held to when a request arrives.
+Unlike the rest of a description, the first two are also held to when a request arrives.
 
 In Java the same words are annotations on the handler method: `@Summary`, `@BodyShape`, `@Answers`,
 `@Refuses`, `@RefusalShape`, `@ReadsQuery` and `@Tag`. `@Refuses`, `@RefusalShape`, `@ReadsQuery`

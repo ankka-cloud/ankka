@@ -147,7 +147,8 @@ ankka local leaves end <leave>
 ```
 
 The local console has the same in its **Leaves** panel. The desk knows no organizations: anyone named may give any service
-leave, and a leave reaches every service. It has no projects to read, so a control plane read under a leave is
+leave, and a read-only leave reaches every service. One that allows changes opens the marked routes of the services it names,
+by this project's id and their names, and nothing else, as on an installation; `give` prints them before it gives. It has no projects to read, so a control plane read under a leave is
 refused. It keeps everything in memory: stop it, and every leave is gone.
 
 ## One service from its source

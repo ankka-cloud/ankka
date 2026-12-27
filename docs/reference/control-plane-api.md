@@ -69,7 +69,7 @@ for the JVM, under the Scala 3 artifact name; this is its sbt coordinate:
 
 <!-- languages: scala; the library is a JVM artifact and the line is its sbt coordinate -->
 ```scala
-libraryDependencies += "cloud.ankka" %% "ankka-controlplane-api" % "0.22.0"
+libraryDependencies += "cloud.ankka" %% "ankka-controlplane-api" % "0.23.0"
 ```
 
 The CLI is built on the same library, so a client using it reads every answer the CLI can read and
@@ -292,6 +292,8 @@ with a token may read it. Response:
 | `requestLimits` | object, optional | The request limits at the installation's gateway, for each client address: `default`, what a service that states none is held to, and `ceiling`, the most a descriptor may state, each `{ "requests": 1200, "per": "minute" }`. Absent from an older control plane. See [Limit and close a service at the gateway](../deploy/protect.md). |
 | `actingForPeople` | string, optional | Whether a service here may ask a person for a [leave](#leaves): `admitted` or `refused`, from `ANKKA_ACTING_FOR_PEOPLE`. Absent from an older control plane. |
 | `leaveBound` | number, optional | The longest a leave may last, in seconds, from `ANKKA_LEAVE_BOUND`. Absent from an older control plane. |
+| `changingForPeople` | string, optional | Whether a service here may ask for a leave that allows changes: `admitted` or `refused`, from `ANKKA_CHANGING_FOR_PEOPLE`. Absent from an older control plane, which has no such leaves. |
+| `changeLeaveBound` | number, optional | The longest a leave that allows changes may last, in seconds, from `ANKKA_CHANGE_LEAVE_BOUND`. Absent from an older control plane. |
 | `backups` | object | Where the installation's backups go, and how safely. |
 
 A fact the control plane cannot read is absent rather than guessed, so a requirement that names one

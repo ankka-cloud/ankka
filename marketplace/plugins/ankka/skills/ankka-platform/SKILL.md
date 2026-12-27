@@ -95,6 +95,12 @@ shared by every installation and one overlay per cluster carrying only what diff
     restored keyring applies both copies before it answers. Requests: `ankka projects erasures
     file|list|get|replace|withdraw|override|certificate`; only an owner overrides a hold. No overlay runs
     the keyring yet: read `references/platform/erasure.md` and the limitations first.
+13. **A leave lets a service act for a person, and there are two kinds.** A read-only one reads what the person may,
+    the control plane included. One that allows changes names one to ten services, opens there the routes their
+    authors marked, and nothing of the control plane. Both are admitted until refused: `actingForPeople` and
+    `changingForPeople` on `ankka-platform` for the installation, `ankka organizations acting refuse <org>` with or
+    without `--changes` for an organization. `leaveBound` is `8h`, `changeLeaveBound` `1h`. A person sees and ends
+    theirs with `ankka leaves list|reads|changes|end`.
 
 ## Operating checklist
 

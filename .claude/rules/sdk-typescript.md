@@ -54,7 +54,9 @@ paths:
 - **`await using` is Node 24; Node 22 refuses it with a syntax error.** The integration testkit offers
   `Symbol.asyncDispose` and `stop()`, and the docs show `try`/`finally`, because the package's floor is 22.22.
 - **A leave a test ends as the person may still answer one more call** (feature 073). The runtime keeps the
-  token it took and hands it out until a minute before its life ends, so `kit.leaves.end` after a call under
-  the leave refuses nothing for four minutes; the first sample asserted a refusal there and was given a 200.
+  token it took and hands it out until ten seconds before its life ends, so `kit.leaves.end` after a call under
+  the leave refuses nothing for nearly five minutes; the first sample asserted a refusal there and was given a 200.
   A test of a person ending a leave ends it before any token is taken. `leaves.end` in the service drops
   the token first, so it refuses at once.
+- **A mark on a socket route is refused by each SDK and ignored by the platform** (feature 074). Python, TypeScript, Go
+  and Rust refuse `changesForPerson` put on a socket itself; a class's mark passes over its sockets.

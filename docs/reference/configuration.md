@@ -48,6 +48,7 @@ The table is generated from the runtime's configuration files.
 |---|---|---|---|
 | `ANKKA_CONTROLPLANE_URL` | `ankka.controlplane.url` | `""` | every service |
 | `ANKKA_SERVICE_NAME` | `ankka.service.name` | `""` | every service |
+| `ANKKA_SERVICE_PROJECT` | `ankka.service.project` | `"local"` | every service |
 | `ANKKA_INSTALLATION` | `ankka.replication.installation` | `""` | every service |
 | `ANKKA_INSTALLATIONS` | `ankka.replication.named` | `""` | every service |
 | `ANKKA_VIEW_WATCH_BOUND` | `ankka.view.watch-bound` | `1000` | every service |
@@ -107,6 +108,7 @@ Settings with no environment variable, overridable in the service's own `applica
 
 | Configuration key | Default | Applies in |
 |---|---|---|
+| `ankka.leaves.changes-report-interval` | `10s` | every service |
 | `ankka.ask-timeout` | `10s` | every service |
 | `ankka.query-resend-after` | `2s` | every service |
 | `ankka.replication.poll` | `1s` | every service |
@@ -574,6 +576,9 @@ as the descriptor says. See [The installation's broker](../platform/broker.md).
   denied ranges are refused at every hostname. Unset, each is none. A value that is not a list of ranges
   stops the operator at its start, naming the variable. A descriptor that gives one is refused. See
   [Networking and TLS](../platform/networking.md#what-the-gateway-refuses).
+- `ANKKA_SERVICE_PROJECT`, or `ankka.service.project`, is the project a service is of when it runs on a developer's machine,
+  `local` unless said. It is what a [leave that allows changes](../build/acting-for-a-person.md#a-leave-that-allows-changes)
+  names the service by there, beside its name; `ankka local up` sets it. On the platform the service's certificate says it.
 - `ANKKA_SERVICE_NAME`, or `ankka.service.name`, is a service's name when it runs on a developer's
   machine. Each view or consumer that reads a topic reads under a consumer group named for it, so two
   services on one broker never share one; with no name stated, a group is named for its component alone.

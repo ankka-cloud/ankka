@@ -804,8 +804,8 @@ class CartMcpEndpoint : McpEndpoint() {
 gRPC endpoints are the Java SDK's `GrpcEndpoint`, over grpc-java's descriptors. See
 [HTTP endpoints](../build/http-endpoints.md) and [MCP endpoints](../build/mcp-endpoints.md).
 
-`principal.actingOrNull` is the service acting for a person, when one is. In a `routes { }` block, `onlyReading { }` and
-`refusingActingServices { }` wrap the routes they mark, and `described({ answersForCaller() }) { }` marks one in the OpenAPI
+`principal.actingOrNull` is the service acting for a person, when one is. In a `routes { }` block, `onlyReading { }`,
+`changingForPerson { }` and `refusingActingServices { }` wrap the routes they mark, and `described({ answersForCaller() }) { }` marks one in the OpenAPI
 document; on an annotated handler they are the Java annotations. `leaves()` acts for a person, as in the Java SDK.
 See [Acting for a person](../build/acting-for-a-person.md).
 
@@ -926,7 +926,7 @@ fun `a checkout's suspending step checks the cart out and keeps what it held`() 
 
 See [Testing](../build/testing.md).
 
-`kit.asPerson(…)`, `kit.asActing(…)` and `kit.leaves()` are the Java kit's: a request as a person, as a service acting for
+`kit.asPerson(…)`, `kit.asActing(…)`, `kit.serviceRef()` and `kit.leaves()` are the Java kit's: a request as a person, as a service acting for
 one, and the person's answer when the service asks for a leave. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## Developing the SDK

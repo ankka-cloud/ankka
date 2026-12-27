@@ -15,7 +15,7 @@ The module is published at the same version as every ankka release, so pin the v
 you deploy to:
 
 ```bash
-go get github.com/ankka-cloud/ankka-go@v0.22.0
+go get github.com/ankka-cloud/ankka-go@v0.23.0
 ```
 
 The floor is Go 1.26. A service runs with the standard toolchain, `go run .`, and builds to one static
@@ -785,9 +785,10 @@ var API = ankka.NewEndpoint("/carts", ankka.AllowAll(),
 The process never binds an HTTP port: the sidecar serves the routes and forwards each request. See
 [HTTP endpoints](../build/http-endpoints.md).
 
-A service acting for a person is `req.Principal.Acting`, a `*ankka.Acting` with `Project`, `Service`, `Leave`, `Reference` and
-`Allows`, or `nil`. `.OnlyReads()` and `.RefusesActing()` after a route mark it, and the options `ankka.EndpointOnlyReads()` and
-`ankka.EndpointRefusesActing()` a whole endpoint. See [Acting for a person](../build/acting-for-a-person.md).
+A service acting for a person is `req.Principal.Acting`, a `*ankka.Acting` with `Project`, `Service`, `Leave`, `Reference`,
+`Allows` and `Services`, with `AllowsChanges()`, or `nil`. `.OnlyReads()`, `.ChangesForPerson()` and `.RefusesActing()` after a route
+mark it, and the options `ankka.EndpointOnlyReads()`, `ankka.EndpointChangesForPerson()` and `ankka.EndpointRefusesActing()` a whole
+endpoint. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## MCP endpoint
 
@@ -999,9 +1000,10 @@ ankka.Tool("ask_scripted", "Asks the scripted service for what is at a path.", f
 See [Calling other services](../build/calling-services.md).
 
 A service acts for a person with `ankka.AskLeave(ctx, terms)`, `LeaveOutcome(ctx, code)`, `LeaveToken(ctx, leave)`,
-`EndLeave(ctx, leave)` and `LeaveReads(ctx, leave)`. `ankka.CallServiceUnder(ctx, leave, service, request)` calls another service
+`EndLeave(ctx, leave)`, `LeaveReads(ctx, leave)` and `LeaveChanges(ctx, leave)`. `LeaveTerms.ChangesAt` asks to change things at
+the services it names. `ankka.CallServiceUnder(ctx, leave, service, request)` calls another service
 as the person, and `ankka.ReadControlPlane(ctx, leave, path)` reads the control plane. The errors are `*LeaveRefusedError`
-and `*LeavesUnavailableError`. Needs protocol 1.25. See [Acting for a person](../build/acting-for-a-person.md).
+and `*LeavesUnavailableError`. Needs protocol 1.25, and 1.26 for changes. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## The storage client
 
@@ -1194,7 +1196,8 @@ encoding cannot carry fails there. The integration kit starts `ANKKA_SIDECAR_IMA
 SDK's own version. See [Testing](../build/testing.md).
 
 `kit.PersonHeader(subject, issuer)` and `kit.ActingHeader(subject, issuer, project, service, reference)` make a request to
-the integration kit arrive from a person or from a service acting for one, and `kit.Leaves()` answers for the person when the
+the integration kit arrive from a person or from a service acting for one, whose leave allows changes at the service under test
+with `testkit.ChangesAt(kit.ServiceRef())`, and `kit.Leaves()` answers for the person when the
 service asks for a leave. In a component kit, `testkit.AnswerLeave(reference, answer)` says what comes of one. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## The version and the development build

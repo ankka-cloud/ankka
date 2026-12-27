@@ -469,10 +469,14 @@ definition and no other: a caller granted `Deposit` is refused `GetBalance` with
 ### When a service acts for a person
 
 A method that authenticates people is also called by a service [acting for one](acting-for-a-person.md), with that
-person as its principal and the service in `principal.acting`. A leave only reads, and gRPC has no `GET` to go by, so
-such a call is refused with `PERMISSION_DENIED`, `the leave is read only`, unless the method is declared to only read:
+person as its principal and the service in `principal.acting`. gRPC has no `GET` to go by, so under a read-only leave such
+a call is refused with `PERMISSION_DENIED`, `the leave is read only`, unless the method is declared to only read:
 inside `onlyReading`, as `GetCart` is in the sample, or by an endpoint that says it of all its methods (`onlyReads` in
-Scala, `@OnlyReads` on the class in Java and Kotlin). `refusingActingServices` declares methods that no service acting for a
+Scala, `@OnlyReads` on the class in Java and Kotlin). A method that changes something is opened by a leave that
+[allows changes](acting-for-a-person.md#a-leave-that-allows-changes) and names the service, when it is declared inside
+`changingForPerson` or by an endpoint that says it of all its methods (`changesForPerson` in Scala, `@ChangesForPerson` on
+the class in Java and Kotlin); otherwise the call is refused with `this route is not marked as changing for a person`.
+`refusingActingServices` declares methods that no service acting for a
 person may call. The refusal stands whatever else the ACL admits: in `Acl.anyOf`, the calling service is not then
 admitted by its own certificate.
 

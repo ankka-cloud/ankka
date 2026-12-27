@@ -18,11 +18,11 @@ The SDK is on PyPI as [`ankka`](https://pypi.org/project/ankka/). Every ankka re
 at the same version, so pin the version of the platform you deploy to:
 
 ```bash
-uv add "ankka==0.22.0"                   # the SDK
-uv add "ankka[testkit]==0.22.0"          # with the integration testkit's dependencies
+uv add "ankka==0.23.0"                   # the SDK
+uv add "ankka[testkit]==0.23.0"          # with the integration testkit's dependencies
 ```
 
-`pip install ankka==0.22.0` does the same for a project that does not use uv. To work against an unreleased
+`pip install ankka==0.23.0` does the same for a project that does not use uv. To work against an unreleased
 SDK, install it from a checkout of the ankka repository instead, by path (`uv add --editable
 /path/to/ankka/sdks/python`), after generating its protocol stubs as described under
 [Developing the SDK](#developing-the-sdk).
@@ -245,8 +245,9 @@ under a posture nobody chose. A route decorator's `acl=` replaces the endpoint's
 that omits it leaves the endpoint's in force. See [HTTP endpoints](../build/http-endpoints.md).
 
 A service acting for a person is `self.request.principal.acting`, an `Acting` of `project`, `service`, `leave`, `reference`
-and `allows`, or `None`. `only_reads=True` and `refuses_acting=True` mark a route in its decorator, and `only_reads = True`
-and `refuses_acting = True` a whole class. Both need protocol 1.25: an earlier runtime is refused at discovery. See [Acting for a person](../build/acting-for-a-person.md).
+`allows` and `services`, with `allows_changes`, or `None`. `only_reads=True`, `changes_for_person=True` and `refuses_acting=True`
+mark a route in its decorator, and the class attributes of the same names a whole class. They need protocol 1.25, and
+`changes_for_person` 1.26: an earlier runtime is refused at discovery. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## Calling components
 
@@ -297,10 +298,10 @@ to a typed helper is `ServiceCallFailed`; all four are `ServiceError`. For a uni
 `component.services = ScriptedServices()`. Needs protocol 1.8: an earlier runtime is reported as too old
 to call another service. See [Calling other services](../build/calling-services.md).
 
-`self.leaves`, wherever `self.services` is, acts for a person: `await ask(…)`, `outcome(code)`, `token(leave)`, `end(leave)`,
-`reads(leave)`, and `acting(leave)`, whose `service(name, project=None)` and `control_plane.get(path)` call as them. It
+`self.leaves`, wherever `self.services` is, acts for a person: `await ask(reference, …)`, which with `changes_at=[(project, name)]` asks to change things there, `outcome(code)`, `token(leave)`, `end(leave)`,
+`reads(leave)`, `changes(leave)`, and `acting(leave)`, whose `service(name, project=None)` and `control_plane.get(path)` call as them. It
 raises `LeaveRefused` and `LeavesUnavailable`. For a unit test, assign `component.leaves = ScriptedLeaves()`. Needs
-protocol 1.25. See [Acting for a person](../build/acting-for-a-person.md).
+protocol 1.25, and 1.26 for changes. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## Running a service
 
@@ -340,7 +341,7 @@ Unit testkits need nothing running and still round-trip every value through its 
 [Testing](../build/testing.md).
 
 `kit.person_headers(subject)` and `kit.acting_headers(…)` make a request to `kit.http` arrive from a person or from a
-service acting for one, and `kit.leaves` answers for the person when the service asks for a leave. An `EndpointTestKit`
+service acting for one, `changes_at=[kit.service_ref]` making its leave one that allows changes at the service under test, and `kit.leaves` answers for the person when the service asks for a leave. An `EndpointTestKit`
 takes a `Principal` with its `acting`. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## Developing the SDK

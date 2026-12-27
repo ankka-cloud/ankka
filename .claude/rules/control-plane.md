@@ -343,6 +343,11 @@ may call) and reads each service's completion from it. Its routes are `/projects
 - **What a service writes in a request is shown to a person who consents**: `LeaveTerms.problem` refuses control and format
   characters, `LeaveDesk` holds the same rules in its own copy (`LeaveContractSuite` runs both), and the CLI prints through
   `LeavesCommand.plain`.
+- **A leave ended by the refusal of changes says `refused` with `of: "changes"` beside it** (feature 074), never a new word: a
+  0.23.0 command line and console fail on an end word they do not know. `LeaveEnd` gains no case for the same reason.
+- **Change counts are a total per reporter, never an increment** (feature 074). A named service's instance reports its running
+  totals every ten seconds, so a report sent again counts nothing twice; an entry whose leave does not name the caller is
+  dropped without a word, since saying so would tell a service of leaves that are not its own.
 - **A limited member is refused by omission and by `404`, never told of what they cannot see.** The organization's quota is
   left out of their answer, whether or not one is set.
 

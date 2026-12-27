@@ -143,6 +143,9 @@ appenders.
 
 - **`features/leaves/` is run by several suites, each naming in `ranElsewhere` what it leaves to another** (feature 073): the
   control plane's `leaves/Leave*Features`, `LeaveLanguagesFeatures`, whose rows for other languages are conformance cases,
-  and `LeavesClusterFeatures` on k3s, which runs only what needs a gateway, a certificate or a mounted file.
+  and `LeavesClusterFeatures` on k3s, which runs only what needs a gateway, a certificate or a mounted file. The gRPC, socket
+  and MCP scenario of `changing.feature` is `LeaveRoutesFeatures`' in the sidecar's tests, which has all three kinds offline.
+- **A token under a leave that allows changes lives a minute, so a cluster step takes a fresh one in each try** (feature 074). A
+  wait of 120 seconds on one token sees it expire and reads the `401` as the refusal it was waiting for.
 - **Wait for a leave to be in the listing before deleting its service.** The consumer that ends a service's leaves reads the
   listing, and looks again only a minute later.
