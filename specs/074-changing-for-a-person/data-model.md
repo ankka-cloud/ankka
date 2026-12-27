@@ -32,7 +32,7 @@ event reads as `read` with none.
 |---|---|
 | `LeaveRows` | `services` |
 | `LeaveIndex` | `services` for a given leave; an ended leave's entry kept 10 minutes for change reports |
-| `leave_changes` (new table, made by code) | `leave_id, project, service, instance, answered, refused, first_at, last_at`; primary key `(leave_id, project, service, instance)`; one writer per row; greater value kept; swept with the leave |
+| `leave_changes` (new table, made by code) | `leave_id, project, service, instance, answered, refused, first_at, last_at`; primary key `(leave_id, project, service, instance)`; one writer per row; greater value kept; at most 100 instances for a leave and service, the rest together as `other`; swept with the leave |
 | `LeaveLifecycle` | also ends an organization's services' leaves that allow changes on `ChangeLeavesRefused` |
 | start-up pass | ends every leave that allows changes on an installation that refuses them |
 

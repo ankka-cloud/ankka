@@ -42,8 +42,7 @@ operator's identities are refused in the same words.
 *Admitting.* `ActingStanding` gains `controlPlane: Boolean` (the control plane's `ActingSource`
 sets it; today's `everyOrganization` is that same source). `ActingRules.check` answers a
 principal whose leave allows changes, on a standing that is the control plane's, with
-`a leave that allows changes opens nothing of the control plane`, before any other rule but the
-route's own refusal of acting services. It holds for reads too (clarified).
+`a leave that allows changes opens nothing of the control plane`, before any other rule. It holds for reads too (clarified).
 
 **Rationale**: the second part is what holds; the first is so that a person is never shown "the
 control plane" in a request. The control plane's read counts stay empty for such a leave, so no
@@ -96,13 +95,13 @@ would then open its GET routes to a leave that does not name it, which FR-010 fo
 `ActingRules.check`, for a principal whose leave allows changes, in this order, the first that
 refuses answering:
 
-1. the route refuses acting services → `this route admits no service acting for a person`;
-2. the standing is the control plane's → R2;
-3. the organization refuses acting for people → `this organization refuses acting for people`;
-4. the organization refuses leaves that allow changes → `this organization refuses leaves that
-   allow changes`;
-5. this service is not among the leave's services, or does not know which service it is → `the
+1. the standing is the control plane's → R2;
+2. this service is not among the leave's services, or does not know which service it is → `the
    leave does not name this service`;
+3. the route refuses acting services → `this route admits no service acting for a person`;
+4. the organization refuses acting for people → `this organization refuses acting for people`;
+5. the organization refuses leaves that allow changes → `this organization refuses leaves that
+   allow changes`;
 6. the route neither reads (073's `reads`) nor is marked as changing for a person, or it opens a
    socket → `this route is not marked as changing for a person`;
 7. otherwise admitted.
@@ -120,11 +119,11 @@ socket route are never marked (R6), so rule 6 refuses them.
 **Which service this is**: `ActingStanding.self` is filled from the service's own identity: the
 project `grants.json` already names and `ANKKA_SERVICE_NAME` (`PlatformVariables.ServiceName`),
 which every pod is given; the test kit and `ankka local up` set both (R12). Unknown: refused
-(rule 5), never admitted.
+(rule 2), never admitted.
 
-**Rationale**: the order puts the refusals that say most first, and "not named" before "not
-marked" so that a service the leave does not name tells an acting service nothing about its
-routes. No membership check is added: 073's R6 found that a service's route makes none, which is
+**Rationale**: "not named" comes before every rule that reads the route or the organization, so
+that a service the leave does not name tells an acting service nothing about its routes or its
+organization's settings (FR-010); among the rest, the refusals that say most come first. No membership check is added: 073's R6 found that a service's route makes none, which is
 what FR-013 needs.
 
 ## R6. The mark: a third route field
@@ -177,8 +176,7 @@ changes"; an older reader says "by a refusal of acting for people", and lists th
 
 **Rationale**: the setting is separate, not a third value of the existing one, because an owner
 who refuses changes and admits reading must not have to know the order of two words; and an
-organization that refuses acting for people altogether needs no second answer (the existing
-rule 3 of R5 comes first).
+organization that refuses acting for people altogether needs no second answer (rule 4 of R5 comes before rule 5).
 
 ## R8. The refusal reaches a named service in the file it already reads
 
@@ -236,6 +234,12 @@ leave's entry for ten minutes after its end so late reports land); otherwise the
 without a word, the others still applied. One statement per entry: `INSERT … ON CONFLICT … DO
 UPDATE SET answered = GREATEST(leave_changes.answered, EXCLUDED.answered)`, likewise `refused`
 and `last_at`, `LEAST` for `first_at`.
+
+*What bounds what a named service writes.* A report holds at most 1,000 entries; a service sends
+at most thirty reports a minute on each instance of the control plane (the limit 073 puts on leave
+requests, counted apart); and a leave keeps at most 100 instance rows for one named service: a
+report from an instance beyond that is added into one row, `other`, by the greater-value rule, so
+a service that invents instance ids fills one row and no more.
 
 `GET /leaves/{leaveId}/changes`, for the acting service and the person and nobody else: per named
 service, the sums over instances, and the earliest `first` and latest `last`; a named service
@@ -304,7 +308,7 @@ a principal whose `acting.allows` is `change` with those services; given no `cha
 read only, as today. `AnkkaTestKit` tells the server which service it is (`ActingStanding.self`):
 project `local` and the name the kit started the service under, both overridable; a kit that
 names the service under test in `changesAt` is admitted on a marked route, and one that names
-another is refused by rule 5. `testKit.leaves` gives, declines and ends leaves that allow changes
+another is refused by rule 2. `testKit.leaves` gives, declines and ends leaves that allow changes
 through the desk as it does read-only ones. The four process kits get the same through the
 sidecar's desk (`ANKKA_LEAVES_DESK=local`).
 

@@ -18,11 +18,11 @@ The first that refuses answers; no handler runs on a refusal.
 
 | # | When | Answer (403; gRPC `PERMISSION_DENIED`) |
 |---|---|---|
-| 1 | the route or method refuses acting services | `this route admits no service acting for a person` |
-| 2 | this is the control plane | `a leave that allows changes opens nothing of the control plane` |
-| 3 | `acting.json` says the organization refuses acting for people | `this organization refuses acting for people` |
-| 4 | `acting.json` says it refuses leaves that allow changes | `this organization refuses leaves that allow changes` |
-| 5 | this service is not among the leave's services, or does not know which service it is | `the leave does not name this service` |
+| 1 | this is the control plane | `a leave that allows changes opens nothing of the control plane` |
+| 2 | this service is not among the leave's services, or does not know which service it is | `the leave does not name this service` |
+| 3 | the route or method refuses acting services | `this route admits no service acting for a person` |
+| 4 | `acting.json` says the organization refuses acting for people | `this organization refuses acting for people` |
+| 5 | `acting.json` says it refuses leaves that allow changes | `this organization refuses leaves that allow changes` |
 | 6 | the route does not read and is not marked as changing for a person, or opens a socket | `this route is not marked as changing for a person` |
 
 `allows == "read"`: as today. Any other word: `this service does not know what a leave that
