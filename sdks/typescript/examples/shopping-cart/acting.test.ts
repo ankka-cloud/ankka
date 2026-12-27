@@ -5,7 +5,7 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { Ankka, ScriptedLeaves, ScriptedServices } from "ankka"
 import { AnkkaTestKit, EndpointTestKit } from "ankka/testkit"
-import { AccountOrdersEndpoint, HistoryEndpoint, MeetingsEndpoint, ReportsEndpoint } from "./acting.ts"
+import { AccountOrdersEndpoint, CustomerOrdersEndpoint, HistoryEndpoint, MeetingsEndpoint, ReorderEndpoint, ReportsEndpoint } from "./acting.ts"
 
 const slow = process.env.ANKKA_SLOW ? false : "set ANKKA_SLOW=1 to run the tests that need Docker"
 
@@ -49,6 +49,21 @@ describe("acting for a person, without a sidecar", () => {
     const refused = await kit.get(`/meetings/orders/${code}`, ada)
     assert.deepEqual([refused.status, refused.text()], [409, "the leave was ended by the person"])
   })
+
+  test("the reorder asks to change at the orders service, places the order there and reads the counts", async () => {
+    const services = new ScriptedServices().answer("orders", () => ScriptedServices.text("placed for ada"), "shop")
+    const leaves = new ScriptedLeaves(services)
+    const kit = EndpointTestKit.of(ReorderEndpoint, undefined, undefined, { services, leaves })
+    const ada = { principal: { subject: "ada", name: null, email: null, emailVerified: false, roles: [] } }
+    const code = (await kit.post("/reorder/groceries/leave", undefined, ada)).text()
+    const orders = { project: "shop", name: "orders" }
+    assert.deepEqual(leaves.asked, [{ code, terms: { changesAt: [orders], reference: "groceries" } }])
+    const leave = leaves.give(code, "ada")
+    assert.equal((await kit.post(`/reorder/orders/${code}`, undefined, ada)).text(), "placed for ada")
+    assert.deepEqual(services.requests.map((r) => [r.project, r.service, r.method, r.path]), [["shop", "orders", "POST", "/customer/orders"]])
+    leaves.tell(leave, orders, { answered: 1n })
+    assert.equal((await kit.get(`/reorder/orders/${code}/changes`, ada)).text(), "orders: 1 made, 0 refused")
+  })
 })
 
 describe("acting for a person, through the real sidecar", { skip: slow }, () => {
@@ -89,6 +104,75 @@ describe("acting for a person, through the real sidecar", { skip: slow }, () => 
   })
   // docs:end acting-kit
 
+  // docs:start acting-change-test
+  test("a leave that allows changes opens the marked route of the service it names", async () => {
+    const kit = await AnkkaTestKit.start(Ankka.service().register(CustomerOrdersEndpoint))
+    try {
+      const by = { project: "shop", service: "reorder", reference: "groceries" }
+      const here = kit.actingHeaders("ada", { ...by, changesAt: [kit.serviceRef] })
+      const elsewhere = kit.actingHeaders("ada", { ...by, changesAt: [{ project: "shop", name: "billing" }] })
+      assert.equal((await kit.http.post("/customer/orders", undefined, here)).text(), "placed for ada")
+      const refused = await kit.http.post("/customer/orders", undefined, elsewhere)
+      assert.equal(refused.status, 403)
+      assert.match(refused.text(), /the leave does not name this service/)
+    } finally {
+      await kit.stop()
+    }
+  })
+  // docs:end acting-change-test
+
+  test("an unmarked route is refused to a leave that allows changes, and a marked one to a read-only leave", async () => {
+    const kit = await AnkkaTestKit.start(Ankka.service().register(CustomerOrdersEndpoint).register(HistoryEndpoint), {
+      env: { ANKKA_SERVICE_PROJECT: "shop", ANKKA_SERVICE_NAME: "orders" },
+    })
+    try {
+      assert.deepEqual(kit.serviceRef, { project: "shop", name: "orders" })
+      const by = { project: "shop", service: "reorder", reference: "groceries" }
+      const changing = kit.actingHeaders("ada", { ...by, changesAt: [kit.serviceRef] })
+      const reading = kit.actingHeaders("ada", by)
+      assert.equal((await kit.http.post("/customer/orders", undefined, changing)).status, 200)
+      // It reads where it is named, too.
+      assert.equal((await kit.http.get("/history/", changing)).text(), "ada's orders, read by reorder for groceries")
+      const unmarked = await kit.http.post("/customer/address", undefined, changing)
+      assert.equal(unmarked.status, 403)
+      assert.match(unmarked.text(), /this route is not marked as changing for a person/)
+      const readOnly = await kit.http.post("/customer/orders", undefined, reading)
+      assert.equal(readOnly.status, 403)
+      assert.match(readOnly.text(), /the leave is read only/)
+    } finally {
+      await kit.stop()
+    }
+  })
+
+  test("the test gives, declines and ends a leave that allows changes", async () => {
+    const orders = await standInForOrders()
+    const kit = await AnkkaTestKit.start(Ankka.service().register(ReorderEndpoint), { env: orders.env })
+    try {
+      const ada = kit.personHeaders("ada")
+      const ask = async () => (await kit.http.post("/reorder/groceries/leave", undefined, ada)).text()
+      const declined = await ask()
+      const asked = await kit.leaves.next()
+      assert.deepEqual([asked.code, asked.allows, asked.services], [declined, "change", [{ project: "shop", name: "orders" }]])
+      assert.deepEqual([asked.project, asked.service], [kit.serviceRef.project, kit.serviceRef.name])
+      await kit.leaves.decline(declined)
+      assert.equal((await kit.http.post(`/reorder/orders/${declined}`, undefined, ada)).status, 403)
+
+      const given = await ask()
+      await kit.leaves.give(given, "ada")
+      assert.equal((await kit.http.post(`/reorder/orders/${given}`, undefined, ada)).text(), "ada's orders")
+      assert.deepEqual(orders.leaves.at(-1), { allows: "change", services: ["shop/orders"] })
+      assert.equal((await kit.http.get(`/reorder/orders/${given}/changes`, ada)).text(), "orders: 0 made, 0 refused")
+
+      const ended = await ask()
+      await kit.leaves.end(await kit.leaves.give(ended, "ada"))
+      const refused = await kit.http.post(`/reorder/orders/${ended}`, undefined, ada)
+      assert.deepEqual([refused.status, refused.text()], [409, "the leave was ended by the person"])
+    } finally {
+      await kit.stop()
+      await orders.stop()
+    }
+  })
+
   test("a declined request is learned, and a leave ended by the service or the person is refused", async () => {
     const kit = await AnkkaTestKit.start(Ankka.service().register(MeetingsEndpoint))
     try {
@@ -116,13 +200,17 @@ describe("acting for a person, through the real sidecar", { skip: slow }, () => 
 
 /** The orders service, on this machine: it answers whoever sends it a token under a leave. */
 async function standInForOrders() {
+  const leaves: { allows?: string; services?: string[] }[] = []
   const server = createServer((request, response) => {
     const token = request.headers.authorization?.replace(/^Bearer /, "") ?? ""
-    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8") || "{}") as { sub?: string }
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8") || "{}") as { sub?: string; ankka_leave?: { allows?: string; services?: string[] } }
+    leaves.push({ allows: claims.ankka_leave?.allows, services: claims.ankka_leave?.services })
     response.writeHead(claims.sub ? 200 : 401, { "Content-Type": "text/plain" }).end(`${claims.sub ?? "nobody"}'s orders`)
   })
   await new Promise<void>((r) => server.listen(0, "0.0.0.0", () => r()))
   return {
+    /** What each request's token says its leave allows, and where. */
+    leaves,
     env: { JAVA_OPTS: `-Dankka.local-services.orders=http://host.docker.internal:${(server.address() as AddressInfo).port}` },
     stop: async () => {
       server.closeAllConnections()

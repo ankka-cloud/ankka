@@ -10,7 +10,7 @@ import { ComponentClient, noClient, type Lifecycle, type ReplicationStatus, type
 import { LifecycleReplySchema, ReplicationReplySchema, WorkflowStatus as ProtoWorkflowStatus } from "../_proto/ankka/protocol/v1/client_pb.ts"
 import { InMemoryBuckets, type Buckets } from "../storage.ts"
 import { binaryCodecs, codecFor, type Codec, type Shape } from "../codec.ts"
-import { commandContext, eventContext, type Principal } from "../context.ts"
+import { commandContext, eventContext, type Acting, type Principal } from "../context.ts"
 import type { Leaves } from "../leaves.ts"
 import type { Services } from "../services.ts"
 import { ErrorCode, type ErrorDetail, type Metadata, type Retention } from "../effects/common.ts"
@@ -174,10 +174,13 @@ export interface RequestOptions {
   readonly headers?: Readonly<Record<string, string>>
   /**
    * The verified caller, as the runtime would hand it over; `claims`, `issuer` and `acting`, the service
-   * acting for the person, may be left out. The runtime applies the access rule and the `onlyReads` and
-   * `refusesActing` marks before the process is asked, so here the handler runs whatever they say.
+   * acting for the person, may be left out. A service acting under a leave that allows changes has
+   * `allows: "change"` and the `services` the leave names. The runtime applies the access rule and the
+   * `onlyReads`, `refusesActing` and `changesForPerson` marks before the process is asked, so here the
+   * handler runs whatever they say.
    */
-  readonly principal?: Omit<Principal, "claims" | "issuer" | "acting"> & Partial<Pick<Principal, "claims" | "issuer" | "acting">>
+  readonly principal?: Omit<Principal, "claims" | "issuer" | "acting"> &
+    Partial<Pick<Principal, "claims" | "issuer">> & { readonly acting?: (Omit<Acting, "allowsChanges" | "services"> & Partial<Pick<Acting, "allowsChanges" | "services">>) | null }
   readonly metadata?: Metadata
 }
 
@@ -260,7 +263,7 @@ export class EndpointTestKit<C extends Endpoint> {
           roles: [...options.principal.roles],
           claims: { ...(options.principal.claims ?? {}) },
           issuer: options.principal.issuer ?? undefined,
-          acting: options.principal.acting ? { ...options.principal.acting } : undefined,
+          acting: options.principal.acting ? { ...options.principal.acting, services: [...(options.principal.acting.services ?? [])] } : undefined,
         }
       : undefined
     const req = create(HttpRequestSchema, {

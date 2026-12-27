@@ -33,6 +33,8 @@ interface Connection {
   address: string
   transport: Transport | undefined
   stub: ConnectClient<typeof Client> | undefined
+  /** The protocol of the runtime that last discovered this process; `undefined` before any did. */
+  runtime?: string
 }
 
 function stubOf(connection: Connection): ConnectClient<typeof Client> {
@@ -874,10 +876,16 @@ const metadataOf = new WeakMap<ComponentClient, Metadata>()
  * @internal What a call to another service is sent through: `client`'s sidecar, and the metadata of
  * the handler `client` was scoped to. Not a member of the client, which an entity holds too.
  */
-export function channelOf(client: ComponentClient): { stub(): ConnectClient<typeof Client>; metadata: Metadata } | undefined {
+export function channelOf(client: ComponentClient): { stub(): ConnectClient<typeof Client>; metadata: Metadata; readonly runtime: string | undefined } | undefined {
   const connection = connectionOf.get(client)
   if (!connection) return undefined
-  return { stub: () => stubOf(connection), metadata: metadataOf.get(client) ?? {} }
+  return { stub: () => stubOf(connection), metadata: metadataOf.get(client) ?? {}, runtime: connection.runtime }
+}
+
+/** @internal Tells every client sharing `client`'s connection which protocol its runtime speaks. */
+export function discoveredBy(client: ComponentClient, protocol: string): void {
+  const connection = connectionOf.get(client)
+  if (connection) connection.runtime = protocol
 }
 
 /**

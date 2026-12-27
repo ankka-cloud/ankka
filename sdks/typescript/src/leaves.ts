@@ -1,8 +1,9 @@
-// Acting for a person, with their leave (feature 073, protocol 1.25). The service asks for a leave and
+// Acting for a person, with their leave (protocol 1.25). The service asks for a leave and
 // shows the person the code it is given; once they give it, the service reads as them, never more than
-// they may read, until the leave ends. The runtime beside this process makes every call as this
-// service, by its own certificate. Offered wherever `services` is: endpoints, workflow steps,
-// consumers, timed actions and agents.
+// they may read, until the leave ends. A leave that allows changes (1.26) opens, at the services it names
+// and nowhere else, what they read and the routes marked `changesForPerson`. The runtime beside this
+// process makes every call as this service, by its own certificate. Offered wherever `services` is:
+// endpoints, workflow steps, consumers, timed actions and agents.
 //
 //   const asked = await this.leaves.ask({ reference: "meeting-42", organizations: ["acme"] })
 //   // show the person asked.code, and asked.address when there is one
@@ -13,15 +14,19 @@ import { Code, ConnectError } from "@connectrpc/connect"
 import { LeaveState } from "./_proto/ankka/protocol/v1/client_pb.ts"
 import type { Error as ProtoError } from "./_proto/ankka/protocol/v1/payload_pb.ts"
 import { channelOf, type ComponentClient } from "./client.ts"
-import { metadataToProto } from "./context.ts"
+import { metadataToProto, serviceRefs, type ServiceRef } from "./context.ts"
 import { CommandError, ErrorCode } from "./effects/common.ts"
 import { errorCodeFromProto } from "./kinds.ts"
 import { ServiceClient, Services, noServices, serviceResponse, type ServiceRequest, type ServiceResponse } from "./services.ts"
 import { PROTOCOL_VERSION } from "./spec.ts"
+import { olderThan } from "./startFrom.ts"
 import { Duration, Instant } from "./time.ts"
 
 /** The first protocol whose sidecar asks for a person's leave; an older one answers `UNIMPLEMENTED`. */
 export const LEAVES_SINCE = "1.25"
+
+/** The first protocol with a leave that allows changes; an older sidecar would drop the services one names. */
+export const CHANGING_SINCE = "1.26"
 
 /** What a leave is asked for. */
 export interface LeaveTerms {
@@ -31,8 +36,14 @@ export interface LeaveTerms {
   readonly organizations?: readonly string[]
   /** How long it lasts from when it is given, in whole seconds; as long as the installation allows when absent. */
   readonly lasts?: Duration
-  /** `"read"`, the only thing a leave can allow. */
+  /** `"read"`, what a leave allows when `changesAt` is absent. */
   readonly allows?: "read"
+  /**
+   * To change what the person may change at these services, one to ten of any project, and nowhere else
+   * (protocol 1.26): each decides, as it does for the person, and only at a route marked
+   * `changesForPerson`. The leave reads there too, and nothing elsewhere, so it states no `organizations`.
+   */
+  readonly changesAt?: readonly ServiceRef[]
 }
 
 /** A leave asked for: the code the person answers, and the page they answer on, where there is a console. */
@@ -50,11 +61,12 @@ export interface LeavePerson {
 
 /**
  * What became of a request: nobody has answered yet, given, declined, or nobody answered in time.
- * `leave` is what every other call names, and `bound` is when the leave ends by itself.
+ * `leave` is what every other call names, and `bound` is when the leave ends by itself. It `allows`
+ * `"read"`, or `"change"` at `services`.
  */
 export type LeaveOutcome =
   | { readonly kind: "open" }
-  | { readonly kind: "given"; readonly leave: string; readonly person: LeavePerson; readonly bound: Instant }
+  | { readonly kind: "given"; readonly leave: string; readonly person: LeavePerson; readonly bound: Instant; readonly allows: string; readonly services: readonly ServiceRef[] }
   | { readonly kind: "declined" }
   | { readonly kind: "lapsed" }
 
@@ -67,6 +79,16 @@ export interface LeaveToken {
 /** One thing read under a leave, `GET /projects/shop`, and how often it was answered or refused. */
 export interface LeaveReading {
   readonly reading: string
+  readonly answered: bigint
+  readonly refused: bigint
+}
+
+/**
+ * What `service` was asked to change under a leave: how often it did, and how often it or the leave
+ * refused. A failure of the service is neither.
+ */
+export interface ServiceChanges {
+  readonly service: ServiceRef
   readonly answered: bigint
   readonly refused: bigint
 }
@@ -93,15 +115,21 @@ export class LeavesUnavailable extends Error {
   }
 }
 
-function tooOld(failure: unknown): never {
-  if (failure instanceof ConnectError && failure.code === Code.Unimplemented) {
-    throw new CommandError({
-      message: `the runtime beside this process is too old for acting for a person, which needs protocol ${LEAVES_SINCE}; this process speaks ${PROTOCOL_VERSION}: ${failure.rawMessage}`,
-      code: ErrorCode.Unavailable,
-    })
+const tooOldFor = (what: string, since: string, why: string): CommandError =>
+  new CommandError({
+    message: `the runtime beside this process is too old for ${what}, which needs protocol ${since}; this process speaks ${PROTOCOL_VERSION}: ${why}`,
+    code: ErrorCode.Unavailable,
+  })
+
+const unimplemented =
+  (what: string, since: string) =>
+  (failure: unknown): never => {
+    if (failure instanceof ConnectError && failure.code === Code.Unimplemented) throw tooOldFor(what, since, failure.rawMessage)
+    throw failure
   }
-  throw failure
-}
+
+const tooOld = unimplemented("acting for a person", LEAVES_SINCE)
+const tooOldForChanges = unimplemented("a leave that allows changes", CHANGING_SINCE)
 
 function refusalOf(error: ProtoError): Error {
   const code = errorCodeFromProto(error.code)
@@ -129,6 +157,13 @@ function organizationsOf(terms: LeaveTerms): string[] {
   return [...(terms.organizations ?? [])]
 }
 
+/** What the terms allow, and where. Both at once is a mistake of whoever wrote them. */
+function allowedBy(terms: LeaveTerms): { allows: "read" | "change"; services: readonly ServiceRef[] } {
+  if (terms.changesAt === undefined) return { allows: "read", services: [] }
+  if (terms.allows !== undefined) throw new LeaveRefused("a read-only leave names no service", ErrorCode.BadRequest)
+  return { allows: "change", services: serviceRefs(terms.changesAt) }
+}
+
 /**
  * Acting for a person, with their leave. The service's descriptor must declare `actsForPeople`. What
  * the control plane refuses is a `LeaveRefused` in its words; where none is reachable, or it does not
@@ -147,16 +182,21 @@ export class Leaves {
   #channel() {
     const channel = this.#client ? channelOf(this.#client) : undefined
     if (!channel) throw new Error("these leaves are not connected to a runtime; a unit test passes a ScriptedLeaves")
-    return { stub: channel.stub(), metadata: metadataToProto(channel.metadata) }
+    return { stub: channel.stub(), metadata: metadataToProto(channel.metadata), runtime: channel.runtime }
   }
 
   /** Asks a person's leave, under a code that is open for ten minutes. */
   async ask(terms: LeaveTerms): Promise<LeaveRequest> {
     const organizations = organizationsOf(terms)
-    const { stub, metadata } = this.#channel()
+    const { allows, services } = allowedBy(terms)
+    const { stub, metadata, runtime } = this.#channel()
+    if (allows === "change" && runtime !== undefined && olderThan(runtime, [1, 26])) {
+      throw tooOldFor("a leave that allows changes", CHANGING_SINCE, `the runtime speaks ${runtime}`)
+    }
     const { reply } = await stub
       .askLeave({
-        allows: terms.allows ?? "read",
+        allows,
+        services: [...services],
         organizations,
         reference: terms.reference,
         ...(terms.lasts !== undefined ? { lastsSeconds: BigInt(Math.floor(terms.lasts.toMillis() / 1000)) } : {}),
@@ -174,7 +214,7 @@ export class Leaves {
     const { reply } = await stub.leaveOutcome({ code, metadata }).catch(tooOld)
     if (reply.case === "error") throw refusalOf(reply.value)
     if (reply.case !== "standing") throw nothing("what became of a leave")
-    const { state, leave, person, boundMillis } = reply.value
+    const { state, leave, person, boundMillis, allows, services } = reply.value
     if (state === LeaveState.LEAVE_OPEN) return Object.freeze({ kind: "open" })
     if (state === LeaveState.LEAVE_DECLINED) return Object.freeze({ kind: "declined" })
     if (state === LeaveState.LEAVE_LAPSED) return Object.freeze({ kind: "lapsed" })
@@ -184,14 +224,18 @@ export class Leaves {
         leave,
         person: Object.freeze({ subject: person.subject, display: person.display ?? null }),
         bound: Instant.ofEpochMilli(Number(boundMillis)),
+        // A runtime before 1.26 says nothing: it knows no other.
+        allows: allows || "read",
+        services: serviceRefs(services),
       })
     }
     throw new CommandError({ message: `what became of a leave is not something this SDK knows: ${state}`, code: ErrorCode.Internal })
   }
 
   /**
-   * A token under a leave, to send as a bearer. It lives five minutes; the runtime keeps one and hands
-   * it out again until ten seconds before its life ends, so ask each time rather than keep it. `acting`
+   * A token under a leave, to send as a bearer. It lives five minutes, or one under a leave that allows
+   * changes; the runtime keeps one and hands it out again until ten seconds before its life ends, so ask
+   * each time rather than keep it. `acting`
    * takes and sends it for you.
    */
   async token(leave: string): Promise<LeaveToken> {
@@ -217,6 +261,20 @@ export class Leaves {
     return Object.freeze(reply.readings.map((r) => Object.freeze({ reading: r.reading, answered: r.answered, refused: r.refused })))
   }
 
+  /**
+   * How often each service a leave names answered and refused a change under it (protocol 1.26), one that
+   * told of nothing included. A service tells of a change some ten seconds after it, and what an instance
+   * had not told yet is lost when it stops without warning. A read-only leave is refused, as one that is none.
+   */
+  async changes(leave: string): Promise<readonly ServiceChanges[]> {
+    const { stub, metadata } = this.#channel()
+    const reply = await stub.leaveChanges({ leave, metadata }).catch(tooOldForChanges)
+    if (reply.error) throw refusalOf(reply.error)
+    return Object.freeze(
+      reply.services.map(({ project, name, answered, refused }) => Object.freeze({ service: Object.freeze({ project, name }), answered, refused })),
+    )
+  }
+
   /** Clients whose requests are made for the person who gave the leave. */
   acting(leave: string): ActingClients {
     return new ActingClients(this, this.#services, leave)
@@ -238,7 +296,7 @@ export class ActingClients {
   readonly #leaves: Leaves
   readonly #services: Services
   readonly #leave: string
-  /** The control plane, as the person may read it. */
+  /** The control plane, as the person may read it. A leave that allows changes opens nothing of it: a read under one is a `LeaveRefused`. */
   readonly controlPlane: ActingControlPlane
 
   /** @internal */
@@ -278,13 +336,15 @@ interface Held {
   readonly terms: LeaveTerms
   outcome: LeaveOutcome
   ended?: string
+  readonly told: Map<string, { answered: bigint; refused: bigint }>
 }
 
 /**
  * Leaves for a unit test, which answers for the person. `asked` holds what the component asked for;
  * `give`, `decline` and `lapse` answer a request, and `withdraw` ends a leave as the person who gave it.
  * A token is `token-<leave>`. A call to a service under a leave goes to `services`, a
- * `ScriptedServices`; a read of the control plane is answered as `answer` scripted it.
+ * `ScriptedServices`; a read of the control plane is answered as `answer` scripted it. What a service
+ * tells of its changes under a leave is what the test has it `tell`.
  */
 export class ScriptedLeaves extends Leaves {
   readonly #held: Held[] = []
@@ -304,8 +364,9 @@ export class ScriptedLeaves extends Leaves {
   give(code: string, person: string, options: { readonly display?: string; readonly bound?: Instant } = {}): string {
     const held = this.#open(code)
     const leave = `leave-${this.#held.indexOf(held) + 1}`
-    const bound = options.bound ?? Instant.now().plus(held.terms.lasts ?? Duration.ofHours(8))
-    held.outcome = Object.freeze({ kind: "given", leave, person: Object.freeze({ subject: person, display: options.display ?? null }), bound })
+    const { allows, services } = allowedBy(held.terms)
+    const bound = options.bound ?? Instant.now().plus(held.terms.lasts ?? Duration.ofHours(allows === "change" ? 1 : 8))
+    held.outcome = Object.freeze({ kind: "given", leave, person: Object.freeze({ subject: person, display: options.display ?? null }), bound, allows, services })
     return leave
   }
 
@@ -323,6 +384,14 @@ export class ScriptedLeaves extends Leaves {
     this.#given(leave).ended ??= "the leave was ended by the person"
   }
 
+  /** What `service`, one a leave names, tells it did under the leave: `changes` answers with it. */
+  tell(leave: string, service: ServiceRef, counts: { readonly answered?: bigint; readonly refused?: bigint }): this {
+    const named = nameOf(service)
+    if (!this.#services(leave).some((s) => nameOf(s) === named)) throw new Error(`the leave ${leave} does not name ${named}`)
+    this.#given(leave).told.set(named, { answered: counts.answered ?? 0n, refused: counts.refused ?? 0n })
+    return this
+  }
+
   /** What the control plane answers a read of `path` under any leave. */
   answer(path: string, response: ServiceResponse): this {
     this.#answers.set(path, response)
@@ -331,9 +400,11 @@ export class ScriptedLeaves extends Leaves {
 
   override async ask(terms: LeaveTerms): Promise<LeaveRequest> {
     organizationsOf(terms)
+    const why = problemOf(terms)
+    if (why !== undefined) throw new LeaveRefused(why, ErrorCode.BadRequest)
     if (terms.reference.trim() === "") throw new LeaveRefused("a leave needs a reference: the service's own word for what it is for", ErrorCode.BadRequest)
     const code = `CODE-${this.#held.length + 1}`
-    this.#held.push({ code, terms, outcome: Object.freeze({ kind: "open" }) })
+    this.#held.push({ code, terms, outcome: Object.freeze({ kind: "open" }), told: new Map() })
     return Object.freeze({ code, address: null, openUntil: Instant.now().plus(Duration.ofMinutes(10)) })
   }
 
@@ -346,7 +417,7 @@ export class ScriptedLeaves extends Leaves {
   override async token(leave: string): Promise<LeaveToken> {
     const { ended } = this.#given(leave)
     if (ended !== undefined) throw new LeaveRefused(ended, ErrorCode.Conflict)
-    return tokenOf(`token-${leave}`, Instant.now().plus(Duration.ofMinutes(5)))
+    return tokenOf(`token-${leave}`, Instant.now().plus(Duration.ofMinutes(this.#services(leave).length > 0 ? 1 : 5)))
   }
 
   override async end(leave: string): Promise<void> {
@@ -358,9 +429,17 @@ export class ScriptedLeaves extends Leaves {
     return this.#readings.filter((r) => r.leave === leave).map(({ reading, answered, refused }) => ({ reading, answered, refused }))
   }
 
+  override async changes(leave: string): Promise<readonly ServiceChanges[]> {
+    const services = this.#services(leave)
+    if (services.length === 0) throw new LeaveRefused("no such leave", ErrorCode.NotFound)
+    const { told } = this.#given(leave)
+    return services.map((service) => ({ service, ...(told.get(nameOf(service)) ?? { answered: 0n, refused: 0n }) }))
+  }
+
   /** @internal */
   override async _controlPlane(leave: string, path: string): Promise<ServiceResponse> {
     await this.token(leave)
+    if (this.#services(leave).length > 0) throw new LeaveRefused("a leave that allows changes opens nothing of the control plane")
     const response = this.#answers.get(path)
     if (response === undefined) {
       throw new Error(`the test read '${path}' of the control plane, and nothing is scripted for it: script it with answer("${path}", ScriptedServices.json(...))`)
@@ -379,11 +458,29 @@ export class ScriptedLeaves extends Leaves {
     return held
   }
 
+  /** Where the leave allows changes; none under a read-only one. */
+  #services(leave: string): readonly ServiceRef[] {
+    return allowedBy(this.#given(leave).terms).services
+  }
+
   #given(leave: string): Held {
     const held = this.#held.find((l) => l.outcome.kind === "given" && l.outcome.leave === leave)
     if (!held) throw new LeaveRefused("no such leave", ErrorCode.NotFound)
     return held
   }
+}
+
+const nameOf = ({ project, name }: ServiceRef): string => `${project}/${name}`
+
+/** What the control plane refuses of a leave that allows changes, in its words. */
+function problemOf(terms: LeaveTerms): string | undefined {
+  const { allows, services } = allowedBy(terms)
+  if (allows === "read") return undefined
+  if (services.length === 0) return "a leave that allows changes names the services it allows them at"
+  if (services.length > 10) return "a leave names at most 10 services"
+  if (services.some((s) => s.project === "platform")) return "a leave cannot name the control plane"
+  if (terms.organizations !== undefined) return "a leave that allows changes states no reach"
+  return undefined
 }
 
 /** Leaves for a unit test whose every call throws: the unit kit's default, beside `noServices()`. */

@@ -137,6 +137,12 @@ export interface RouteOptions<PS extends Readonly<Record<string, Schema>> = {}> 
   readonly onlyReads?: boolean
   /** The route admits no service acting for a person (protocol 1.25). The endpoint's `refusesActing` when absent. */
   readonly refusesActing?: boolean
+  /**
+   * The route may be used to change something for a person (protocol 1.26), so a leave that allows changes
+   * and names this service opens it. Never with `onlyReads` or `refusesActing`, and never on a socket. The
+   * endpoint's `changesForPerson` when absent; `false` takes one route out of it.
+   */
+  readonly changesForPerson?: boolean
   readonly params?: PS
 }
 
@@ -158,6 +164,7 @@ export interface RouteRef<Ep = unknown, P = unknown, B = unknown, R = unknown> {
   /** As declared on the route; `undefined` takes the endpoint's. */
   readonly onlyReads: boolean | undefined
   readonly refusesActing: boolean | undefined
+  readonly changesForPerson: boolean | undefined
   readonly run: (self: Ep, request: RequestContext<P>, body: B) => MaybePromise<R> | AsyncIterable<string | SseEvent>
 }
 
@@ -189,7 +196,7 @@ function route<Ep, P, B, R>(
   for (const name of Object.keys(paramShapes)) {
     if (!paramNames.includes(name)) throw new TypeError(`route ${method} ${template}: params names ${name}, which is not in the template`)
   }
-  return Object.freeze({ method, template, paramNames, paramShapes, body, reply, streaming, socket, acl: options?.acl, onlyReads: options?.onlyReads, refusesActing: options?.refusesActing, run })
+  return Object.freeze({ method, template, paramNames, paramShapes, body, reply, streaming, socket, acl: options?.acl, onlyReads: options?.onlyReads, refusesActing: options?.refusesActing, changesForPerson: options?.changesForPerson, run })
 }
 
 function isShape(x: unknown): x is Shape<unknown> {

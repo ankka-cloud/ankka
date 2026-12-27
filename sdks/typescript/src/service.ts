@@ -873,6 +873,17 @@ function isHandlerRef(x: unknown): x is HandlerRef<any, any, any, any> {
   return typeof x === "object" && x !== null && typeof (x as HandlerRef).name === "string" && typeof (x as HandlerRef).run === "function" && typeof (x as HandlerRef).kind === "string"
 }
 
+/** What is wrong with a route's marks together, each its endpoint's where the route states none: what the sidecar refuses, in its words. */
+function markProblems(cls: EndpointClass<any>, id: string, r: RouteRef<any, any, any, any>): string[] {
+  if (r.socket) return r.changesForPerson ? [`routes.${id} is a socket route, which no leave opens; it cannot be marked as changing for a person`] : []
+  if (!(r.changesForPerson ?? cls.changesForPerson)) return []
+  const route = `${r.method} ${cls.prefix}${r.template}`
+  return [
+    ...((r.onlyReads ?? cls.onlyReads) ? [`${route} is marked as only reading and as changing for a person; it can be one or the other`] : []),
+    ...((r.refusesActing ?? cls.refusesActing) ? [`${route} is marked as changing for a person and refuses acting services; it can be one or the other`] : []),
+  ]
+}
+
 function registerEndpoint(cls: EndpointClass<any>, problems: string[]): RegisteredEndpoint | undefined {
   const { fail, ok } = checker(cls, problems)
   const name = nameOf(cls)
@@ -887,7 +898,7 @@ function registerEndpoint(cls: EndpointClass<any>, problems: string[]): Register
   } else if (!isEndpointAcl(cls.acl)) {
     fail("admits client keys or states Acl.anyOf, which only an MCP endpoint can: extend McpEndpoint")
   }
-  for (const mark of ["onlyReads", "refusesActing"] as const) {
+  for (const mark of ["onlyReads", "refusesActing", "changesForPerson"] as const) {
     if (cls[mark] !== undefined && typeof cls[mark] !== "boolean") fail(`static ${mark} is true or false, not ${JSON.stringify(cls[mark])}`)
   }
   const routes = new Map<string, RouteRef<any, any, any, any>>()
@@ -907,6 +918,7 @@ function registerEndpoint(cls: EndpointClass<any>, problems: string[]): Register
       seen.set(key, id)
       if (r.acl !== undefined && !isAcl(r.acl)) fail(`routes.${id}: unknown acl ${JSON.stringify(r.acl)}`)
       else if (r.acl !== undefined && !isEndpointAcl(r.acl)) fail(`routes.${id} admits client keys or states Acl.anyOf, which only an MCP endpoint can`)
+      for (const problem of markProblems(cls, id, r)) fail(problem)
       routes.set(id, r)
     }
   }

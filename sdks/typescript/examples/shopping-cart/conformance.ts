@@ -58,6 +58,7 @@ import {
   isTerminal,
   type Infer,
   type ReplicationStatus,
+  type ServiceRef,
   sseEvents,
   Expiry,
   McpEndpoint,
@@ -1160,6 +1161,8 @@ export class CallersEndpoint extends Endpoint {
   }
 }
 
+const named = (service: ServiceRef): string => `${service.project}/${service.name}`
+
 async function orConflict(work: () => Promise<string>): Promise<string> {
   try {
     return await work()
@@ -1181,7 +1184,10 @@ export class PrivateEndpoint extends Endpoint {
     }),
     // A service acting for the person, under a leave of theirs (1.25): who it is, beside the principal, and
     // nothing when the person sent their own token.
-    acting: get("/acting", s.string, (_ep: PrivateEndpoint, req) => JSON.stringify({ subject: req.principal!.subject, acting: req.principal!.acting })),
+    acting: get("/acting", s.string, (_ep: PrivateEndpoint, req) => {
+      const { subject, acting } = req.principal!
+      return JSON.stringify({ subject, acting: acting && { ...acting, services: acting.services.map(named) } })
+    }),
     // Answered to the person and to nobody acting for them.
     mine: get("/mine", s.string, () => "mine", { refusesActing: true }),
     // A read-only leave opens a GET, and a route of another method only when its author says so.
@@ -1189,19 +1195,38 @@ export class PrivateEndpoint extends Endpoint {
     searchOrders: post("/orders/search", s.string, () => "found", { onlyReads: true }),
     // Marked by its author, though it records that the order was viewed.
     viewed: post("/orders/{id}/viewed", s.string, (ep: PrivateEndpoint, req) => ep.client.of(Conformance, req.params.id).call(Conformance.handlers.record).invoke("viewed"), { onlyReads: true }),
+    // Opened by a leave that allows changes here, because its author marked it; the other is not (1.26).
+    change: post("/changes", s.string, () => "changed", { changesForPerson: true }),
+    set: post("/settings", s.string, () => "set"),
     // The service asks for a person's leave, learns what became of the request, and calls another service
     // under it. A refusal is a 409 in the control plane's words.
     askLeave: post("/leaves", s.string, s.string, (ep: PrivateEndpoint, _req, reference) => orConflict(async () => JSON.stringify({ code: (await ep.leaves.ask({ reference })).code }))),
+    // The same, to change what the person may at one service and nowhere else.
+    askLeaveToChange: post("/leaves/changing", s.string, s.string, (ep: PrivateEndpoint, req, reference) =>
+      orConflict(async () => {
+        const at = { project: req.query.get("project") ?? "", name: req.query.get("service") ?? "" }
+        return JSON.stringify({ code: (await ep.leaves.ask({ changesAt: [at], reference })).code })
+      }),
+    ),
     leaveOutcome: get("/leaves/requests/{code}", s.string, (ep: PrivateEndpoint, req) =>
       orConflict(async () => {
         const o = await ep.leaves.outcome(req.params.code)
         const given = o.kind === "given" ? o : undefined
-        return JSON.stringify({ state: o.kind, leave: given?.leave ?? null, person: given?.person.subject ?? null, boundMillis: given?.bound.toEpochMilli() ?? null })
+        return JSON.stringify({ state: o.kind, leave: given?.leave ?? null, person: given?.person.subject ?? null, boundMillis: given?.bound.toEpochMilli() ?? null, allows: given?.allows ?? null, services: given?.services.map(named) ?? [] })
       }),
     ),
     leaveToken: post("/leaves/{leave}/token", s.string, (ep: PrivateEndpoint, req) => orConflict(async () => JSON.stringify({ token: (await ep.leaves.token(req.params.leave)).value }))),
     callUnder: post("/leaves/{leave}/call", s.string, (ep: PrivateEndpoint, req) =>
       orConflict(() => ep.leaves.acting(req.params.leave).service(req.query.get("service") ?? "").getText(req.query.get("path") ?? "")),
+    ),
+    changeUnder: post("/leaves/{leave}/change", s.string, (ep: PrivateEndpoint, req) =>
+      orConflict(async () => (await ep.leaves.acting(req.params.leave).service(req.query.get("service") ?? "").request("POST", req.query.get("path") ?? "")).text),
+    ),
+    // How often each service the leave names answered and refused a change under it.
+    leaveChanges: get("/leaves/{leave}/changes", s.string, (ep: PrivateEndpoint, req) =>
+      orConflict(async () =>
+        JSON.stringify((await ep.leaves.changes(req.params.leave)).map((c) => ({ service: named(c.service), answered: Number(c.answered), refused: Number(c.refused) }))),
+      ),
     ),
     endLeave: post("/leaves/{leave}/end", s.string, (ep: PrivateEndpoint, req) =>
       orConflict(async () => {
