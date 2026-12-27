@@ -1127,7 +1127,7 @@ private final class Router(
       status: Int
   ): Unit =
     changes.foreach { counts =>
-      val acting = context.leave.map(_.acting).orElse(context.principal.flatMap(_.acting))
+      val acting = Admission.actingOf(context).orElse(context.principal.flatMap(_.acting))
       if byRules then counts.refusedByRules(acting)
       else counts.answered(acting, facts, ChangeCounts.ofStatus(status))
     }

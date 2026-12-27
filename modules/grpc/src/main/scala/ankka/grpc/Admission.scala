@@ -68,7 +68,7 @@ private[grpc] final class Admission(
 
   /** Counts a call refused before any handler ran, when it came under a leave. */
   def refused(context: RequestContext, route: RouteFacts, status: Status): Unit =
-    val under = context.leave.map(_.acting).orElse(context.principal.flatMap(_.acting))
+    val under = ankka.http.Admission.actingOf(context).orElse(context.principal.flatMap(_.acting))
     changes.foreach { counts =>
       if status.getCause eq Admission.ActingRefused then counts.refusedByRules(under)
       else counts.answered(under, route, Admission.changed(status))

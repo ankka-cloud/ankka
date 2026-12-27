@@ -149,10 +149,15 @@ private[ankka] object Admission:
       case _ => None
 
   /** Whether a service may be acting in the request: by a token, or by a test's word. */
-  def maybeActing(context: RequestContext): Boolean =
-    context.leave.isDefined || (context match
-      case simple: SimpleRequestContext => simple.localPrincipal.exists(_.acting.isDefined)
-      case _                            => false)
+  def maybeActing(context: RequestContext): Boolean = actingOf(context).isDefined
+
+  /** The service acting in the request, whether or not any ACL has let it in. */
+  def actingOf(context: RequestContext): Option[Acting] =
+    context.leave
+      .map(_.acting)
+      .orElse(context match
+        case simple: SimpleRequestContext => simple.localPrincipal.flatMap(_.acting)
+        case _                            => None)
 
   def withPrincipal(context: RequestContext, principal: Principal): RequestContext =
     context match

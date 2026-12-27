@@ -21,6 +21,7 @@ class ChangeReportingSuite extends munit.FunSuite with LogCapturing:
   private final class Changes extends HttpEndpoint("/changes"):
     val acl: Acl = Acl.Authenticate(Tokens)
     changingForPerson(post("/")(() => "made"))
+    post("/unmarked")(() => "made")
 
   private val reports = ConcurrentLinkedQueue[String]()
   private val plane   = Stand.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -48,7 +49,7 @@ class ChangeReportingSuite extends munit.FunSuite with LogCapturing:
     try body(kit)
     finally kit.stop()
 
-  private def change(kit: AnkkaTestKit): Unit =
+  private def change(kit: AnkkaTestKit, path: String = "/changes", status: Int = 200): Unit =
     val base           = kit.service.boundAddresses.find(_.startsWith("http")).get
     val (name, header) = kit.asActing(
       "ada",
@@ -58,12 +59,12 @@ class ChangeReportingSuite extends munit.FunSuite with LogCapturing:
       changesAt = Seq(ServiceRef("shop", "core"))
     )
     val request = HttpRequest
-      .newBuilder(URI.create(s"$base/changes"))
+      .newBuilder(URI.create(s"$base$path"))
       .header(name, header)
       .POST(HttpRequest.BodyPublishers.noBody())
       .build()
     val answer = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString())
-    assertEquals(answer.statusCode, 200, answer.body)
+    assertEquals(answer.statusCode, status, answer.body)
 
   private def told = reports.asScala.toVector
 
@@ -80,6 +81,16 @@ class ChangeReportingSuite extends munit.FunSuite with LogCapturing:
       )
       Thread.sleep(1000)
       assertEquals(told.size, 1, "nothing moved")
+    }
+  }
+
+  test("a request the leave's own rules refused is told of as refused") {
+    reports.clear()
+    running("200ms") { kit =>
+      change(kit, "/changes/unmarked", status = 403)
+      val deadline = System.nanoTime() + 20_000_000_000L
+      while told.isEmpty && System.nanoTime() < deadline do Thread.sleep(20)
+      assert(told.headOption.exists(_.contains(""""answered":0,"refused":1""")), told.toString)
     }
   }
 
