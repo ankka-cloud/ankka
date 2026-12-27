@@ -111,7 +111,6 @@ class LeaveRecordFeatures extends LeaveSteps("../features/leaves/record.feature"
 
   // ── the leave's own record ────────────────────────────────────────────────
 
-  When("{string} gives the leave")((person: String) => gives(person))
   When("{string} declines the leave") { (person: String) =>
     assertEquals(world.decline(id(person), code)._1, 204)
   }

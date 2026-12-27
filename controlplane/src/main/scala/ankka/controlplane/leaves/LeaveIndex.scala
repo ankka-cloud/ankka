@@ -1,5 +1,6 @@
 package ankka.controlplane.leaves
 
+import ankka.controlplane.api.ServiceName
 import ankka.controlplane.auth.JournalFollower
 import ankka.http.VerifiedLeave
 import ankka.runtime.{AnkkaService, JournalRecord, RuntimeExtension}
@@ -33,7 +34,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
 
   private val log   = LoggerFactory.getLogger("ankka.controlplane.leaves")
   private val live  = new ConcurrentHashMap[String, Live]()
-  private val asked = new ConcurrentHashMap[String, LeaveService]()
+  private val asked = new ConcurrentHashMap[String, Asked]()
   private val ended = new ConcurrentHashMap[String, Instant]()
 
   @volatile private var caughtUp                         = false
@@ -62,7 +63,13 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
   /** Knows a leave now, on the node that gave it, without waiting for the journal. */
   def admit(leave: Leave): Unit =
     for person <- leave.person; bound <- leave.bound if !ended.containsKey(leave.id) do
-      live.put(leave.id, Live(leave.service, person.subject, bound)): Unit
+      live.put(leave.id, Live(leave.service, person.subject, bound, leave.terms.services)): Unit
+
+  /** Whether a leave that stands allows changes at `service` (feature 074). */
+  def names(id: String, service: ServiceName): Boolean =
+    Option(live.get(id)).exists(l =>
+      l.bound.isAfter(clock.instant()) && l.services.contains(service)
+    )
 
   /** Forgets a leave now, on the node that ended it. */
   def evict(id: String): Unit =
@@ -135,7 +142,16 @@ object LeaveIndex:
   val EntityType: String = LeaveEntity.componentId
 
   /** One given leave, as admitting a token under it needs it. */
-  final case class Live(service: LeaveService, person: String, bound: Instant)
+  final case class Live(
+      service: LeaveService,
+      person: String,
+      bound: Instant,
+      /** Where it allows changes; empty for a read-only leave. */
+      services: Vector[ServiceName] = Vector.empty
+  )
+
+  /** A leave asked for and not yet answered: who asked, and where it would allow changes. */
+  final case class Asked(service: LeaveService, services: Vector[ServiceName] = Vector.empty)
 
   /**
    * How long an ended leave's id is kept: far longer than its giving can still be on its way, and
@@ -159,7 +175,7 @@ object LeaveIndex:
    */
   def fold(
       live: ConcurrentHashMap[String, Live],
-      asked: ConcurrentHashMap[String, LeaveService],
+      asked: ConcurrentHashMap[String, Asked],
       ended: ConcurrentHashMap[String, Instant],
       id: String,
       event: LeaveEvent,
@@ -167,11 +183,12 @@ object LeaveIndex:
   ): Unit =
     import LeaveEvent.*
     event match
-      case LeaveAsked(service, _, _, _, _) =>
-        if !ended.containsKey(id) then asked.put(id, service): Unit
+      case LeaveAsked(service, terms, _, _, _) =>
+        if !ended.containsKey(id) then asked.put(id, Asked(service, terms.services)): Unit
       case LeaveGiven(person, bound, _, _) =>
-        Option(asked.remove(id)).foreach { service =>
-          if !ended.containsKey(id) then live.put(id, Live(service, person.subject, bound)): Unit
+        Option(asked.remove(id)).foreach { by =>
+          if !ended.containsKey(id) then
+            live.put(id, Live(by.service, person.subject, bound, by.services)): Unit
         }
       case _: LeaveDeclined | _: LeaveLapsed => asked.remove(id): Unit
       case _: LeaveEnded                     =>

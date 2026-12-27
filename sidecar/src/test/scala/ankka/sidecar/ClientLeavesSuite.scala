@@ -68,7 +68,7 @@ class ClientLeavesSuite extends munit.FunSuite with LogCapturing:
     val refused = ask(allows = "write").reply.error.get
     assertEquals(
       (refused.code, refused.message),
-      (pb.ErrorCode.BAD_REQUEST, "only a read-only leave can be asked for")
+      (pb.ErrorCode.BAD_REQUEST, "a leave allows 'read' or 'change'")
     )
     val unknown = await(logic.leaveOutcome(LeaveOutcomeRequest("BBBB-BBBB"))).reply.error.get
     assertEquals(unknown.code, pb.ErrorCode.NOT_FOUND)

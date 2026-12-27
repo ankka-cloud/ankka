@@ -140,7 +140,7 @@ private[ankka] final class LeaveDesk(
     }
 
   private def problemOf(terms: LeaveWire.Terms): Option[String] =
-    if terms.allows != "read" then Some("only a read-only leave can be asked for")
+    if terms.allows != "read" then Some("a leave allows 'read' or 'change'")
     else if terms.reference.trim.isEmpty then
       Some("a leave needs a reference: the service's own word for what it is for")
     else if terms.reference.length > 200 then Some("a reference is at most 200 characters")

@@ -65,7 +65,9 @@ object LeaveReads:
     (context, _, status) =>
       for
         // A request the server refused has no principal, and its leave is counted all the same.
-        acting   <- context.leave.map(_.acting).orElse(context.principal.flatMap(_.acting))
+        acting <- context.leave.map(_.acting).orElse(context.principal.flatMap(_.acting))
+        // A leave that allows changes reads nothing here: every request under one was refused.
+        if !acting.allowsChanges
         answered <- outcomeOf(status)
       do
         val reading = s"${context.method} ${context.path}".take(LongestReading)

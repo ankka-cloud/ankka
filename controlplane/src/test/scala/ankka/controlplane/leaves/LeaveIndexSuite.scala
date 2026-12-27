@@ -1,6 +1,6 @@
 package ankka.controlplane.leaves
 
-import ankka.controlplane.api.{LeaveEnd, LeaveTerms}
+import ankka.controlplane.api.{LeaveEnd, LeaveTerms, ServiceName}
 import ankka.controlplane.leaves.LeaveEvent.*
 import ankka.http.{Acting, VerifiedLeave}
 import ankka.testkit.LogCapturing
@@ -94,4 +94,24 @@ class LeaveIndexSuite extends munit.FunSuite with LogCapturing:
     assertEquals(i.readiness.map(_()), Some(false))
     i.markCaughtUp()
     assertEquals(i.readiness.map(_()), Some(true))
+  }
+
+  test(
+    "a standing leave names the services it allows changes at, and an ended or a read-only one none"
+  ) {
+    val core  = ServiceName("instance", "core")
+    val other = ServiceName("shop", "core")
+    val terms = LeaveTerms(allows = "change", reference = "m", services = Vector(core))
+    val i     = index()
+    i.applyEvent("l1", LeaveAsked(smith, terms, now.plusSeconds(600)))
+    assert(!i.names("l1", core), "asked and not answered")
+    i.applyEvent("l1", answered)
+    assert(i.names("l1", core))
+    assert(!i.names("l1", other))
+    assert(!i.names("l2", core))
+    i.applyEvent("l1", LeaveEnded(LeaveEnd.ByPerson))
+    assert(!i.names("l1", core))
+    i.applyEvent("l3", asked)
+    i.applyEvent("l3", answered)
+    assert(!i.names("l3", core))
   }

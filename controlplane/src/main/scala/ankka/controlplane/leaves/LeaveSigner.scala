@@ -1,6 +1,6 @@
 package ankka.controlplane.leaves
 
-import ankka.controlplane.api.LeaveToken
+import ankka.controlplane.api.{LeaveTerms, LeaveToken}
 import ankka.controlplane.auth.{MachineKeys, MachineSettings}
 import ankka.http.Caller
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, writeToString}
@@ -21,10 +21,10 @@ final class LeaveSigner(keys: MachineKeys, settings: MachineSettings, clock: Clo
   def issue(leave: Leave): LeaveToken =
     val person = leave.person.getOrElse(throw IllegalArgumentException("a leave nobody gave"))
     val now    = clock.instant().getEpochSecond
+    val lives  = now + lifetime(leave.terms).toSeconds
     // Never past the leave's own bound, whatever is left of it.
-    val expires =
-      leave.bound.fold(now + Lifetime.toSeconds)(_.getEpochSecond.min(now + Lifetime.toSeconds))
-    val id = Array.ofDim[Byte](16)
+    val expires = leave.bound.fold(lives)(_.getEpochSecond.min(lives))
+    val id      = Array.ofDim[Byte](16)
     random.nextBytes(id)
     val claims = Claims(
       iss = settings.issuer,
@@ -42,7 +42,10 @@ final class LeaveSigner(keys: MachineKeys, settings: MachineSettings, clock: Clo
         leave.terms.reference,
         leave.terms.allows,
         leave.terms.organizations,
-        person.issuer
+        person.issuer,
+        Option.when(leave.terms.allowsChanges)(
+          leave.terms.services.map(s => s"${s.project}/${s.name}")
+        )
       )
     )
     LeaveToken(keys.sign(writeToString(claims)), java.time.Instant.ofEpochSecond(expires))
@@ -51,6 +54,14 @@ object LeaveSigner:
 
   /** How long a token lives. An ended leave's last token is admitted no longer than this. */
   val Lifetime: Duration = Duration.ofMinutes(5)
+
+  /**
+   * How long one under a leave that allows changes does (feature 074): it closes that much sooner.
+   */
+  val ChangeLifetime: Duration = Duration.ofMinutes(1)
+
+  def lifetime(terms: LeaveTerms): Duration =
+    if terms.allowsChanges then ChangeLifetime else Lifetime
 
   private val random = new SecureRandom()
 
@@ -61,7 +72,9 @@ object LeaveSigner:
       reference: String,
       allows: String,
       organizations: Option[Vector[String]],
-      issuer: String
+      issuer: String,
+      /** Under `change`, each `<project>/<service>` the leave names; absent under `read`. */
+      services: Option[Vector[String]]
   )
 
   private final case class Claims(

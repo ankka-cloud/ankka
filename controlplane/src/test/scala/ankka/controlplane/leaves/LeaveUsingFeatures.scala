@@ -4,7 +4,7 @@ import ankka.controlplane.ControlPlane
 import ankka.controlplane.api.*
 import ankka.controlplane.api.Wire.given
 import ankka.http.{Acl, EndpointClients}
-import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
+import com.fasterxml.jackson.databind.ObjectMapper
 
 import java.util.Base64
 import scala.concurrent.duration.DurationInt
@@ -13,13 +13,6 @@ import scala.jdk.CollectionConverters.*
 
 /** `features/leaves/using.feature`, over the control plane in this JVM (`LeavesHarness`). */
 class LeaveUsingFeatures extends LeaveSteps("../features/leaves/using.feature"):
-
-  private def claims: JsonNode =
-    new ObjectMapper().readTree(Base64.getUrlDecoder.decode(token.split('.')(1)))
-
-  private def readUnder(path: String): Unit =
-    if token.isEmpty then takeToken(theLeave)
-    answered = world.under(token, "GET", path)
 
   // ── taking a token ────────────────────────────────────────────────────────
 
@@ -40,13 +33,6 @@ class LeaveUsingFeatures extends LeaveSteps("../features/leaves/using.feature"):
         assert(!text.contains("@"), text)
       }
   }
-  Then("the subject of the token is {string}") { (person: String) =>
-    assertEquals(claims.get("sub").asText, id(person))
-  }
-  Then("the token names {string} of {string} as the acting service") {
-    (name: String, project: String) =>
-      assertEquals(claims.get("act").get("sub").asText, s"service:${id(project)}/$name")
-  }
   Then("the token carries the reference {string} and that the leave is read only") {
     (reference: String) =>
       val leave = claims.get("ankka_leave")
@@ -65,11 +51,6 @@ class LeaveUsingFeatures extends LeaveSteps("../features/leaves/using.feature"):
   When("{string} lists the projects with a token under the leave") { (_: String) =>
     listing("/projects", "meetings")
   }
-  When("{string} lists the projects with a token under the leave with the reference {string}") {
-    (_: String, reference: String) =>
-      takeToken(leaveFor(reference))
-      listing("/projects", "meetings")
-  }
   When(
     "{string} lists the organizations with a token under the leave with the reference {string}"
   ) { (_: String, reference: String) =>
@@ -77,29 +58,7 @@ class LeaveUsingFeatures extends LeaveSteps("../features/leaves/using.feature"):
     listing("/organizations", "acme")
   }
 
-  /** A listing follows what was made; it is read again until it shows what it surely should. */
-  private def listing(path: String, sure: String): Unit =
-    cp.eventually(s"$sure is listed") {
-      readUnder(path)
-      Option.when(answered._2.contains(s""""id":"${id(sure)}""""))(())
-    }
-
-  private def shown(name: String) = answered._2.contains(s""""id":"${id(name)}"""")
-
-  Then("{string} is shown the projects {string}, {string} and {string}") {
-    (_: String, a: String, b: String, c: String) =>
-      cp.eventually("all three are listed") {
-        readUnder("/projects")
-        Option.when(Vector(a, b, c).forall(shown))(())
-      }
-  }
-  Then("{string} is shown the projects {string} and {string}") { (_: String, a: String, b: String) =>
-    cp.eventually("both are listed") {
-      readUnder("/projects")
-      Option.when(Vector(a, b).forall(shown))(())
-    }
-  }
-  Then("{string} is shown {string}")((_: String, org: String) => assert(shown(org), answered._2))
+  Then("{string} is shown {string}")((_: String, org: String) => assert(isShown(org), answered._2))
   Then("{string} is shown nothing of {string}")((_: String, org: String) => nothingOf(org))
   Then("{string} is shown nothing of {string} or of {string}") {
     (_: String, one: String, two: String) =>

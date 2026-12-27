@@ -46,8 +46,11 @@ final class LeaveEndpoint(
 
   // ── the service's ─────────────────────────────────────────────────────────
 
-  postBody("/") { (terms: LeaveTerms) =>
+  postBody("/") { (sent: LeaveTerms) =>
     val (project, name) = service()
+    // A service named twice is named once. One that does not exist is not looked for: the answer
+    // would tell whoever asks which services there are.
+    val terms = sent.folded
     // Each request is an entity, a timer and a row: a loop in one service would fill them for all.
     requests.take(s"$project/$name").foreach(wait => throw tooMany("leaves asked for", wait))
     if !settings.admitted then throw forbidden(LeaveSettings.Refusal)
@@ -86,7 +89,9 @@ final class LeaveEndpoint(
         state,
         Some(leave.id),
         leave.person.map(p => LeavePerson(p.subject, p.display)),
-        leave.bound
+        leave.bound,
+        Some(leave.terms.allows),
+        leave.terms.services
       )
     else LeaveOutcome(state)
   }
@@ -129,7 +134,8 @@ final class LeaveEndpoint(
       reference = leave.terms.reference,
       until = clock.instant().plusSeconds(lengthOf(leave)),
       openUntil = leave.openUntil.getOrElse(clock.instant()),
-      organizations = leave.terms.organizations
+      organizations = leave.terms.organizations,
+      services = leave.terms.services
     )
   }
 

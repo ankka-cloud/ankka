@@ -72,7 +72,7 @@ final class ControlPlaneLeavesSuite extends FunSuite:
     def refused(body: => Any) = intercept[LeaveRefused](body)
     assertEquals(
       refused(w.leaves.ask(LeaveTerms("m", allows = "write"))),
-      LeaveRefused("only a read-only leave can be asked for", ErrorCode.BadRequest)
+      LeaveRefused("a leave allows 'read' or 'change'", ErrorCode.BadRequest)
     )
     assertEquals(
       refused(w.leaves.ask(LeaveTerms("m", lasts = Some(12.hours)))).reason,

@@ -2,10 +2,13 @@ package ankka.controlplane.leaves
 
 import ankka.controlplane.api.*
 import ankka.controlplane.api.Wire.given
+import ankka.runtime.leaves.LeaveCodes
 import ankka.testkit.{GherkinSuite, LogCapturing}
+import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
 import com.github.plokhotnyuk.jsoniter_scala.core.{readFromString, writeToString}
 
 import java.time.{Duration, Instant}
+import java.util.Base64
 import scala.concurrent.duration.DurationInt
 
 /**
@@ -175,9 +178,12 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
       project(one, org)
       project(two, org)
   }
-  Given("{string} declares that it acts for people")((name: String) =>
+  Given("{string} declares that it acts for people") { (name: String) =>
     service(name, projectOf(name), acts = true)
-  )
+    // It was deployed without: what is heard of that later ends the leaves given up to that moment,
+    // and by a clock that stands still one given from here on would be among them.
+    world.advance(Duration.ofSeconds(1))
+  }
   Given("a deployed service {string} in {string} that declares that it acts for people") {
     (name: String, proj: String) => service(name, proj, acts = true)
   }
@@ -314,6 +320,111 @@ abstract class LeaveSteps(feature: String) extends GherkinSuite(feature) with Lo
       .map(_.event)
       .collect { case record: ankka.runtime.JournalRecord => record }
       .toVector
+
+  // ═══ what more than one of the features says ══════════════════════════════
+
+  private var openUntil = Instant.EPOCH
+
+  Then("{string} is given an address and a code for the person") { (_: String) =>
+    assertEquals(answered._1, 201, answered._2)
+    val asked = readFromString[LeaveRequested](answered._2)
+    assert(LeaveCodes.leaveOf(asked.code).isDefined, asked.code)
+    assertEquals(
+      asked.address,
+      Some(s"${LeavesHarness.Console}/leaves/answer?code=${asked.code}")
+    )
+  }
+  Then("{string} is told until when the leave request stays open") { (_: String) =>
+    openUntil = readFromString[LeaveRequested](answered._2).openUntil
+    assertEquals(openUntil, now.plus(Leave.OpenFor))
+  }
+
+  When("{string} gives the leave")((person: String) => give(person))
+  Then("{string} learns that the leave was given by {string}, and its bound") {
+    (name: String, person: String) =>
+      assertEquals(answered._1, 200, answered._2)
+      val known = outcome(name)
+      assertEquals(known.state, LeaveRequestState.Given)
+      assertEquals(known.person.map(_.subject), Some(id(person)))
+      assertEquals(known.leave, Some(leaveOf(person).id))
+      assertEquals(known.bound, Some(leaveOf(person).bound))
+  }
+
+  protected def claims: JsonNode =
+    new ObjectMapper().readTree(Base64.getUrlDecoder.decode(token.split('.')(1)))
+
+  protected def readUnder(path: String): Unit =
+    if token.isEmpty then takeToken(theLeave)
+    answered = world.under(token, "GET", path)
+
+  Then("the subject of the token is {string}") { (person: String) =>
+    assertEquals(claims.get("sub").asText, id(person))
+  }
+  Then("the token names {string} of {string} as the acting service") {
+    (name: String, project: String) =>
+      assertEquals(claims.get("act").get("sub").asText, s"service:${id(project)}/$name")
+  }
+  When("{string} lists the projects with a token under the leave with the reference {string}") {
+    (_: String, reference: String) =>
+      takeToken(leaveFor(reference))
+      listing("/projects", "meetings")
+  }
+
+  /** A listing follows what was made; it is read again until it shows what it surely should. */
+  protected def listing(path: String, sure: String): Unit =
+    cp.eventually(s"$sure is listed") {
+      readUnder(path)
+      Option.when(answered._2.contains(s""""id":"${id(sure)}""""))(())
+    }
+
+  protected def isShown(name: String): Boolean = answered._2.contains(s""""id":"${id(name)}"""")
+
+  Then("{string} is shown the projects {string}, {string} and {string}") {
+    (_: String, a: String, b: String, c: String) =>
+      cp.eventually("all three are listed") {
+        readUnder("/projects")
+        Option.when(Vector(a, b, c).forall(isShown))(())
+      }
+  }
+  Then("{string} is shown the projects {string} and {string}") { (_: String, a: String, b: String) =>
+    cp.eventually("both are listed") {
+      readUnder("/projects")
+      Option.when(Vector(a, b).forall(isShown))(())
+    }
+  }
+
+  // ═══ a leave that allows changes (feature 074) ════════════════════════════
+
+  /** Terms that allow changes at each `<service> -> <project>` of the feature. */
+  protected def changing(reference: String, at: (String, String)*): LeaveTerms =
+    LeaveTerms(
+      allows = LeaveTerms.Change,
+      reference = reference,
+      services = at.toVector.map((name, project) => ServiceName(id(project), name))
+    )
+
+  When(
+    "{string} asks for a leave that allows changes at {string} of {string} with the reference {string}"
+  ) { (name: String, at: String, project: String, reference: String) =>
+    askAs(name, changing(reference, at -> project))
+  }
+  Given(
+    "{string} has asked for a leave that allows changes at {string} of {string} with the reference {string}"
+  ) { (name: String, at: String, project: String, reference: String) =>
+    asked(name, changing(reference, at -> project))
+  }
+  Given(
+    "{string} has given {string} a leave that allows changes at {string} of {string} with the reference {string}"
+  ) { (person: String, name: String, at: String, project: String, reference: String) =>
+    asked(name, changing(reference, at -> project))
+    gives(person)
+  }
+  Then("{string} learns that the leave allows changes at {string} of {string}") {
+    (name: String, at: String, project: String) =>
+      val known = outcome(name)
+      assertEquals(known.allows, Some(LeaveTerms.Change))
+      assertEquals(known.services, Vector(ServiceName(id(project), at)))
+  }
 
   protected def now: Instant = world.clock.instant()
 

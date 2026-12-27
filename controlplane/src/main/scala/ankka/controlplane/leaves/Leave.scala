@@ -96,7 +96,8 @@ final case class Leave(
       since,
       until,
       terms.organizations,
-      ended.map(e => LeaveEnded(e.how, e.at))
+      ended.map(e => LeaveEnded(e.how, e.at)),
+      terms.services
     )
 
 object Leave:

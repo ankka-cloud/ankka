@@ -61,7 +61,7 @@ abstract class LeaveContract extends FunSuite with LogCapturing:
   test("terms that cannot be asked for are refused in the same words") {
     val ok = LeaveTerms(reference = "m")
     for (terms, words) <- Vector(
-        ok.copy(allows = "write")                   -> "only a read-only leave can be asked for",
+        ok.copy(allows = "write")                   -> "a leave allows 'read' or 'change'",
         ok.copy(reference = " ")                    -> "a leave needs a reference",
         ok.copy(reference = "a" * 201)              -> "a reference is at most 200 characters",
         ok.copy(reference = "a\nb")                 -> "a reference has no line break",
