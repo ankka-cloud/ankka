@@ -3,6 +3,7 @@ package ankka.grpc
 import ankka.http.{
   Acl,
   ActingFile,
+  ActingRules,
   ActingSource,
   EndpointClients,
   Grants,
@@ -160,7 +161,10 @@ final class GrpcServer private (
       .withGrants(grants)
       .withMachines(machines)
       .withActing(
-        configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+        ActingSource.readBy(
+          ActingSource.self(config, tls),
+          configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+        )
       )
     val credentials: ServerCredentials = tls match
       case None           => InsecureServerCredentials.create()
@@ -327,6 +331,12 @@ object GrpcServer:
         if twice.sizeIs > 1 then problems += s"'$name' is declared ${twice.size} times"
       }
       declared.foreach { method =>
+        problems ++= ActingRules.contradictions(
+          s"'${method.fullName}'",
+          method.onlyReads,
+          method.refusesActing,
+          method.changesForPerson
+        )
         if !offered.exists(_.getFullMethodName == method.fullName) then
           problems += s"'${method.fullName}' is not a method of the service definition '$definition'"
         val kind = MethodKind.of(method.descriptor)

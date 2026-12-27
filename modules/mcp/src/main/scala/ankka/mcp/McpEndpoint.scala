@@ -72,6 +72,9 @@ abstract class McpEndpoint(val path: String = "/mcp") extends HttpEndpoint(path)
    */
   final override def onlyReads: Boolean = false
 
+  /** Nor what a leave that allows changes opens (feature 074), for the same reason. */
+  final override def changesForPerson: Boolean = false
+
   /**
    * The ACL as the routes carry it, read once. The server reads an endpoint's `acl` on every
    * request, and an ACL that admits client keys is bound to the service when the server starts: a

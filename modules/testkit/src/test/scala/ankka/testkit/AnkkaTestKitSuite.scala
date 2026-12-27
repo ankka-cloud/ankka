@@ -1,6 +1,7 @@
 package ankka.testkit
 
 import ankka.http.*
+import ankka.sdk.ServiceRef
 
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
@@ -24,6 +25,9 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
       s"${principal.subject} ${principal.issuer.getOrElse("-")} ${principal.roles.mkString(",")} by $acting"
     )
     post("/")(() => "placed")
+    changingForPerson {
+      post("/confirm")(() => s"confirmed ${principal.acting.exists(_.allowsChanges)}")
+    }
     withAcl(Acl.Authenticate(_ => AuthDecision.Unauthenticated("""realm="keys""""))) {
       get("/keyed")(() => "never")
     }
@@ -89,6 +93,25 @@ class AnkkaTestKitSuite extends munit.FunSuite with LogCapturing:
     val (status, body) = send("POST", "/orders/", Some(smith))
     assertEquals(status, 403)
     assert(body.contains("the leave is read only"), body)
+  }
+
+  test("the test kit calls a route as a service acting under a leave that allows changes") {
+    def smith(at: ServiceRef*) =
+      Some(testKit.asActing("ada", "meetings", "smith", "meeting-42", changesAt = at))
+    assertEquals(testKit.serviceRef, ServiceRef("local", "ankka-test"))
+    val named = smith(ServiceRef("shop", "stock"), testKit.serviceRef)
+    assertEquals(send("POST", "/orders/confirm", named), (200, "confirmed true"))
+    val (unmarked, why) = send("POST", "/orders/", named)
+    assertEquals(unmarked, 403)
+    assert(why.contains("this route is not marked as changing for a person"), why)
+    val (away, unnamed) = send("POST", "/orders/confirm", smith(ServiceRef("shop", "stock")))
+    assertEquals(away, 403)
+    assert(unnamed.contains("the leave does not name this service"), unnamed)
+    assertEquals(
+      send("POST", "/orders/confirm", Some(testKit.asActing("ada", "m", "smith", "r")))._1,
+      403,
+      "a read-only leave"
+    )
   }
 
   test("the test kit gives, declines and ends the leaves the service under test asks for") {

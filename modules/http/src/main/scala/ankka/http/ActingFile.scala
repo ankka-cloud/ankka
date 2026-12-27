@@ -10,7 +10,8 @@ import scala.util.control.NonFatal
 
 /**
  * Which organization this service's project is in, and whether it refuses acting for people
- * (feature 073), read from the file the operator renders beside the project's grants.
+ * (feature 073) or leaves that allow changes (feature 074), read from the file the operator renders
+ * beside the project's grants.
  *
  * Checked on access as `GrantsFile` is: at most once per `interval`, by the real file's
  * modification time. A file that cannot be read or parsed keeps what was last read, and is tried
@@ -59,13 +60,21 @@ private[ankka] object ActingFile:
   /** The file's name in the project's ConfigMap, beside `grants.json`. */
   val FileName: String = "acting.json"
 
-  private final case class File(organization: String = "", refused: Boolean = false)
+  private final case class File(
+      organization: String = "",
+      refused: Boolean = false,
+      changesRefused: Boolean = false
+  )
 
   private given JsonValueCodec[File] = Codecs.make[File]
 
   def parse(bytes: Array[Byte]): ActingStanding =
     val file = readFromArray[File](bytes)
-    ActingStanding(Option(file.organization).filter(_.nonEmpty), file.refused)
+    ActingStanding(
+      Option(file.organization).filter(_.nonEmpty),
+      file.refused,
+      changesRefused = file.changesRefused
+    )
 
   /** Beside the project's declarations, where the operator renders it; none outside a cluster. */
   def fromConfig(config: com.typesafe.config.Config): Option[ActingFile] =

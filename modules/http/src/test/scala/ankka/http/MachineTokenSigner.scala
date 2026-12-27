@@ -100,8 +100,11 @@ object MachineTokenSigner:
   def leave(
       allows: String = "read",
       organizations: Option[Vector[String]] = None,
-      issuer: String = PersonIssuer
+      issuer: String = PersonIssuer,
+      services: Option[Vector[String]] = None
   ): String =
     val named =
       organizations.fold("")(o => s""","organizations":[${o.map(n => s"\"$n\"").mkString(",")}]""")
-    s"""{"id":"leave-1","reference":"meeting-42","allows":"$allows","issuer":"$issuer"$named}"""
+    val at =
+      services.fold("")(s => s""","services":[${s.map(n => s"\"$n\"").mkString(",")}]""")
+    s"""{"id":"leave-1","reference":"meeting-42","allows":"$allows","issuer":"$issuer"$named$at}"""

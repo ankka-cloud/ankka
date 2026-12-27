@@ -42,13 +42,14 @@ class ActingAdmissionSuite extends munit.FunSuite:
 
   private def outcome(
       headers: Seq[(String, String)],
-      standing: ActingStanding = ActingStanding()
+      standing: ActingStanding = ActingStanding(),
+      carts: => GrpcEndpoint = new Carts
   )(call: io.grpc.Channel => Any): (Status.Code, String) =
     val server = GrpcServer
       .at("127.0.0.1", 0)()
       .withMachines(MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey)))
       .withActing(ActingSource.fixed(standing))
-    server.serve(Vector(new Carts, new Orders), "127.0.0.1", 0, ConfigFactory.load())
+    server.serve(Vector(carts, new Orders), "127.0.0.1", 0, ConfigFactory.load())
     val channel = GrpcChannels.plaintext(server.boundPort.getOrElse(fail("not bound")))
     try
       val metadata = Metadata()
@@ -138,6 +139,56 @@ class ActingAdmissionSuite extends munit.FunSuite:
       val itself = asks.copy(leave = None)
       assert(admission.decide(Acl.anyOf(smith, people), itself, writes).isRight)
     }
+  }
+
+  // ── a leave that allows changes (feature 074) ─────────────────────────────
+
+  private val here = ankka.sdk.ServiceRef("shop", "orders")
+
+  private final class Confirms extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    unary(CartServiceGrpc.METHOD_GET_CART)(request => Cart(request.cartId))
+    changingForPerson {
+      unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
+        seen.set(call.principal)
+        Cart(request.cartId)
+      }
+    }
+
+  private def changing(services: String*) =
+    val leave = MachineTokenSigner.leave("change", services = Some(services.toVector))
+    Seq(
+      "authorization" -> s"Bearer ${signer.sign(signer.leaveClaims(issuer, leave = Some(leave)))}"
+    )
+
+  test("a method marked as changing for a person is opened by a leave that names the service") {
+    seen.set(None)
+    val standing = ActingStanding(self = Some(here))
+    def at(headers: Seq[(String, String)])(call: io.grpc.Channel => Any) =
+      outcome(headers, standing, new Confirms)(call)
+    assertEquals(at(changing("shop/orders"))(add)._1, Status.Code.OK)
+    assertEquals(
+      seen.get.flatMap(_.acting).map(a => (a.allowsChanges, a.services)),
+      Some((true, Vector(here)))
+    )
+    assertEquals(
+      at(changing("shop/orders"))(get),
+      (denied, "this route is not marked as changing for a person")
+    )
+    assertEquals(at(changing("shop/stock"))(add), (denied, "the leave does not name this service"))
+    assertEquals(at(bearer())(add), (denied, "the leave is read only"))
+  }
+
+  test("a method whose marks contradict each other keeps the service from starting") {
+    final class Both extends GrpcEndpoint(OrderServiceGrpc.SERVICE):
+      val acl: Acl                    = people
+      override def onlyReads: Boolean = true
+      changingForPerson(unary(OrderServiceGrpc.METHOD_GET_ORDER)(_ => Order()))
+    val problem = intercept[IllegalArgumentException](GrpcServer.validate(Vector(new Both)))
+    assert(
+      problem.getMessage.contains("is marked as only reading and as changing for a person"),
+      problem.getMessage
+    )
   }
 
   test("the organization's refusal and the leave's reach hold for a method") {

@@ -1,5 +1,7 @@
 package ankka.http
 
+import ankka.sdk.ServiceRef
+
 import java.time.Instant
 
 /**
@@ -57,17 +59,35 @@ private[ankka] final class LeaveTokens(platform: PlatformTokens):
         (),
         s"subject '${claims.sub}' is not a person"
       )
-      expires <- claims.exp.toRight("it does not expire")
+      services <- LeaveTokens.servicesOf(leave)
+      expires  <- claims.exp.toRight("it does not expire")
     yield VerifiedLeave(
       claims.sub,
       claims.name.filter(_.nonEmpty),
       leave.issuer,
-      Acting(service.project, service.name, leave.id, leave.reference, leave.allows),
+      Acting(service.project, service.name, leave.id, leave.reference, leave.allows, services),
       leave.organizations,
       Instant.ofEpochSecond(expires)
     )
 
 private[ankka] object LeaveTokens:
+
+  /**
+   * Where the leave allows changes. One that allows them and does not say where, or says it in a
+   * shape this service cannot read, is not whole; what any other leave names is nobody's to use.
+   */
+  private def servicesOf(
+      leave: PlatformTokens.LeaveClaim
+  ): Either[String, Vector[ServiceRef]] =
+    if leave.allows != Acting.Change then Right(Vector.empty)
+    else
+      val claimed = leave.services.getOrElse(Vector.empty)
+      val read    = claimed.flatMap(ServiceRef.parse)
+      Either.cond(
+        claimed.nonEmpty && read.sizeIs == claimed.size,
+        read,
+        "the leave allows changes and does not say where"
+      )
 
   /** `Local` is every caller of a server with no certificates to tell them apart by. */
   def sentBy(acting: Acting, sender: Caller): Boolean = sender match

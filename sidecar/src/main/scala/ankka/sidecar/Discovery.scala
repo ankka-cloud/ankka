@@ -434,6 +434,17 @@ object Discovery:
           problems += s"endpoint '${e.id}': route '${r.id}' has a CALLERS acl naming no caller"
         if r.template.count(_ == '{') != r.template.count(_ == '}') then
           problems += s"endpoint '${e.id}': route '${r.id}' template '${r.template}' has unbalanced braces"
+        // A process's marks are held to what a Scala endpoint's are, in the same words. A socket
+        // carries none: no leave opens one.
+        if !r.socket then
+          problems ++= ankka.http.ActingRules
+            .contradictions(
+              s"${r.method.toUpperCase} ${e.prefix}${r.template}",
+              r.onlyReads.getOrElse(e.onlyReads),
+              r.refusesActing.getOrElse(e.refusesActing),
+              r.changesForPerson.getOrElse(e.changesForPerson)
+            )
+            .map(problem => s"endpoint '${e.id}': $problem")
         if r.socket then
           if r.method.toUpperCase != "GET" then
             problems += s"endpoint '${e.id}': route '${r.id}' is a socket route, which is opened " +

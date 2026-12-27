@@ -338,7 +338,10 @@ final class HttpServer private (
         directoryStorage,
         documentCheck,
         document,
-        configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none),
+        ActingSource.readBy(
+          ActingSource.self(config, tls),
+          configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+        ),
         answerObserver,
         desk
       ).handle
@@ -517,6 +520,7 @@ final class HttpServer private (
     }
 
     endpoints.foreach(endpoint => problems ++= endpoint.problems(mounting))
+    endpoints.foreach(endpoint => problems ++= HttpServer.contradictoryMarks(endpoint))
 
     // Every authenticator that needs the running service is given it now, so a start that cannot
     // give it fails here, naming why, instead of at the first request.
@@ -623,6 +627,25 @@ object HttpServer:
             .toVector
         )
 
+  /** Every route of an endpoint whose marks contradict each other (`ActingRules`). */
+  private def contradictoryMarks(e: HttpEndpoint): Vector[String] =
+    val marks =
+      e.rootRoutes.map(r =>
+        (r.method, r.template.render, r.onlyReads, r.refusesActing, r.changesForPerson)
+      ) ++ e.routes.map(r =>
+        (r.method, e.prefix + r.template.render, r.onlyReads, r.refusesActing, r.changesForPerson)
+      ) ++ e.streamRoutes.map(r =>
+        (r.method, e.prefix + r.template.render, r.onlyReads, r.refusesActing, r.changesForPerson)
+      )
+    marks.flatMap { (method, path, reads, refuses, changes) =>
+      ActingRules.contradictions(
+        s"$method $path",
+        reads.getOrElse(e.onlyReads),
+        refuses.getOrElse(e.refusesActing),
+        changes.getOrElse(e.changesForPerson)
+      )
+    }
+
   /**
    * Every ACL an endpoint states: its own, then each route's, root, plain, streaming and socket.
    */
@@ -668,18 +691,23 @@ private enum Matched:
         template: PathTemplate,
         reads: Option[Boolean],
         refuses: Option[Boolean],
+        changes: Option[Boolean],
         prefix: String = endpoint.prefix
     ) =
       RouteFacts(
         s"$method $prefix${template.render}",
         method == "GET" || reads.getOrElse(endpoint.onlyReads),
-        refuses.getOrElse(endpoint.refusesActing)
+        refuses.getOrElse(endpoint.refusesActing),
+        changes.getOrElse(endpoint.changesForPerson)
       )
     this match
-      case Plain(r, _)     => of(r.method, r.template, r.onlyReads, r.refusesActing)
-      case Root(r, _)      => of(r.method, r.template, r.onlyReads, r.refusesActing, prefix = "")
-      case Streaming(r, _) => of(r.method, r.template, r.onlyReads, r.refusesActing)
-      // A socket is a conversation, and never a read.
+      case Plain(r, _) =>
+        of(r.method, r.template, r.onlyReads, r.refusesActing, r.changesForPerson)
+      case Root(r, _) =>
+        of(r.method, r.template, r.onlyReads, r.refusesActing, r.changesForPerson, prefix = "")
+      case Streaming(r, _) =>
+        of(r.method, r.template, r.onlyReads, r.refusesActing, r.changesForPerson)
+      // A socket is a conversation: never a read, and never opened by a leave.
       case Socket(r, _) =>
         RouteFacts(
           s"SOCKET ${endpoint.prefix}${r.template.render}",

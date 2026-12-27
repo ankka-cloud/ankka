@@ -62,6 +62,9 @@ final class RemoteEndpoint private (
   override def onlyReads: Boolean     = spec.onlyReads
   override def refusesActing: Boolean = spec.refusesActing
 
+  // And since 1.26, which of them a leave that allows changes opens.
+  override def changesForPerson: Boolean = spec.changesForPerson
+
   /**
    * A Python or TypeScript service's directory store, which its SDK declares on a developer's
    * machine so the URLs it signs are answered (feature 055). Discovery admits no other endpoint
@@ -82,7 +85,8 @@ final class RemoteEndpoint private (
         (args, body) => forward(r, args, body),
         r.acl.map(RemoteEndpoint.aclOf(_, r.allowCallers, authenticated)),
         onlyReads = r.onlyReads,
-        refusesActing = r.refusesActing
+        refusesActing = r.refusesActing,
+        changesForPerson = r.changesForPerson
       )
     }
 
@@ -99,7 +103,8 @@ final class RemoteEndpoint private (
           },
         r.acl.map(RemoteEndpoint.aclOf(_, r.allowCallers, authenticated)),
         onlyReads = r.onlyReads,
-        refusesActing = r.refusesActing
+        refusesActing = r.refusesActing,
+        changesForPerson = r.changesForPerson
       )
     }
 
@@ -235,7 +240,9 @@ object RemoteEndpoint:
       p.roles,
       p.claims,
       p.issuer,
-      p.acting.map(a => RemoteActing(a.project, a.service, a.leave, a.reference, a.allows))
+      p.acting.map(a =>
+        RemoteActing(a.project, a.service, a.leave, a.reference, a.allows, a.services)
+      )
     )
 
   /**

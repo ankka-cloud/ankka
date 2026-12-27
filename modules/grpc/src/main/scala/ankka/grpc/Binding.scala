@@ -131,7 +131,12 @@ private[grpc] object Binding:
           call: ServerCall[Array[Byte], Array[Byte]],
           headers: Metadata
       ): ServerCall.Listener[Array[Byte]] =
-        val facts = RouteFacts(fullName, endpoint.onlyReads, endpoint.refusesActing)
+        val facts = RouteFacts(
+          fullName,
+          endpoint.onlyReads,
+          endpoint.refusesActing,
+          endpoint.changesForPerson
+        )
         admitted(call, headers, facts, endpoint.acl, admission) match
           case Left((status, trailers)) => call.close(status, trailers)
           case Right(_)                 =>

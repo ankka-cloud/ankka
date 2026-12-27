@@ -168,7 +168,9 @@ private[ankka] object PlatformTokens:
       allows: String = "",
       organizations: Option[Vector[String]] = None,
       /** The URL of the issuer the person was signed in with when they gave the leave. */
-      issuer: String = ""
+      issuer: String = "",
+      /** Under `change`: where it allows changes, each `<project>/<service>` (feature 074). */
+      services: Option[Vector[String]] = None
   )
 
   private[http] final case class Jwk(

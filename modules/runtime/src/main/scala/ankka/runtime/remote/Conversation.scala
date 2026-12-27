@@ -298,7 +298,9 @@ final case class RemoteActing(
     service: String,
     leave: String,
     reference: String,
-    allows: String
+    allows: String,
+    /** Where the leave allows changes (feature 074). */
+    services: Vector[ankka.sdk.ServiceRef] = Vector.empty
 )
 
 /** An HTTP request the sidecar's router matched to a declared route, forwarded whole. */
