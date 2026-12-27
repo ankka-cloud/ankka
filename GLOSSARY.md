@@ -3543,6 +3543,32 @@ A service the installation's operator has named, by project and service, as one 
 to the installation may give leave. Every other service is given leave only by members of its
 organization.
 
+### leave that allows changes
+*Proposed.* A leave that names services and opens, at each of them, what a read-only leave opens
+and the routes and methods marked as changing for a person. It states no reach and opens nothing
+else, the control plane included. A token under it lives one minute.
+
+Avoid: write leave, read-write leave
+
+### named service
+*Proposed.* Of a leave that allows changes: a service the leave names, by project and name, as one
+the acting service may change something at for the person. The control plane cannot be one.
+
+### marked as changing for a person
+*Proposed.* Of a route or a gRPC method: its author stated that a service acting for a person may
+use it to change something for them. A leave that allows changes opens it at a named service; no
+other leave does. The platform does not check what the handler changes.
+
+### change counts
+*Proposed.* For one leave that allows changes and one named service: how many requests under the
+leave the service's routes marked as changing for a person answered, and how many requests under
+the leave the service refused. No line is kept for each request.
+
+### refuses leaves that allow changes
+*Proposed.* Of an installation or an organization: admits read-only leaves and no leave that
+allows changes. An installation that refuses them ends every one; an organization that refuses
+them is opened by none and its services ask for none.
+
 ## Everyday words
 
 HEAD, GET,

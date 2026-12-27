@@ -72,3 +72,63 @@ Feature: A service declares that it acts for people, and the capability can be r
     Then "bob" is refused
     And "globex" still admits acting for people
     And when an owner refuses it, the history of "globex" shows who refused acting for people and when
+
+  Scenario: an installation that refuses leaves that allow changes refuses a request for one and still gives a read-only leave
+    Given a deployed service "smith" in "meetings" that declares that it acts for people
+    And the installation refuses leaves that allow changes
+    When "smith" asks for a leave that allows changes at "results" of "lab" with the reference "meeting-42"
+    Then "smith" is refused
+    And the refusal names the installation's setting
+    And "smith" asking for a read-only leave is given an address and a code for the person
+
+  Scenario: an installation that comes to refuse leaves that allow changes ends every one and no read-only leave
+    Given a deployed service "smith" in "meetings" that declares that it acts for people
+    And "ada" has given "smith" a read-only leave with the reference "meeting-42"
+    And "ada" has given "smith" a leave that allows changes at "results" of "lab" with the reference "meeting-43"
+    When the installation comes to refuse leaves that allow changes
+    Then "ada" is shown the leave with the reference "meeting-43" as ended by a refusal of leaves that allow changes
+    And "smith" is given a token under the leave with the reference "meeting-42"
+
+  Scenario: a service of an organization that refuses leaves that allow changes cannot ask for one and still asks for a read-only leave
+    Given a deployed service "scribe" in "lab" that declares that it acts for people
+    And an owner of "globex" has refused leaves that allow changes for "globex"
+    When "scribe" asks for a leave that allows changes at "results" of "lab" with the reference "meeting-42"
+    Then "scribe" is refused
+    And the refusal says that "globex" refuses leaves that allow changes
+    And "scribe" asking for a read-only leave is given an address and a code for the person
+
+  Scenario: a service of an organization that refuses leaves that allow changes is opened by none within "120" seconds, and still by a read-only leave
+    Given a deployed service "smith" in "meetings" that declares that it acts for people
+    And "results" lists the installation's issuer and has an authenticated route "POST /results" that is marked as changing for a person and an authenticated route "GET /results"
+    And "ada" has given "smith" a leave that allows changes at "results" of "lab" with the reference "meeting-43"
+    And "ada" has given "smith" a read-only leave with the reference "meeting-42" that reaches all her organizations
+    And "smith" has been served the route "POST /results" with a token under the leave with the reference "meeting-43"
+    When an owner of "globex" refuses leaves that allow changes for "globex"
+    Then within "120" seconds "smith" is refused every route of "results" with a token under the leave with the reference "meeting-43"
+    And no instance of "results" is restarted
+    And "smith" is served the route "GET /results" with a token under the leave with the reference "meeting-42"
+
+  Scenario: the leaves that allow changes held by an organization's own services end when it comes to refuse them
+    Given a deployed service "scribe" in "lab" that declares that it acts for people
+    And "ada" has given "scribe" a leave that allows changes at "results" of "lab" with the reference "meeting-43"
+    And "ada" has given "scribe" a read-only leave with the reference "meeting-42"
+    When an owner of "globex" refuses leaves that allow changes for "globex"
+    Then "scribe" is refused a new token under the leave with the reference "meeting-43"
+    And the refusal says that the leave was ended by a refusal of leaves that allow changes
+    And "scribe" is given a token under the leave with the reference "meeting-42"
+
+  Scenario: only an owner changes whether their organization admits leaves that allow changes
+    Given "bob" is a member of "globex" and not an owner
+    When "bob" refuses leaves that allow changes for "globex"
+    Then "bob" is refused
+    And "globex" still admits leaves that allow changes
+    And when an owner refuses them, the history of "globex" shows who refused leaves that allow changes and when
+
+  Scenario: an organization that refuses acting for people is opened by no leave that allows changes
+    Given a deployed service "smith" in "meetings" that declares that it acts for people
+    And "results" lists the installation's issuer and has an authenticated route "POST /results" that is marked as changing for a person
+    And "ada" has given "smith" a leave that allows changes at "results" of "lab" with the reference "meeting-43"
+    And "globex" admits leaves that allow changes
+    When an owner of "globex" refuses acting for people for "globex"
+    Then within "120" seconds "smith" is refused the route "POST /results" with a token under the leave with the reference "meeting-43"
+    And the refusal says that "globex" refuses acting for people

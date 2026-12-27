@@ -143,7 +143,9 @@ projects, read one of each organization, try a change, remove the person, read a
 - added `features/leaves/giving.feature`: giving a leave claims no invitation and makes no one a member
 - added `features/leaves/giving.feature`: a leave asked for longer than the installation's bound is refused, naming the bound
 - added `features/leaves/giving.feature`: a leave asked for without a length lasts as long as the installation allows
-- added `features/leaves/giving.feature`: a leave that would allow changes cannot be asked for
+*Superseded:* "a leave that would allow changes cannot be asked for" was changed by feature 074, which
+delivers such a leave: the scenario now reads "a leave that allows changes and names no service cannot
+be asked for".
 - added `features/leaves/giving.feature`: a deploy token or a registered machine cannot give a leave
 - added `features/leaves/giving.feature`: a service that does not declare that it acts for people cannot ask for a leave
 - added `features/leaves/giving.feature`: a person cannot give a leave to a service of an organization they are not a member of

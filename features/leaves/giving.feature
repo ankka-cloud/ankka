@@ -63,10 +63,10 @@ Feature: A person gives a service leave to act as them
     When "ada" gives the leave
     Then the leave ends by itself "8" hours after it was given
 
-  Scenario: a leave that would allow changes cannot be asked for
-    When "smith" asks for a leave that allows changes
+  Scenario: a leave that allows changes and names no service cannot be asked for
+    When "smith" asks for a leave that allows changes and names no service
     Then "smith" is refused
-    And the refusal says that only a read-only leave can be asked for
+    And the refusal says that a leave that allows changes names the services it allows them at
 
   Scenario Outline: a deploy token or a registered machine cannot give a leave
     Given "smith" has asked for a read-only leave with the reference "meeting-42"
@@ -141,3 +141,24 @@ Feature: A person gives a service leave to act as them
     When one client address enters more codes in a minute than the request limit allows
     Then the next code from that client address is refused as over the request limit
     And a code entered from another client address is answered
+
+  Scenario: a person shown a leave request that allows changes is shown that it allows changes and each service it names
+    Given a deployed service "core" in the project "instance" of "acme"
+    And "smith" has asked for a leave that allows changes at "core" of "instance" with the reference "meeting-42"
+    When "ada", who is signed in, opens the address of the leave request
+    Then "ada" is shown the service "smith" of the project "meetings"
+    And "ada" is shown that the leave allows changes, at the service "core" of the project "instance", is for "meeting-42", and until when it lasts
+    And "ada" is not shown that the leave is read only
+
+  Scenario: a person giving a leave that allows changes from the command line is shown that it allows changes and each service it names before they confirm
+    Given "smith" has asked for a leave that allows changes at "core" of "instance" with the reference "meeting-42"
+    And "ada" is signed in on the command line
+    When "ada" gives the leave from the command line with the code
+    Then "ada" is shown that the leave allows changes, at the service "core" of the project "instance", before she confirms
+    And "smith" learns that the leave was given by "ada", and its bound
+
+  Scenario: the service learns that a leave that allows changes was given, by whom, and its bound
+    Given "smith" has asked for a leave that allows changes at "core" of "instance" with the reference "meeting-42"
+    When "ada" gives the leave
+    Then "smith" learns that the leave was given by "ada", and its bound
+    And "smith" learns that the leave allows changes at "core" of "instance"

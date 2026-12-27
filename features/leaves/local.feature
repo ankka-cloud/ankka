@@ -70,3 +70,51 @@ Feature: A person, a leave and a token under it on a developer's machine and in 
       | TypeScript |
       | Go         |
       | Rust       |
+
+  Scenario: a leave that allows changes at a service of a local project is given from the command line, which says that it allows changes
+    Given the local values of "meetings" name the person "ada"
+    And the developer has brought "meetings" up
+    And "smith" has asked for a leave that allows changes at "orders" with the reference "meeting-42"
+    When the developer gives the leave as "ada" from the command line
+    Then the developer is shown that the leave allows changes, at the service "orders", before they confirm
+    And "smith" learns that the leave was given by "ada", and its bound
+
+  Scenario: a token under a local leave that allows changes opens a route marked as changing for a person at the named service and no other service
+    Given "orders" has an authenticated route "POST /orders" that is marked as changing for a person
+    And the project has a service "ledger" with an authenticated route "POST /entries" that is marked as changing for a person
+    And the developer has brought "meetings" up
+    And "ada" has given "smith" a leave that allows changes at "orders" with the reference "meeting-42"
+    When "smith" sends a request to each of the routes "POST /orders" of "orders" and "POST /entries" of "ledger" with a token under the leave
+    Then the handler of "POST /orders" is run
+    And "smith" is refused the route "POST /entries", and the refusal says that the leave does not name "ledger"
+
+  Scenario: the test kit calls a route as a service acting for a person under a leave that allows changes at the service under test
+    Given "orders" has an authenticated route "POST /orders" that is marked as changing for a person
+    And the test kit has started "orders"
+    When the test kit sends a request to the route "POST /orders" as the service "smith" acting for "ada" under a leave that allows changes at "orders" with the reference "meeting-42"
+    Then the handler is told a principal whose subject is "ada"
+    And the handler reads the acting service as "smith", the reference "meeting-42" and that the leave allows changes
+
+  Scenario: the test kit calls a route under a leave that allows changes and does not name the service under test, and is refused
+    Given "orders" has an authenticated route "POST /orders" that is marked as changing for a person
+    And the test kit has started "orders"
+    When the test kit sends a request to the route "POST /orders" as the service "smith" acting for "ada" under a leave that allows changes at "ledger" with the reference "meeting-42"
+    Then the test kit is refused
+    And no handler runs
+
+  Scenario Outline: the test kit is an acting service under a leave that allows changes in every language
+    Given a service "orders" written in "<language>" with an authenticated route "POST /orders" that is marked as changing for a person
+    And the test kit of "<language>" has started "orders"
+    When the test kit sends a request to the route "POST /orders" as the service "smith" acting for "ada" under a leave that allows changes at "orders" with the reference "meeting-42"
+    Then the handler is told a principal whose subject is "ada"
+    And the handler reads the acting service as "smith", the reference "meeting-42" and that the leave allows changes
+
+    Examples:
+      | language   |
+      | Scala      |
+      | Java       |
+      | Kotlin     |
+      | Python     |
+      | TypeScript |
+      | Go         |
+      | Rust       |
