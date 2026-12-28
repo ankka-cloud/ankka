@@ -35,7 +35,7 @@ object Dependencies {
     val munit   = "1.3.7"
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
     val gherkin             = "43.1.2"
-    val cucumberExpressions = "20.2.0"
+    val cucumberExpressions = "20.3.0"
     val testcontainers      = "2.0.5"
     val r2dbcPostgres       = "1.1.4.RELEASE"
     val fabric8             = "7.9.1"
