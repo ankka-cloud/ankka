@@ -303,9 +303,15 @@ feature also says what that feature does not do.
   service's traces, and in no count.
 - **Counts of changes trail, and can fall short.** A named service reports how often it answered and refused every ten seconds;
   an instance that stops without warning loses what it had not reported, so a count can be lower than what was done.
+- **A count of changes is the named service's own word.** The platform does not check it: a service whose runtime was altered can
+  report more or less than it did. The service's own journal is the record of what was changed.
+- **A leave names a service by its project and name.** Nobody checks that the service exists, the person is not told which
+  organization its project is in, and a service deleted and made again under the same name in that project is the one opened.
+- **A service that has never read what its organization refuses refuses nothing.** The refusal reaches each service in a file the
+  platform mounts; an instance started where that file is missing admits leaves until it can read one.
 - **A leave's end reaches a service's routes when its token does.** The control plane refuses at once; a route admits a
   token taken before the leave ended until the token's own end, at most six minutes later, or two for a leave that allows
-  changes.
+  changes. A request still being sent then is read no further, `401`; what it had already changed stays changed.
 - **A service of a release from before leaves that allow changes refuses every token under one**, `403`, even where the leave
   names it. Upgrade the service before a leave names it.
 - **Quotas count projects, services and instances, and nothing else.** An organization's quota does not

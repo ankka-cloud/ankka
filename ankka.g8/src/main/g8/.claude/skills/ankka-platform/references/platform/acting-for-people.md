@@ -116,7 +116,7 @@ Six values, on the control plane:
 | `ANKKA_ACTING_FOR_PEOPLE` | `actingForPeople` | `admitted` | `refused` refuses it for the whole installation: a descriptor that declares `actsForPeople` is refused, naming the setting, and every leave ends. |
 | `ANKKA_LEAVE_BOUND` | `leaveBound` | `8h` | The longest a leave may last, from `5m` to `24h`. |
 | `ANKKA_CHANGING_FOR_PEOPLE` | `changingForPeople` | `admitted` | `refused` refuses leaves that allow changes for the whole installation, and ends those standing. Read-only leaves go on. |
-| `ANKKA_CHANGE_LEAVE_BOUND` | `changeLeaveBound` | `1h` | The longest a leave that allows changes may last, from `5m` and never longer than the bound on a leave. |
+| `ANKKA_CHANGE_LEAVE_BOUND` | `changeLeaveBound` | `1h` | The longest a leave that allows changes may last, from `1m` and never longer than the bound on a leave. |
 | `ANKKA_ACTING_OWN_SERVICES` | `actingOwnServices` | none | The installation's own services, as `project/service`, separated by commas. Anyone signed in may give one leave, a member of its organization or not. |
 | `ANKKA_CONSOLE_URL` | set with the console | none | Where the page that answers a code is. Without it a service is given a code and no address, and people answer with the CLI. |
 
