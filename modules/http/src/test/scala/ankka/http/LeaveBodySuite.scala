@@ -80,7 +80,7 @@ class LeaveBodySuite extends munit.FunSuite:
   test("a line sent after the token is over is not applied, and the request is refused") {
     val router = Router(
       Vector(new Lines),
-      5.seconds,
+      30.seconds,
       CallerSource(
         None,
         Some(MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey))),
@@ -88,11 +88,11 @@ class LeaveBodySuite extends munit.FunSuite:
       ),
       acting = ActingSource.fixed(ActingStanding(self = Some(ServiceRef("shop", "core"))))
     )
-    // Over, with the minute for clocks, one to two seconds from now.
+    // Over, with the minute for clocks, four to five seconds from now.
     val token = signer.sign(
       signer.leaveClaims(
         issuer,
-        now = Instant.now().minusSeconds(118),
+        now = Instant.now().minusSeconds(115),
         lifetime = 60,
         leave =
           Some(MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/core"))))
@@ -100,7 +100,7 @@ class LeaveBodySuite extends munit.FunSuite:
     )
     val sent = Source
       .single(ByteString("first\n"))
-      .concat(Source.single(ByteString("second\n")).initialDelay(3.seconds))
+      .concat(Source.single(ByteString("second\n")).initialDelay(6.seconds))
     val answer = Await.result(
       router.handle(
         HttpRequest(

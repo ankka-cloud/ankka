@@ -1,7 +1,7 @@
 package ankka.grpc
 
 import ankka.core.CommandError
-import ankka.http.{Acl, RequestContext, RequestScope, RouteFacts}
+import ankka.http.{Acl, LeaveTokens, RequestContext, RequestScope, RouteFacts}
 import ankka.core.ErrorCode
 import ankka.runtime.{
   AnkkaExecutors,
@@ -184,8 +184,9 @@ private[grpc] object Binding:
           listener.onRequest { message =>
             span.within {
               parse(declared, message) match
-                case Left(status)   => out.close(status, Metadata())
-                case Right(request) =>
+                case Left(status)              => out.close(status, Metadata())
+                case Right(_) if over(context) => out.close(LeaveOver, Metadata())
+                case Right(request)            =>
                   try
                     val reply = RequestScope.withContext(context)(run(request))
                     out.send(reply)
@@ -201,8 +202,9 @@ private[grpc] object Binding:
             listener.onRequest { message =>
               span.within {
                 parse(declared, message) match
-                  case Left(status)   => out.close(status, Metadata())
-                  case Right(request) =>
+                  case Left(status)              => out.close(status, Metadata())
+                  case Right(_) if over(context) => out.close(LeaveOver, Metadata())
+                  case Right(request)            =>
                     answerWith(declared, context, out, readiness, listener, hosting)(
                       RequestScope.withContext(context)(run(request))
                     )
@@ -235,6 +237,16 @@ private[grpc] object Binding:
             }
         }
 
+  /**
+   * Whether the leave a call was admitted under is over: asked when its request arrives, since a
+   * call is admitted on its headers and its sender decides when the rest comes (feature 074).
+   */
+  private def over(context: RequestContext): Boolean =
+    context.leave.exists(_.over(java.time.Instant.now()))
+
+  private val LeaveOver: Status =
+    Status.UNAUTHENTICATED.withDescription(LeaveTokens.EndedWhileSent)
+
   /** The requests of one call: under a leave, read no further than its token's life (074). */
   private def inboundOf(
       declared: DeclaredMethod,
@@ -246,7 +258,7 @@ private[grpc] object Binding:
       call,
       out,
       parse(declared, _),
-      () => context.leave.exists(_.over(java.time.Instant.now()))
+      () => over(context)
     )
 
   /** What a call's listener does, filled in by the kind of method it serves. */

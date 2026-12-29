@@ -256,52 +256,110 @@ class ActingAdmissionSuite extends munit.FunSuite:
     assertEquals(seen, (1L, 3L))
   }
 
-  test("a part sent after the leave's token is over is not handed on, and the call is refused") {
-    val applied = java.util.concurrent.ConcurrentLinkedQueue[Int]()
-    final class Imports extends GrpcEndpoint(CartStreamsGrpc.SERVICE):
-      val acl: Acl = people
-      changingForPerson {
-        clientStream(CartStreamsGrpc.METHOD_IMPORT_ITEMS) { requests =>
-          requests.foreach(item => applied.add(item.quantity): Unit)
-          ImportSummary(applied.size)
-        }
+  // ── a request still being sent when the token ends ────────────────────────
+
+  private val applied = java.util.concurrent.ConcurrentLinkedQueue[Int]()
+
+  private final class Imports extends GrpcEndpoint(CartStreamsGrpc.SERVICE):
+    import org.apache.pekko.stream.scaladsl.Source
+    val acl: Acl = people
+    changingForPerson {
+      clientStream(CartStreamsGrpc.METHOD_IMPORT_ITEMS) { requests =>
+        requests.foreach(item => applied.add(item.quantity): Unit)
+        ImportSummary(applied.size)
       }
-      serverStream(CartStreamsGrpc.METHOD_WATCH_CART)(_ =>
-        org.apache.pekko.stream.scaladsl.Source.empty[Cart]
-      )
-      bidiStream(CartStreamsGrpc.METHOD_CONVERSE)(_.asSource)
-    // Over, with the minute for clocks, one to two seconds from now.
+      serverStream(CartStreamsGrpc.METHOD_WATCH_CART) { _ =>
+        applied.add(0)
+        Source.empty[Cart]
+      }
+      bidiStream(CartStreamsGrpc.METHOD_CONVERSE) { requests =>
+        requests.foreach(line => applied.add(line.sequence): Unit)
+        Source.empty[Line]
+      }
+    }
+
+  private final class Applying extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    changingForPerson {
+      unary(CartServiceGrpc.METHOD_GET_CART)(request => Cart(request.cartId))
+      unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
+        applied.add(request.quantity)
+        Cart(request.cartId)
+      }
+    }
+
+  /** Sends `first`, waits until the token is over, then sends `late`; what the call ended as. */
+  private def late[A, B](
+      endpoint: => GrpcEndpoint,
+      method: io.grpc.MethodDescriptor[A, B],
+      first: Option[A],
+      late: A
+  ): (Status.Code, String) =
+    applied.clear()
+    // Over, with the minute for clocks, four to five seconds from now.
     val token = signer.sign(
       signer.leaveClaims(
         issuer,
-        now = java.time.Instant.now().minusSeconds(118),
+        now = java.time.Instant.now().minusSeconds(115),
         lifetime = 60,
         leave =
           Some(MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/core"))))
       )
     )
-    val ended = outcome(
+    outcome(
       Seq("authorization" -> s"Bearer $token"),
       ActingStanding(self = Some(ankka.sdk.ServiceRef("shop", "core"))),
-      new Imports
+      endpoint
     ) { carrying =>
-      val done     = scala.concurrent.Promise[Unit]()
-      val requests = io.grpc.stub.ClientCalls.asyncClientStreamingCall(
-        carrying.newCall(CartStreamsGrpc.METHOD_IMPORT_ITEMS, io.grpc.CallOptions.DEFAULT),
-        new io.grpc.stub.StreamObserver[ImportSummary]:
-          def onNext(summary: ImportSummary): Unit = ()
-          def onError(failure: Throwable): Unit    = done.tryFailure(failure): Unit
-          def onCompleted(): Unit                  = done.trySuccess(()): Unit
+      val done = scala.concurrent.Promise[Unit]()
+      // Called as a stream whatever the method is: grpc-java otherwise keeps the headers of a call
+      // with one request until the request is sent, and the call would arrive after the token ended.
+      val sending = method.toBuilder.setType(io.grpc.MethodDescriptor.MethodType.BIDI_STREAMING)
+      val call    = carrying.newCall(sending.build(), io.grpc.CallOptions.DEFAULT)
+      call.start(
+        new io.grpc.ClientCall.Listener[B]:
+          override def onClose(status: Status, trailers: Metadata): Unit =
+            if status.isOk then done.trySuccess(()): Unit
+            else done.tryFailure(status.asException): Unit
+        ,
+        Metadata()
       )
-      requests.onNext(AddItemRequest(quantity = 1))
-      Thread.sleep(3000)
-      requests.onNext(AddItemRequest(quantity = 2))
-      requests.onCompleted()
+      call.request(2)
+      first.foreach(call.sendMessage)
+      Thread.sleep(6000)
+      call.sendMessage(late)
+      call.halfClose()
       scala.concurrent.Await.result(done.future, scala.concurrent.duration.Duration(10, "s"))
     }
+
+  private val ended =
+    (Status.Code.UNAUTHENTICATED, "the leave's token ended while the request was being sent")
+
+  private def told: Vector[Any] = applied.toArray.toVector
+
+  test("a part sent after the leave's token is over is not handed on, and the call is refused") {
+    val method       = CartStreamsGrpc.METHOD_IMPORT_ITEMS
+    def item(n: Int) = AddItemRequest(quantity = n)
+    assertEquals(late(new Imports, method, Some(item(1)), item(2)), ended)
+    assertEquals(told, Vector[Any](1))
+  }
+
+  test("a two-way call's late part is not handed on either") {
+    val method = CartStreamsGrpc.METHOD_CONVERSE
     assertEquals(
-      ended,
-      (Status.Code.UNAUTHENTICATED, "the leave's token ended while the request was being sent")
+      late(new Imports, method, Some(Line(sequence = 1)), Line(sequence = 2)),
+      ended
     )
-    assertEquals(applied.toArray.toVector, Vector[Any](1))
+    assertEquals(told, Vector[Any](1))
+  }
+
+  test("a method that takes one request does not run on one held back until the token is over") {
+    assertEquals(
+      late(new Applying, CartServiceGrpc.METHOD_ADD_ITEM, None, AddItemRequest(quantity = 7)),
+      ended
+    )
+    assertEquals(told, Vector.empty[Any])
+    val watch = CartStreamsGrpc.METHOD_WATCH_CART
+    assertEquals(late(new Imports, watch, None, GetCartRequest()), ended)
+    assertEquals(told, Vector.empty[Any])
   }
