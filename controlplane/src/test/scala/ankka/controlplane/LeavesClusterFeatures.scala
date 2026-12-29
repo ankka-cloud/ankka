@@ -28,12 +28,12 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 /**
- * `features/leaves/` on k3s: what only a cluster can answer (feature 073). The control plane is
- * deployed from the shipped manifests at two instances, behind the shipped gateway and its limits;
- * `smith` and `results` are the shopping cart with `CART_ACTING=on`, deployed through it in two
- * projects of two organizations with no grant between them. So a service asks by the certificate
- * the platform issued it, through its own runtime, and what `results` refuses it refuses from the
- * file its project's ConfigMap mounts.
+ * `features/leaves/` on k3s: what only a cluster can answer (features 073 and 074). The control
+ * plane is deployed from the shipped manifests at two instances, behind the shipped gateway and its
+ * limits; `smith` and `results` are the shopping cart with `CART_ACTING=on`, deployed through it in
+ * two projects of two organizations with no grant between them. So a service asks by the
+ * certificate the platform issued it, through its own runtime, and what `results` refuses it
+ * refuses from the file its project's ConfigMap mounts.
  *
  * People are signed in by an issuer of this suite's own, whose keys are served inside the cluster:
  * Keycloak is `ControlPlaneClusterSuite`'s. A client address is a pod's (`EdgeClients`).
@@ -46,10 +46,12 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
   override val munitTimeout: FiniteDuration = 15.minutes
   override def munitIgnore: Boolean         = sys.props.get("ankka.cluster.tests").contains("off")
 
-  /** The two scenarios this suite is here for. */
+  /** The scenarios this suite is here for. */
   private lazy val here = Set(
     "guessing codes is slowed for each client address",
-    "a service of an organization that refuses acting for people is refused a route to a token under a leave within \"120\" seconds"
+    "a service of an organization that refuses acting for people is refused a route to a token under a leave within \"120\" seconds",
+    "a service of an organization that refuses leaves that allow changes is opened by none within \"120\" seconds, and still by a read-only leave",
+    "an organization that refuses acting for people is opened by no leave that allows changes"
   )
 
   override protected def ranElsewhere: Map[String, String] =
@@ -57,6 +59,7 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
     Map(
       "giving"    -> "LeaveGivingFeatures",
       "using"     -> "LeaveUsingFeatures",
+      "changing"  -> "LeaveChangingFeatures, OlderReleaseActingSuite and LeaveRoutesFeatures",
       "ending"    -> "LeaveEndingFeatures",
       "record"    -> "LeaveRecordFeatures",
       "declaring" -> "LeaveDeclaringFeatures",
@@ -470,7 +473,13 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
       .toMap
 
   /** The feature's route, as the sample serves it. */
-  private val routes                             = Map("GET /results" -> "/customer/orders")
+  private val routes = Map(
+    "GET /results"  -> "/customer/orders",
+    "POST /results" -> "/customer/orders"
+  )
+
+  /** The leaves given in one scenario, by reference. */
+  private var leaves                             = Map.empty[String, String]
   private var leave                              = ""
   private var code                               = ""
   private var before                             = Map.empty[String, Int]
@@ -510,6 +519,7 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
     val view = readFromString[LeaveView](done(asks(person, "POST", s"/leaves/answer/$code/give")))
     assertEquals(view.reference, reference)
     leave = view.id
+    leaves += reference -> view.id
     assertEquals(became, "given")
   }
   Given("{string} lists the installation's issuer and has an authenticated route {string}") {
@@ -557,6 +567,121 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
         from("smith", "GET", at("results", routes(route)), bearer = Some(tokenOf(person))),
         (200, s"the orders of $person")
       )
+  }
+
+  // ── a leave that allows changes (feature 074) ─────────────────────────────
+
+  /** `smith` asks with its own certificate, and the person gives it. */
+  private def givenChanging(person: String, project: String, name: String, reference: String) =
+    val terms =
+      s"""{"allows":"change","reference":"$reference","services":[{"project":"$project","name":"$name"}]}"""
+    val asked = readFromString[LeaveRequested](
+      done(from("smith", "POST", s"$PlaneInside/leaves", Some(terms)))
+    )
+    val view = readFromString[LeaveView](
+      done(asks(person, "POST", s"/leaves/answer/${asked.code}/give"))
+    )
+    assertEquals((view.allows, view.services), ("change", Vector(ServiceName(project, name))))
+    leaves += reference -> view.id
+    view.id
+
+  /** A fresh one each time: a token under a leave that allows changes lives a minute. */
+  private def tokenUnder(reference: String): String =
+    readFromString[LeaveToken](
+      done(from("smith", "POST", s"$PlaneInside/leaves/${leaves(reference)}/token"))
+    ).token
+
+  private def presents(route: String, service: String, reference: String): (Int, String) =
+    from(
+      "smith",
+      route.takeWhile(_ != ' '),
+      at(service, routes(route)),
+      bearer = Some(tokenUnder(reference))
+    )
+
+  /** `globex` as the scenarios find it: another one may have had it refuse. */
+  private def admitsAgain(id: String): Unit =
+    for path <- Vector("acting", "acting/changes") do
+      done(
+        asks(ownerOf(id), "PUT", s"/organizations/$id/$path", Some("""{"admitted":true}"""))
+      ): Unit
+
+  Given(
+    "{string} lists the installation's issuer and has an authenticated route {string} that is marked as changing for a person and an authenticated route {string}"
+  )((service: String, marked: String, _: String) => markedRoute(service, marked))
+  Given(
+    "{string} lists the installation's issuer and has an authenticated route {string} that is marked as changing for a person"
+  )((service: String, marked: String) => markedRoute(service, marked))
+  private def markedRoute(service: String, route: String): Unit =
+    ready(service)
+    assertEquals(from("smith", "POST", at(service, routes(route)))._1, 401)
+    admitsAgain(projects(projectOf(service)))
+
+  Given(
+    "{string} has given {string} a leave that allows changes at {string} of {string} with the reference {string}"
+  ) { (person: String, _: String, name: String, project: String, reference: String) =>
+    givenChanging(person, project, name, reference): Unit
+  }
+  Given("{string} admits leaves that allow changes") { (id: String) =>
+    admitsAgain(id)
+    waitUntil(120.seconds, s"$id is served again") {
+      presents("POST /results", "results", "meeting-43")._1 == 200
+    }
+    before = instances("results")
+  }
+  Given(
+    "{string} has been served the route {string} with a token under the leave with the reference {string}"
+  ) { (_: String, route: String, reference: String) =>
+    var last = (0, "")
+    waitUntil(120.seconds, s"$route is served, last $last") {
+      last = presents(route, "results", reference)
+      last._1 == 200
+    }
+    assertEquals(last._2, "placed for ada")
+    before = instances("results")
+  }
+  When("an owner of {string} refuses leaves that allow changes for {string}") {
+    (_: String, id: String) =>
+      done(
+        asks(
+          ownerOf(id),
+          "PUT",
+          s"/organizations/$id/acting/changes",
+          Some("""{"admitted":false}""")
+        )
+      ): Unit
+  }
+  private var refusal                                                                = ""
+  private def refusedWithin(seconds: String, route: String, reference: String): Unit =
+    var last = (0, "")
+    waitUntil(seconds.toInt.seconds, s"$route is refused, last $last") {
+      last = presents(route, "results", reference)
+      last._1 == 403
+    }
+    refusal = last._2
+  Then(
+    "within {string} seconds {string} is refused every route of {string} with a token under the leave with the reference {string}"
+  ) { (seconds: String, _: String, _: String, reference: String) =>
+    refusedWithin(seconds, "POST /results", reference)
+    assert(refusal.contains("this organization refuses leaves that allow changes"), refusal)
+    val (status, why) = presents("GET /results", "results", reference)
+    assertEquals(status, 403)
+    assert(why.contains("this organization refuses leaves that allow changes"), why)
+  }
+  Then(
+    "within {string} seconds {string} is refused the route {string} with a token under the leave with the reference {string}"
+  ) { (seconds: String, _: String, route: String, reference: String) =>
+    refusedWithin(seconds, route, reference)
+  }
+  Then("the refusal says that {string} refuses acting for people") { (_: String) =>
+    assert(refusal.contains("this organization refuses acting for people"), refusal)
+  }
+  Then(
+    "{string} is served the route {string} with a token under the leave with the reference {string}"
+  ) { (_: String, route: String, reference: String) =>
+    val (status, said) = presents(route, "results", reference)
+    assertEquals(status, 200, said)
+    assert(said.startsWith("the orders of ada, read by"), said)
   }
 
   // ── giving: the background, and the one scenario of it that needs the gateway ──
@@ -638,6 +763,74 @@ class LeavesClusterFeatures extends GherkinSuite("../features/leaves") with LogC
     waitUntil(60.seconds, "a token taken before it is refused") {
       // By the certificate it was issued for, which the pod that holds it keeps.
       from("scribe", "GET", s"$PlaneInside/projects/desk", bearer = Some(taken))._1 == 401
+    }
+  }
+
+  /** `smith` and `results`, whichever scenarios ran before: a shard may hold only the tests. */
+  private def smithAndResults(): Unit =
+    organization("acme", "meetings")
+    organization("globex", "lab")
+    member("ada", "acme")
+    member("ada", "globex")
+    deploy("smith", "meetings", Smith)
+    deploy("results", "lab", Results)
+    ready("results")
+    admitsAgain("globex")
+
+  test("what a named service did under a leave is counted, answered and refused, within a minute") {
+    smithAndResults()
+    val id = givenChanging("ada", "lab", "results", "meeting-60")
+    waitUntil(120.seconds, "the marked route is served") {
+      presents("POST /results", "results", "meeting-60")._1 == 200
+    }
+    def counts =
+      readFromString[LeaveChangeCounts](done(asks("ada", "GET", s"/leaves/$id/changes"))).services
+        .map(s => (s.project, s.name, s.answered, s.refused))
+    // Admitting again can refuse a request or two first, which are counted: start from there.
+    waitUntil(60.seconds, s"the first change is counted: $counts")(counts.head._3 == 1)
+    Thread.sleep(12000)
+    val refusedBefore = counts.head._4
+
+    val token                              = tokenUnder("meeting-60")
+    def send(method: String, path: String) =
+      from("smith", method, at("results", path), bearer = Some(token))._1
+    assertEquals((1 to 7).map(_ => send("POST", "/customer/orders")).toSet, Set(200))
+    // Not marked, and refused; a read is not a change and is not counted.
+    assertEquals((1 to 3).map(_ => send("POST", "/customer/addresses")).toSet, Set(403))
+    assertEquals((1 to 2).map(_ => send("GET", "/customer/orders")).toSet, Set(200))
+    waitUntil(60.seconds, s"the counts equal what was sent: $counts") {
+      counts == Vector(("lab", "results", 8L, refusedBefore + 3))
+    }
+    // And they stay there: a report sent again is not counted again.
+    Thread.sleep(25000)
+    assertEquals(counts, Vector(("lab", "results", 8L, refusedBefore + 3)))
+  }
+
+  test("a service of the release before opens nothing to a token under a leave that names it") {
+    smithAndResults()
+    // The published image of the release before leaves that allow changes, which the node pulls.
+    val Released = "ghcr.io/ankka-cloud/sample-shopping-cart:0.23.0"
+    deploy("ledger", "lab", Results.replace(SampleImage, Released))
+    ready("ledger")
+    givenChanging("ada", "lab", "ledger", "meeting-61"): Unit
+    givenChanging("ada", "lab", "results", "meeting-62"): Unit
+    val token = tokenUnder("meeting-61")
+    for (method, path) <- Vector(
+        "GET"  -> "/customer/orders",
+        "POST" -> "/customer/orders",
+        "POST" -> "/customer/orders/search",
+        "GET"  -> "/customer/addresses"
+      )
+    do
+      val (status, why) = from("smith", method, at("ledger", path), bearer = Some(token))
+      assertEquals(status, 403, s"$method $path: $why")
+    // Its routes are up, and are the person's own: what refused was the leave.
+    assertEquals(
+      from("smith", "GET", at("ledger", "/customer/orders"), bearer = Some(tokenOf("ada")))._1,
+      200
+    )
+    waitUntil(120.seconds, "this release's service serves its marked route") {
+      presents("POST /results", "results", "meeting-62")._1 == 200
     }
   }
 

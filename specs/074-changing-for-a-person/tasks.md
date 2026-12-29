@@ -173,7 +173,7 @@ languages; the mark in the document where there is one.
 **Independent test**: `sbt 'http/testOnly *OlderReleaseActingSuite'`; the cluster case.
 
 - [X] T053 [US7] Extend `HTTPT/OlderReleaseActingSuite.scala` (T007) with the token path: a token signed as T020 signs one is read by the released `LeaveTokens.verify` logic (copied beside the rule, with the tag) into an `Acting` whose `allows` is `change`, and the copied rule refuses it on a GET and a POST route, named and not; the two scenarios of `FEAT/leaves/changing.feature` are test names in this suite when T003 found no released image to deploy
-- [ ] T054 [US7] Where T003 found a released image: a case in `CPT/` `LeavesClusterFeatures` that deploys the `0.23.0` shopping cart beside the branch's, gives a leave that allows changes naming it, and asserts every route of it refuses the token while the branch's named service serves its marked route
+- [X] T054 [US7] Where T003 found a released image: a case in `CPT/` `LeavesClusterFeatures` that deploys the `0.23.0` shopping cart beside the branch's, gives a leave that allows changes naming it, and asserts every route of it refuses the token while the branch's named service serves its marked route
 
 ---
 
@@ -193,7 +193,7 @@ languages; the mark in the document where there is one.
 
 ## Phase 11: The cluster suite
 
-- [ ] T060 `CPT/` `LeavesClusterFeatures`: the scenarios the offline suites name: the gRPC, socket and MCP scenario of `changing.feature`; the two "within 120 seconds" scenarios of `declaring.feature`, each asserting the read-only leave or the person's own token is still served; one scripted run of changes whose counts equal the script within sixty seconds (SC-006); `.github/cluster-suites.py` `SHARDS` updated if the file's scenarios are grouped there; run with `gh workflow run cluster --ref 074-changing-for-a-person -f suite=LeavesClusterFeatures`
+- [X] T060 `CPT/` `LeavesClusterFeatures`: the scenarios the offline suites name: the gRPC, socket and MCP scenario of `changing.feature`; the two "within 120 seconds" scenarios of `declaring.feature`, each asserting the read-only leave or the person's own token is still served; one scripted run of changes whose counts equal the script within sixty seconds (SC-006); `.github/cluster-suites.py` `SHARDS` updated if the file's scenarios are grouped there; run with `gh workflow run cluster --ref 074-changing-for-a-person -f suite=LeavesClusterFeatures`
 
 ---
 
