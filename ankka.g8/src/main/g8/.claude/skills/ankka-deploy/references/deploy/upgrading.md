@@ -157,7 +157,8 @@ in what is stored.
 | Language | What to change |
 |---|---|
 | Scala | `LeaveOutcome.Given` has two more fields, `allows` and `services`: a pattern that names its three needs five. A `Leaves` of your own implements `changes`. The test kit's `asActing` takes `changesAt` where it took `allows`. |
-| Java, Kotlin | A record pattern over `LeaveOutcome.Given` names two more components. A `Leaves` of your own implements `changes`. |
+| Java | A record pattern over `LeaveOutcome.Given` names two more components. A `Leaves` of your own implements `changes`. |
+| Kotlin | A `Leaves` of your own implements `changes`. |
 | Rust | A pattern over `LeaveOutcome::Given` ends in `..`. The test kit's `acting_header` returns an `ActingHeader` where it returned a pair. |
 | Go | `LeaveStanding` and `Acting` hold slices, so `==` no longer compares two of them; compare the fields, or use `reflect.DeepEqual`. |
 

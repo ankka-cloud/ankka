@@ -302,7 +302,9 @@ feature also says what that feature does not do.
 - **Reads are counted on the control plane alone.** What a service read of another service under a leave is in that
   service's traces, and in no count.
 - **Counts of changes trail, and can fall short.** A named service reports how often it answered and refused every ten seconds;
-  an instance that stops without warning loses what it had not reported, so a count can be lower than what was done.
+  an instance that stops without warning loses what it had not reported, so a count can be lower than what was done. So does a
+  control plane instance that has lost its database and not yet caught up. A request cut short because its token ended counts
+  as refused, though what it had already changed stays changed.
 - **A count of changes is the named service's own word.** The platform does not check it: a service whose runtime was altered can
   report more or less than it did. The service's own journal is the record of what was changed.
 - **A leave names a service by its project and name.** Nobody checks that the service exists, the person is not told which
