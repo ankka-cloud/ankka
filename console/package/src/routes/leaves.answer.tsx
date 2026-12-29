@@ -148,7 +148,7 @@ export default function AnswerLeave() {
         )}
         <dt>What for</dt>
         <dd data-reference>
-          <code>{asked.reference}</code>
+          <code>{asked.reference.replace(/\s+/g, " ")}</code>
         </dd>
         <dt>Until</dt>
         <dd data-until={asked.until}>{when(asked.until)}, or until you end it</dd>
