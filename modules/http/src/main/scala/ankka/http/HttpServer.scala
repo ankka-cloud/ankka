@@ -1152,7 +1152,7 @@ private final class Router(
   private def observing[A](context: RequestContext, facts: RouteFacts)(run: => A)(
       status: A => Int
   )(using system: ActorSystem[?]): A =
-    if observer.isEmpty && !(changes.isDefined && facts.changesForPerson) then run
+    if observer.isEmpty && !(changes.isDefined && ChangeCounts.counted(facts)) then run
     else
       val answered =
         try Right(run)

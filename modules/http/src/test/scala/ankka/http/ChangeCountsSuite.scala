@@ -157,6 +157,8 @@ class ChangeCountsSuite extends munit.FunSuite:
     private val token  = Acl.Authenticate(_ => AuthDecision.Unauthenticated("realm=\"c\""))
     changingForPerson {
       post("/made")(() => "made")
+      get("/made")(() => "what was made")
+      get("/gone")(() => fails(HttpProblem.notFound("no such change")))
       post("/missing")(() => fails(HttpProblem.notFound("no such change")))
       post("/clash")(() => fails(HttpProblem(409, "already changed")))
       post("/malformed")(() => fails(HttpProblem(400, "not a change")))
@@ -235,6 +237,14 @@ class ChangeCountsSuite extends munit.FunSuite:
     assertEquals(
       counted("change", Vector("shop/orders"))((POST, "/made", 403)),
       Vector(("leave-1", 0L, 1L))
+    )
+  }
+
+  test("a GET among routes marked as changing for a person is a read, and counts nothing") {
+    assertEquals(counted("change", core)((GET, "/made", 200), (GET, "/gone", 404)), Vector.empty)
+    assertEquals(
+      counted("change", core)((GET, "/made", 200), (POST, "/made", 200)),
+      Vector(("leave-1", 1L, 0L))
     )
   }
 

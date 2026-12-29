@@ -34,8 +34,9 @@ trait Leaves:
   def outcome(code: String): LeaveOutcome
 
   /**
-   * A token under a leave, to send as a bearer. It lives five minutes; one is kept and handed out
-   * again until ten seconds before its life ends. `acting` takes and sends it for you.
+   * A token under a leave, to send as a bearer. It lives five minutes, or one under a leave that
+   * allows changes; one is kept and handed out again until ten seconds before its life ends.
+   * `acting` takes and sends it for you.
    */
   def token(leave: String): LeaveToken
 

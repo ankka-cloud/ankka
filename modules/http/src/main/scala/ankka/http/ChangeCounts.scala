@@ -41,9 +41,12 @@ private[ankka] final class ChangeCounts(
   def refusedByRules(acting: Option[Acting]): Unit =
     acting.filter(_.allowsChanges).foreach(count(_, answered = false))
 
-  /** A route answered. Only one marked as changing for a person made, or refused, a change. */
+  /**
+   * A route answered. Only one marked as changing for a person made, or refused, a change; a `GET`
+   * its mark reaches, in an endpoint or a scope marked whole, still only read.
+   */
   def answered(acting: Option[Acting], route: RouteFacts, outcome: => Option[Boolean]): Unit =
-    if route.changesForPerson then
+    if ChangeCounts.counted(route) then
       for
         who <- acting
         if who.allowsChanges
@@ -81,6 +84,9 @@ private[ankka] object ChangeCounts:
 
   /** How long a leave's totals are held after its last request, once they have been taken. */
   val KeptFor: Duration = Duration.ofMinutes(10)
+
+  /** Whether an answer of this route is a change made for a person, or one refused. */
+  def counted(route: RouteFacts): Boolean = route.changesForPerson && !route.reads
 
   /** An HTTP answer as a change: made, refused, or neither, which is a fault or a bad request. */
   def ofStatus(status: Int): Option[Boolean] = status match

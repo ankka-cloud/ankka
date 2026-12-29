@@ -231,10 +231,6 @@ private[grpc] object Admission:
   val Challenge: Metadata.Key[String] =
     Metadata.Key.of("www-authenticate", Metadata.ASCII_STRING_MARSHALLER)
 
-  /**
-   * Marks a refusal of an acting service, so `anyOf` can tell it from another refusal. A status's
-   * cause is never sent.
-   */
   /** A call's status as a change: made, refused as an HTTP 401, 403, 404 or 409 is, or neither. */
   def changed(status: Status): Option[Boolean] = status.getCode match
     case Status.Code.OK => Some(true)
@@ -243,6 +239,10 @@ private[grpc] object Admission:
       Some(false)
     case _ => None
 
+  /**
+   * Marks a refusal of an acting service, so `anyOf` can tell it from another refusal. A status's
+   * cause is never sent.
+   */
   private object ActingRefused extends RuntimeException with scala.util.control.NoStackTrace
 
   /**
