@@ -36,7 +36,7 @@ private[ankka] object LeavesCommand:
       )}', asks to act as you.
        |  allows:  $allows
        |  reaches: $reach
-       |  for:     ${plain(asked.reference)}
+       |  for:     ${plain(asked.reference).replaceAll("\\s+", " ")}
        |  until:   ${asked.until.truncatedTo(
         ChronoUnit.SECONDS
       )}, or until you end it""".stripMargin
