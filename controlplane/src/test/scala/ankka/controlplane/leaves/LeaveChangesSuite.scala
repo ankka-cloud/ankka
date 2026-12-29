@@ -108,7 +108,7 @@ abstract class LeaveChangesBehaviours extends munit.FunSuite with LogCapturing:
 
   test("a report of a thousand leaves is written whole") {
     changes.record(core, "a", (1 to 1000).toVector.map(n => total(s"w$n", n.toLong)))
-    assertEquals(counted("w1") ++ counted("w1000"), Vector(("core", 1L, 0L), ("core", 1000L, 0L)))
+    (1 to 1000).foreach(n => assertEquals(counted(s"w$n"), Vector(("core", n.toLong, 0L))))
   }
 
   test("a leave's counts are removed whole, and no other's") {

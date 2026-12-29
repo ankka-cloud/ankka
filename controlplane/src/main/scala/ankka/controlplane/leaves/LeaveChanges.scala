@@ -1,9 +1,11 @@
 package ankka.controlplane.leaves
 
+import ankka.controlplane.api.Wire.given
 import ankka.controlplane.api.{ChangeReport, LeaveTotals, ServiceChanges, ServiceName}
 import ankka.core.{CommandError, ErrorCode}
 import ankka.runtime.SqlSyntax.sql
 import ankka.runtime.{AnkkaService, Database, RuntimeExtension, SqlFragment}
+import com.github.plokhotnyuk.jsoniter_scala.core.writeToString
 
 import java.time.Instant
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -156,39 +158,41 @@ final class PostgresLeaveChanges(timeout: FiniteDuration = 10.seconds)
   private def await[A](work: Database => Future[A]): A =
     Await.result(work(database.getOrElse(LeaveChanges.closed)), timeout)
 
-  // One statement, whatever a report repeats: it holds a connection of the pool the journal uses.
-  // Its leaves are in one order, so two reports that both write `other` wait for each other rather
-  // than for ever.
+  // One statement of one text, whatever a report holds or repeats: it takes a connection of the pool
+  // the journal uses, which also keeps what it has prepared. It is ended before it is given up on,
+  // so a report that failed holds nothing. Its leaves are in one order, so two reports that both
+  // write `other` wait for each other rather than for ever.
   def record(service: ServiceName, instance: String, totals: Vector[LeaveTotals]): Unit =
     val told = LeaveChanges.folded(totals)
     if told.nonEmpty then
-      val most  = LeaveChanges.MostInstances.toLong
-      val other = LeaveChanges.Other
-      val rows  = told
-        .map(t =>
-          sql"(${t.leave}::text, ${t.answered}::bigint, ${t.refused}::bigint, " ++
-            sql"${t.first}::timestamptz, ${t.last}::timestamptz)"
-        )
-        .reduce((before, next) => before ++ SqlFragment.raw(", ") ++ next)
-      val of =
+      val most    = LeaveChanges.MostInstances.toLong
+      val other   = LeaveChanges.Other
+      val entries = writeToString(ChangeReport(instance, told))
+      val of      =
         sql"c.leave_id = told.leave AND c.project = ${service.project} AND c.service = ${service.name}"
+      val ended = SqlFragment.raw(s"SET LOCAL statement_timeout = ${timeout.toMillis * 4 / 5}")
       await(
-        _.execute(
-          sql"INSERT INTO leave_changes " ++
-            sql"(leave_id, project, service, instance, answered, refused, first_at, last_at) " ++
-            sql"SELECT told.leave, ${service.project}, ${service.name}, " ++
-            sql"CASE WHEN EXISTS (SELECT 1 FROM leave_changes c WHERE " ++ of ++
-            sql" AND c.instance = $instance) OR (SELECT count(*) FROM leave_changes c WHERE " ++ of ++
-            sql" AND c.instance <> $other) < $most THEN $instance ELSE $other END, " ++
-            sql"told.answered, told.refused, told.first_at, told.last_at FROM (VALUES " ++ rows ++
-            SqlFragment.raw(
-              ") AS told (leave, answered, refused, first_at, last_at) ORDER BY told.leave " +
-                "ON CONFLICT (leave_id, project, service, instance) DO UPDATE SET " +
-                "answered = GREATEST(leave_changes.answered, EXCLUDED.answered), " +
-                "refused = GREATEST(leave_changes.refused, EXCLUDED.refused), " +
-                "first_at = LEAST(leave_changes.first_at, EXCLUDED.first_at), " +
-                "last_at = GREATEST(leave_changes.last_at, EXCLUDED.last_at)"
-            )
+        _.executeAllInTransaction(
+          Vector(
+            ended,
+            sql"INSERT INTO leave_changes " ++
+              sql"(leave_id, project, service, instance, answered, refused, first_at, last_at) " ++
+              sql"SELECT told.leave, ${service.project}, ${service.name}, " ++
+              sql"CASE WHEN EXISTS (SELECT 1 FROM leave_changes c WHERE " ++ of ++
+              sql" AND c.instance = $instance) OR (SELECT count(*) FROM leave_changes c WHERE " ++
+              of ++ sql" AND c.instance <> $other) < $most THEN $instance ELSE $other END, " ++
+              sql"COALESCE(told.answered, 0), COALESCE(told.refused, 0), told.first, told.last " ++
+              sql"FROM jsonb_to_recordset($entries::jsonb -> 'counts') " ++
+              SqlFragment.raw(
+                "AS told (leave text, answered bigint, refused bigint, " +
+                  "first timestamptz, last timestamptz) ORDER BY told.leave " +
+                  "ON CONFLICT (leave_id, project, service, instance) DO UPDATE SET " +
+                  "answered = GREATEST(leave_changes.answered, EXCLUDED.answered), " +
+                  "refused = GREATEST(leave_changes.refused, EXCLUDED.refused), " +
+                  "first_at = LEAST(leave_changes.first_at, EXCLUDED.first_at), " +
+                  "last_at = GREATEST(leave_changes.last_at, EXCLUDED.last_at)"
+              )
+          )
         )
       ): Unit
 

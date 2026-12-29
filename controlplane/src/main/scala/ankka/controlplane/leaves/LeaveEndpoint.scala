@@ -10,8 +10,6 @@ import ankka.http.*
 import ankka.runtime.leaves.LeaveCodes
 
 import java.time.{Clock, Duration, Instant}
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.locks.ReentrantLock
 
 /**
  * `/leaves` (feature 073, contracts/control-plane.md): a service asks for a leave, a person gives
@@ -46,7 +44,7 @@ final class LeaveEndpoint(
   private val issued    = TokenBucket(TokensAMinute, clock)
   private val requests  = TokenBucket(RequestsAMinute, clock)
   private val reports   = TokenBucket(ReportsAMinute, clock)
-  private val writing   = ConcurrentHashMap[String, ReentrantLock]()
+  private val writing   = Turns(LeaveEndpoint.TurnWithin)
   private lazy val rows = clients.viewClient.forView(LeaveRows)
 
   // ── the service's ─────────────────────────────────────────────────────────
@@ -149,13 +147,10 @@ final class LeaveEndpoint(
     val caller = ServiceName(project, name)
     val named  = report.counts.filter(c => index.exists(_.names(c.leave, caller)))
     if named.nonEmpty then
-      // One of a service's reports is written at a time on a node: a service that sends many at once
-      // waits on itself, and does not hold every connection the journal needs.
-      val turn = writing.computeIfAbsent(s"$project/$name", _ => ReentrantLock())
-      turn.lock()
-      try
+      // The service sends its totals again, whole, when it is told to come back.
+      writing.taking(s"$project/$name")(
         changes.record(caller, report.instance, named.map(LeaveChanges.within(_, clock.instant())))
-      finally turn.unlock()
+      )
     Done: Done
   }
 
@@ -385,6 +380,9 @@ object LeaveEndpoint:
    * it, each reporting every ten seconds.
    */
   val ReportsAMinute: Int = 600
+
+  /** How long one report of a service waits for the one before it to be written. */
+  val TurnWithin: Duration = Duration.ofSeconds(2)
 
   /** How many tokens may be taken under one leave a minute, on one node. */
   val TokensAMinute: Int = 60
