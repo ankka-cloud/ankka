@@ -478,6 +478,13 @@ The *Verify first, gathered* list, read against the code before anything relied 
 10. **Each process's reference conforms at 1.26** (2026-12-27): TypeScript, Python, Go and Rust 217
    cases, 0 failed, as Scala, Java and Kotlin; two runs cannot share a machine, since the sidecar's callback port,
    9011, is fixed.
+11. **On a cluster** (2026-12-29). `LeavesClusterFeatures` on k3s: 8 run, 0 failed, in 906 s, with the
+   published 0.23.0 cart beside this branch's. An earlier run met cert-manager making two keys for one
+   database authority on a fresh cluster and backing off for an hour, and another met a laptop asleep.
+12. **Every module's suite** (2026-12-29), cluster suites off, each module on JDK 21: 0 failed. The four
+   Quint models hold and no marked code changed. Broken on purpose, each seen red and put back: the rule
+   that a service must be named, the organization's refusal of changes, the count of a test's own acting
+   service, and the mark in the OpenAPI document.
 
 ## Found during implementation
 

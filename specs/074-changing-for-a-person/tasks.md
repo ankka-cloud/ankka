@@ -216,7 +216,7 @@ regions on `docs/build/acting-for-a-person.md`: `acting-changes` (ask naming a s
 - [X] T070 [P] Reference: `just docs-reference` for the command line and the control plane's routes; `docs/reference/sidecar-protocol.md` (1.26); each `docs/reference/<language>-sdk.md`; `docs/reference/limitations.md` gains: nothing on the control plane changes under a leave, sockets and MCP tools cannot be marked, counts not yet reported are lost with an instance that stops without warning, a release before this one refuses the token
 - [X] T071 [P] The skill pages under `tools/docs/skill/` for endpoints and the platform gain the mark and the leave; `just docs-sync`
 - [X] T072 [P] Rule files: `.claude/rules/control-plane.md`, `runtime.md`, `sidecar.md`, each `sdk-*.md` and `testing.md` gain what R15 and the verify-first findings say a later change must know (the frozen older rule and why it calls nothing of the branch; `LeaveEnd` gains no word; the kit's own name)
-- [ ] T073 `just docs`, `just features`, `sbt scalafmtCheckAll`, `python3 .github/ci-coverage.py`, `sbt -Dankka.cluster.tests=off test`; walk `specs/074-changing-for-a-person/quickstart.md` on a laptop and record under `## Verified during implementation` what each step showed
+- [X] T073 `just docs`, `just features`, `sbt scalafmtCheckAll`, `python3 .github/ci-coverage.py`, `sbt -Dankka.cluster.tests=off test`; walk `specs/074-changing-for-a-person/quickstart.md` on a laptop and record under `## Verified during implementation` what each step showed
 
 ---
 
