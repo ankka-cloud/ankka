@@ -98,8 +98,10 @@ class ActingSamplesSuite extends munit.FunSuite with LogCapturing:
       send("GET", s"/assistant/orders/$code/changes").body,
       "orders: 0 made, 0 refused"
     )
-    orders.answer(_ => ServiceResponse(409, "text/plain", "sold out".getBytes, java.util.List.of()))
-    assertEquals(send("POST", s"/assistant/orders/$code/place").statusCode, 409)
+    orders.answer(_ => ServiceResponse(404, "text/plain", "sold out".getBytes, java.util.List.of()))
+    val unplaced = send("POST", s"/assistant/orders/$code/place")
+    assertEquals(unplaced.statusCode, 404)
+    assert(unplaced.body.contains("sold out"), unplaced.body)
   }
 
   test("a token is printed without its value") {

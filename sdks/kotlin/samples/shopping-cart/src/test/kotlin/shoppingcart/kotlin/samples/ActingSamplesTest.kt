@@ -104,8 +104,10 @@ class ActingSamplesTest {
         assertEquals("placed for ada", kit.send("POST", "/assistant/orders/$code/place", headers = ada).body)
         assertEquals("POST", orders.requests()[before].method)
         assertEquals("orders: 0 made, 0 refused", kit.get("/assistant/orders/$code/changes", ada).body)
-        orders.answer { ServiceResponse(409, "text/plain", "sold out".toByteArray(), listOf()) }
-        assertEquals(409, kit.send("POST", "/assistant/orders/$code/place", headers = ada).status)
+        orders.answer { ServiceResponse(404, "text/plain", "sold out".toByteArray(), listOf()) }
+        val unplaced = kit.send("POST", "/assistant/orders/$code/place", headers = ada)
+        assertEquals(404, unplaced.status)
+        assertTrue(unplaced.body.contains("sold out"), unplaced.body)
     }
 
     @Test

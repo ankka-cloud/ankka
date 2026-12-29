@@ -63,6 +63,9 @@ describe("acting for a person, without a sidecar", () => {
     assert.deepEqual(services.requests.map((r) => [r.project, r.service, r.method, r.path]), [["shop", "orders", "POST", "/customer/orders"]])
     leaves.tell(leave, orders, { answered: 1n })
     assert.equal((await kit.get(`/reorder/orders/${code}/changes`, ada)).text(), "orders: 1 made, 0 refused")
+    services.answer("orders", () => ScriptedServices.text("sold out", 404), "shop")
+    const unplaced = await kit.post(`/reorder/orders/${code}`, undefined, ada)
+    assert.deepEqual([unplaced.status, unplaced.text()], [404, "sold out"])
   })
 })
 
