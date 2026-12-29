@@ -120,7 +120,7 @@ export class ReorderEndpoint extends Endpoint {
       const leave = await givenByCaller(ep, req.params.code, req.principal)
       try {
         const answer = await ep.leaves.acting(leave).service(ORDERS.project, ORDERS.name).request("POST", "/customer/orders")
-        if (answer.status !== 200) throw new HttpProblem(409, `the orders service answered ${answer.status}`)
+        if (answer.status !== 200) throw new HttpProblem(answer.status, answer.text)
         return answer.text
       } catch (e) {
         if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)

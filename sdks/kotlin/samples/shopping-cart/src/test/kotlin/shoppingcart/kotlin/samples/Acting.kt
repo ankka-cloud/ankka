@@ -140,7 +140,7 @@ class AssistantEndpoint : HttpEndpoint() {
         try {
             val orders = leaves().acting(leave).service(shop.project, shop.name)
             val answer = orders.request("POST", "/customer/orders", null, null)
-            if (answer.status != 200) throw ProblemException(Problem.conflict(answer.text()))
+            if (answer.status != 200) throw ProblemException(Problem(answer.status, "Not ordered", answer.text()))
             return answer.text()
         } catch (refused: LeaveRefused) {
             throw ProblemException(refused.problem())

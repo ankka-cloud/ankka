@@ -473,7 +473,7 @@ six minutes, the five it lives and the minute their clocks may differ by, and tw
 ### When it is refused
 
 A refusal is an error of its own, `LeaveRefused` (`LeaveRefusedError` in Go), whose reason is a sentence to show:
-`the leave was ended by the person`, or `at its bound`, `by the service`, `with its service` or `by a refusal of
+`the leave was ended by the person`, or `at its bound`, `by the service`, `with its service`, `by a refusal of
 acting for people` or `by a refusal of leaves that allow changes`. Handle it: a leave can end between any two calls. Left to escape a route in Scala, Java or
 Kotlin it is answered `500`. `LeavesUnavailable` means that no control plane answered, and trying again may help.
 
@@ -965,7 +965,7 @@ public String place(String code) {
     var orders = leaves().acting(leave).service(ORDERS.project(), ORDERS.name());
     var answer = orders.request("POST", "/customer/orders", null, null);
     if (answer.status() != 200) {
-      throw new ProblemException(Problem.conflict(answer.text()));
+      throw new ProblemException(new Problem(answer.status(), "Not ordered", answer.text()));
     }
     return answer.text();
   } catch (LeaveRefused refused) {
@@ -1000,7 +1000,7 @@ fun place(code: String): String {
     try {
         val orders = leaves().acting(leave).service(shop.project, shop.name)
         val answer = orders.request("POST", "/customer/orders", null, null)
-        if (answer.status != 200) throw ProblemException(Problem.conflict(answer.text()))
+        if (answer.status != 200) throw ProblemException(Problem(answer.status, "Not ordered", answer.text()))
         return answer.text()
     } catch (refused: LeaveRefused) {
         throw ProblemException(refused.problem())
@@ -1064,7 +1064,7 @@ export class ReorderEndpoint extends Endpoint {
       const leave = await givenByCaller(ep, req.params.code, req.principal)
       try {
         const answer = await ep.leaves.acting(leave).service(ORDERS.project, ORDERS.name).request("POST", "/customer/orders")
-        if (answer.status !== 200) throw new HttpProblem(409, `the orders service answered \${answer.status}`)
+        if (answer.status !== 200) throw new HttpProblem(answer.status, answer.text)
         return answer.text
       } catch (e) {
         if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)

@@ -90,7 +90,7 @@ public class AssistantEndpoint extends HttpEndpoint {
       var orders = leaves().acting(leave).service(ORDERS.project(), ORDERS.name());
       var answer = orders.request("POST", "/customer/orders", null, null);
       if (answer.status() != 200) {
-        throw new ProblemException(Problem.conflict(answer.text()));
+        throw new ProblemException(new Problem(answer.status(), "Not ordered", answer.text()));
       }
       return answer.text();
     } catch (LeaveRefused refused) {
