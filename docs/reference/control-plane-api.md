@@ -69,7 +69,7 @@ for the JVM, under the Scala 3 artifact name; this is its sbt coordinate:
 
 <!-- languages: scala; the library is a JVM artifact and the line is its sbt coordinate -->
 ```scala
-libraryDependencies += "cloud.ankka" %% "ankka-controlplane-api" % "0.22.0"
+libraryDependencies += "cloud.ankka" %% "ankka-controlplane-api" % "0.23.0"
 ```
 
 The CLI is built on the same library, so a client using it reads every answer the CLI can read and
@@ -115,6 +115,7 @@ The table is generated from the control plane's own route declarations.
 | `PUT` | `/organizations/{organizationId}/members/{subject}/projects` | |
 | `DELETE` | `/organizations/{organizationId}/members/{subject}/projects` | |
 | `PUT` | `/organizations/{organizationId}/acting` | |
+| `PUT` | `/organizations/{organizationId}/acting/changes` | |
 | `DELETE` | `/organizations/{organizationId}/invitations/{email}` | |
 | `POST` | `/organizations/{organizationId}/members/{subject}/repair` | |
 | `GET` | `/organizations/{organizationId}/grants` | |
@@ -213,12 +214,14 @@ The table is generated from the control plane's own route declarations.
 | `POST` | `/leaves` | |
 | `GET` | `/leaves/requests/{code}` | |
 | `POST` | `/leaves/{leaveId}/token` | |
+| `POST` | `/leaves/changes` | |
 | `GET` | `/leaves/answer/{code}` | |
 | `POST` | `/leaves/answer/{code}/give` | |
 | `POST` | `/leaves/answer/{code}/decline` | |
 | `GET` | `/leaves` | |
 | `POST` | `/leaves/{leaveId}/end` | |
 | `GET` | `/leaves/{leaveId}/reads` | |
+| `GET` | `/leaves/{leaveId}/changes` | |
 | `GET` | `/auth` | |
 <!-- generated:end control-plane-routes -->
 
@@ -289,6 +292,8 @@ with a token may read it. Response:
 | `requestLimits` | object, optional | The request limits at the installation's gateway, for each client address: `default`, what a service that states none is held to, and `ceiling`, the most a descriptor may state, each `{ "requests": 1200, "per": "minute" }`. Absent from an older control plane. See [Limit and close a service at the gateway](../deploy/protect.md). |
 | `actingForPeople` | string, optional | Whether a service here may ask a person for a [leave](#leaves): `admitted` or `refused`, from `ANKKA_ACTING_FOR_PEOPLE`. Absent from an older control plane. |
 | `leaveBound` | number, optional | The longest a leave may last, in seconds, from `ANKKA_LEAVE_BOUND`. Absent from an older control plane. |
+| `changingForPeople` | string, optional | Whether a service here may ask for a leave that allows changes: `admitted` or `refused`, from `ANKKA_CHANGING_FOR_PEOPLE`. Absent from an older control plane, which has no such leaves. |
+| `changeLeaveBound` | number, optional | The longest a leave that allows changes may last, in seconds, from `ANKKA_CHANGE_LEAVE_BOUND`. Absent from an older control plane. |
 | `backups` | object | Where the installation's backups go, and how safely. |
 
 A fact the control plane cannot read is absent rather than guessed, so a requirement that names one
@@ -425,6 +430,14 @@ organization admits it until an owner refuses. While it refuses, none of its ser
 leave, the leaves its services hold are ended, and a token under any leave is refused in it with `403`,
 `organization '<id>' refuses acting for people`. Admitting it again brings back no ended leave. Answers
 `204`.
+
+### `PUT /organizations/{organizationId}/acting/changes`
+
+Admits or refuses leaves that allow changes in the organization, and leaves read-only leaves as they are.
+Body: `{ "admitted": false }`. Owners only; an organization admits them until an owner refuses. While it
+refuses, none of its services may ask for a leave that allows changes, those its services hold are ended, and a
+token under such a leave is refused at its services with `403`. Admitting them again brings back no ended
+leave. Answers `204`.
 
 ### `DELETE /organizations/{organizationId}/invitations/{email}`
 
@@ -1077,8 +1090,8 @@ answers anything. The keyring's identity alone.
 
 ## Leaves
 
-A leave lets one service act as one person for a while, reading what they may read. The service asks and
-is given a code; the person answers under the code, in the console or with `ankka leaves give`; the service
+A leave lets one service act as one person for a while: reading what they may read, or changing something at
+the services the leave names. The service asks and is given a code; the person answers under the code, in the console or with `ankka leaves give`; the service
 then takes short-lived tokens under the leave. A service is known by its certificate and sends no token, and
 a person sends their own: a deploy token, a registered machine and a token under a leave are refused on
 every route here with `403`.
@@ -1087,23 +1100,28 @@ every route here with `403`.
 
 A service asks for a leave. Body: `{ "reference": "meeting-42", "organizations": ["acme"], "lasts": 3600 }`,
 where `organizations` (absent for every organization of the person) and `lasts` (seconds; absent for as
-long as the installation allows) are optional. Answers `201` with `code`, `openUntil`, ten minutes away, and
+long as the installation allows) are optional. For a leave that allows changes, the body is
+`{ "allows": "change", "services": [ { "project": "shop", "name": "core" } ], "reference": "meeting-43" }`: one to
+ten `services`, no `organizations`, and a bound of one hour unless the installation sets another. Answers `201` with `code`, `openUntil`, ten minutes away, and
 `address`, the console's page for the code, absent on an installation without a console. `403` when the
 installation or the service's organization refuses acting for people, or the service's descriptor does not declare
-`actsForPeople`; `400` for a leave that allows anything but reading, that lasts longer than the installation's bound,
+`actsForPeople`, and for a leave that allows changes when either refuses those; `400` for a leave that allows
+anything but `read` or `change`, that names a service under `read` or an organization under `change`, that lasts longer than the installation's bound,
 that names more than 100 organizations or one by anything but its id, or whose `reference` is longer than 200
 characters or holds a line break or a control character; `429` when one service asks for more than thirty a minute.
 
 ### `GET /leaves/requests/{code}`
 
 What became of a request, for the service that asked: `state` (`open`, `given`, `declined` or `lapsed`)
-and, once given, `leave`, `person` (`subject`, `display`) and `bound`, when it ends by itself. `404` to any
+and, once given, `leave`, `person` (`subject`, `display`), `allows`, `services` when it allows changes, and
+`bound`, when it ends by itself. `404` to any
 other service.
 
 ### `GET /leaves/answer/{code}`
 
 What is asked under a code, for the person who may answer: `service`, `project`, `organization`, `allows`,
-`reference`, `until`, `openUntil`, and `organizations` when the leave names some. A person may answer a service of an
+`reference`, `until`, `openUntil`, `organizations` when the leave names some, and `services` when it allows
+changes. A person may answer a service of an
 organization they are a member of, or one the operator names as the installation's own; a member of named projects,
 only a service of those projects. Every code that is
 not open to the caller, whether never issued, answered, lapsed or another's, is the same `404`, `no leave
@@ -1112,7 +1130,7 @@ request is open to you under that code`. `429` when one person enters more than 
 ### `POST /leaves/answer/{code}/give`
 
 Gives the leave, which lasts from now. Answers with the leave: `id`, `service`, `allows`, `reference`,
-`person`, `givenAt`, `bound` and `organizations`. `404` when no such request is open to the caller. It claims no pending invitation.
+`person`, `givenAt`, `bound`, `organizations` and `services`. `404` when no such request is open to the caller. It claims no pending invitation.
 
 ### `POST /leaves/answer/{code}/decline`
 
@@ -1121,14 +1139,15 @@ Declines, and answers `204`. The service learns that its request was declined, a
 
 ### `POST /leaves/{leaveId}/token`
 
-A token under a leave, for the service it was given to: `token` and `expiresAt`, five minutes away or at the
-leave's bound if that is sooner. Send no body: the token is always for the person who gave the leave. `404`
+A token under a leave, for the service it was given to: `token` and `expiresAt`, five minutes away, one minute
+under a leave that allows changes, or at the leave's bound if that is sooner. Send no body: the token is always for the person who gave the leave. `404`
 to any other service; `409` once the leave has ended, saying how; `429` past sixty a minute under one leave.
 
 ### `GET /leaves`
 
 The leaves the caller has given, newest first: those standing, and those ended in the last ninety days, each
-with `ended` (`how`: `service`, `person`, `bound`, `with-service` or `refused`; `at`).
+with `ended` (`how`: `service`, `person`, `bound`, `with-service` or `refused`; `at`;
+`of`, which is `changes` when only leaves that allow changes were refused).
 
 ### `POST /leaves/{leaveId}/end`
 
@@ -1143,6 +1162,24 @@ What was read of the control plane under a leave, asked by its service or by the
 "…", "last": "…" } ] }`. A refused read is counted as well as an answered one. A leave lists at most
 1,000 different readings, and what is read beyond them is counted together as `other`. Reads of other services
 are not here: the control plane does not see them. `404` to anybody else.
+
+### `POST /leaves/changes`
+
+What one instance of a service was asked to change under leaves, sent by the runtime every ten seconds and as the
+instance stops: `{ "instance": "…", "counts": [ { "leave": "…", "answered": 3, "refused": 2, "first": "…", "last":
+"…" } ] }`. The totals are the instance's own since it began counting under that name and only grow, so a report sent
+twice counts once. Answers `204`; an entry of a leave that does not name the calling service is dropped without
+being said. An entry is taken until ten minutes after its leave is over. `400` for more than 1,000 entries, `429`
+past 600 reports a minute from one service.
+
+### `GET /leaves/{leaveId}/changes`
+
+What each service a leave names was asked to change under it, asked by the leave's service or by the person who gave
+it: `{ "leave": "…", "services": [ { "project": "shop", "name": "core", "answered": 3, "refused": 2, "first": "…",
+"last": "…" } ] }`. Every named service is listed, with zeros and no times while it has told of nothing. `answered`
+counts requests a route marked as changing for a person answered, `refused` those such a route or the leave itself
+refused; a failure of the service is neither. A report is up to ten seconds behind, and an instance that crashes
+loses what it had not reported. `404` to anybody else, and for a read-only leave.
 
 ## Installation
 

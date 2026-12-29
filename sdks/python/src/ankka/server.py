@@ -57,7 +57,7 @@ from ankka.mcp_endpoint import MCP_SINCE, RouteRefused, answer_of
 from ankka.secrets import Secrets
 from ankka.storage import STORAGE_ENDPOINT_ID, STORAGE_SINCE, Buckets, DirectoryBuckets, from_environment, storage_endpoint
 from ankka.services import Services
-from ankka.context import Acting, Caller, CommandContext, EventContext, Gateway, LocalCaller, MachineCaller, Metadata, Principal, RequestContext, ServiceCaller
+from ankka.context import Acting, Caller, CommandContext, EventContext, Gateway, LocalCaller, MachineCaller, Metadata, Principal, RequestContext, ServiceCaller, ServiceRef
 from ankka.effects.event_sourced import HandOver, SetChange
 from ankka.codec import default_codec_for
 from ankka.effects import consumer as consumer_effects
@@ -90,11 +90,14 @@ class DiscoveryServicer(discovery_pb2_grpc.DiscoveryServicer):
         registry: Registry,
         storage: Buckets | None = None,
         on_personal: Any = None,
+        client: ComponentClient | None = None,
     ) -> None:
         self.registry = registry
         self.storage = storage
         # Called once a runtime that hands out subject keys has discovered a service that needs them.
         self.on_personal = on_personal
+        # Told which protocol the runtime speaks, for the calls an older one would misread.
+        self.client = client
 
     async def Discover(self, request: discovery_pb2.SidecarInfo, context: Any) -> discovery_pb2.Spec:
         log.info("sidecar %s (protocol %s) discovering", request.runtime_version, request.protocol_version)
@@ -106,6 +109,7 @@ class DiscoveryServicer(discovery_pb2_grpc.DiscoveryServicer):
             or mcp_refusal(self.registry, request.protocol_version)
             or personal_refusal(self.registry, request.protocol_version)
             or acting_refusal(self.registry, request.protocol_version)
+            or changing_refusal(self.registry, request.protocol_version)
         )
         if refusal is not None:
             log.error(refusal)
@@ -115,6 +119,8 @@ class DiscoveryServicer(discovery_pb2_grpc.DiscoveryServicer):
         # hands it never again, and this process may not yet have seen the old notice stream end.
         # Every key held is forgotten, so an erased subject is asked for again and reads as erased.
         keyring.current().drop_all()
+        if self.client is not None:
+            self.client._discovered_by = request.protocol_version
         spec = self.registry.spec()
         if isinstance(self.storage, DirectoryBuckets):
             # The directory store's signed URLs and public addresses point at the sidecar's port,
@@ -905,6 +911,33 @@ def acting_refusal(registry: Registry, runtime_protocol: str) -> str | None:
     )
 
 
+CHANGING_SINCE = (1, 26)
+"""The protocol version whose runtimes open a marked route to a leave that allows changes."""
+
+
+def changing_refusal(registry: Registry, runtime_protocol: str) -> str | None:
+    """Why this service cannot be declared to a runtime speaking ``runtime_protocol``, or None. To a
+    runtime before 1.26 a route marked ``changes_for_person`` would never open, and nothing would
+    say why."""
+    marked = [
+        cls.endpoint_id()
+        for cls in registry.endpoints.values()
+        if cls.changes_for_person or any(r.changes_for_person for r in cls.routes().values())
+    ]
+    if not marked:
+        return None
+    try:
+        major, minor = (int(part) for part in runtime_protocol.split(".")[:2])
+    except ValueError:
+        major, minor = 0, 0
+    if (major, minor) >= CHANGING_SINCE:
+        return None
+    return (
+        f"this runtime speaks protocol {runtime_protocol or 'unknown'}; changes_for_person "
+        f"needs 1.26 ({', '.join(marked)})"
+    )
+
+
 SEVERAL_SINCE = (1, 3)
 """The protocol version whose runtimes accept several messages for one change, and a record key."""
 
@@ -1331,7 +1364,14 @@ def _principal(p: Any) -> Principal:
         frozenset(p.roles),
         MappingProxyType(dict(p.claims)),
         p.issuer if p.HasField("issuer") else None,
-        Acting(p.acting.project, p.acting.service, p.acting.leave, p.acting.reference, p.acting.allows)
+        Acting(
+            p.acting.project,
+            p.acting.service,
+            p.acting.leave,
+            p.acting.reference,
+            p.acting.allows,
+            tuple(ServiceRef(s.project, s.name) for s in p.acting.services),
+        )
         if p.HasField("acting")
         else None,
     )
@@ -1384,7 +1424,7 @@ class Server:
         self.keyring.follow_notices()
 
     def add_servicers(self, server: grpc.aio.Server) -> None:
-        discovery_pb2_grpc.add_DiscoveryServicer_to_server(DiscoveryServicer(self.registry, self.storage, self._follow_notices), server)  # type: ignore[no-untyped-call]
+        discovery_pb2_grpc.add_DiscoveryServicer_to_server(DiscoveryServicer(self.registry, self.storage, self._follow_notices, self.client), server)  # type: ignore[no-untyped-call]
         event_sourced_pb2_grpc.add_EventSourcedServicer_to_server(EventSourcedServicer(self.registry, self.client), server)  # type: ignore[no-untyped-call]
         key_value_pb2_grpc.add_KeyValueServicer_to_server(KeyValueServicer(self.registry, self.client), server)  # type: ignore[no-untyped-call]
         workflow_pb2_grpc.add_WorkflowServicer_to_server(WorkflowServicer(self.registry, self.client, self.storage), server)  # type: ignore[no-untyped-call]

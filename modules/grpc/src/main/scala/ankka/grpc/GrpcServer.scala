@@ -1,8 +1,10 @@
 package ankka.grpc
 
 import ankka.http.{
+  ChangeCounts,
   Acl,
   ActingFile,
+  ActingRules,
   ActingSource,
   EndpointClients,
   Grants,
@@ -54,7 +56,8 @@ final class GrpcServer private (
     reflection: Option[Acl] = None,
     configuredGrants: Option[Grants] = None,
     configuredMachines: Option[MachineTokens] = None,
-    configuredActing: Option[ActingSource] = None
+    configuredActing: Option[ActingSource] = None,
+    configuredCounts: Option[ChangeCounts] = None
 ) extends RuntimeExtension:
 
   /**
@@ -81,12 +84,17 @@ final class GrpcServer private (
   private[ankka] def withActing(source: ActingSource): GrpcServer =
     having(configuredActing = Some(source))
 
+  /** Counts what is changed here under leaves in `counts`, as on the HTTP server (feature 074). */
+  private[ankka] def withChangeCounts(counts: ChangeCounts): GrpcServer =
+    having(configuredCounts = Some(counts))
+
   private def having(
       tlsDirectory: Option[Path] = tlsDirectory,
       reflection: Option[Acl] = reflection,
       configuredGrants: Option[Grants] = configuredGrants,
       configuredMachines: Option[MachineTokens] = configuredMachines,
-      configuredActing: Option[ActingSource] = configuredActing
+      configuredActing: Option[ActingSource] = configuredActing,
+      configuredCounts: Option[ChangeCounts] = configuredCounts
   ): GrpcServer =
     new GrpcServer(
       factories,
@@ -96,7 +104,8 @@ final class GrpcServer private (
       reflection,
       configuredGrants,
       configuredMachines,
-      configuredActing
+      configuredActing,
+      configuredCounts
     )
 
   /**
@@ -127,7 +136,8 @@ final class GrpcServer private (
       interface.getOrElse(config.getString("ankka.grpc.interface")),
       port.getOrElse(config.getInt("ankka.grpc.port")),
       config,
-      Hosting(Some(Materializer(service.system)), Some(Observability(service.system)))
+      Hosting(Some(Materializer(service.system)), Some(Observability(service.system))),
+      configuredCounts.orElse(Some(ChangeCounts.reported(service.system)))
     )
 
   /** Validates, logs and binds `endpoints`: everything `start` does once the endpoints exist. */
@@ -136,7 +146,8 @@ final class GrpcServer private (
       host: String,
       bindPort: Int,
       config: Config,
-      hosting: Hosting = Hosting()
+      hosting: Hosting = Hosting(),
+      counts: Option[ChangeCounts] = configuredCounts
   ): Unit =
     GrpcServer.validate(endpoints)
     if reflection.contains(null) then
@@ -156,11 +167,15 @@ final class GrpcServer private (
       MachineTokens.fromConfig(config, tls.map(_.directory))
     )
     machines.foreach(_.start())
-    val admission = bare
+    val admission = counts
+      .fold(bare)(bare.withChangeCounts)
       .withGrants(grants)
       .withMachines(machines)
       .withActing(
-        configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+        ActingSource.readBy(
+          ActingSource.self(config, tls),
+          configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+        )
       )
     val credentials: ServerCredentials = tls match
       case None           => InsecureServerCredentials.create()
@@ -327,6 +342,12 @@ object GrpcServer:
         if twice.sizeIs > 1 then problems += s"'$name' is declared ${twice.size} times"
       }
       declared.foreach { method =>
+        problems ++= ActingRules.contradictions(
+          s"'${method.fullName}'",
+          method.onlyReads,
+          method.refusesActing,
+          method.changesForPerson
+        )
         if !offered.exists(_.getFullMethodName == method.fullName) then
           problems += s"'${method.fullName}' is not a method of the service definition '$definition'"
         val kind = MethodKind.of(method.descriptor)

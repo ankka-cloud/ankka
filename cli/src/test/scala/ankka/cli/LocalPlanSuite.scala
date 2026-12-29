@@ -17,6 +17,7 @@ class LocalPlanSuite extends munit.FunSuite:
         "ANKKA_GRPC_PORT",
         "ANKKA_SECRET_KEY",
         "ANKKA_SERVICE_NAME",
+        "ANKKA_SERVICE_PROJECT",
         "ANKKA_OBSERVABILITY_ADDRESS",
         "ANKKA_SIDECAR_ADDRESS",
         "ANKKA_PROCESS_PORT",
@@ -200,6 +201,8 @@ class LocalPlanSuite extends munit.FunSuite:
     val env   = plan.environment("orders")
     assertEquals(env("CURRENCY"), "EUR")
     assertEquals(env("ANKKA_SERVICE_NAME"), "orders")
+    assertEquals(env("ANKKA_SERVICE_PROJECT"), "shop")
+    assertEquals(plan.environment("billing")("ANKKA_SERVICE_PROJECT"), "shop")
     assertEquals(env("ANKKA_HTTP_PORT"), "9000")
     assertEquals(env("ANKKA_DB_HOST"), "ankka-postgres")
     assertEquals(env("ANKKA_DB_PORT"), "5432")

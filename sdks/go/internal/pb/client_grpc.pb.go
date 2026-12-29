@@ -51,6 +51,7 @@ const (
 	Client_EndLeave_FullMethodName          = "/ankka.protocol.v1.Client/EndLeave"
 	Client_LeaveReads_FullMethodName        = "/ankka.protocol.v1.Client/LeaveReads"
 	Client_ControlPlaneRead_FullMethodName  = "/ankka.protocol.v1.Client/ControlPlaneRead"
+	Client_LeaveChanges_FullMethodName      = "/ankka.protocol.v1.Client/LeaveChanges"
 )
 
 // ClientClient is the client API for Client service.
@@ -130,6 +131,9 @@ type ClientClient interface {
 	EndLeave(ctx context.Context, in *EndLeaveRequest, opts ...grpc.CallOption) (*EndLeaveReply, error)
 	LeaveReads(ctx context.Context, in *LeaveReadsRequest, opts ...grpc.CallOption) (*LeaveReadsReply, error)
 	ControlPlaneRead(ctx context.Context, in *ControlPlaneReadRequest, opts ...grpc.CallOption) (*ControlPlaneReadReply, error)
+	// How often each service a leave names answered and refused a change under it (protocol 1.26,
+	// feature 074); a runtime older than 1.26 answers UNIMPLEMENTED.
+	LeaveChanges(ctx context.Context, in *LeaveChangesRequest, opts ...grpc.CallOption) (*LeaveChangesReply, error)
 }
 
 type clientClient struct {
@@ -485,6 +489,16 @@ func (c *clientClient) ControlPlaneRead(ctx context.Context, in *ControlPlaneRea
 	return out, nil
 }
 
+func (c *clientClient) LeaveChanges(ctx context.Context, in *LeaveChangesRequest, opts ...grpc.CallOption) (*LeaveChangesReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LeaveChangesReply)
+	err := c.cc.Invoke(ctx, Client_LeaveChanges_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ClientServer is the server API for Client service.
 // All implementations must embed UnimplementedClientServer
 // for forward compatibility.
@@ -562,6 +576,9 @@ type ClientServer interface {
 	EndLeave(context.Context, *EndLeaveRequest) (*EndLeaveReply, error)
 	LeaveReads(context.Context, *LeaveReadsRequest) (*LeaveReadsReply, error)
 	ControlPlaneRead(context.Context, *ControlPlaneReadRequest) (*ControlPlaneReadReply, error)
+	// How often each service a leave names answered and refused a change under it (protocol 1.26,
+	// feature 074); a runtime older than 1.26 answers UNIMPLEMENTED.
+	LeaveChanges(context.Context, *LeaveChangesRequest) (*LeaveChangesReply, error)
 	mustEmbedUnimplementedClientServer()
 }
 
@@ -661,6 +678,9 @@ func (UnimplementedClientServer) LeaveReads(context.Context, *LeaveReadsRequest)
 }
 func (UnimplementedClientServer) ControlPlaneRead(context.Context, *ControlPlaneReadRequest) (*ControlPlaneReadReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ControlPlaneRead not implemented")
+}
+func (UnimplementedClientServer) LeaveChanges(context.Context, *LeaveChangesRequest) (*LeaveChangesReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method LeaveChanges not implemented")
 }
 func (UnimplementedClientServer) mustEmbedUnimplementedClientServer() {}
 func (UnimplementedClientServer) testEmbeddedByValue()                {}
@@ -1188,6 +1208,24 @@ func _Client_ControlPlaneRead_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Client_LeaveChanges_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LeaveChangesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClientServer).LeaveChanges(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Client_LeaveChanges_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClientServer).LeaveChanges(ctx, req.(*LeaveChangesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Client_ServiceDesc is the grpc.ServiceDesc for Client service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1294,6 +1332,10 @@ var Client_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ControlPlaneRead",
 			Handler:    _Client_ControlPlaneRead_Handler,
+		},
+		{
+			MethodName: "LeaveChanges",
+			Handler:    _Client_LeaveChanges_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -86,3 +86,53 @@ export class MeetingsEndpoint extends Endpoint {
   }
 }
 // docs:end acting-leaves
+
+// docs:start acting-change-route
+/** Where a customer's orders are placed, by them or by a service whose leave allows it. */
+export class CustomerOrdersEndpoint extends Endpoint {
+  static readonly prefix = "/customer"
+  static readonly acl = Acl.authenticated
+
+  static readonly routes = {
+    // A leave that allows changes and names this service opens it. The order is the person's either way.
+    place: post("/orders", s.string, (_ep: CustomerOrdersEndpoint, req) => `placed for ${req.principal!.subject}`, { changesForPerson: true }),
+    // Not marked: the person changes their address themselves, and no leave opens this.
+    move: post("/address", s.string, () => "moved"),
+  }
+}
+// docs:end acting-change-route
+
+// docs:start acting-change-ask
+/** The one service the leave allows changes at. */
+const ORDERS = { project: "shop", name: "orders" }
+
+/** Places an order for a person, with a leave of theirs that allows it. */
+export class ReorderEndpoint extends Endpoint {
+  static readonly prefix = "/reorder"
+  static readonly acl = Acl.authenticated
+
+  static readonly routes = {
+    /** Asks to change what the person may change at the orders service, and nowhere else. */
+    ask: post("/{list}/leave", s.string, async (ep: ReorderEndpoint, req) => (await ep.leaves.ask({ changesAt: [ORDERS], reference: req.params.list })).code),
+
+    /** Places the order as the person. The orders service decides, and may refuse. */
+    place: post("/orders/{code}", s.string, async (ep: ReorderEndpoint, req) => {
+      const leave = await givenByCaller(ep, req.params.code, req.principal)
+      try {
+        const answer = await ep.leaves.acting(leave).service(ORDERS.project, ORDERS.name).request("POST", "/customer/orders")
+        if (answer.status !== 200) throw new HttpProblem(answer.status, answer.text)
+        return answer.text
+      } catch (e) {
+        if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)
+        throw e
+      }
+    }),
+
+    /** What the orders service did under the leave. It tells of a change some ten seconds after it. */
+    changes: get("/orders/{code}/changes", s.string, async (ep: ReorderEndpoint, req) => {
+      const counts = await ep.leaves.changes(await givenByCaller(ep, req.params.code, req.principal))
+      return counts.map((c) => `${c.service.name}: ${c.answered} made, ${c.refused} refused`).join("\n")
+    }),
+  }
+}
+// docs:end acting-change-ask

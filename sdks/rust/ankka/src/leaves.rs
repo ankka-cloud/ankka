@@ -12,6 +12,10 @@
 //! }
 //! ```
 //!
+//! A leave asked for with [`LeaveTerms::changing`] lets the service change what the person may, at the
+//! services it names and nowhere else (protocol 1.26). Each opens what it reads and the routes marked
+//! [`changing_for_person`](crate::components::Routes::changing_for_person).
+//!
 //! The service's descriptor must declare `actsForPeople`. It is offered where a call to another
 //! service is, and [`Context::leaves`](crate::Context::leaves) answers `None` in an entity, a view
 //! and a workflow's command handler. Each call is awaited until the control plane answers.
@@ -20,8 +24,10 @@ use crate::codec::time::{Duration, Instant};
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode, HttpProblem};
 use crate::host::{self, Import};
+use crate::process::client::too_old;
 use crate::proto;
-use crate::services::{ServiceClient, ServiceResponse};
+use crate::services::{ServiceClient, ServiceRef, ServiceResponse};
+use crate::start_from::older_than_changing;
 
 /// What a leave is asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +36,7 @@ pub struct LeaveTerms {
     organizations: Option<Vec<String>>,
     lasts: Option<Duration>,
     allows: String,
+    services: Vec<ServiceRef>,
 }
 
 impl LeaveTerms {
@@ -42,10 +49,31 @@ impl LeaveTerms {
             organizations: None,
             lasts: None,
             allows: "read".to_string(),
+            services: Vec::new(),
         }
     }
 
-    /// The organizations it reaches, at least one.
+    /// A leave for `reference` to change what the person may change at `services`, one to ten of any
+    /// project, and nowhere else. Each decides as it does for the person, and only at a route marked
+    /// as changing for a person. The service reads there too, and reads nothing elsewhere, the
+    /// control plane included. Needs a runtime at protocol 1.26.
+    ///
+    /// ```ignore
+    /// LeaveTerms::changing([("shop", "orders")], "meeting-42").lasts(Duration::of_seconds(600))
+    /// ```
+    pub fn changing(
+        services: impl IntoIterator<Item = impl Into<ServiceRef>>,
+        reference: impl Into<String>,
+    ) -> LeaveTerms {
+        LeaveTerms {
+            allows: "change".to_string(),
+            services: services.into_iter().map(Into::into).collect(),
+            ..LeaveTerms::new(reference)
+        }
+    }
+
+    /// The organizations it reaches, at least one. A leave that allows changes takes none: it names
+    /// its services.
     pub fn organizations<I, S>(mut self, organizations: I) -> LeaveTerms
     where
         I: IntoIterator<Item = S>,
@@ -61,7 +89,8 @@ impl LeaveTerms {
         self
     }
 
-    /// What it allows: `"read"`, the only thing a leave can allow, unless said.
+    /// What it allows: `"read"` unless said. [`changing`](LeaveTerms::changing) asks for `"change"`,
+    /// with the services it is for.
     pub fn allows(mut self, allows: impl Into<String>) -> LeaveTerms {
         self.allows = allows.into();
         self
@@ -101,6 +130,10 @@ pub enum LeaveOutcome {
         person: LeavePerson,
         /// When it ends by itself.
         bound: Instant,
+        /// What it allows: `"read"`, or `"change"` at `services`.
+        allows: String,
+        /// Where it allows changes; none for a read-only leave.
+        services: Vec<ServiceRef>,
     },
     /// A person declined it.
     Declined,
@@ -131,6 +164,17 @@ pub struct LeaveReading {
     /// How often it was answered.
     pub answered: i64,
     /// How often it was refused.
+    pub refused: i64,
+}
+
+/// What one service was asked to change under a leave, and how often.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceChanges {
+    /// The service.
+    pub service: ServiceRef,
+    /// How often it answered.
+    pub answered: i64,
+    /// How often it refused, or the leave did. A failure of the service is neither.
     pub refused: i64,
 }
 
@@ -220,8 +264,17 @@ impl Leaves {
                  person",
             )));
         }
+        // A runtime before 1.26 drops the services, and asks for something else.
+        let changing = terms.allows == "change" || !terms.services.is_empty();
+        if changing
+            && let Some(process) = host::process(Import::AskLeave)
+            && older_than_changing(&process.spoken())
+        {
+            return Err(too_old("a leave that allows changes", "1.26").into());
+        }
         let request = proto::AskLeaveRequest {
             allows: terms.allows,
+            services: terms.services.iter().map(ServiceRef::to_proto).collect(),
             organizations: terms.organizations.unwrap_or_default(),
             reference: terms.reference,
             lasts_seconds: terms.lasts.map(|d| d.to_millis() / 1000),
@@ -266,6 +319,16 @@ impl Leaves {
                             display: person.display,
                         },
                         bound: Instant::from_epoch_millis(bound),
+                        // A runtime before 1.26 says nothing, and knows only read-only leaves.
+                        allows: match standing.allows.as_str() {
+                            "" => "read".to_string(),
+                            _ => standing.allows,
+                        },
+                        services: standing
+                            .services
+                            .into_iter()
+                            .map(ServiceRef::from_proto)
+                            .collect(),
                     }),
                     _ => Err(nothing("a leave's outcome")),
                 }
@@ -274,8 +337,9 @@ impl Leaves {
         }
     }
 
-    /// A token under `leave`. It lives five minutes, and the runtime hands one out again until a
-    /// minute before its life ends, so ask for it each time rather than keep it.
+    /// A token under `leave`. It lives five minutes, or one under a leave that allows changes, and
+    /// the runtime hands one out again until ten seconds before its life ends, so ask for it each
+    /// time rather than keep it.
     /// [`acting`](Leaves::acting) takes and sends it for you.
     pub async fn token(&self, leave: &str) -> Result<LeaveToken, LeaveError> {
         use proto::leave_token_reply::Reply;
@@ -325,6 +389,30 @@ impl Leaves {
         }
     }
 
+    /// How often each service `leave` names answered and refused a change under it, one that has told
+    /// of nothing included. A service tells some ten seconds after the change; what an instance had
+    /// not told yet is lost if it stops without warning. Refused, as a leave that is none, of a
+    /// read-only leave. Needs a runtime at protocol 1.26.
+    pub async fn changes(&self, leave: &str) -> Result<Vec<ServiceChanges>, LeaveError> {
+        let request = proto::LeaveChangesRequest {
+            leave: leave.to_string(),
+            metadata: self.metadata(),
+        };
+        let reply: proto::LeaveChangesReply = host::leave(Import::LeaveChanges, request).await?;
+        match reply.error {
+            Some(error) => Err(refusal(error)),
+            None => Ok(reply
+                .services
+                .into_iter()
+                .map(|s| ServiceChanges {
+                    service: ServiceRef::new(s.project, s.name),
+                    answered: s.answered,
+                    refused: s.refused,
+                })
+                .collect()),
+        }
+    }
+
     /// Clients whose requests are made for the person who gave `leave`.
     pub fn acting(&self, leave: &str) -> ActingClients {
         ActingClients {
@@ -354,7 +442,8 @@ impl ActingClients {
         ServiceClient::new(name, Some(project), self.metadata.clone()).under(&self.leave)
     }
 
-    /// The control plane, as the person may read it.
+    /// The control plane, as the person may read it. A leave that allows changes opens nothing of it:
+    /// a read under one is refused.
     pub fn control_plane(&self) -> ActingControlPlane {
         ActingControlPlane {
             acting: self.clone(),

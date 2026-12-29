@@ -130,8 +130,9 @@ still a member, of nothing.
 
 ## Services acting for members
 
-A service can act for a member who gives it leave, and reads what that member may read. An owner can refuse this for
-the whole organization with `ankka organizations acting refuse acme`; see [Acting for people](acting-for-people.md).
+A service can act for a member who gives it leave, and reads what that member may read or changes something for them at
+services the leave names. An owner can refuse this for the whole organization with `ankka organizations acting refuse acme`,
+or only leaves that allow changes by adding `--changes`; see [Acting for people](acting-for-people.md).
 
 ## Platform administrators
 

@@ -68,7 +68,7 @@ class ClientLeavesSuite extends munit.FunSuite with LogCapturing:
     val refused = ask(allows = "write").reply.error.get
     assertEquals(
       (refused.code, refused.message),
-      (pb.ErrorCode.BAD_REQUEST, "only a read-only leave can be asked for")
+      (pb.ErrorCode.BAD_REQUEST, "a leave allows 'read' or 'change'")
     )
     val unknown = await(logic.leaveOutcome(LeaveOutcomeRequest("BBBB-BBBB"))).reply.error.get
     assertEquals(unknown.code, pb.ErrorCode.NOT_FOUND)
@@ -82,6 +82,36 @@ class ClientLeavesSuite extends munit.FunSuite with LogCapturing:
     assert(said.body.toStringUtf8.contains("a local project has no control plane"))
     val bad = await(logic.controlPlaneRead(ControlPlaneReadRequest(leave, "projects")))
     assertEquals(bad.reply.error.map(_.code), Some(pb.ErrorCode.BAD_REQUEST))
+  }
+
+  test("a process asks to change at a service, learns where, and reads no control plane under it") {
+    val at      = pb.ServiceRef("shop", "core")
+    val request = AskLeaveRequest("change", Nil, "meeting-42", services = Seq(at))
+    val code    = await(logic.askLeave(request)).reply.asked.getOrElse(fail("not asked")).code
+    val leave   = kit.leaves.give(code, "ada")
+    val learned = standing(code)
+    assertEquals((learned.allows, learned.services), ("change", Seq(at)))
+    val read = await(logic.controlPlaneRead(ControlPlaneReadRequest(leave, "/projects/shop")))
+    assertEquals(
+      read.reply.error.map(e => (e.code, e.message)),
+      Some(
+        (pb.ErrorCode.FORBIDDEN, "a leave that allows changes opens nothing of the control plane")
+      )
+    )
+    assertEquals(
+      await(logic.leaveChanges(LeaveChangesRequest(leave))),
+      LeaveChangesReply(Seq(ServiceChanges("shop", "core")))
+    )
+    val none = await(logic.askLeave(request.copy(services = Nil))).reply.error.get
+    assertEquals(none.message, "a leave that allows changes names the services it allows them at")
+  }
+
+  test("a leave given before 1.26 knew of changes reads, and has no change counts") {
+    val asked = code()
+    val leave = kit.leaves.give(asked, "ada")
+    assertEquals((standing(asked).allows, standing(asked).services), ("read", Nil))
+    val refused = await(logic.leaveChanges(LeaveChangesRequest(leave))).error.get
+    assertEquals((refused.code, refused.message), (pb.ErrorCode.NOT_FOUND, "no such leave"))
   }
 
   test("an entity's handler, and a workflow's command, ask for no leave") {

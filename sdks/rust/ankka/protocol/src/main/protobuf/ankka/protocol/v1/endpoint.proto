@@ -69,7 +69,8 @@ message Acting {
   string service = 2;
   string leave = 3;                            // the leave's id
   string reference = 4;                        // the service's own word for what the leave is for
-  string allows = 5;                           // "read"
+  string allows = 5;                           // "read", or since 1.26 "change"
+  repeated ServiceRef services = 6;            // 1.26: where the leave allows changes
 }
 
 message HttpReply { oneof message { HttpResponse response = 1; Failure failure = 2; } }

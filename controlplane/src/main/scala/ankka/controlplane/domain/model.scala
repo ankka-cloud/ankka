@@ -137,7 +137,9 @@ final case class Organization(
     /** What projects granted this organization's machines, by grant id (feature 040). */
     received: Map[String, ReceivedGrant] = Map.empty,
     /** An owner refused acting for people (feature 073): no leave opens anything of it. */
-    actingRefused: Boolean = false
+    actingRefused: Boolean = false,
+    /** An owner refused leaves that allow changes (feature 074): read-only ones stay. */
+    changesRefused: Boolean = false
 ):
   def exists: Boolean = name.nonEmpty && !deleted
   def usage: Usage    = record.usage
@@ -288,6 +290,8 @@ final case class Organization(
       .exists(_.contains(projectId))
 
   def onActing(refused: Boolean): Organization = copy(actingRefused = refused)
+
+  def onChangeLeaves(refused: Boolean): Organization = copy(changesRefused = refused)
 
   def onDisabled: Organization = copy(disabled = true)
   def onEnabled: Organization  = copy(disabled = false)

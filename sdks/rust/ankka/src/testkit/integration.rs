@@ -34,6 +34,7 @@ use testcontainers::{Container, GenericImage, ImageExt};
 
 use super::TestResponse;
 use crate::components::{Acting, Principal};
+use crate::services::ServiceRef;
 
 /// The Postgres the kit starts, as the platform's own compose file names it.
 pub const POSTGRES_IMAGE: &str = "postgres:17-alpine";
@@ -46,6 +47,12 @@ const CALLBACK_PORT: u16 = 9011;
 
 /// The variable that has the runtime answer for the people a service asks a leave of.
 const LEAVES_DESK: &str = "ANKKA_LEAVES_DESK";
+
+/// The variables by which the runtime knows which service it hosts, which a leave that allows changes
+/// is held against, and what the kit says unless the caller's `env` does.
+const SERVICE_PROJECT: &str = "ANKKA_SERVICE_PROJECT";
+const SERVICE_NAME: &str = "ANKKA_SERVICE_NAME";
+const KIT_SERVICE: (&str, &str) = ("local", "ankka-test");
 
 /// The variable that tells the runtime which token to believe a test by.
 const CALLER_TOKEN: &str = "ANKKA_LOCAL_CALLER_TOKEN";
@@ -368,7 +375,12 @@ impl AnkkaTestKit {
         if !env.iter().any(|(k, _)| k == "ANKKA_AUTH_ISSUERS") {
             before.extend(own(&KIT_ISSUER));
         }
-        let believed = own(&[(CALLER_TOKEN, &self.caller_token)]);
+        let itself = self.service_ref();
+        let believed = own(&[
+            (CALLER_TOKEN, &self.caller_token),
+            (SERVICE_PROJECT, &itself.project),
+            (SERVICE_NAME, &itself.name),
+        ]);
         let said = self.database_env().into_iter().chain(before).chain(env);
         for (k, v) in said.chain(believed) {
             request = request.with_env_var(k, v);
@@ -457,6 +469,21 @@ impl AnkkaTestKit {
         self.runtime.as_ref().map(Beside::logs).unwrap_or_default()
     }
 
+    /// Which service the one under test is, as a leave that allows changes names it:
+    /// `local/ankka-test`, unless the kit's `env` sets `ANKKA_SERVICE_PROJECT` or
+    /// `ANKKA_SERVICE_NAME`.
+    pub fn service_ref(&self) -> ServiceRef {
+        let said = |name: &str, unless: &str| {
+            let given = self.env.iter().rev().find(|(k, _)| k == name);
+            let given = given.map(|(_, v)| v.as_str()).filter(|v| !v.is_empty());
+            given.unwrap_or(unless).to_string()
+        };
+        ServiceRef {
+            project: said(SERVICE_PROJECT, KIT_SERVICE.0),
+            name: said(SERVICE_NAME, KIT_SERVICE.1),
+        }
+    }
+
     /// The header that makes a request arrive signed in as the person `subject`, where a route's ACL
     /// is `Acl::Authenticated`: the test needs no token and no issuer. The principal's issuer is
     /// `ankka`.
@@ -467,25 +494,26 @@ impl AnkkaTestKit {
     /// The header that makes a request arrive from `service` of `project`, acting for the person
     /// `subject` under a read-only leave for `reference`. The route answers it as it would in a
     /// cluster: such a leave opens a `GET`, and a route marked as only reading.
+    /// [`changes_at`](ActingHeader::changes_at) makes the leave one that allows changes.
     pub fn acting_header(
         &self,
         subject: &str,
         project: &str,
         service: &str,
         reference: &str,
-    ) -> (String, String) {
+    ) -> ActingHeader {
         let acting = Acting::reading(project, service, reference);
-        self.principal_header(&person(subject).with_acting(acting))
+        ActingHeader {
+            header: local_principal(&self.caller_token, subject, &acting),
+            token: self.caller_token.clone(),
+            subject: subject.to_string(),
+            acting,
+        }
     }
 
     /// The header that makes a request arrive from `principal`, whoever the test says it is.
     pub fn principal_header(&self, principal: &Principal) -> (String, String) {
-        let encoded = crate::codec::base64::encode(principal_json(principal).as_bytes())
-            .trim_end_matches('=')
-            .replace('+', "-")
-            .replace('/', "_");
-        let value = format!("{} {encoded}", self.caller_token);
-        ("X-Ankka-Local-Principal".to_string(), value)
+        principal_header(&self.caller_token, principal)
     }
 
     /// The people the service asks for a leave, answered by the test. A
@@ -518,6 +546,76 @@ impl Drop for AnkkaTestKit {
     }
 }
 
+/// The header [`AnkkaTestKit::acting_header`] answers, name and value: a pair, by reference.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ActingHeader {
+    header: (String, String),
+    token: String,
+    subject: String,
+    acting: Acting,
+}
+
+impl ActingHeader {
+    /// This service acting for the same person under a leave that allows changes at `services`. The
+    /// service under test admits it only where they name it: say
+    /// [`kit.service_ref()`](AnkkaTestKit::service_ref). It then opens what reads, and the routes
+    /// marked as changing for a person.
+    pub fn changes_at(
+        self,
+        services: impl IntoIterator<Item = impl Into<ServiceRef>>,
+    ) -> ActingHeader {
+        let Acting {
+            project,
+            service,
+            reference,
+            ..
+        } = self.acting;
+        let acting = Acting::changing(project, service, reference, services);
+        ActingHeader {
+            header: local_principal(&self.token, &self.subject, &acting),
+            acting,
+            ..self
+        }
+    }
+}
+
+impl std::ops::Deref for ActingHeader {
+    type Target = (String, String);
+
+    fn deref(&self) -> &(String, String) {
+        &self.header
+    }
+}
+
+impl From<ActingHeader> for (String, String) {
+    fn from(acting: ActingHeader) -> (String, String) {
+        acting.header
+    }
+}
+
+impl fmt::Debug for ActingHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "ActingHeader({} for {})",
+            self.acting.service, self.subject
+        )
+    }
+}
+
+fn local_principal(token: &str, subject: &str, acting: &Acting) -> (String, String) {
+    principal_header(token, &person(subject).with_acting(acting.clone()))
+}
+
+fn principal_header(token: &str, principal: &Principal) -> (String, String) {
+    let encoded = crate::codec::base64::encode(principal_json(principal).as_bytes())
+        .trim_end_matches('=')
+        .replace('+', "-")
+        .replace('/', "_");
+    let value = format!("{token} {encoded}");
+    ("X-Ankka-Local-Principal".to_string(), value)
+}
+
 fn person(subject: &str) -> Principal {
     Principal {
         issuer: Some("ankka".to_string()),
@@ -542,13 +640,16 @@ fn principal_json(principal: &Principal) -> String {
     fields.insert("roles".into(), json!(principal.roles));
     fields.insert("claims".into(), json!(principal.claims));
     if let Some(a) = &principal.acting {
-        let acting = json!({
+        let mut acting = json!({
             "project": a.project,
             "service": a.service,
             "leave": a.leave,
             "reference": a.reference,
             "allows": a.allows,
         });
+        if !a.services.is_empty() {
+            acting["services"] = json!(a.services);
+        }
         fields.insert("acting".into(), acting);
     }
     Value::Object(fields).to_string()
@@ -569,6 +670,11 @@ pub struct AskedLeave {
     pub organizations: Option<Vec<String>>,
     /// When the request lapses.
     pub open_until: crate::codec::time::Instant,
+    /// What it asks to be allowed: `"read"`, or `"change"` at `services`.
+    pub allows: String,
+    /// Where it asks to change something; none for a read-only leave.
+    #[serde(default)]
+    pub services: Vec<ServiceRef>,
 }
 
 /// The people the service under test asks for a leave: the service asks as it would of the control
@@ -913,6 +1019,15 @@ mod tests {
             serde_json::json!({
                 "project": "meetings", "service": "smith", "leave": "leave-meeting-42",
                 "reference": "meeting-42", "allows": "read"
+            })
+        );
+        let changing = Acting::changing("meetings", "smith", "meeting-42", [("shop", "orders")]);
+        assert_eq!(
+            read(&Principal::new("ada").with_acting(changing))["acting"],
+            serde_json::json!({
+                "project": "meetings", "service": "smith", "leave": "leave-meeting-42",
+                "reference": "meeting-42", "allows": "change",
+                "services": [{ "project": "shop", "name": "orders" }]
             })
         );
     }

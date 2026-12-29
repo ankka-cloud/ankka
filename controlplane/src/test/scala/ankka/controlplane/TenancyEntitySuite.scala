@@ -381,6 +381,30 @@ class TenancyEntitySuite extends munit.FunSuite with LogCapturing:
     assertEquals(kit.call(OrganizationEntity.admitActing, alice.metadata).events, Vector.empty)
   }
 
+  test("an owner refuses leaves that allow changes apart from acting for people") {
+    val kit    = acme
+    def answer = kit.call(OrganizationEntity.roleOf)("alice").replyValue
+    assertEquals((answer.actingRefused, answer.changesRefused), (false, false))
+    assertEquals(
+      kit.call(OrganizationEntity.refuseChangeLeaves, alice.metadata).events,
+      Vector(OrganizationEvent.ChangeLeavesRefused(Some(alice.actor), Some(now)))
+    )
+    assertEquals((answer.actingRefused, answer.changesRefused), (false, true))
+    assert(kit.call(OrganizationEntity.get).replyValue.changesRefused)
+    assertEquals(
+      kit.call(OrganizationEntity.refuseChangeLeaves, alice.metadata).events,
+      Vector.empty
+    )
+    val _ = kit.call(OrganizationEntity.refuseActing, alice.metadata)
+    val _ = kit.call(OrganizationEntity.admitActing, alice.metadata)
+    assert(answer.changesRefused, "admitting acting for people admits no more than it")
+    assertEquals(
+      kit.call(OrganizationEntity.admitChangeLeaves, alice.metadata).events,
+      Vector(OrganizationEvent.ChangeLeavesAdmitted(Some(alice.actor), Some(now)))
+    )
+    assert(!answer.changesRefused)
+  }
+
   test("deleting an organization lets go of its members and invitations") {
     val kit = acme
     val _   = kit.call(OrganizationEntity.invite, alice.metadata)(Invite("bob@example.test"))

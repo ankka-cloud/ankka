@@ -19,7 +19,9 @@ import ankka.javasdk.leaves.LeaveOutcome;
 import ankka.javasdk.leaves.LeaveRefused;
 import ankka.javasdk.leaves.LeaveTerms;
 import ankka.javasdk.leaves.LeavesUnavailable;
+import ankka.javasdk.leaves.ServiceRef;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -54,6 +56,17 @@ public class Smith extends HttpEndpoint {
                 .code());
   }
 
+  @Post("/smith/ask-changing")
+  public String askChanging(@Body String reference) {
+    var at = List.of(ServiceRef.of("shop", "core"));
+    return answered(() -> leaves().ask(LeaveTerms.changing(at, reference)).code());
+  }
+
+  @Get("/smith/changes/{leave}")
+  public String changes(String leave) {
+    return answered(() -> leaves().changes(leave).services().toString());
+  }
+
   @Get("/smith/outcome/{code}")
   public String outcome(String code) {
     return answered(
@@ -62,7 +75,11 @@ public class Smith extends HttpEndpoint {
               case LeaveOutcome.Open o -> "open";
               case LeaveOutcome.Declined d -> "declined";
               case LeaveOutcome.Lapsed l -> "lapsed";
-              case LeaveOutcome.Given g -> g.leave() + " " + g.person().subject();
+              case LeaveOutcome.Given g ->
+                  g.leave()
+                      + " "
+                      + g.person().subject()
+                      + (g.services().isEmpty() ? "" : " " + g.allows() + " " + g.services());
             });
   }
 

@@ -61,7 +61,7 @@ abstract class LeaveContract extends FunSuite with LogCapturing:
   test("terms that cannot be asked for are refused in the same words") {
     val ok = LeaveTerms(reference = "m")
     for (terms, words) <- Vector(
-        ok.copy(allows = "write")                   -> "only a read-only leave can be asked for",
+        ok.copy(allows = "write")                   -> "a leave allows 'read' or 'change'",
         ok.copy(reference = " ")                    -> "a leave needs a reference",
         ok.copy(reference = "a" * 201)              -> "a reference is at most 200 characters",
         ok.copy(reference = "a\nb")                 -> "a reference has no line break",
@@ -151,6 +151,116 @@ abstract class LeaveContract extends FunSuite with LogCapturing:
     )
   }
 
+  // ── A leave that allows changes (feature 074) ─────────────────────────────
+
+  // Asked for by a service of its own: one asks for so many leaves a minute and no more.
+  private val core = ServiceName("meetings", "core")
+
+  private def changing(services: ServiceName*) =
+    LeaveTerms(allows = "change", reference = "meeting-42", services = services.toVector)
+
+  private def granted(services: ServiceName*): String =
+    give(read[LeaveRequested](ask(changing(services*), "scribe"), 201).code)
+
+  private def report(instance: String, answered: Long, refused: Long, leave: String): Int =
+    val at    = java.time.Instant.parse("2026-12-01T10:00:00Z")
+    val total = LeaveTotals(leave, answered, refused, at, at.plusSeconds(answered))
+    val body  = writeToString(ChangeReport(instance, Vector(total)))
+    send("POST", "/leaves/changes", Some(body), "core")._1
+
+  private def counts(leave: String): LeaveChangeCounts =
+    read(send("GET", s"/leaves/$leave/changes", None, "scribe"), 200)
+
+  test("terms that allow changes and cannot be asked for are refused in the same words") {
+    val ok = changing(core)
+    for (terms, words) <- Vector(
+        LeaveTerms(reference = "m", services = Vector(core)) ->
+          "a read-only leave names no service",
+        changing() -> "a leave that allows changes names the services it allows them at",
+        changing((1 to 11).map(n => ServiceName("meetings", s"s$n"))*) ->
+          "a leave names at most 10 services",
+        changing(ServiceName("platform", "controlplane")) ->
+          "a leave cannot name the control plane",
+        changing(ServiceName("meetings", "Core/x")) ->
+          "a service is named by its project's id and its name",
+        ok.copy(organizations = Some(Vector("acme"))) ->
+          "a leave that allows changes states no reach",
+        ok.copy(lasts = Some(7200)) -> "a leave that allows changes lasts at most 1h",
+        ok.copy(reference = " ")    -> "a leave needs a reference"
+      )
+    do refused(ask(terms, "scribe"), 400, words)
+  }
+
+  test("a leave that allows changes says so where it is learned, a service named twice once") {
+    val code  = read[LeaveRequested](ask(changing(core, core), "scribe"), 201).code
+    val leave = give(code)
+    val said  = read[LeaveOutcome](outcome(code, "scribe"), 200)
+    assertEquals(said.leave, Some(leave))
+    assertEquals((said.allows, said.services), (Some("change"), Vector(core)))
+  }
+
+  test("a token under a leave that allows changes names its services and lives a minute") {
+    val leave = granted(core)
+    val token = read[LeaveToken](send("POST", s"/leaves/$leave/token", None, "scribe"), 200)
+    val known = verifier.verify(token.token).fold(why => fail(why), identity)
+    assertEquals(known.acting.allows, "change")
+    assertEquals(known.acting.services.map(_.toString), Vector("meetings/core"))
+    val claims = String(java.util.Base64.getUrlDecoder.decode(token.token.split('.')(1)), "UTF-8")
+    def at(claim: String) = s""""$claim":(\\d+)""".r.findFirstMatchIn(claims).get.group(1).toLong
+    assertEquals(at("exp") - at("iat"), 60L)
+    assert(!claims.contains("organizations"), claims)
+  }
+
+  test("what a named service reports is counted once, and by nobody who is not named") {
+    val leave = granted(core)
+    assertEquals(
+      counts(leave),
+      LeaveChangeCounts(leave, Vector(ServiceChanges("meetings", "core", 0, 0)))
+    )
+    // The control plane's own index hears of a leave a moment after it is given.
+    val until = System.nanoTime() + 20_000_000_000L
+    while
+      assertEquals(report("one", 3, 1, leave), 204)
+      counts(leave).services.forall(_.answered == 0) && System.nanoTime() < until
+    do Thread.sleep(100)
+    assertEquals(report("one", 3, 1, leave), 204)
+    assertEquals(report("one", 2, 0, leave), 204)
+    assertEquals(report("two", 4, 0, leave), 204)
+    assertEquals(
+      counts(leave).services.map(s => (s.answered, s.refused)),
+      Vector((7L, 1L))
+    )
+    val elsewhere = granted(ServiceName("meetings", "other"))
+    assertEquals(report("one", 9, 9, elsewhere), 204)
+    assertEquals(counts(elsewhere).services.map(_.answered), Vector(0L))
+  }
+
+  test("change counts are refused of a read-only leave, and to another service") {
+    val reads =
+      give(read[LeaveRequested](ask(LeaveTerms(reference = "m"), "scribe"), 201).code)
+    refused(send("GET", s"/leaves/$reads/changes", None, "scribe"), 404, "no such leave")
+    refused(send("GET", s"/leaves/${granted(core)}/changes", None, "other"), 404, "no such leave")
+  }
+
+  test("a report names its instance and tells of a thousand leaves at most") {
+    def sent(body: ChangeReport) =
+      send("POST", "/leaves/changes", Some(writeToString(body)), "core")
+    val at = java.time.Instant.EPOCH
+    refused(sent(ChangeReport("")), 400, "a report names its instance")
+    refused(sent(ChangeReport("i" * 65)), 400, "a report names its instance")
+    refused(sent(ChangeReport("a b")), 400, "a report names its instance")
+    refused(
+      sent(ChangeReport("one", Vector(LeaveTotals("0" * 64, -1, 0, at, at)))),
+      400,
+      "a count is a number of requests"
+    )
+    refused(
+      sent(ChangeReport("one", Vector.fill(1001)(LeaveTotals("0" * 64, 1, 0, at, at)))),
+      400,
+      "a report tells of at most"
+    )
+  }
+
 /** The desk's side. */
 final class LeaveContractOnTheDeskSuite extends LeaveContract:
   private lazy val serving = LeaveDesk.serve("127.0.0.1", 0)
@@ -192,6 +302,7 @@ final class LeaveContractOnTheControlPlaneSuite extends LeaveContract:
     cp.organization("acme", "olga")
     cp.project("meetings", "acme", "olga")
     world.deploy("meetings", "smith", "olga")
+    world.deploy("meetings", "scribe", "olga")
     cp.member("ada", "acme", "olga")
 
   override def afterAll(): Unit = cp.stop()

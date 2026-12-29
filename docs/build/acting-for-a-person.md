@@ -1,6 +1,6 @@
 ---
 title: Acting for a person
-description: Let a service read what a person may read, as that person, with their leave — ask for a leave, take tokens under it, call other services and the control plane, and say on a route what a service acting for someone may open.
+description: Let a service read, and where they allow it change, what a person may, as that person, with their leave — ask for a leave, call other services under it, and say on a route what a service acting for someone may open.
 kind: guide
 languages: [scala, java, kotlin, python, typescript, rust, go]
 components: [http-endpoint]
@@ -14,8 +14,9 @@ the projects they are a member of, it can act for them instead, if they give it 
 a meeting asks the person who invited it, and for as long as the meeting lasts it reads what that person may
 read, never more.
 
-A leave is one service's, from one person, for a while. It only ever reads. The person can end it at any moment,
-and everything done under it names both: the person as who it was for, and the service as who did it.
+A leave is one service's, from one person, for a while. It is read only, unless the person gave one that
+[allows changes](#a-leave-that-allows-changes) at services it names. The person can end it at any moment, and everything
+done under it names both: the person as who it was for, and the service as who did it.
 
 ## Declare that the service acts for people
 
@@ -49,7 +50,8 @@ under a leave only for the person who gave it:
 final class AssistantEndpoint(
     leaves: Leaves,
     authenticate: Acl,
-    ordersOf: ActingClients => ServiceClient = _.service("orders")
+    ordersOf: ActingClients => ServiceClient = _.service("orders"),
+    shop: ServiceRef = ServiceRef("shop", "orders")
 ) extends HttpEndpoint("/assistant"):
 
   // Only somebody signed in asks: what is read for a person is answered to that person.
@@ -63,18 +65,18 @@ final class AssistantEndpoint(
   // What became of it. Once it is given, the outcome names the leave and the person it is from.
   get("/leaves/{code}") { (code: String) =>
     leaves.outcome(code) match
-      case LeaveOutcome.Given(_, _, _) => "given"
-      case LeaveOutcome.Open           => "not answered yet"
-      case LeaveOutcome.Declined       => "declined"
-      case LeaveOutcome.Lapsed         => "nobody answered in time"
+      case _: LeaveOutcome.Given => "given"
+      case LeaveOutcome.Open     => "not answered yet"
+      case LeaveOutcome.Declined => "declined"
+      case LeaveOutcome.Lapsed   => "nobody answered in time"
   }
 
   // The leave given under a code, to the person who gave it and to nobody else.
   private def givenByCaller(code: String): String =
     leaves.outcome(code) match
-      case LeaveOutcome.Given(leave, person, _)
-          if request.principal.exists(_.subject == person.subject) =>
-        leave
+      case answer: LeaveOutcome.Given
+          if request.principal.exists(_.subject == answer.person.subject) =>
+        answer.leave
       case _ => throw HttpProblem(403, "you gave no leave under this code")
 
   // Reads the person's orders from another service, as the person.
@@ -150,7 +152,6 @@ public class AssistantEndpoint extends HttpEndpoint {
     leaves().end(givenByCaller(code));
     return Done.done();
   }
-}
 ```
 
 ///
@@ -206,7 +207,6 @@ class AssistantEndpoint : HttpEndpoint() {
         leaves().end(givenByCaller(code))
         return Done.DONE
     }
-}
 ```
 
 ///
@@ -485,8 +485,8 @@ reaches the organizations they are a member of, and carries none of their admini
 
 ### Tokens
 
-Behind `acting(leave)` is a token that lives five minutes. The runtime takes one when it is needed and keeps it until
-about a minute before its life ends. `token(leave)` answers the same one, for a call made some other way. A token
+Behind `acting(leave)` is a token that lives five minutes, or one minute under a leave that allows changes. The runtime
+takes one when it is needed and keeps it until about ten seconds before its life ends. `token(leave)` answers the same one, for a call made some other way. A token
 is a secret: never log it, store it or send it anywhere but to the platform's services.
 
 In a cluster a token works only from the service it was issued to. The control plane and every service compare the
@@ -495,13 +495,13 @@ the token it was sent, and neither can a request that comes in through the gatew
 
 When the service ends a leave, it hands out no token from that moment. When the *person* ends it, the control
 plane refuses its tokens within seconds, and other services admit one already taken until its life ends: at most
-six minutes, the five it lives and the minute their clocks may differ by.
+six minutes, the five it lives and the minute their clocks may differ by, and two under a leave that allows changes.
 
 ### When it is refused
 
 A refusal is an error of its own, `LeaveRefused` (`LeaveRefusedError` in Go), whose reason is a sentence to show:
-`the leave was ended by the person`, or `at its bound`, `by the service`, `with its service` or `by a refusal of
-acting for people`. Handle it: a leave can end between any two calls. Left to escape a route in Scala, Java or
+`the leave was ended by the person`, or `at its bound`, `by the service`, `with its service`, `by a refusal of
+acting for people` or `by a refusal of leaves that allow changes`. Handle it: a leave can end between any two calls. Left to escape a route in Scala, Java or
 Kotlin it is answered `500`. `LeavesUnavailable` means that no control plane answered, and trying again may help.
 
 `reads(leave)` says how often each thing was read on the control plane under the leave, answered and refused apart,
@@ -652,8 +652,8 @@ ankka.Get("/", func(_ context.Context, req *ankka.Request) (string, error) {
 
 ///
 
-The acting service has its `project` and `service`, the `leave`, the leave's `reference` and what it `allows`, which is
-always `read`. The principal has the person's subject and name and no roles: a token under a leave carries none, so a
+The acting service has its `project` and `service`, the `leave`, the leave's `reference` and what it `allows`: `read`, or
+`change` with the `services` the leave names. The principal has the person's subject and name and no roles: a token under a leave carries none, so a
 route that decides by role refuses it. A route that must know more about the person looks it up by subject.
 
 The issuer the person signed in with must be one the service lists. A token under a leave from anyone else is
@@ -831,9 +831,12 @@ ankka.Get("/addresses", func(_ context.Context, req *ankka.Request) (string, err
 The first two can be put on a whole endpoint as well as on a route. The third belongs to Scala, Java and Kotlin, the
 languages an OpenAPI document is written for. A gRPC endpoint in Scala, Java or Kotlin has the first two for its methods; without the
 mark, a read-only leave opens none of them. A read-only leave never opens a [socket](http-endpoints.md#sockets) or an
-MCP tool, marked or not, and `@OnlyReads` on an MCP endpoint in Java or Kotlin is refused when the service starts.
+MCP tool, marked or not, and `@OnlyReads` or `@ChangesForPerson` on an MCP endpoint in Java or Kotlin is refused when the service starts.
 
-A stream answered to a service acting for a person ends when the token it was opened with does.
+A stream answered to a service acting for a person ends when the token it was opened with does. A request that the handler
+reads as a stream is read no further than a minute past the token's life either: the next read fails, `401` over HTTP and
+`UNAUTHENTICATED` over gRPC, and what the handler had already done stays done. Apply an upload whole at its end, or make
+each part safe to send again.
 
 A refusal is `403`, says which rule it was, and is recorded as refused, never as failed:
 
@@ -843,9 +846,618 @@ A refusal is `403`, says which rule it was, and is recorded as refused, never as
 | `this route admits no service acting for a person` | the route refuses acting services |
 | `this organization refuses acting for people` | an owner of the organization the service belongs to said so |
 | `the leave does not reach this organization` | the leave names organizations, and this service's is not among them |
+| `the leave does not name this service` | the leave allows changes, at other services |
+| `this route is not marked as changing for a person` | the leave names this service, and the route's author opened the route to no change |
+| `this organization refuses leaves that allow changes` | an owner of the organization the service belongs to said so |
+| `a leave that allows changes opens nothing of the control plane` | the request was to the control plane |
 
 A route that admits both people and services by their certificates, `Acl.anyOf` in Scala, refuses here too: the calling
 service is not then admitted as itself.
+
+## A leave that allows changes
+
+A person can also let a service *change* something for them: place an order, confirm a booking. The service asks for
+another kind of leave, one that **allows changes** and names the services it allows them at, each by its project and its
+name. A named service then opens, to a request under that leave, exactly the routes its author marked as **changing for
+a person**, and the routes that only read.
+
+A leave is of one kind. One that allows changes opens nothing at a service it does not name, reads included, and nothing
+of the control plane. A service that also reads elsewhere for the person asks for a read-only leave as well.
+
+### Mark the route that changes something
+
+No route is opened to a change until its author says so:
+
+/// tab | Scala
+
+<!-- include: samples/shopping-cart/src/main/scala/shoppingcart/api/CustomerOrdersEndpoint.scala#acting-change-route -->
+```scala
+// Places an order as the person. A leave that allows changes opens it where it names this
+// service, because the route says so. A read-only leave does not open it.
+changingForPerson {
+  post("/orders")(() => s"placed for ${principal.subject}")
+}
+```
+
+///
+
+/// tab | Java
+
+<!-- include: samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/CustomerOrdersEndpoint.java#acting-change-route -->
+```java
+/**
+ * Places an order as the person. A leave that allows changes opens it where it names this
+ * service, because the route says so. A read-only leave does not open it.
+ */
+@Post("/customer/orders")
+@ChangesForPerson
+public String place() {
+  return "placed for " + principal().orElseThrow().subject();
+}
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/Acting.kt#acting-change-route -->
+```kotlin
+/**
+ * Places an order as the person. A leave that allows changes opens it where it names this
+ * service, because the route says so. A read-only leave does not open it.
+ */
+@Post("/customer/orders")
+@ChangesForPerson
+fun place(): String = "placed for ${principal().orNull()?.subject}"
+```
+
+///
+
+/// tab | Python
+
+<!-- include: sdks/python/examples/shopping_cart/acting.py#acting-change-route -->
+```python
+# A service acting for a person may place an order for them, under a leave that allows changes and
+# names this service. A read-only leave is refused here, and so is one that names other services.
+@post("/", changes_for_person=True)
+def place(self) -> str:
+    return "placed"
+```
+
+///
+
+/// tab | TypeScript
+
+<!-- include: sdks/typescript/examples/shopping-cart/acting.ts#acting-change-route -->
+```typescript
+/** Where a customer's orders are placed, by them or by a service whose leave allows it. */
+export class CustomerOrdersEndpoint extends Endpoint {
+  static readonly prefix = "/customer"
+  static readonly acl = Acl.authenticated
+
+  static readonly routes = {
+    // A leave that allows changes and names this service opens it. The order is the person's either way.
+    place: post("/orders", s.string, (_ep: CustomerOrdersEndpoint, req) => `placed for ${req.principal!.subject}`, { changesForPerson: true }),
+    // Not marked: the person changes their address themselves, and no leave opens this.
+    move: post("/address", s.string, () => "moved"),
+  }
+}
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/acting.rs#acting-change-route -->
+```rust
+/// A person's own orders.
+pub struct CustomerOrdersEndpoint;
+
+impl Endpoint for CustomerOrdersEndpoint {
+    const ENDPOINT_ID: &'static str = "CustomerOrdersEndpoint";
+    const PREFIX: &'static str = "/customer";
+
+    fn acl() -> Acl {
+        Acl::Authenticated
+    }
+
+    fn routes() -> Routes<CustomerOrdersEndpoint> {
+        Routes::new()
+            // Opened by a leave that allows changes at this service, because it is marked.
+            .post("/orders", place)
+            .changing_for_person()
+    }
+}
+
+/// Places an order for the person, whoever asks for them.
+async fn place(request: &Request, item: String) -> Result<String, HttpProblem> {
+    let person = request
+        .principal()
+        .ok_or_else(|| HttpProblem::new(401, "sign in to order"))?;
+    let order = format!("{}-{item}", person.subject);
+    let placed: Result<Done, CommandError> = request
+        .client()
+        .invoke(OrderEntity, &order, "place", item)
+        .await;
+    placed?;
+    Ok(order)
+}
+```
+
+///
+
+/// tab | Go
+
+<!-- include: sdks/go/examples/shopping-cart/samples/acting.go#acting-change-route -->
+```go
+// Places an order as the person. A leave that allows changes opens it when it names this service,
+// because the route says so: without the mark, only the person could call it.
+ankka.Post("/", func(_ context.Context, req *ankka.Request, product string) (string, error) {
+	return fmt.Sprintf("ordered %s for %s", product, req.Principal.Subject), nil
+}).ChangesForPerson(),
+```
+
+///
+
+The mark can be put on a whole endpoint as well, and a gRPC endpoint in Scala, Java or Kotlin has it for its methods. It
+changes nothing for the person's own token. A route marked both as changing and as only reading, or as changing and as
+refusing acting services, contradicts itself and is refused when the service starts. A [socket](http-endpoints.md#sockets)
+and an MCP tool are never opened by a leave that allows changes.
+
+What the person may change is still for the handler to decide, as it is when they call the route themselves. The
+principal is the person, and the acting service says that its leave allows changes and which services it names.
+
+### Ask for it, and change something
+
+/// tab | Scala
+
+<!-- include: samples/shopping-cart/src/main/scala/shoppingcart/api/AssistantEndpoint.scala#acting-change-ask -->
+```scala
+// Asks to change what the person may change at the orders service, and nowhere else.
+post("/{conversation}/leave/orders") { (conversation: String) =>
+  leaves.ask(LeaveTerms.changing(Seq(shop), conversation)).code
+}
+
+// Places an order as the person. The orders service decides, and may refuse.
+post("/orders/{code}/place") { (code: String) =>
+  val leave = givenByCaller(code)
+  try
+    val orders = leaves.acting(leave).service(shop.project, shop.name)
+    val answer = orders.request("POST", "/customer/orders")
+    if answer.status != 200 then throw HttpProblem(answer.status, answer.text)
+    answer.text
+  catch case refused: LeaveRefused => throw HttpProblem(403, refused.reason)
+}
+
+// How often the orders service made a change under the leave, and how often it was refused.
+get("/orders/{code}/changes") { (code: String) =>
+  leaves
+    .changes(givenByCaller(code))
+    .services
+    .map(at => s"${at.service.name}: ${at.answered} made, ${at.refused} refused")
+    .mkString(", ")
+}
+```
+
+///
+
+/// tab | Java
+
+<!-- include: samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/AssistantEndpoint.java#acting-change-ask -->
+```java
+/** The one service the leave allows changes at, by its project and its name. */
+private static final ServiceRef ORDERS = new ServiceRef("shop", "orders");
+
+/** Asks to change what the person may change at the orders service, and nowhere else. */
+@Post("/assistant/{conversation}/leave/orders")
+public String askToOrder(String conversation) {
+  return leaves().ask(LeaveTerms.changing(List.of(ORDERS), conversation)).code();
+}
+
+/** Places an order as the person. The orders service decides, and may refuse. */
+@Post("/assistant/orders/{code}/place")
+public String place(String code) {
+  var leave = givenByCaller(code);
+  try {
+    var orders = leaves().acting(leave).service(ORDERS.project(), ORDERS.name());
+    var answer = orders.request("POST", "/customer/orders", null, null);
+    if (answer.status() != 200) {
+      throw new ProblemException(new Problem(answer.status(), "Not ordered", answer.text()));
+    }
+    return answer.text();
+  } catch (LeaveRefused refused) {
+    throw new ProblemException(refused.problem());
+  }
+}
+
+/** How often the orders service made a change under the leave, and how often it was refused. */
+@Get("/assistant/orders/{code}/changes")
+public String changes(String code) {
+  return leaves().changes(givenByCaller(code)).services().stream()
+      .map(at -> at.service().name() + ": " + at.answered() + " made, " + at.refused() + " refused")
+      .collect(Collectors.joining(", "));
+}
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/Acting.kt#acting-change-ask -->
+```kotlin
+/** The one service the leave allows changes at, by its project and its name. */
+private val shop = ServiceRef("shop", "orders")
+
+/** Asks to change what the person may change at the orders service, and nowhere else. */
+@Post("/assistant/{conversation}/leave/orders")
+fun askToOrder(conversation: String): String =
+    leaves().ask(LeaveTerms.changing(listOf(shop), conversation)).code
+
+/** Places an order as the person. The orders service decides, and may refuse. */
+@Post("/assistant/orders/{code}/place")
+fun place(code: String): String {
+    val leave = givenByCaller(code)
+    try {
+        val orders = leaves().acting(leave).service(shop.project, shop.name)
+        val answer = orders.request("POST", "/customer/orders", null, null)
+        if (answer.status != 200) throw ProblemException(Problem(answer.status, "Not ordered", answer.text()))
+        return answer.text()
+    } catch (refused: LeaveRefused) {
+        throw ProblemException(refused.problem())
+    }
+}
+
+/** How often the orders service made a change under the leave, and how often it was refused. */
+@Get("/assistant/orders/{code}/changes")
+fun changes(code: String): String =
+    leaves().changes(givenByCaller(code)).services.joinToString { at ->
+        "${at.service.name}: ${at.answered} made, ${at.refused} refused"
+    }
+```
+
+///
+
+/// tab | Python
+
+<!-- include: sdks/python/examples/shopping_cart/acting.py#acting-change-ask -->
+```python
+@post("/{meeting}/order-leave")
+async def ask_to_order(self, meeting: str) -> str:
+    """Asks to change something for the person at the shop's orders service, and nowhere else."""
+    asked = await self.leaves.ask(meeting, changes_at=[("shop", "orders")])
+    return asked.code
+
+@post("/orders/{code}")
+async def order(self, code: str) -> str:
+    """Places an order for the person, as they would place it themselves."""
+    leave = await self._given_by_caller(code)
+    try:
+        answer = await self.leaves.acting(leave).service("orders", project="shop").request("POST", "/orders/")
+    except LeaveRefused as refused:
+        raise HttpProblem(409, refused.reason) from refused
+    if answer.status != 200:  # the orders service decides, as it does for the person
+        raise HttpProblem(answer.status, answer.text)
+    return answer.text
+
+@get("/orders/{code}/changes")
+async def changes(self, code: str) -> str:
+    """What each service the leave names was asked to change. A change is counted some ten seconds
+    after it was made."""
+    counts = await self.leaves.changes(await self._given_by_caller(code))
+    return "\n".join(f"{c.service}: {c.answered} answered, {c.refused} refused" for c in counts)
+```
+
+///
+
+/// tab | TypeScript
+
+<!-- include: sdks/typescript/examples/shopping-cart/acting.ts#acting-change-ask -->
+```typescript
+/** The one service the leave allows changes at. */
+const ORDERS = { project: "shop", name: "orders" }
+
+/** Places an order for a person, with a leave of theirs that allows it. */
+export class ReorderEndpoint extends Endpoint {
+  static readonly prefix = "/reorder"
+  static readonly acl = Acl.authenticated
+
+  static readonly routes = {
+    /** Asks to change what the person may change at the orders service, and nowhere else. */
+    ask: post("/{list}/leave", s.string, async (ep: ReorderEndpoint, req) => (await ep.leaves.ask({ changesAt: [ORDERS], reference: req.params.list })).code),
+
+    /** Places the order as the person. The orders service decides, and may refuse. */
+    place: post("/orders/{code}", s.string, async (ep: ReorderEndpoint, req) => {
+      const leave = await givenByCaller(ep, req.params.code, req.principal)
+      try {
+        const answer = await ep.leaves.acting(leave).service(ORDERS.project, ORDERS.name).request("POST", "/customer/orders")
+        if (answer.status !== 200) throw new HttpProblem(answer.status, answer.text)
+        return answer.text
+      } catch (e) {
+        if (e instanceof LeaveRefused) throw new HttpProblem(409, e.reason)
+        throw e
+      }
+    }),
+
+    /** What the orders service did under the leave. It tells of a change some ten seconds after it. */
+    changes: get("/orders/{code}/changes", s.string, async (ep: ReorderEndpoint, req) => {
+      const counts = await ep.leaves.changes(await givenByCaller(ep, req.params.code, req.principal))
+      return counts.map((c) => `${c.service.name}: ${c.answered} made, ${c.refused} refused`).join("\n")
+    }),
+  }
+}
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/src/acting.rs#acting-change-ask -->
+```rust
+/// Asks to change what the person may at the orders service of the shop, and nowhere else.
+async fn ask_to_order(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let terms = LeaveTerms::changing([("shop", "orders")], request.path("meeting"))
+        .lasts(Duration::of_seconds(600));
+    let asked = leaves(request)?.ask(terms).await;
+    Ok(asked.map_err(refused)?.code)
+}
+
+/// Orders for the person who gave the leave, at the route the orders service marked.
+async fn order_for_caller(request: &Request, item: String) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let orders = leaves(request)?.acting(&leave).service_in("shop", "orders");
+    match orders.post("/customer/orders", &item).await {
+        Ok(order) => Ok(order),
+        // The leave has ended: no token was given under it, and nothing was sent.
+        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
+        Err(e) => Err(HttpProblem::new(502, e.to_string())),
+    }
+}
+
+/// How often each service the leave names did what was asked under it, and refused.
+async fn counts_of_caller(request: &Request) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let counts = leaves(request)?.changes(&leave).await.map_err(refused)?;
+    let said = counts
+        .iter()
+        .map(|c| format!("{}: {} done, {} refused", c.service, c.answered, c.refused));
+    Ok(said.collect::<Vec<_>>().join("\n"))
+}
+```
+
+///
+
+/// tab | Go
+
+<!-- include: sdks/go/examples/shopping-cart/samples/acting.go#acting-change-ask -->
+```go
+// orders is the service a leave names, by its project and its name there.
+var orders = ankka.ServiceRef{Project: "shop", Name: "orders"}
+
+// ErrandsEndpoint is an assistant's, which places orders for a person.
+var ErrandsEndpoint = ankka.NewEndpoint("/errands", ankka.Authenticate(ankka.Issuer("corp")),
+	// Ask to change what the person may at the orders service, and nowhere else.
+	ankka.Post("/{errand}/leave", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
+		asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{
+			ChangesAt: []ankka.ServiceRef{orders}, Reference: req.Param("errand"), Lasts: 10 * time.Minute})
+		if err != nil {
+			return "", err
+		}
+		return asked.Code, nil
+	}),
+	// Place an order as the person, once they have given the leave.
+	ankka.Post("/orders/{code}", func(ctx context.Context, req *ankka.Request, product string) (string, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		answer, err := ankka.CallServiceUnder(ctx, leave, orders.Name, ankka.ServiceRequest{
+			Project: orders.Project, Method: http.MethodPost, Path: "/orders/",
+			ContentType: "text/plain", Body: []byte(product)})
+		if err != nil {
+			return "", err
+		}
+		if answer.Status != http.StatusOK {
+			return "", &ankka.HttpProblem{Status: answer.Status, Message: string(answer.Body)}
+		}
+		return string(answer.Body), nil
+	}),
+	// How often the orders service made a change under the leave, and how often it was refused.
+	ankka.Get("/changes/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		changes, err := ankka.LeaveChanges(ctx, leave)
+		if err != nil {
+			return "", err
+		}
+		at := changes[0]
+		return fmt.Sprintf("%s: %d made, %d refused", at.Service, at.Answered, at.Refused), nil
+	}),
+)
+```
+
+///
+
+The person is shown each service and its project before they answer. A leave names from one to ten services, of any
+project, whether or not the person is a member of its organization: naming a service is what opens it. The answer to the
+service that asks never says whether a service it named exists. Such a leave lasts an hour at most unless the
+installation's operator says otherwise, and states no organizations.
+
+Its token lives **one minute**, and the runtime takes another when it needs one. A token taken before the leave
+ended is admitted for at most two minutes after: the minute it lives and the minute clocks may differ by.
+
+`changes(leave)` says how often each named service answered a change under the leave, and how often it refused one. Each
+instance of the named service reports its counts every ten seconds, so a change is counted some ten seconds after it was
+made, and an instance that stops without warning loses what it had not reported. The change itself is recorded where every
+change is, in the named service's own journal and traces, with the acting service beside the person.
+
+### Test that a leave opens it
+
+A test names the service under test, which the kit knows, or another:
+
+/// tab | Scala
+
+<!-- include: samples/shopping-cart/src/test/scala/shoppingcart/ActingSuite.scala#acting-change-test -->
+```scala
+test("a leave that allows changes places an order where it names this service") {
+  val here      = Seq(testKit.serviceRef)
+  val elsewhere = Seq(ServiceRef("shop", "billing"))
+  val assistant = testKit.asActing("ada", "support", "assistant", "chat-7", changesAt = here)
+  val placed    = send(orders, "POST", "/customer/orders", Some(assistant))
+  assertEquals(placed, (200, "placed for ada"))
+
+  val other = testKit.asActing("ada", "support", "assistant", "chat-7", changesAt = elsewhere)
+  val (status, why) = send(orders, "POST", "/customer/orders", Some(other))
+  assertEquals(status, 403)
+  assert(why.contains("the leave does not name this service"), why)
+}
+```
+
+///
+
+/// tab | Java
+
+<!-- include: samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/ActingChecks.java#acting-change-test -->
+```java
+/** A leave that allows changes places an order where it names this service, and nowhere else. */
+public static void changingWhereNamed(AnkkaTestKit kit) throws Exception {
+  var here = List.of(kit.serviceRef());
+  var assistant = kit.asActing("ada", "support", "assistant", "chat-7", here);
+  var placed = send(kit, "POST", "/customer/orders", assistant);
+  check(placed.body().equals("placed for ada"), placed);
+
+  var elsewhere = List.of(new ServiceRef("shop", "billing"));
+  var other = kit.asActing("ada", "support", "assistant", "chat-7", elsewhere);
+  var refused = send(kit, "POST", "/customer/orders", other);
+  check(refused.statusCode() == 403, refused);
+  check(refused.body().contains("the leave does not name this service"), refused);
+}
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/ActingSamplesTest.kt#acting-change-test -->
+```kotlin
+/** A leave that allows changes places an order where it names this service, and nowhere else. */
+@Test
+fun `a leave that allows changes places an order where it names this service`() {
+    val here = listOf(kit.serviceRef())
+    val assistant = kit.asActing("ada", "support", "assistant", "chat-7", here).toPair()
+    val placed = kit.send("POST", "/customer/orders", headers = mapOf(assistant))
+    assertEquals("placed for ada", placed.body)
+
+    val elsewhere = listOf(ServiceRef("shop", "billing"))
+    val other = kit.asActing("ada", "support", "assistant", "chat-7", elsewhere).toPair()
+    val refused = kit.send("POST", "/customer/orders", headers = mapOf(other))
+    assertEquals(403, refused.status)
+    assertTrue(refused.body.contains("the leave does not name this service"), refused.body)
+}
+```
+
+///
+
+/// tab | Python
+
+<!-- include: sdks/python/examples/shopping_cart/test_acting.py#acting-change-test -->
+```python
+# `kit.service_ref` is the service under test, as a leave names it.
+named = kit.acting_headers("ada", "meetings", "smith", "meeting-42", changes_at=[kit.service_ref])
+assert (await kit.http.post("/orders/", headers=named)).text == "placed"
+
+# A leave that names another service opens nothing of this one.
+elsewhere = kit.acting_headers("ada", "meetings", "smith", "meeting-42", changes_at=[("shop", "ledger")])
+refused = await kit.http.post("/orders/", headers=elsewhere)
+assert refused.status_code == 403
+assert "the leave does not name this service" in refused.text
+```
+
+///
+
+/// tab | TypeScript
+
+<!-- include: sdks/typescript/examples/shopping-cart/acting.test.ts#acting-change-test -->
+```typescript
+test("a leave that allows changes opens the marked route of the service it names", async () => {
+  const kit = await AnkkaTestKit.start(Ankka.service().register(CustomerOrdersEndpoint))
+  try {
+    const by = { project: "shop", service: "reorder", reference: "groceries" }
+    const here = kit.actingHeaders("ada", { ...by, changesAt: [kit.serviceRef] })
+    const elsewhere = kit.actingHeaders("ada", { ...by, changesAt: [{ project: "shop", name: "billing" }] })
+    assert.equal((await kit.http.post("/customer/orders", undefined, here)).text(), "placed for ada")
+    const refused = await kit.http.post("/customer/orders", undefined, elsewhere)
+    assert.equal(refused.status, 403)
+    assert.match(refused.text(), /the leave does not name this service/)
+  } finally {
+    await kit.stop()
+  }
+})
+```
+
+///
+
+/// tab | Rust
+
+<!-- include: sdks/rust/examples/shopping-cart/tests/acting.rs#acting-change-test -->
+```rust
+#[test]
+fn a_service_orders_for_a_person_where_their_leave_names_this_service() {
+    let kit = AnkkaTestKit::start(Process::of(orders)).unwrap();
+    let assistant = || kit.acting_header("ada", "support", "assistant", "meeting-42");
+    let order = |header: &(String, String)| {
+        let request = kit.http().post("/customer/orders").text("book");
+        request.header(&header.0, &header.1).send().unwrap()
+    };
+
+    // Another service is named, so nothing of this one is opened.
+    let elsewhere = assistant().changes_at([("shop", "stock")]);
+    let refused = order(&elsewhere);
+    assert_eq!(refused.status, 403);
+    assert!(
+        refused
+            .text()
+            .contains("the leave does not name this service")
+    );
+
+    // This one is, and its route is marked.
+    let here = assistant().changes_at([kit.service_ref()]);
+    assert_eq!(order(&here).text(), "ada-book");
+}
+```
+
+///
+
+/// tab | Go
+
+<!-- include: sdks/go/examples/shopping-cart/samples/acting_slow_test.go#acting-change-test -->
+```go
+func TestAnOrderIsPlacedForAPersonWhereTheirLeaveNamesTheService(t *testing.T) {
+	kit := testkit.StartT(t, ankka.NewService(OrdersEndpoint), testkit.Env(map[string]string{
+		"ANKKA_AUTH_ISSUERS":       "corp",
+		"ANKKA_AUTH_CORP_ISSUER":   "https://corp.invalid",
+		"ANKKA_AUTH_CORP_JWKS_URL": "https://corp.invalid/jwks.json",
+		"ANKKA_AUTH_CORP_AUDIENCE": "orders",
+	}))
+	under := func(at ankka.ServiceRef) http.Header {
+		return kit.ActingHeader("ada", "corp", "errands", "smith", "errand-7", testkit.ChangesAt(at))
+	}
+
+	// ServiceRef is the service under test: a leave that names it opens the marked route.
+	r, err := kit.HTTP().Do(t.Context(), "POST", "/orders/", "pens", under(kit.ServiceRef()))
+	if err != nil || r.Status != 200 || r.Text() != "ordered pens for ada" {
+		t.Fatalf("where the leave names the service: %+v, %v", r, err)
+	}
+	// One that names another service opens nothing here.
+	r, err = kit.HTTP().Do(t.Context(), "POST", "/orders/", "pens", under(ankka.ServiceRef{Project: "shop", Name: "stock"}))
+	if err != nil || r.Status != 403 {
+		t.Fatalf("where the leave names another: %+v, %v", r, err)
+	}
+}
+```
+
+///
 
 ## Who did it
 

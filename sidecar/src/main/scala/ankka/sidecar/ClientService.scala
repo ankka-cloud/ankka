@@ -110,6 +110,10 @@ final class ClientService(
   def leaveToken(request: LeaveTokenRequest): Future[LeaveTokenReply] = logic.leaveToken(request)
   def endLeave(request: EndLeaveRequest): Future[EndLeaveReply]       = logic.endLeave(request)
   def leaveReads(request: LeaveReadsRequest): Future[LeaveReadsReply] = logic.leaveReads(request)
+
+  // What the services a leave names were asked to change under it (1.26).
+  def leaveChanges(request: LeaveChangesRequest): Future[LeaveChangesReply] =
+    logic.leaveChanges(request)
   def controlPlaneRead(request: ControlPlaneReadRequest): Future[ControlPlaneReadReply] =
     logic.controlPlaneRead(request)
 

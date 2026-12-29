@@ -13,20 +13,49 @@ final case class ServiceName(project: String, name: String):
  * read from its certificate and is never in the body.
  */
 final case class LeaveTerms(
-    /** `read` is the only value a leave can be asked for. */
+    /** `read`, or `change` at the services it names (feature 074). */
     allows: String = LeaveTerms.Read,
     /** The organizations the leave reaches. Absent: every one the person is a member of. */
     organizations: Option[Vector[String]] = None,
     /** The service's own word for what the leave is for, shown to the person. */
     reference: String = "",
     /** How long the leave is to last, in seconds. Absent: as long as the installation allows. */
-    lasts: Option[Long] = None
+    lasts: Option[Long] = None,
+    /** Under `change`: the services the leave allows changes at, one to ten. Empty under `read`. */
+    services: Vector[ServiceName] = Vector.empty
 ):
+
+  /** Whether the leave allows changes, at the services it names and nowhere else. */
+  def allowsChanges: Boolean = allows == LeaveTerms.Change
+
+  /** The same terms, a service named twice kept once. */
+  def folded: LeaveTerms = copy(services = services.distinct)
 
   /** What is wrong with the terms on their own, whatever the installation says. */
   def problems: Vector[String] =
+    val named = services.distinct
     Vector(
-      Option.when(allows != LeaveTerms.Read)("only a read-only leave can be asked for"),
+      Option.when(allows != LeaveTerms.Read && !allowsChanges)("a leave allows 'read' or 'change'"),
+      Option.when(allows == LeaveTerms.Read && named.nonEmpty)(
+        "a read-only leave names no service"
+      ),
+      Option.when(allowsChanges && named.isEmpty)(
+        "a leave that allows changes names the services it allows them at"
+      ),
+      Option.when(allowsChanges && named.size > LeaveTerms.MostServices)(
+        s"a leave names at most ${LeaveTerms.MostServices} services"
+      ),
+      // The platform's own workloads are the services of a project no member can make.
+      Option.when(allowsChanges && named.exists(_.project == LeaveTerms.PlatformProject))(
+        "a leave cannot name the control plane"
+      ),
+      // Not quoted back: it is whatever was sent.
+      Option.when(allowsChanges && named.exists(!LeaveTerms.isService(_)))(
+        "a service is named by its project's id and its name"
+      ),
+      Option.when(allowsChanges && organizations.isDefined)(
+        "a leave that allows changes states no reach"
+      ),
       Option.when(reference.trim.isEmpty)(
         "a leave needs a reference: the service's own word for what it is for"
       ),
@@ -52,8 +81,20 @@ final case class LeaveTerms(
 
 object LeaveTerms:
   val Read: String           = "read"
+  val Change: String         = "change"
+  val MostServices: Int      = 10
   val LongestReference: Int  = 200
   val MostOrganizations: Int = 100
+
+  /**
+   * The reserved project the control plane, the console and the platform's other workloads are of.
+   */
+  private val PlatformProject = "platform"
+
+  /** Whether both parts can be what they say. Whether the service exists is never said. */
+  private def isService(service: ServiceName): Boolean =
+    ankka.core.Names.ServiceNamePattern.matches(service.project) &&
+      ankka.core.Names.ServiceNamePattern.matches(service.name)
 
   /** An organization's id as a path carries it, but for the comma: a token's reach is a list. */
   private val OrganizationId = "[A-Za-z0-9._~%:@-]{1,128}".r
@@ -93,6 +134,19 @@ enum LeaveEnd(val word: String, val sentence: String):
 object LeaveEnd:
   given codec: JsonValueCodec[LeaveEnd] = words(values.toVector, _.word, "end of a leave")
 
+  /**
+   * What a leave was ended with a refusal *of*, when that was leaves that allow changes and not
+   * acting for people (feature 074). A word beside the end and not an end of its own: a reader of
+   * the release before refuses an end it does not know, and skips a field it does not.
+   */
+  val OfChanges: String = "changes"
+
+  /** How a leave ended, in a sentence, with what the refusal was of. */
+  def sentence(how: LeaveEnd, of: Option[String]): String =
+    if how == Refused && of.contains(OfChanges) then
+      "the leave was ended by a refusal of leaves that allow changes"
+    else how.sentence
+
 /** A status word as a plain string, never `{"type":"…"}`. */
 private def words[A <: AnyRef](all: Vector[A], word: A => String, what: String): JsonValueCodec[A] =
   new JsonValueCodec[A]:
@@ -114,7 +168,10 @@ final case class LeaveOutcome(
     state: LeaveRequestState,
     leave: Option[String] = None,
     person: Option[LeavePerson] = None,
-    bound: Option[Instant] = None
+    bound: Option[Instant] = None,
+    /** What a leave that was given allows; absent from a control plane older than changes. */
+    allows: Option[String] = None,
+    services: Vector[ServiceName] = Vector.empty
 )
 
 /** `GET /leaves/answer/{code}`: what a person is shown before they give or decline. */
@@ -127,10 +184,14 @@ final case class LeaveAsked(
     /** Until when the leave would last, were it given now. */
     until: Instant,
     openUntil: Instant,
-    organizations: Option[Vector[String]] = None
+    organizations: Option[Vector[String]] = None,
+    /** Where it would allow changes; empty for a read-only leave. */
+    services: Vector[ServiceName] = Vector.empty
 )
 
-final case class LeaveEnded(how: LeaveEnd, at: Instant)
+/** How a leave ended. `of` is `changes` when only leaves that allow changes were refused. */
+final case class LeaveEnded(how: LeaveEnd, at: Instant, of: Option[String] = None):
+  def sentence: String = LeaveEnd.sentence(how, of)
 
 /** A leave, as the person who gave it lists it. */
 final case class LeaveView(
@@ -142,7 +203,9 @@ final case class LeaveView(
     givenAt: Instant,
     bound: Instant,
     organizations: Option[Vector[String]] = None,
-    ended: Option[LeaveEnded] = None
+    ended: Option[LeaveEnded] = None,
+    /** Where it allows changes; empty for a read-only leave. */
+    services: Vector[ServiceName] = Vector.empty
 )
 
 /** `POST /leaves/{leaveId}/token`: a token under the leave, and when it stops being one. */
@@ -162,11 +225,45 @@ final case class LeaveReading(
 /** `GET /leaves/{leaveId}/reads`: what was read of the control plane under a leave. */
 final case class LeaveReadCounts(leave: String, readings: Vector[LeaveReading] = Vector.empty)
 
+/** What one named service did under a leave that allows changes: answered, and refused. */
+final case class ServiceChanges(
+    project: String,
+    name: String,
+    answered: Long,
+    refused: Long,
+    first: Option[Instant] = None,
+    last: Option[Instant] = None
+)
+
+/** `GET /leaves/{leaveId}/changes`: every service the leave names, with what each reported. */
+final case class LeaveChangeCounts(leave: String, services: Vector[ServiceChanges] = Vector.empty)
+
+/** One leave in a report: everything one instance has counted under it since it started. */
+final case class LeaveTotals(
+    leave: String,
+    answered: Long,
+    refused: Long,
+    first: Instant,
+    last: Instant
+)
+
+/**
+ * `POST /leaves/changes`: a named service's instance says what it counted. The totals are whole and
+ * only grow, so a report sent twice counts once.
+ */
+final case class ChangeReport(instance: String, counts: Vector[LeaveTotals] = Vector.empty)
+
 /** `GET /projects/{projectId}/readers/{subject}`: whether that person may read the project. */
 final case class MayRead(subject: String, mayRead: Boolean)
 
 /** `PUT /organizations/{organizationId}/acting`: whether it admits acting for people. */
 final case class OrganizationActing(admitted: Boolean)
+
+/**
+ * `PUT /organizations/{organizationId}/acting/changes`: whether it admits leaves that allow
+ * changes.
+ */
+final case class OrganizationChanging(admitted: Boolean)
 
 /** `PUT /organizations/{organizationId}/members/{subject}/projects`. */
 final case class MemberProjects(projects: Vector[String])

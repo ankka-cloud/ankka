@@ -117,8 +117,8 @@ class OpenApiJavaFeatures
   }
 
 /**
- * `features/openapi-documents/marks.feature` (feature 073): the Scala and Java rows of its last
- * scenario, the marks said by annotation. `OpenApiFeatures` runs the others.
+ * `features/openapi-documents/marks.feature` (feature 073): the Scala and Java rows of its
+ * outlines, the marks said by annotation. `OpenApiFeatures` runs the others.
  */
 class MarksOpenApiJavaFeatures
     extends GherkinSuite("../../features/openapi-documents/marks.feature")
@@ -128,7 +128,12 @@ class MarksOpenApiJavaFeatures
     "a route marked as only reading says so in the document"             -> "OpenApiFeatures",
     "a route marked as answering for its caller says so in the document" -> "OpenApiFeatures",
     "a route with neither mark says neither"                             -> "OpenApiFeatures",
-    "a mark stated for an endpoint applies to every route in it"         -> "OpenApiFeatures"
+    "a mark stated for an endpoint applies to every route in it"         -> "OpenApiFeatures",
+    "a route marked as changing for a person says so in the document"    -> "OpenApiFeatures",
+    "a route marked as changing for a person and as only reading is refused when the service starts" ->
+      "RouteMarksSuite",
+    "a route marked as changing for a person and as refusing acting services is refused when the service starts" ->
+      "RouteMarksSuite"
   )
 
   private var language            = ""
@@ -139,6 +144,7 @@ class MarksOpenApiJavaFeatures
     described(_.answersForCaller) {
       onlyReading(post("/me/search")(() => "found"))
     }
+    changingForPerson(post("/{playerId}/ban")((id: String) => s"banned $id"))
 
   Given("a service {string} with an HTTP endpoint for the path {string}") {
     (service: String, path: String) => assertEquals((service, path), ("players", "/players"))
@@ -154,6 +160,15 @@ class MarksOpenApiJavaFeatures
 
   Given("the route {string} is marked as only reading and as answering for its caller") {
     (route: String) => assertEquals(route, "POST /players/me/search")
+  }
+
+  Given("the route {string} is marked as changing for a person") { (route: String) =>
+    assertEquals(route, "POST /players/{playerId}/ban")
+  }
+  Then("the document says that the route {string} changes for a person") { (route: String) =>
+    val op = WrittenDocument.operations(document, "/players").getOrElse(route, fail(s"no $route"))
+    assertEquals(op.field("x-ankka-changes-for-person"), Some(J.Bool(true)))
+    assertEquals(op.field("x-ankka-reads"), None)
   }
 
   When("the developer writes the service's OpenAPI document") { () =>

@@ -1,5 +1,6 @@
 package ankka.javasdk.testkit.bridge
 
+import ankka.javasdk.leaves.ServiceRef
 import ankka.javasdk.mcp.ClientKeys
 import ankka.javasdk.ServiceBuilder
 import ankka.grpc as sgrpc
@@ -137,8 +138,13 @@ final class ServiceKit private (
       asked.service,
       asked.reference,
       asked.organizations.map(_.asJava).toJava,
-      asked.openUntil
+      asked.openUntil,
+      asked.allows,
+      asked.services.map(s => ServiceRef(s.project, s.name)).asJava
     )
+
+  /** Which service the one under test is, as a leave that allows changes names it. */
+  def serviceRef(): ServiceRef = ServiceRef(kit.serviceRef.project, kit.serviceRef.name)
 
   def standingLeaves(): java.util.List[String] = kit.leaves.standing.asJava
 

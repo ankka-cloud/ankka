@@ -64,6 +64,19 @@ final class LeaveEntity(context: EventSourcedEntityContext)
       case Some(LeaveState.Ended) => settled
       case _                      => effects.error(Leave.NoSuchLeave, ErrorCode.NotFound)
 
+  /**
+   * Ends a leave that allows changes, because those are refused now and no other is. A command of
+   * its own, so an instance of the release before refuses it and does not end the leave as one
+   * refused altogether.
+   */
+  def refuseChanges: Effect[Leave] =
+    if currentState.terms.allowsChanges && currentState.asOf(now).state.contains(LeaveState.Given)
+    then
+      effects
+        .persist(LeaveEnded(LeaveEnd.Refused, actor, Some(now), Some(LeaveEnd.OfChanges)))
+        .thenReply(identity)
+    else lapse
+
   /** The timer's: records what the leave's times have already decided, and nothing before then. */
   def lapse: Effect[Leave] =
     if !currentState.exists then effects.error(Leave.NoSuchLeave, ErrorCode.NotFound)
@@ -92,7 +105,7 @@ final class LeaveEntity(context: EventSourcedEntityContext)
       (leave.state, leave.ended) match
         case (Some(LeaveState.Given), _)           => effects.reply(leave)
         case (Some(LeaveState.Ended), Some(ended)) =>
-          effects.error(ended.how.sentence, ErrorCode.Conflict)
+          effects.error(ended.sentence, ErrorCode.Conflict)
         case _ => effects.error(Leave.NoSuchLeave, ErrorCode.NotFound)
 
   /** An answer to a request that is open. To any other it is an answer to a code never issued. */
@@ -133,11 +146,14 @@ object LeaveEntity
 
   def create(context: EventSourcedEntityContext) = new LeaveEntity(context)
 
-  val ask      = command("ask")(_.ask)
-  val give     = command("give")(_.give)
-  val decline  = command("decline")(_.decline)
-  val end      = command("end")(_.end)
-  val lapse    = command("lapse")(_.lapse)
+  val ask     = command("ask")(_.ask)
+  val give    = command("give")(_.give)
+  val decline = command("decline")(_.decline)
+  val end     = command("end")(_.end)
+  val lapse   = command("lapse")(_.lapse)
+
+  val refuseChanges = command("refuse-changes")(_.refuseChanges)
+
   val forget   = command("forget")(_.forget)
   val get      = query("get")(_.get)
   val standing = query("standing")(_.standing)
@@ -162,9 +178,9 @@ object LeaveEntity
         )
       case LeaveDeclined(person, _, _) =>
         s.copy(state = Some(LeaveState.Declined), person = Some(person))
-      case _: LeaveLapsed             => s.copy(state = Some(LeaveState.Lapsed))
-      case LeaveEnded(how, actor, at) =>
+      case _: LeaveLapsed                 => s.copy(state = Some(LeaveState.Lapsed))
+      case LeaveEnded(how, actor, at, of) =>
         s.copy(
           state = Some(LeaveState.Ended),
-          ended = Some(LeaveClosed(how, at.orElse(s.bound).getOrElse(Instant.EPOCH), actor))
+          ended = Some(LeaveClosed(how, at.orElse(s.bound).getOrElse(Instant.EPOCH), actor, of))
         )

@@ -1001,11 +1001,30 @@ class OutputSuite extends munit.FunSuite:
     )
     assertEquals(acting(Some("refused"), Some(28800)), Some("acting     refused"))
     assertEquals(acting(None, None), None)
+    val changing = Output.installation(
+      Installation(
+        "0.24.0",
+        actingForPeople = Some("admitted"),
+        changingForPeople = Some("admitted"),
+        changeLeaveBound = Some(3600)
+      ),
+      Format.Table
+    )
+    assert(
+      changing.contains("changing   admitted, a leave that allows changes lasts at most 1h"),
+      changing
+    )
   }
 
   test("an organization that refuses acting for people says so beside its state") {
     val row = OrganizationSummary("acme", "Acme", projects = 1, actingRefused = true)
     assert(Output.organization(row, Format.Table).contains("active, refuses acting for people"))
+    val changes = row.copy(actingRefused = false, changesRefused = true)
+    assert(
+      Output
+        .organization(changes, Format.Table)
+        .contains("active, refuses leaves that allow changes")
+    )
   }
 
   test("members are listed with the projects each is limited to, or every one") {

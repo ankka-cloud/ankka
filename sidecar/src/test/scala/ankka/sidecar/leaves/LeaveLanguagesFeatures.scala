@@ -4,7 +4,7 @@ import ankka.auth.oidc.{Oidc, OidcConfig, OidcVerifier, TestIssuer}
 import ankka.http.*
 import ankka.runtime.ServiceIdentity
 import ankka.runtime.leaves.LeaveDesk
-import ankka.sdk.{LeaveOutcome, LeaveRefused, LeaveTerms}
+import ankka.sdk.{LeaveOutcome, LeaveRefused, LeaveTerms, ServiceRef}
 import ankka.sidecar.LocalDesk
 import ankka.testkit.{AnkkaTestKit, GherkinSuite, LogCapturing}
 import com.typesafe.config.ConfigFactory
@@ -59,24 +59,49 @@ final class LeaveLanguagesFeatures
     refusingActingServices(get("/mine")(() => ran("GET /orders/mine")))
     onlyReading(post("/search")(() => ran("POST /orders/search")))
 
-  private val server = HttpServer.at("127.0.0.1", 0)(_ => Orders())
+  private final class Core extends HttpEndpoint("/"):
+    val acl: Acl                           = people
+    private def ran(route: String): String =
+      told.add(Told(route, principal)): Unit
+      route
+    changingForPerson(post("/changes")(() => ran("POST /changes")))
+    post("/settings")(() => ran("POST /settings"))
+
+  private val server     = HttpServer.at("127.0.0.1", 0)(_ => Orders())
+  private val coreServer = HttpServer.at("127.0.0.1", 0)(_ => Core())
+
+  /** Where each service that is asked something answers. */
+  private def portOf(route: String): Int =
+    if route.endsWith("/changes") || route.endsWith("/settings") then coreServer.boundPort.get
+    else server.boundPort.get
 
   private var orders: AnkkaTestKit = null
+  private var core: AnkkaTestKit   = null
   private var smith: AnkkaTestKit  = null
 
   override def beforeAll(): Unit =
     val settings = LocalDesk.configured(ConfigFactory.empty, Some(desk))
     orders = AnkkaTestKit.start(Nil, Seq(server), settings = settings)
+    core = AnkkaTestKit.start(
+      Nil,
+      Seq(coreServer),
+      serviceIdentity = ServiceIdentity.local("core"),
+      settings = settings
+    )
     smith = AnkkaTestKit.start(
       Nil,
       Nil,
       serviceIdentity = ServiceIdentity.local("smith"),
-      localServices = Map("orders" -> s"http://127.0.0.1:${server.boundPort.get}"),
+      localServices = Map(
+        "orders" -> s"http://127.0.0.1:${server.boundPort.get}",
+        "core"   -> s"http://127.0.0.1:${coreServer.boundPort.get}"
+      ),
       settings = settings
     )
 
   override def afterAll(): Unit =
     if smith != null then smith.stop()
+    if core != null then core.stop()
     if orders != null then orders.stop()
     desk.stop()
     issuer.stop()
@@ -90,18 +115,21 @@ final class LeaveLanguagesFeatures
   override def beforeEach(context: BeforeEach): Unit =
     super.beforeEach(context)
     told.clear()
+    declared = Vector.empty
     code = ""
     leave = ""
     answered = Map.empty
 
   private def ask(reference: String): Unit = code = leaves.ask(LeaveTerms(reference)).code
-  private def give(person: String): Unit   =
+  private def askChanging(service: String, reference: String): Unit =
+    code = leaves.ask(LeaveTerms.changing(Seq(ServiceRef("local", service)), reference)).code
+  private def give(person: String): Unit =
     leave = desk.desk.give(code, person, Some(issuer.issuer)).id
 
   private def send(route: String): Unit =
     val Array(method, path) = route.split(' ')
     val request             = HttpRequest
-      .newBuilder(URI.create(s"http://127.0.0.1:${server.boundPort.get}$path"))
+      .newBuilder(URI.create(s"http://127.0.0.1:${portOf(route)}$path"))
       .timeout(java.time.Duration.ofSeconds(30))
       .header("Authorization", s"Bearer ${leaves.token(leave).value}")
       .method(method, HttpRequest.BodyPublishers.noBody())
@@ -118,10 +146,14 @@ final class LeaveLanguagesFeatures
 
   private var language = ""
 
+  /** The routes a scenario declares, in its order. */
+  private var declared = Vector.empty[String]
+
   Given("a service {string} written in {string} that lists the installation's issuer") {
     (_: String, written: String) => language = written
   }
   Given("an authenticated route {string} of {string}") { (route: String, _: String) =>
+    declared :+= route
     if route == "GET /orders" then
       row(language, "http.acting-principal and http.acting-none-for-a-person")
   }
@@ -129,7 +161,8 @@ final class LeaveLanguagesFeatures
     (_: String, _: String) => row(language, "http.acting-refused-by-route")
   }
   Given("an authenticated route {string} of {string} that is marked as only reading") {
-    (_: String, _: String) =>
+    (route: String, _: String) =>
+      declared :+= route
       row(language, "http.only-reads-opens-post and http.read-only-refuses-post")
   }
   Given("{string} has given the service {string} a read-only leave with the reference {string}") {
@@ -142,8 +175,7 @@ final class LeaveLanguagesFeatures
     (_: String, route: String) => send(route)
   }
   When("{string} sends a request to each route with a token under the leave") { (_: String) =>
-    send("POST /orders/search")
-    send("POST /orders")
+    declared.foreach(send)
   }
 
   Then("the handler is told a principal whose subject is {string}") { (subject: String) =>
@@ -171,11 +203,57 @@ final class LeaveLanguagesFeatures
       assert(said.contains("the leave is read only"), said)
   }
 
+  // ── "core" in the language, under a leave that allows changes (feature 074) ──
+
+  Given("an authenticated route {string} of {string} that is marked as changing for a person") {
+    (route: String, _: String) =>
+      declared :+= route
+      row(
+        language,
+        "http.change-opens-marked, http.change-refuses-unmarked and http.acting-allows-changes"
+      )
+  }
+  Given(
+    "{string} has given the service {string} a leave that allows changes at {string} with the " +
+      "reference {string}"
+  ) { (person: String, _: String, service: String, reference: String) =>
+    askChanging(service, reference)
+    give(person)
+  }
+  Given(
+    "a service {string} that lists the installation's issuer, with an authenticated route " +
+      "{string} that is marked as changing for a person"
+  )((_: String, _: String) => ())
+  When("{string} asks for a leave that allows changes at {string} with the reference {string}") {
+    (_: String, service: String, reference: String) => askChanging(service, reference)
+  }
+  Then(
+    "{string} is refused the route {string}, and the refusal says that the route is not marked " +
+      "as changing for a person"
+  ) { (_: String, route: String) =>
+    val (status, said) = answered(route)
+    assertEquals(status, 403)
+    assert(said.contains("not marked as changing for a person"), said)
+  }
+  Then(
+    "the handler reads the acting service as {string}, the reference {string} and that the leave " +
+      "allows changes"
+  ) { (service: String, reference: String) =>
+    assertEquals(
+      handlers.map(_.principal.acting.map(a => (a.service, a.reference, a.allowsChanges))),
+      Vector(Some((service, reference, true)))
+    )
+  }
+
   // ── "smith" in the language ───────────────────────────────────────────────
 
   Given("a service {string} written in {string} that declares that it acts for people") {
     (_: String, language: String) =>
-      row(language, "leave.ask-and-outcome, leave.token, leave.call-under or leave.end")
+      row(
+        language,
+        "leave.ask-and-outcome, leave.token, leave.call-under, leave.end or " +
+          "leave.ask-change-and-call"
+      )
   }
   Given(
     "a service {string} that lists the installation's issuer, with an authenticated route {string}"
@@ -210,7 +288,7 @@ final class LeaveLanguagesFeatures
   Then("{string} learns that the leave was given by {string}, and its bound") {
     (_: String, person: String) =>
       leaves.outcome(code) match
-        case LeaveOutcome.Given(id, by, bound) =>
+        case LeaveOutcome.Given(id, by, bound, _, _) =>
           assertEquals((id, by.subject), (leave, person))
           assert(bound.isAfter(java.time.Instant.now()), bound.toString)
         case other => fail(other.toString)

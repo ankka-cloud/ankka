@@ -290,14 +290,32 @@ feature also says what that feature does not do.
   without being able to change it. A platform administrator is an identity of the installation,
   not a role in an organization, and a deploy token made for one project is a credential whose reach is
   that project, not a role either.
-- **A leave only reads.** A service acting for a person cannot be given leave to change anything, on the control plane or at
-  a service; a route's author who marks a changing route as only reading is taken at their word.
+- **Nothing on the control plane changes under a leave.** A leave that allows changes opens nothing of the control plane at
+  all, and a read-only one opens its `GET` routes. A person deploys, invites and configures as themselves.
+- **A route's marks are its author's word.** Nothing checks that a route marked as only reading changes nothing.
+- **A socket and an MCP tool cannot be opened to a change made for a person.** Only a request route, an event stream and a gRPC
+  method can be marked as changing for a person.
+- **A leave is given for services, not for routes.** A leave that allows changes opens every route the services it names have
+  marked; a person cannot give leave for one of them alone.
 - **Only a service of the installation is given a leave.** A program outside it, a registered machine and a service of
   another installation cannot ask to act for a person.
 - **Reads are counted on the control plane alone.** What a service read of another service under a leave is in that
   service's traces, and in no count.
+- **Counts of changes trail, and can fall short.** A named service reports how often it answered and refused every ten seconds;
+  an instance that stops without warning loses what it had not reported, so a count can be lower than what was done. So does a
+  control plane instance that has lost its database and not yet caught up. A request cut short because its token ended counts
+  as refused, though what it had already changed stays changed.
+- **A count of changes is the named service's own word.** The platform does not check it: a service whose runtime was altered can
+  report more or less than it did. The service's own journal is the record of what was changed.
+- **A leave names a service by its project and name.** Nobody checks that the service exists, the person is not told which
+  organization its project is in, and a service deleted and made again under the same name in that project is the one opened.
+- **A service that has never read what its organization refuses refuses nothing.** The refusal reaches each service in a file the
+  platform mounts; an instance started where that file is missing admits leaves until it can read one.
 - **A leave's end reaches a service's routes when its token does.** The control plane refuses at once; a route admits a
-  token taken before the leave ended until the token's own end, at most six minutes later.
+  token taken before the leave ended until the token's own end, at most six minutes later, or two for a leave that allows
+  changes. A request still being sent then is read no further, `401`; what it had already changed stays changed.
+- **A service of a release from before leaves that allow changes refuses every token under one**, `403`, even where the leave
+  names it. Upgrade the service before a leave names it.
 - **Quotas count projects, services and instances, and nothing else.** An organization's quota does not
   cover memory, CPU or storage, there is no per-project quota, and a quota lowered below what an
   organization holds refuses new things but stops nothing that runs.
@@ -691,8 +709,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
 - **An OpenAPI document holds request and server-sent event routes only.** Socket routes, MCP tools and
   gRPC methods are left out. A shape describes a body or an answer and validates nothing: a request is
   never checked against the document, and a body the codec cannot read is refused as it always was.
-- **A process says less about its routes.** A Python, TypeScript, Go or Rust route can be marked as only reading or as refusing
-  acting services, but not as answering for its caller, which is written only in an OpenAPI document. gRPC methods are marked
+- **A process says less about its routes.** A Python, TypeScript, Go or Rust route can be marked as only reading, as changing for a
+  person or as refusing acting services, but not as answering for its caller, which is written only in an OpenAPI document. gRPC methods are marked
   in Scala, Java and Kotlin, the languages that serve them.
 - **The local console does not call gRPC methods.** It lists them beside a service's routes; call them with
   `grpcurl` or a client generated from the service definition.

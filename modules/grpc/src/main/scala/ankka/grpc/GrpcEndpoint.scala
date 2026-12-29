@@ -35,6 +35,7 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
   private var scopedAcl: Option[Acl]         = None
   private var scopedReads: Option[Boolean]   = None
   private var scopedRefuses: Option[Boolean] = None
+  private var scopedChanges: Option[Boolean] = None
 
   private[ankka] def methods: Vector[DeclaredMethod] = collected.toVector
 
@@ -63,6 +64,12 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
   def refusesActing: Boolean = false
 
   /**
+   * Whether every method of this endpoint may be used to change something for a person (feature
+   * 074). Say it of one method with `changingForPerson`.
+   */
+  def changesForPerson: Boolean = false
+
+  /**
    * Declares methods that only read, as `HttpEndpoint.onlyReading` declares routes: the author's
    * word that the handler changes nothing, which is what a read-only leave opens.
    */
@@ -81,6 +88,17 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
     scopedRefuses = Some(true)
     try declare
     finally scopedRefuses = enclosing
+
+  /**
+   * Declares methods that may be used to change something for a person, as
+   * `HttpEndpoint.changingForPerson` declares routes: a leave that allows changes and names this
+   * service opens them. Never together with either mark above.
+   */
+  protected def changingForPerson(declare: => Unit): Unit =
+    val enclosing = scopedChanges
+    scopedChanges = Some(true)
+    try declare
+    finally scopedChanges = enclosing
 
   /**
    * The call being handled, as an ACL saw it: method `POST`, path `/<service definition>/<method>`,
@@ -169,7 +187,8 @@ abstract class GrpcEndpoint(val service: ServiceDescriptor):
       scopedAcl,
       handler,
       scopedReads.getOrElse(onlyReads),
-      scopedRefuses.getOrElse(refusesActing)
+      scopedRefuses.getOrElse(refusesActing),
+      scopedChanges.getOrElse(changesForPerson)
     )
 
 /** The four shapes a method can have, as its descriptor states them. */
@@ -211,9 +230,11 @@ private[ankka] final case class DeclaredMethod(
      * Whether it only reads, and whether it refuses a service acting for a person (feature 073).
      */
     onlyReads: Boolean = false,
-    refusesActing: Boolean = false
+    refusesActing: Boolean = false,
+    /** Whether it may be used to change something for a person (feature 074). */
+    changesForPerson: Boolean = false
 ):
   /** `<service definition>/<method>`, the name a call names and a span is recorded under. */
   def fullName: String = descriptor.getFullMethodName
 
-  def facts: RouteFacts = RouteFacts(fullName, onlyReads, refusesActing)
+  def facts: RouteFacts = RouteFacts(fullName, onlyReads, refusesActing, changesForPerson)

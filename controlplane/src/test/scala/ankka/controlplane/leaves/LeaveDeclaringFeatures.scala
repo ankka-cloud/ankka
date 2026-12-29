@@ -13,6 +13,10 @@ class LeaveDeclaringFeatures extends LeaveSteps("../features/leaves/declaring.fe
 
   override protected lazy val ranElsewhere: Map[String, String] = Map(
     "a service of an organization that refuses acting for people is refused a route to a token under a leave within \"120\" seconds" ->
+      "LeavesClusterFeatures",
+    "a service of an organization that refuses leaves that allow changes is opened by none within \"120\" seconds, and still by a read-only leave" ->
+      "LeavesClusterFeatures",
+    "an organization that refuses acting for people is opened by no leave that allows changes" ->
       "LeavesClusterFeatures"
   )
 
@@ -38,7 +42,8 @@ class LeaveDeclaringFeatures extends LeaveSteps("../features/leaves/declaring.fe
   }
   Then("{string} asking for a read-only leave is given an address and a code for the person") {
     (name: String) =>
-      assertEquals(answered._1, 200, answered._2)
+      if theChangesAreRefused then assertEquals(answered._1, 403, answered._2)
+      else assertEquals(answered._1, 200, answered._2)
       asked(name, terms("meeting-42"))
       assert(address.exists(_.endsWith(s"?code=$code")), address.toString)
   }
@@ -90,7 +95,9 @@ class LeaveDeclaringFeatures extends LeaveSteps("../features/leaves/declaring.fe
   }
   Then("the member is refused")(() => assertEquals(answered._1, 400, answered._2))
   Then("the refusal names the installation's setting") { () =>
-    assert(answered._2.contains("ANKKA_ACTING_FOR_PEOPLE"), answered._2)
+    val setting =
+      if world.settings.admitted then "ANKKA_CHANGING_FOR_PEOPLE" else "ANKKA_ACTING_FOR_PEOPLE"
+    assert(answered._2.contains(setting), answered._2)
   }
   Then("{string} has no service {string}") { (project: String, name: String) =>
     val owner = ownerOf(organizationOfProject(project))
@@ -215,4 +222,99 @@ class LeaveDeclaringFeatures extends LeaveSteps("../features/leaves/declaring.fe
       case OrganizationEvent.ActingRefused(actor, at) =>
         assertEquals((actor.map(_.subject), at), (Some(ownerOf(org)), Some(now)))
       case other => fail(other.toString)
+  }
+
+  // ── leaves that allow changes (feature 074) ───────────────────────────────
+
+  /** What was just asked for was a leave that allows changes, and it was refused. */
+  private var theChangesAreRefused = false
+
+  override def beforeEach(context: BeforeEach): Unit =
+    super.beforeEach(context)
+    theChangesAreRefused = false
+
+  Given("the installation refuses leaves that allow changes") { () =>
+    world.settings = world.settings.copy(changing = false)
+    theChangesAreRefused = true
+  }
+  When("the installation comes to refuse leaves that allow changes") { () =>
+    Vector("meeting-42", "meeting-43").foreach(isListed("ada", _)(_ => true))
+    world.settings = world.settings.copy(changing = false)
+    cp.leaveEnding.pass()
+  }
+  Then(
+    "{string} is shown the leave with the reference {string} as ended by a refusal of leaves that allow changes"
+  ) { (person: String, reference: String) =>
+    val shown = isListed(person, reference)(_.ended.isDefined)
+    assertEquals(
+      shown.ended.map(e => (e.how, e.of)),
+      Some((LeaveEnd.Refused, Some(LeaveEnd.OfChanges)))
+    )
+  }
+  Then("{string} is given a token under the leave with the reference {string}") {
+    (_: String, reference: String) =>
+      takeToken(leaveFor(reference))
+      assertEquals(world.under(token, "GET", "/projects")._1, 200)
+  }
+
+  private def changes(org: String, admitted: Boolean, as: String): (Int, String) =
+    cp.send(
+      "PUT",
+      s"/organizations/${id(org)}/acting/changes",
+      Some(s"""{"admitted":$admitted}"""),
+      as = as
+    )
+
+  Given("an owner of {string} has refused leaves that allow changes for {string}") {
+    (org: String, _: String) =>
+      assertEquals(changes(org, admitted = false, ownerOf(org))._1, 204)
+      theChangesAreRefused = true
+  }
+  When("an owner of {string} refuses leaves that allow changes for {string}") {
+    (org: String, _: String) =>
+      assertEquals(changes(org, admitted = false, ownerOf(org))._1, 204)
+  }
+  Then("the refusal says that {string} refuses leaves that allow changes") { (org: String) =>
+    assertEquals(answered._1, 403)
+    assert(
+      answered._2.contains(s"organization '${id(org)}' refuses leaves that allow changes"),
+      answered._2
+    )
+  }
+  Then("the refusal says that the leave was ended by a refusal of leaves that allow changes") {
+    () =>
+      assert(
+        answered._2.contains("the leave was ended by a refusal of leaves that allow changes"),
+        answered._2
+      )
+      // And it is ended, for the reason said, once what ends leaves has looked.
+      cp.eventually("the leave is shown as ended") {
+        world.advance(java.time.Duration.ofSeconds(10))
+        world
+          .listed(id("ada"))
+          .find(l => l.reference == "meeting-43" && l.ended.exists(_.of.contains("changes")))
+      }: Unit
+  }
+  When("{string} refuses leaves that allow changes for {string}") { (person: String, org: String) =>
+    answered = changes(org, admitted = false, id(person))
+    assertEquals(answered._1, 403)
+  }
+  Then("{string} still admits leaves that allow changes") { (org: String) =>
+    lastOf(org) match
+      case _: OrganizationEvent.ChangeLeavesRefused => fail("a member's refusal was recorded")
+      case _                                        => ()
+    assert(!refusing(org))
+  }
+  private def refusing(org: String): Boolean =
+    val read = cp.send("GET", s"/organizations/${id(org)}", as = ownerOf(org))
+    world.read[OrganizationSummary](read).changesRefused
+  Then(
+    "when an owner refuses them, the history of {string} shows who refused leaves that allow changes and when"
+  ) { (org: String) =>
+    assertEquals(changes(org, admitted = false, ownerOf(org))._1, 204)
+    lastOf(org) match
+      case OrganizationEvent.ChangeLeavesRefused(actor, at) =>
+        assertEquals((actor.map(_.subject), at), (Some(ownerOf(org)), Some(now)))
+      case other => fail(other.toString)
+    assert(refusing(org))
   }

@@ -83,7 +83,7 @@ type Request struct {
 	Body   any
 	Header http.Header
 	// Principal, when set, is the caller an authenticated route sees; its Acting is the service
-	// acting for them. The marks (OnlyReads, RefusesActing) are the sidecar's to hold, so a unit kit
+	// acting for them. The marks (OnlyReads, RefusesActing, ChangesForPerson) are the sidecar's to hold, so a unit kit
 	// runs the handler whatever they say.
 	Principal *ankka.Principal
 }
@@ -190,7 +190,7 @@ func principalOf(p *ankka.Principal) *pb.Principal {
 		out.Issuer = &p.Issuer
 	}
 	if a := p.Acting; a != nil {
-		out.Acting = &pb.Acting{Project: a.Project, Service: a.Service, Leave: a.Leave, Reference: a.Reference, Allows: a.Allows}
+		out.Acting = &pb.Acting{Project: a.Project, Service: a.Service, Leave: a.Leave, Reference: a.Reference, Allows: a.Allows, Services: serviceRefs(a.Services)}
 	}
 	return out
 }

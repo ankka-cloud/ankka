@@ -85,10 +85,11 @@ object ControlPlane:
   def leaveKeepers(
       timers: TimerRuntime,
       reads: LeaveReads,
+      changes: LeaveChanges,
       ending: LeaveEnding
   ): Seq[ComponentDescriptor] =
     Seq(
-      LeaveTimersHost(reads, ending).descriptor,
+      LeaveTimersHost(reads, changes, ending).descriptor,
       LeaveDeadlines.companion(() => timers.timerScheduler, () => timers.clock).descriptor,
       LeaveLifecycle
         .companion(ending, () => timers.timerScheduler, () => timers.clock)
@@ -231,6 +232,10 @@ object ControlPlane:
       leaveIndex: Option[LeaveIndex] = None,
       /** What was read under each leave, by reading; none answers that it is not open. */
       leaveReads: LeaveReads = LeaveReads.none,
+      /**
+       * What named services say they changed under each leave; none answers that it is not open.
+       */
+      leaveChanges: LeaveChanges = LeaveChanges.none,
       /** How soon every instance knows a leave one of them was given; nothing for a single one. */
       leavesHeardWithin: java.time.Duration = java.time.Duration.ZERO
   ): Seq[
@@ -347,6 +352,7 @@ object ControlPlane:
             LeaveSigner(keys, machineSettings, clock),
             leaveIndex,
             leaveReads,
+            leaveChanges,
             clock,
             leavesHeardWithin
           )
@@ -408,11 +414,12 @@ object ControlPlane:
       ankka.controlplane.tenancy.BrokerFacts.from(config)
     val erasure =
       ankka.controlplane.tenancy.ErasureSettings.from(config)
-    val edge        = ankka.controlplane.tenancy.EdgeSettings.from(config)
-    val leaves      = LeaveSettings.from(config)
-    val timers      = TimerRuntime()
-    val leaveReads  = PostgresLeaveReads()
-    val leaveEnding = LeaveEnding(leaves, index = leaveIndex)
+    val edge         = ankka.controlplane.tenancy.EdgeSettings.from(config)
+    val leaves       = LeaveSettings.from(config)
+    val timers       = TimerRuntime()
+    val leaveReads   = PostgresLeaveReads()
+    val leaveChanges = PostgresLeaveChanges()
+    val leaveEnding  = LeaveEnding(leaves, index = leaveIndex)
     // Feature 042: the log and the keyring an erasure request is applied through.
     val erasurePlane = ankka.controlplane.erasure.ErasurePlane(
       if erasure.enabled then ankka.controlplane.erasure.KeyringAdmin.fromEnvironment()
@@ -489,6 +496,7 @@ object ControlPlane:
             leaves = leaves,
             leaveIndex = leaveIndex,
             leaveReads = leaveReads,
+            leaveChanges = leaveChanges,
             leavesHeardWithin = heardWithin
           )*
         )
@@ -523,11 +531,14 @@ object ControlPlane:
             leaves = leaves,
             leaveIndex = leaveIndex,
             leaveReads = leaveReads,
+            leaveChanges = leaveChanges,
             leavesHeardWithin = heardWithin
           )*
         )
     val served = Ankka.service
-      .registerAll(componentsWith(projector) ++ leaveKeepers(timers, leaveReads, leaveEnding))
+      .registerAll(
+        componentsWith(projector) ++ leaveKeepers(timers, leaveReads, leaveChanges, leaveEnding)
+      )
       .withExtension(hold)
       // Feature 042: after the hold, so a held control plane is known before anything is applied.
       .withExtension(
@@ -543,6 +554,7 @@ object ControlPlane:
       .withExtension(records)
       .withExtension(erasurePlane)
       .withExtension(leaveReads)
+      .withExtension(leaveChanges)
       .withExtension(leaveEnding)
       .withExtension(serving(server, keys, machines, leaveReads))
       // Feature 043: fill the settings of topics declared before topics stated them.

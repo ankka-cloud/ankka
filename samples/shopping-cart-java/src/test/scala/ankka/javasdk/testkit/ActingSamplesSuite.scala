@@ -71,6 +71,39 @@ class ActingSamplesSuite extends munit.FunSuite with LogCapturing:
     assert(refused.body.contains("the leave was ended by the service"), refused.body)
   }
 
+  test("a leave that allows changes places an order where it names this service") {
+    ActingChecks.changingWhereNamed(kit)
+  }
+
+  test("a leave that allows changes is asked for, given and used at the service it names") {
+    val orders = kit.service("orders")
+    orders.answer(_ =>
+      ServiceResponse(200, "text/plain", "placed for ada".getBytes, java.util.List.of())
+    )
+    val before                             = orders.requests.size
+    val ada                                = kit.asPerson("ada")
+    def send(method: String, path: String) = ActingChecks.send(kit, method, path, ada)
+    val code                               = send("POST", "/assistant/chat-8/leave/orders").body
+    val asked                              = kit.leaves().next()
+    assertEquals(asked.allows, "change")
+    assertEquals(
+      asked.services,
+      java.util.List.of(ankka.javasdk.leaves.ServiceRef("shop", "orders"))
+    )
+    kit.leaves().give(code, "ada")
+    assertEquals(send("POST", s"/assistant/orders/$code/place").body, "placed for ada")
+    val request = orders.requests.get(before)
+    assertEquals((request.method, request.path), ("POST", "/customer/orders"))
+    assertEquals(
+      send("GET", s"/assistant/orders/$code/changes").body,
+      "orders: 0 made, 0 refused"
+    )
+    orders.answer(_ => ServiceResponse(404, "text/plain", "sold out".getBytes, java.util.List.of()))
+    val unplaced = send("POST", s"/assistant/orders/$code/place")
+    assertEquals(unplaced.statusCode, 404)
+    assert(unplaced.body.contains("sold out"), unplaced.body)
+  }
+
   test("a token is printed without its value") {
     val token = ankka.javasdk.leaves.LeaveToken("secret", java.time.Instant.EPOCH)
     assertEquals(token.toString, "LeaveToken[value=***, expiresAt=1970-01-01T00:00:00Z]")

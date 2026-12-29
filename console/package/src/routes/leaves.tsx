@@ -16,9 +16,13 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   return guard(ctx, async () => {
     const [leaves, page] = await Promise.all([ctx.client.leaves(), pageData(ctx)]);
     // One leave's counts are read when the page names it, never every leave's.
-    const asked = new URL(request.url).searchParams.get("reads");
+    const query = new URL(request.url).searchParams;
+    const asked = query.get("reads");
     const reads = asked && leaves.some((l) => l.id === asked) ? await ctx.client.leaveReads(asked) : null;
-    return { console: withShell(page, { area: "leaves", crumbs: [{ label: "Leaves" }] }), leaves, reads };
+    // Only a leave that allows changes has any: the control plane answers of no other.
+    const named = query.get("changes");
+    const changes = named && leaves.some((l) => l.id === named && l.allows === "change") ? await ctx.client.leaveChanges(named) : null;
+    return { console: withShell(page, { area: "leaves", crumbs: [{ label: "Leaves" }] }), leaves, reads, changes };
   });
 }
 
@@ -42,9 +46,14 @@ const endings: Record<string, string> = {
   refused: "by a refusal of acting for people",
 };
 
+/** The same ending word is of either refusal; `of` says which. */
+const ending = (ended: { how: string; of?: string | undefined }) =>
+  ended.how === "refused" && ended.of === "changes" ? "by a refusal of leaves that allow changes" : (endings[ended.how] ?? ended.how);
+
 export default function Leaves() {
-  const { leaves, reads } = useLoaderData<typeof loader>();
+  const { leaves, reads, changes } = useLoaderData<typeof loader>();
   const read = leaves.find((l) => l.id === reads?.leave);
+  const changed = leaves.find((l) => l.id === changes?.leave);
   const { shows } = useConsole();
   return (
     <Page>
@@ -64,9 +73,10 @@ export default function Leaves() {
                   <th scope="col">Service</th>
                   <th scope="col">What for</th>
                   <th scope="col">Allows</th>
+                  <th scope="col">Changes at</th>
                   <th scope="col">Given</th>
                   <th scope="col">Until</th>
-                  <th scope="col">What it read</th>
+                  <th scope="col">What it did</th>
                   <th scope="col">End</th>
                 </tr>
               </thead>
@@ -78,15 +88,23 @@ export default function Leaves() {
                     </td>
                     <td>{l.reference}</td>
                     <td>
-                      {l.allows === "read" ? "Reading" : l.allows}
+                      {l.allows === "read" ? "Reading" : l.allows === "change" ? "Changes" : l.allows}
                       {l.organizations ? ` in ${l.organizations.join(", ")}` : ""}
                     </td>
+                    <td data-changes-at>{l.services.length === 0 ? "Nowhere" : l.services.map((s) => `${s.name} of ${s.project}`).join(", ")}</td>
                     <td>{when(l.givenAt)}</td>
-                    <td>{l.ended ? `Ended ${endings[l.ended.how] ?? l.ended.how}, ${when(l.ended.at)}` : when(l.bound)}</td>
+                    <td>{l.ended ? `Ended ${ending(l.ended)}, ${when(l.ended.at)}` : when(l.bound)}</td>
                     <td>
-                      <ConsoleLink to={`leaves?reads=${encodeURIComponent(l.id)}`}>
-                        Show<span className="ac-visually-hidden">{` what ${l.service.name} read for ${l.reference}`}</span>
-                      </ConsoleLink>
+                      {l.allows === "change" ? (
+                        // Nothing of the control plane is read under it, so there is nothing else to show.
+                        <ConsoleLink to={`leaves?changes=${encodeURIComponent(l.id)}`}>
+                          Show<span className="ac-visually-hidden">{` what ${l.service.name} changed for ${l.reference}`}</span>
+                        </ConsoleLink>
+                      ) : (
+                        <ConsoleLink to={`leaves?reads=${encodeURIComponent(l.id)}`}>
+                          Show<span className="ac-visually-hidden">{` what ${l.service.name} read for ${l.reference}`}</span>
+                        </ConsoleLink>
+                      )}
                     </td>
                     <td>
                       {!l.ended && shows("leave.end") ? (
@@ -144,6 +162,43 @@ export default function Leaves() {
               </table>
             </div>
           )}
+        </section>
+      ) : null}
+      {changes && changed ? (
+        <section className="ac-card" aria-labelledby="changed" data-changes={changed.id}>
+          <h2 id="changed">
+            What {changed.service.name} was asked to change for {changed.reference}
+          </h2>
+          <p>Each service says what it answered some ten seconds after it did.</p>
+          <div className="ac-table-wrap">
+            <table className="ac-table">
+              <caption className="ac-visually-hidden">What was changed under the leave</caption>
+              <thead>
+                <tr>
+                  <th scope="col">At</th>
+                  <th scope="col" className="ac-num">
+                    Answered
+                  </th>
+                  <th scope="col" className="ac-num">
+                    Refused
+                  </th>
+                  <th scope="col">Last</th>
+                </tr>
+              </thead>
+              <tbody>
+                {changes.services.map((s) => (
+                  <tr key={`${s.project}/${s.name}`}>
+                    <td>
+                      {s.name} of {s.project}
+                    </td>
+                    <td className="ac-num">{s.answered}</td>
+                    <td className="ac-num">{s.refused}</td>
+                    <td>{s.last ? when(s.last) : "Never"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
     </Page>

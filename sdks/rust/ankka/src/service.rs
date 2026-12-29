@@ -17,7 +17,7 @@ use crate::components::{ComponentOf, Endpoint, HeldState, Registered, Running};
 use crate::proto;
 
 /// The version of the protocol this library speaks: the one its copy of `protocol/` describes.
-pub const PROTOCOL_VERSION: &str = "1.25";
+pub const PROTOCOL_VERSION: &str = "1.26";
 
 /// Something wrong with a service's declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,6 +291,7 @@ impl Service {
             .or_else(|| mcp_refusal(&mcp_endpoints, &info.protocol_version))
             .or_else(|| self.erasure_refusal(&info.protocol_version))
             .or_else(|| acting_refusal(&endpoints, &info.protocol_version))
+            .or_else(|| changing_refusal(&endpoints, &info.protocol_version))
         {
             return Err(refusal);
         }
@@ -510,6 +511,30 @@ pub(crate) fn acting_refusal(endpoints: &[proto::Endpoint], host_protocol: &str)
             "{} mark routes that only read or refuse acting services, which needs protocol 1.25: \
              the runtime speaks {host_protocol}, and this crate {PROTOCOL_VERSION}. Run a runtime \
              speaking 1.25 or later.",
+            naming.join(", ")
+        )
+    })
+}
+
+/// Why a host speaking `host_protocol` cannot serve `endpoints`, if it cannot: one before 1.26 would
+/// read the mark as absent, and never open the route to a leave that allows changes.
+pub(crate) fn changing_refusal(
+    endpoints: &[proto::Endpoint],
+    host_protocol: &str,
+) -> Option<String> {
+    if !start_from::older_than_changing(host_protocol) {
+        return None;
+    }
+    let naming: Vec<&str> = endpoints
+        .iter()
+        .filter(|e| e.changes_for_person || e.routes.iter().any(|r| r.changes_for_person.is_some()))
+        .map(|e| e.id.as_str())
+        .collect();
+    (!naming.is_empty()).then(|| {
+        format!(
+            "{} mark routes as changing for a person, which needs protocol 1.26: the runtime speaks \
+             {host_protocol}, and this crate {PROTOCOL_VERSION}. Run a runtime speaking 1.26 or \
+             later.",
             naming.join(", ")
         )
     })

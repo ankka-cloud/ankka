@@ -44,7 +44,7 @@ object OpenApiFeatureFixtures:
   /** What a players route of `describing.feature` is: how it takes its body and answers. */
   enum Kind:
     case TextBody, AnswersBytes, AnswersProfile, TakesEmail, AnswersStream, AnswersMessages,
-      AnswersOwn, SearchesReading
+      AnswersOwn, SearchesReading, ChangesForPerson, CreatesUnmarked
 
   /**
    * The players endpoint of `describing.feature`: each route of the kind its scenario gave, inside
@@ -84,7 +84,10 @@ object OpenApiFeatureFixtures:
           case Kind.AnswersOwn      => get(template)(() => Profile("p"))
           case Kind.SearchesReading =>
             onlyReading(post(template)(() => Profile("p")))
-          case Kind.TakesEmail =>
+          case Kind.ChangesForPerson =>
+            changingForPerson(post(template)((_: String) => Profile("p")))
+          case Kind.CreatesUnmarked => post(template)(() => Profile("p"))
+          case Kind.TakesEmail      =>
             postBody(template)((_: String, email: AddEmail) => email.address)
       }
     }
@@ -176,6 +179,9 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
       "the same service has the same document in every language that has one" -> languages,
       "a route description says the same in every language that has one"      -> languages,
       "a route's marks are in the document in every language that has one"    -> languages,
+      "a route marked as changing for a person says so in the document in every language that has one" -> languages,
+      "a route marked as changing for a person and as only reading is refused when the service starts" -> "RouteMarksSuite",
+      "a route marked as changing for a person and as refusing acting services is refused when the service starts" -> "RouteMarksSuite",
       "a service in a language with no document yet is told so" -> "OpenApiCommandSuite (T015)"
     )
 
@@ -434,6 +440,22 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
   }
   Given("the endpoint is marked as answering for its caller") { () =>
     endpointDescription = endpointDescription.answersForCaller
+  }
+
+  // Feature 074.
+  Given("the route {string} is marked as changing for a person") { (route: String) =>
+    player(route, Kind.ChangesForPerson)
+  }
+  Given("the route {string} has no mark")((route: String) => player(route, Kind.CreatesUnmarked))
+  Then("the document says that the route {string} changes for a person") { (route: String) =>
+    assert(
+      operation(route).path("x-ankka-changes-for-person").asBoolean(false),
+      json(operation(route))
+    )
+  }
+  Then("the document says nothing of changing for a person of the route {string}") {
+    (route: String) =>
+      assert(!operation(route).has("x-ankka-changes-for-person"), json(operation(route)))
   }
 
   private def onlyReads(route: String): Boolean =

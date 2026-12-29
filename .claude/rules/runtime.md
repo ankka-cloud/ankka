@@ -388,6 +388,13 @@ answering `Forbidden` naming both installations, which the forwarder returns unc
   nothing, so forgetting refuses a read-only leave rather than opening the route.
 - **`HEAD` is a `GET` whose answer loses its body on the way out**, so a handler, an ACL and the sidecar's process all see a
   `GET`. A stream or a socket that answers the path's `GET` has no `HEAD`, whatever plainer route is behind it.
-- **A token under a leave is cached until about a minute before its life ends.** A leave the person ended is therefore noticed by
+- **A leave that allows changes adds one question before the rest, and the order is the design** (feature 074): control
+  plane, not named, the route's refusal, the organization's two refusals, then not marked. "Not named" comes before
+  anything about the route, so a service the leave does not name says nothing of itself. A service whose own name is
+  unknown is named by no leave.
+- **`OlderReleaseActingSuite` holds a frozen copy of the 0.23.0 token reader and rule** and calls nothing of the branch: it
+  proves what a service not yet upgraded does with a new token. Never update the copy; a rule it calls live would pass
+  whatever the token became.
+- **A token under a leave is cached until about ten seconds before its life ends.** A leave the person ended is therefore noticed by
   a service at its next token, not its next call; a test of `LeaveRefused` ends the leave before a token was taken, or
   has the service end it.

@@ -1522,7 +1522,9 @@ class PrivateEndpoint(Endpoint):
         assert p is not None, "an authenticated route is handed its principal"
         a = p.acting
         told = a and {
-            "project": a.project, "service": a.service, "leave": a.leave, "reference": a.reference, "allows": a.allows
+            "project": a.project, "service": a.service, "leave": a.leave, "reference": a.reference, "allows": a.allows,
+            # Under a leave that allows changes, where it allows them (feature 074).
+            "allowsChanges": a.allows_changes, "services": [str(s) for s in a.services],
         }
         return json.dumps({"subject": p.subject, "acting": told})
 
@@ -1546,11 +1548,32 @@ class PrivateEndpoint(Endpoint):
         client = self.client.with_metadata(self.request.metadata)
         return await client.for_event_sourced_entity("conformance", id).call("record").invoke("viewed")
 
+    # Opened by a leave that allows changes here, because its author marked it; the other is not.
+    @post("/changes", changes_for_person=True)
+    def changes(self) -> str:
+        return "changed"
+
+    @post("/settings")
+    def settings(self) -> str:
+        return "set"
+
     # Acting for a person: the service asks for their leave, learns what became of the request, and
     # calls another service under it. A refusal is a 409 in the control plane's words.
     @post("/leaves")
     async def ask_leave(self, reference: str) -> str:
         return json.dumps({"code": (await _leave(self.leaves.ask(reference))).code})
+
+    # The same, to change what the person may at one service and nowhere else.
+    @post("/leaves/changing")
+    async def ask_changing_leave(self, reference: str) -> str:
+        at = (self._required("project"), self._required("service"))
+        return json.dumps({"code": (await _leave(self.leaves.ask(changes_at=[at], reference=reference))).code})
+
+    def _required(self, name: str) -> str:
+        value = self.request.query_param(name)
+        if value is None:
+            raise HttpProblem(400, f"the query parameter '{name}' is required")
+        return value
 
     @get("/leaves/requests/{code}")
     async def leave_outcome(self, code: str) -> str:
@@ -1558,13 +1581,18 @@ class PrivateEndpoint(Endpoint):
         if isinstance(outcome, LeaveGiven):
             bound = int(outcome.bound.timestamp() * 1000)
             return json.dumps(
-                {"state": "given", "leave": outcome.leave, "person": outcome.person.subject, "boundMillis": bound}
+                {
+                    "state": "given", "leave": outcome.leave, "person": outcome.person.subject, "boundMillis": bound,
+                    "allows": outcome.allows, "services": [str(s) for s in outcome.services],
+                }
             )
         if isinstance(outcome, LeaveOpen):
             state = "open"
         else:
             state = "declined" if isinstance(outcome, LeaveDeclined) else "lapsed"
-        return json.dumps({"state": state, "leave": None, "person": None, "boundMillis": None})
+        return json.dumps(
+            {"state": state, "leave": None, "person": None, "boundMillis": None, "allows": None, "services": []}
+        )
 
     @post("/leaves/{leave}/token")
     async def leave_token(self, leave: str) -> str:
@@ -1572,10 +1600,19 @@ class PrivateEndpoint(Endpoint):
 
     @post("/leaves/{leave}/call")
     async def call_under_leave(self, leave: str) -> str:
-        service, path = self.request.query_param("service"), self.request.query_param("path")
-        if service is None or path is None:
-            raise HttpProblem(400, "the query parameters 'service' and 'path' are required")
+        service, path = self._required("service"), self._required("path")
         return await _leave(self.leaves.acting(leave).service(service).get_text(path))
+
+    @post("/leaves/{leave}/change")
+    async def change_under_leave(self, leave: str) -> str:
+        service, path = self._required("service"), self._required("path")
+        return (await _leave(self.leaves.acting(leave).service(service).request("POST", path))).text
+
+    # How often each service the leave names answered and refused a change under it.
+    @get("/leaves/{leave}/changes")
+    async def leave_changes(self, leave: str) -> str:
+        counts = await _leave(self.leaves.changes(leave))
+        return json.dumps([{"service": str(c.service), "answered": c.answered, "refused": c.refused} for c in counts])
 
     @post("/leaves/{leave}/end")
     async def end_leave(self, leave: str) -> str:

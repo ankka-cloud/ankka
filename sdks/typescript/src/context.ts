@@ -95,6 +95,12 @@ export function metadataToProto(metadata: Metadata | undefined): { entries: { ke
   return { entries: Object.entries(metadata ?? {}).map(([key, value]) => ({ key, value })) }
 }
 
+/** A service, by the project it is in and its name there. Naming one says nothing of whether it exists. */
+export interface ServiceRef {
+  readonly project: string
+  readonly name: string
+}
+
 /**
  * A service acting for a person, under a leave the person gave it (protocol 1.25): which service, by its
  * project and name, the leave's id, the service's own word for what the leave is for, and what it allows.
@@ -104,8 +110,30 @@ export interface Acting {
   readonly service: string
   readonly leave: string
   readonly reference: string
-  /** `"read"`: the service reads for the person and changes nothing. */
+  /** `"read"`: the service reads for the person and changes nothing; or `"change"`, at `services` (protocol 1.26). */
   readonly allows: string
+  /** Whether the leave allows changes, at `services` and nowhere else. */
+  readonly allowsChanges: boolean
+  /** Where the leave allows changes; empty under a read-only one. */
+  readonly services: readonly ServiceRef[]
+}
+
+/** @internal An acting service, from the wire's or a test's. */
+export function actingOf(a: Omit<Acting, "allowsChanges" | "services"> & Partial<Pick<Acting, "services">>): Acting {
+  return Object.freeze({
+    project: a.project,
+    service: a.service,
+    leave: a.leave,
+    reference: a.reference,
+    allows: a.allows,
+    allowsChanges: a.allows === "change",
+    services: serviceRefs(a.services),
+  })
+}
+
+/** @internal Plain copies, without what the wire's messages carry beside the names. */
+export function serviceRefs(services: readonly ServiceRef[] = []): readonly ServiceRef[] {
+  return Object.freeze(services.map(({ project, name }) => Object.freeze({ project, name })))
 }
 
 /** The caller an authenticated route was invoked by. */

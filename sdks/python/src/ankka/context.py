@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ankka._proto.ankka.protocol.v1 import payload_pb2
 
@@ -135,21 +135,42 @@ Caller = Gateway | ServiceCaller | MachineCaller | LocalCaller
 """Which workload sent a request, as the platform established it; never read from the request."""
 
 
+class ServiceRef(NamedTuple):
+    """A service, by the project it is in and its name there. Equal to the pair of the two, and
+    written ``project/name``. Naming one says nothing of whether it exists."""
+
+    project: str
+    name: str
+
+    def __str__(self) -> str:
+        return f"{self.project}/{self.name}"
+
+
 @dataclass(frozen=True)
 class Acting:
     """A service acting for a person under a leave the person gave it: which service, by its project
-    and name, the leave, the service's own word for what the leave is for, and what it allows."""
+    and name, the leave, the service's own word for what the leave is for, and what it allows:
+    ``"read"``, or ``"change"`` at ``services`` and nowhere else."""
 
     project: str
     service: str
     leave: str
     reference: str
     allows: str = "read"
+    services: Sequence[ServiceRef] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "services", tuple(ServiceRef(*s) for s in self.services))
 
     @property
     def read_only(self) -> bool:
         """Whether the leave lets the service read for the person and change nothing."""
         return self.allows == "read"
+
+    @property
+    def allows_changes(self) -> bool:
+        """Whether the leave lets the service change something for the person, at ``services``."""
+        return self.allows == "change"
 
 
 @dataclass(frozen=True)

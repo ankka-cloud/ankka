@@ -9,14 +9,15 @@ import scala.concurrent.duration.FiniteDuration
  * Acting for a person, with their leave (feature 073): `services.leaves`, and `leaves` wherever a
  * component may call another service. The service asks for a leave and shows the person the code it
  * is given; once they give it, the service reads as them, never more than they may read, until the
- * leave ends.
+ * leave ends. A leave that allows changes opens, at the services it names and nowhere else, what
+ * they read and the routes whose author marked them as changing for a person (feature 074).
  *
  * {{{
  * val asked = leaves.ask(LeaveTerms("meeting-42", organizations = Some(Vector("acme"))))
  * // show the person asked.code, and asked.address when there is one
  * leaves.outcome(asked.code) match
- *   case LeaveOutcome.Given(leave, person, _) =>
- *     leaves.acting(leave).service("shop", "orders").get[Orders]("/orders")
+ *   case answer: LeaveOutcome.Given =>
+ *     leaves.acting(answer.leave).service("shop", "orders").get[Orders]("/orders")
  *   case other => ...
  * }}}
  *
@@ -33,8 +34,9 @@ trait Leaves:
   def outcome(code: String): LeaveOutcome
 
   /**
-   * A token under a leave, to send as a bearer. It lives five minutes; one is kept and handed out
-   * again until a minute before its life ends. `acting` takes and sends it for you.
+   * A token under a leave, to send as a bearer. It lives five minutes, or one under a leave that
+   * allows changes; one is kept and handed out again until ten seconds before its life ends.
+   * `acting` takes and sends it for you.
    */
   def token(leave: String): LeaveToken
 
@@ -43,6 +45,12 @@ trait Leaves:
 
   /** How often each thing was read on the control plane under a leave, answered and refused. */
   def reads(leave: String): LeaveReadCounts
+
+  /**
+   * How often each service a leave names answered and refused a change under it. Each tells of what
+   * it did some ten seconds after it did it. Refused, as a leave that is none, of a read-only one.
+   */
+  def changes(leave: String): LeaveChangeCounts
 
   /** Clients whose requests are made for the person who gave the leave. */
   def acting(leave: String): ActingClients
@@ -55,12 +63,13 @@ object Leaves:
       throw LeavesUnavailable(
         "acting for a person needs the control plane, and this service reaches none"
       )
-    def ask(terms: LeaveTerms): LeaveRequest  = none
-    def outcome(code: String): LeaveOutcome   = none
-    def token(leave: String): LeaveToken      = none
-    def end(leave: String): Unit              = none
-    def reads(leave: String): LeaveReadCounts = none
-    def acting(leave: String): ActingClients  = none
+    def ask(terms: LeaveTerms): LeaveRequest      = none
+    def outcome(code: String): LeaveOutcome       = none
+    def token(leave: String): LeaveToken          = none
+    def end(leave: String): Unit                  = none
+    def reads(leave: String): LeaveReadCounts     = none
+    def changes(leave: String): LeaveChangeCounts = none
+    def acting(leave: String): ActingClients      = none
 
 /**
  * What a leave is asked for. `reference` is the service's own word for what it is for, which the
@@ -72,9 +81,24 @@ final case class LeaveTerms(
     organizations: Option[Vector[String]] = None,
     /** How long it lasts from when it is given; `None` for as long as the installation allows. */
     lasts: Option[FiniteDuration] = None,
-    /** `"read"`, the only thing a leave can allow. */
-    allows: String = "read"
+    /** `"read"`, or `"change"` at the services it names. */
+    allows: String = "read",
+    /** Where a leave that allows changes allows them, one to ten; none under `"read"`. */
+    services: Vector[ServiceRef] = Vector.empty
 )
+
+object LeaveTerms:
+
+  /**
+   * To change what the person may change at these services, one to ten of any project, and nowhere
+   * else: each decides, as it does for the person, and only at a route its author marked
+   * `changingForPerson`. It reads there too, and reads nothing elsewhere.
+   */
+  def changing(
+      services: Seq[ServiceRef],
+      reference: String,
+      lasts: Option[FiniteDuration] = None
+  ): LeaveTerms = LeaveTerms(reference, None, lasts, "change", services.toVector)
 
 /** A leave asked for: the code the person answers, and the page, where there is a console. */
 final case class LeaveRequest(code: String, address: Option[String], openUntil: Instant)
@@ -86,8 +110,17 @@ enum LeaveOutcome:
   /** Nobody has answered yet. */
   case Open
 
-  /** `leave` is what every other call names; `bound` is when it ends by itself. */
-  case Given(leave: String, person: LeavePerson, bound: Instant)
+  /**
+   * `leave` is what every other call names; `bound` is when it ends by itself. It `allows` `"read"`
+   * or `"change"`, the second at `services`.
+   */
+  case Given(
+      leave: String,
+      person: LeavePerson,
+      bound: Instant,
+      allows: String = "read",
+      services: Vector[ServiceRef] = Vector.empty
+  )
   case Declined
 
   /** Nobody answered in time. */
@@ -102,6 +135,15 @@ final case class LeaveReading(reading: String, answered: Long, refused: Long)
 
 final case class LeaveReadCounts(readings: Vector[LeaveReading])
 
+/**
+ * What `service` was asked to change under a leave: how often it did, and how often it or the leave
+ * refused. A failure of the service is neither.
+ */
+final case class ServiceChanges(service: ServiceRef, answered: Long, refused: Long)
+
+/** Every service the leave names, one that has told of nothing included. */
+final case class LeaveChangeCounts(services: Vector[ServiceChanges])
+
 /** Clients whose requests carry a token under one leave. */
 trait ActingClients:
   /** A service in this service's own project. */
@@ -110,7 +152,10 @@ trait ActingClients:
   /** A service in another project. It needs no grant: it admits the person. */
   def service(project: String, name: String): ServiceClient
 
-  /** The control plane, as the person may read it. */
+  /**
+   * The control plane, as the person may read it. A leave that allows changes opens nothing of it:
+   * a read under one is a `LeaveRefused`, and nothing is sent.
+   */
   def controlPlane: ActingControlPlane
 
 /** The control plane, read for a person: any `GET` route of it they may read. */

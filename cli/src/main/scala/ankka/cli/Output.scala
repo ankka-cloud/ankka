@@ -24,19 +24,31 @@ object Output:
       case Format.Json  => writeToString(rows)
       case Format.Table =>
         table(
-          Vector("LEAVE", "SERVICE", "PROJECT", "ALLOWS", "REFERENCE", "GIVEN", "UNTIL", "STATE"),
+          Vector(
+            "LEAVE",
+            "SERVICE",
+            "PROJECT",
+            "ALLOWS",
+            "AT",
+            "REFERENCE",
+            "GIVEN",
+            "UNTIL",
+            "STATE"
+          ),
           rows.map(l =>
             Vector(
               l.id,
               l.service.name,
               l.service.project,
-              l.allows + l.organizations.fold("")(named =>
+              LeavesCommand.allowsWord(l.allows) + l.organizations.fold("")(named =>
                 s" in ${named.map(LeavesCommand.plain).mkString(", ")}"
               ),
+              if l.services.isEmpty then "-"
+              else l.services.map(LeavesCommand.at).mkString(", "),
               LeavesCommand.plain(l.reference),
               l.givenAt.toString,
               l.bound.toString,
-              l.ended.fold("standing")(e => s"ended ${LeavesCommand.ended(e.how)}, ${e.at}")
+              l.ended.fold("standing")(e => s"ended ${LeavesCommand.ended(e)}, ${e.at}")
             )
           )
         )
@@ -44,14 +56,16 @@ object Output:
   /** What services of a local project have asked for and nobody has answered. */
   def leaveRequests(rows: Vector[local.LocalLeaves.Asked]): String =
     table(
-      Vector("CODE", "SERVICE", "ALLOWS", "REFERENCE", "OPEN UNTIL"),
+      Vector("CODE", "SERVICE", "ALLOWS", "AT", "REFERENCE", "OPEN UNTIL"),
       rows.map(a =>
         Vector(
           a.code,
           a.service.name,
-          a.allows + a.organizations.fold("")(named =>
+          LeavesCommand.allowsWord(a.allows) + a.organizations.fold("")(named =>
             s" in ${named.map(LeavesCommand.plain).mkString(", ")}"
           ),
+          if a.services.isEmpty then "-"
+          else a.services.map(LeavesCommand.at).mkString(", "),
           LeavesCommand.plain(a.reference),
           a.openUntil.toString
         )
@@ -76,6 +90,25 @@ object Output:
           )
         )
 
+  /** What each named service was asked to change under one leave (feature 074). */
+  def leaveChanges(counts: LeaveChangeCounts, format: Format): String =
+    format match
+      case Format.Json  => writeToString(counts)
+      case Format.Table =>
+        table(
+          Vector("SERVICE", "PROJECT", "ANSWERED", "REFUSED", "FIRST", "LAST"),
+          counts.services.map(s =>
+            Vector(
+              LeavesCommand.plain(s.name),
+              LeavesCommand.plain(s.project),
+              s.answered.toString,
+              s.refused.toString,
+              s.first.fold("-")(_.toString),
+              s.last.fold("-")(_.toString)
+            )
+          )
+        )
+
   def organizations(rows: Vector[OrganizationSummary], format: Format): String =
     format match
       case Format.Json  => writeToString(rows)
@@ -92,7 +125,9 @@ object Output:
               row.quota.fold("-")(quotaCell),
               row.role.fold("-")(Role.name),
               (if row.disabled then "disabled" else "active") +
-                (if row.actingRefused then ", refuses acting for people" else "")
+                (if row.actingRefused then ", refuses acting for people"
+                 else if row.changesRefused then ", refuses leaves that allow changes"
+                 else "")
             )
           )
         )
@@ -1208,9 +1243,16 @@ object Output:
           val bound = installation.leaveBound.filter(_ => said == "admitted")
           "acting" -> (said + bound.fold("")(s => s", a leave lasts at most ${lasting(s)}"))
         }
+        // Feature 074: the same of leaves that allow changes.
+        val changing = installation.changingForPeople.map { said =>
+          val bound = installation.changeLeaveBound.filter(_ => said == "admitted")
+          "changing" -> (said + bound.fold("")(s =>
+            s", a leave that allows changes lasts at most ${lasting(s)}"
+          ))
+        }
         val fields =
           (("platform" -> installation.platformVersion) +:
-            ((cloud ++ database ++ secrets ++ broker ++ retention :+ limits) ++ acting))
+            ((cloud ++ database ++ secrets ++ broker ++ retention :+ limits) ++ acting ++ changing))
             .map((label, value) => f"$label%-10s $value")
             .mkString("\n")
         fields + "\n" + models(installation.models)

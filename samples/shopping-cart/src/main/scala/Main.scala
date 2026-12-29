@@ -238,7 +238,12 @@ import scala.concurrent.duration.DurationInt
           report.filter(_ => acting).map { acl => clients =>
             orders.fold(shoppingcart.api.AssistantEndpoint(clients.leaves, acl)) {
               (project, service) =>
-                shoppingcart.api.AssistantEndpoint(clients.leaves, acl, _.service(project, service))
+                shoppingcart.api.AssistantEndpoint(
+                  clients.leaves,
+                  acl,
+                  _.service(project, service),
+                  ankka.sdk.ServiceRef(project, service)
+                )
             }
           } ++
           report.filter(_ => acting).map(acl => _ => shoppingcart.api.CustomerOrdersEndpoint(acl))*

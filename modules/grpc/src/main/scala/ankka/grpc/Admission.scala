@@ -1,6 +1,7 @@
 package ankka.grpc
 
 import ankka.http.{
+  ChangeCounts,
   Acl,
   ActingRules,
   ActingSource,
@@ -41,23 +42,43 @@ private[grpc] final class Admission(
     val self: RotatingTls.Identity,
     val grants: Grants = Grants.none,
     val machines: Option[MachineTokens] = None,
-    val acting: ActingSource = ActingSource.none
+    val acting: ActingSource = ActingSource.none,
+    val changes: Option[ChangeCounts] = None
 ):
 
   private val leaves = machines.map(m => LeaveTokens(m.platform))
 
   /** The same admission, reading `grants` for `Callers.granted` (feature 040). */
-  def withGrants(grants: Grants): Admission = Admission(tls, self, grants, machines, acting)
+  def withGrants(grants: Grants): Admission =
+    Admission(tls, self, grants, machines, acting, changes)
 
   /** The same admission, reading a machine's token on a call through the gateway (feature 040). */
   def withMachines(machines: Option[MachineTokens]): Admission =
-    Admission(tls, self, grants, machines, acting)
+    Admission(tls, self, grants, machines, acting, changes)
 
   /**
    * The same admission, knowing what `source` says of this service's organization (feature 073).
    */
   def withActing(source: ActingSource): Admission =
-    Admission(tls, self, grants, machines, source)
+    Admission(tls, self, grants, machines, source, changes)
+
+  /** The same admission, counting in `counts` what is changed under leaves (feature 074). */
+  def withChangeCounts(counts: ChangeCounts): Admission =
+    Admission(tls, self, grants, machines, acting, Some(counts))
+
+  /** Counts a call refused before any handler ran, when it came under a leave. */
+  def refused(context: RequestContext, route: RouteFacts, status: Status): Unit =
+    val under = ankka.http.Admission.actingOf(context).orElse(context.principal.flatMap(_.acting))
+    changes.foreach { counts =>
+      if status.getCause eq Admission.ActingRefused then counts.refusedByRules(under)
+      else counts.answered(under, route, Admission.changed(status))
+    }
+
+  /** Counts how a call its ACL admitted ended. */
+  def ended(context: RequestContext, route: RouteFacts, status: Status): Unit =
+    changes.foreach(
+      _.answered(context.principal.flatMap(_.acting), route, Admission.changed(status))
+    )
 
   /** The context a handler and an ACL both see, or the refusal of a certificate naming nobody. */
   def contextFor(
@@ -209,6 +230,14 @@ private[grpc] object Admission:
   /** Where an authenticator's challenge goes, as HTTP's `WWW-Authenticate` header carries it. */
   val Challenge: Metadata.Key[String] =
     Metadata.Key.of("www-authenticate", Metadata.ASCII_STRING_MARSHALLER)
+
+  /** A call's status as a change: made, refused as an HTTP 401, 403, 404 or 409 is, or neither. */
+  def changed(status: Status): Option[Boolean] = status.getCode match
+    case Status.Code.OK => Some(true)
+    case Status.Code.UNAUTHENTICATED | Status.Code.PERMISSION_DENIED | Status.Code.NOT_FOUND |
+        Status.Code.FAILED_PRECONDITION =>
+      Some(false)
+    case _ => None
 
   /**
    * Marks a refusal of an acting service, so `anyOf` can tell it from another refusal. A status's

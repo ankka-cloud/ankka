@@ -186,6 +186,8 @@ private[ankka] object Mcp:
     if Modifier.isAbstract(cls.getModifiers) then problem("is abstract; register a concrete class")
     if Described.marks(cls).onlyReads then
       problem("is marked @OnlyReads; a tool is never what a read-only leave opens")
+    if Described.marks(cls).changes then
+      problem("is marked @ChangesForPerson; a tool is never what a leave that allows changes opens")
     val construct = cls.getDeclaredConstructors.find(_.getParameterCount == 0) match
       case Some(c) =>
         c.setAccessible(true)

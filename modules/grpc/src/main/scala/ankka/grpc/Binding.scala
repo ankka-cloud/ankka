@@ -1,7 +1,7 @@
 package ankka.grpc
 
 import ankka.core.CommandError
-import ankka.http.{Acl, RequestContext, RequestScope, RouteFacts}
+import ankka.http.{Acl, LeaveTokens, RequestContext, RequestScope, RouteFacts}
 import ankka.core.ErrorCode
 import ankka.runtime.{
   AnkkaExecutors,
@@ -131,7 +131,12 @@ private[grpc] object Binding:
           call: ServerCall[Array[Byte], Array[Byte]],
           headers: Metadata
       ): ServerCall.Listener[Array[Byte]] =
-        val facts = RouteFacts(fullName, endpoint.onlyReads, endpoint.refusesActing)
+        val facts = RouteFacts(
+          fullName,
+          endpoint.onlyReads,
+          endpoint.refusesActing,
+          endpoint.changesForPerson
+        )
         admitted(call, headers, facts, endpoint.acl, admission) match
           case Left((status, trailers)) => call.close(status, trailers)
           case Right(_)                 =>
@@ -156,7 +161,11 @@ private[grpc] object Binding:
       .contextFor(call, headers, facts.name)
       .left
       .map(_ -> Metadata())
-      .flatMap(context => admission.decide(acl, context, facts))
+      .flatMap { context =>
+        val decided = admission.decide(acl, context, facts)
+        decided.left.foreach((status, _) => admission.refused(context, facts, status))
+        decided
+      }
 
   private def handlerFor(
       endpoint: GrpcEndpoint,
@@ -175,8 +184,9 @@ private[grpc] object Binding:
           listener.onRequest { message =>
             span.within {
               parse(declared, message) match
-                case Left(status)   => out.close(status, Metadata())
-                case Right(request) =>
+                case Left(status)              => out.close(status, Metadata())
+                case Right(_) if over(context) => out.close(LeaveOver, Metadata())
+                case Right(request)            =>
                   try
                     val reply = RequestScope.withContext(context)(run(request))
                     out.send(reply)
@@ -192,8 +202,9 @@ private[grpc] object Binding:
             listener.onRequest { message =>
               span.within {
                 parse(declared, message) match
-                  case Left(status)   => out.close(status, Metadata())
-                  case Right(request) =>
+                  case Left(status)              => out.close(status, Metadata())
+                  case Right(_) if over(context) => out.close(LeaveOver, Metadata())
+                  case Right(request)            =>
                     answerWith(declared, context, out, readiness, listener, hosting)(
                       RequestScope.withContext(context)(run(request))
                     )
@@ -202,7 +213,7 @@ private[grpc] object Binding:
         }
       case Handler.ClientStream(run) =>
         calls(declared, acl, admission, spans, hosting) { (call, context, out, _, listener, span) =>
-          val inbound = listener.inbound(Streams.Inbound(call, out, parse(declared, _)))
+          val inbound = listener.inbound(inboundOf(declared, call, context, out))
           AnkkaExecutors.virtual.execute { () =>
             span.within {
               try
@@ -216,7 +227,7 @@ private[grpc] object Binding:
       case Handler.BidiStream(run) =>
         calls(declared, acl, admission, spans, hosting) {
           (call, context, out, readiness, listener, span) =>
-            val inbound = listener.inbound(Streams.Inbound(call, out, parse(declared, _)))
+            val inbound = listener.inbound(inboundOf(declared, call, context, out))
             AnkkaExecutors.virtual.execute { () =>
               span.within {
                 answerWith(declared, context, out, readiness, listener, hosting)(
@@ -225,6 +236,30 @@ private[grpc] object Binding:
               }
             }
         }
+
+  /**
+   * Whether the leave a call was admitted under is over: asked when its request arrives, since a
+   * call is admitted on its headers and its sender decides when the rest comes (feature 074).
+   */
+  private def over(context: RequestContext): Boolean =
+    context.leave.exists(_.over(java.time.Instant.now()))
+
+  private val LeaveOver: Status =
+    Status.UNAUTHENTICATED.withDescription(LeaveTokens.EndedWhileSent)
+
+  /** The requests of one call: under a leave, read no further than its token's life (074). */
+  private def inboundOf(
+      declared: DeclaredMethod,
+      call: ServerCall[Array[Byte], Any],
+      context: RequestContext,
+      out: Outgoing
+  ): Streams.Inbound =
+    Streams.Inbound(
+      call,
+      out,
+      parse(declared, _),
+      () => over(context)
+    )
 
   /** What a call's listener does, filled in by the kind of method it serves. */
   private final class CallListener(readiness: Readiness, out: Outgoing)
@@ -311,6 +346,7 @@ private[grpc] object Binding:
               call,
               status =>
                 hosting.live.foreach(_.remove(out))
+                admission.ended(context, declared.facts, status)
                 span.complete(status)
             )
             hosting.live.foreach(_.add(out))

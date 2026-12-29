@@ -11,6 +11,7 @@ import ankka.javasdk.client.ViewClient;
 import ankka.javasdk.http.Acting;
 import ankka.javasdk.http.Caller;
 import ankka.javasdk.http.Principal;
+import ankka.javasdk.leaves.ServiceRef;
 import ankka.javasdk.testkit.bridge.InstallationsKit;
 import ankka.javasdk.testkit.bridge.ServiceKit;
 import java.util.List;
@@ -111,6 +112,41 @@ public final class AnkkaTestKit implements AutoCloseable {
             Map.of(),
             Optional.of("ankka"),
             Optional.of(new Acting(project, service, "leave-" + reference, reference))));
+  }
+
+  /**
+   * {@link #asActing(String, String, String, String)} under a leave that allows changes at {@code
+   * changesAt} (feature 074). A route marked {@code @ChangesForPerson} admits it when the service
+   * under test, {@link #serviceRef()}, is one of them; no route does when it is not.
+   */
+  public Map.Entry<String, String> asActing(
+      String person,
+      String project,
+      String service,
+      String reference,
+      List<ServiceRef> changesAt) {
+    return asPerson(
+        new Principal(
+            person,
+            Optional.empty(),
+            Optional.empty(),
+            false,
+            Set.of(),
+            Map.of(),
+            Optional.of("ankka"),
+            Optional.of(
+                new Acting(
+                    project,
+                    service,
+                    "leave-" + reference,
+                    reference,
+                    Acting.CHANGE,
+                    changesAt))));
+  }
+
+  /** Which service the one under test is, as a leave that allows changes names it. */
+  public ServiceRef serviceRef() {
+    return kit.serviceRef();
   }
 
   /**

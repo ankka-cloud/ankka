@@ -14,7 +14,7 @@ import ankka.runtime.{
 import ankka.http.{Acting, Caller, LocalCallers, LocalPrincipals, Principal}
 import ankka.runtime.replication.ReplicationTransportFactory
 import ankka.runtime.storage.MemoryObjectStorage
-import ankka.sdk.{BucketExposure, ComponentClient, ObjectStorage, SecretStore}
+import ankka.sdk.{BucketExposure, ComponentClient, ObjectStorage, SecretStore, ServiceRef}
 
 import java.nio.file.{Files, Path}
 
@@ -188,22 +188,42 @@ final class AnkkaTestKit private (
   /**
    * The header that makes a request arrive from `service` of `project`, acting for `person` under a
    * leave whose reference is `reference` (feature 073). The route answers it as it would in a
-   * cluster: a leave that allows `"read"` opens a `GET` route and one marked as only reading.
+   * cluster: the leave is read only, which opens a `GET` route and one marked as only reading,
+   * unless `changesAt` names services. Then it allows changes at those (feature 074), and opens
+   * what is marked as changing for a person when one of them is this service, `serviceRef`.
    */
   def asActing(
       person: String,
       project: String,
       service: String,
       reference: String,
-      allows: String = Acting.Read
+      changesAt: Seq[ServiceRef] = Nil
   ): (String, String) =
     LocalPrincipals.header(
       Principal(
         person,
         issuer = Some("ankka"),
-        acting = Some(Acting(project, service, s"leave-$reference", reference, allows))
+        acting = Some(
+          Acting(
+            project,
+            service,
+            s"leave-$reference",
+            reference,
+            if changesAt.isEmpty then Acting.Read else Acting.Change,
+            changesAt.toVector
+          )
+        )
       )
     )
+
+  /**
+   * Which service the one under test is, as a leave that allows changes names it: the kit's
+   * `serviceIdentity`, or `local/ankka-test` when it states none. `ankka.service.project` and
+   * `ankka.service.name` in `settings` say otherwise.
+   */
+  def serviceRef: ServiceRef =
+    val config = current.system.settings.config
+    ServiceRef(config.getString("ankka.service.project"), config.getString("ankka.service.name"))
 
   /** JDBC URL of the backing database, for tests that want to inspect it directly. */
   def jdbcUrl: String = database.jdbcUrl
@@ -490,6 +510,7 @@ object AnkkaTestKit:
       .withFallback(StorageBackendChoice.settings(storage))
       .withFallback(SecretBackendChoice.settings(secretBackend))
       .withFallback(ConfigFactory.parseString("ankka.telemetry.endpoint = \"\""))
+      .withFallback(named(serviceIdentity))
       .withFallback(withLocalServices(configFor(database), localServices))
       .resolve()
 
@@ -532,6 +553,18 @@ object AnkkaTestKit:
    */
   private[testkit] def withSecretKey(config: Config, key: Option[String]): Config =
     config.withValue("ankka.secrets.key", ConfigValueFactory.fromAnyRef(key.getOrElse("")))
+
+  /** What every kit's service is called where it states no name: its document's title too. */
+  private val SystemName = "ankka-test"
+
+  /**
+   * Which service the server is told it is: its groups are named by its identity alone, so a kit
+   * that states none names them as it always did.
+   */
+  private def named(identity: ServiceIdentity): Config =
+    val project = identity.project.getOrElse(ServiceIdentity.LocalProject)
+    val name    = identity.service.getOrElse(SystemName)
+    ConfigFactory.parseString(s"""ankka.service { project = "$project", name = "$name" }""")
 
   private[testkit] def withLocalServices(config: Config, services: Map[String, String]): Config =
     services.foldLeft(config) { case (c, (name, address)) =>
@@ -749,7 +782,7 @@ object AnkkaTestKit:
   ): AnkkaService =
     val builder =
       configure(extensions.foldLeft(Ankka.service.registerAll(descriptors))(_.withExtension(_)))
-    val service = builder.start("ankka-test", config)
+    val service = builder.start(SystemName, config)
     try
       service.awaitReady(readyTimeout)
       service

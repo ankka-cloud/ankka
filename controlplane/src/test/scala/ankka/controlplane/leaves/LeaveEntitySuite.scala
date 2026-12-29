@@ -61,10 +61,11 @@ class LeaveEntitySuite extends munit.FunSuite with LogCapturing:
 
   test("terms that cannot be asked for are refused, whoever asks") {
     Vector(
-      terms.copy(allows = "change")                  -> "only a read-only leave can be asked for",
-      terms.copy(reference = " ")                    -> "a leave needs a reference",
-      terms.copy(reference = "x" * 201)              -> "a reference is at most 200 characters",
-      terms.copy(lasts = Some(0))                    -> "a leave lasts longer than no time",
+      terms.copy(allows = "write")      -> "a leave allows 'read' or 'change'",
+      terms.copy(allows = "change")     -> "a leave that allows changes names the services",
+      terms.copy(reference = " ")       -> "a leave needs a reference",
+      terms.copy(reference = "x" * 201) -> "a reference is at most 200 characters",
+      terms.copy(lasts = Some(0))       -> "a leave lasts longer than no time",
       terms.copy(organizations = Some(Vector.empty)) -> "name at least one organization"
     ).foreach { (wrong, words) =>
       val result = kit().call(LeaveEntity.ask, by("x", start))(AskLeave(smith, wrong))

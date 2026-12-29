@@ -1199,6 +1199,17 @@ function drawDesk(body, desk) {
     element.onclick = onclick;
     return element;
   };
+  // What a leave allows, in the console's words, one line a service; an unknown word as it came.
+  const allows = (row, leave) => {
+    if (leave.allows === 'read') row.appendChild(text('p', 'It may read what the person may read. It changes nothing.', 'dim'));
+    else if (leave.allows === 'change') {
+      row.classList.add('changes');
+      row.appendChild(text('p', 'It may change things at:'));
+      const list = document.createElement('ul');
+      for (const at of leave.services || []) list.appendChild(text('li', `${at.name} of ${at.project}`));
+      row.append(list, text('p', 'It can also read there. It reaches nothing else.', 'dim'));
+    } else row.appendChild(text('p', `${leave.allows} (this version does not know what that allows)`));
+  };
   body.appendChild(text('h3', desk.project));
   if (!desk.requests.length && !desk.leaves.length) {
     body.appendChild(text('p', 'No service has asked for a leave.', 'empty'));
@@ -1209,6 +1220,7 @@ function drawDesk(body, desk) {
   for (const asked of desk.requests) {
     const row = text('div', '', 'leave');
     row.appendChild(text('p', `${asked.service.name} asks to act for a person: ${asked.reference}`));
+    allows(row, asked);
     for (const person of desk.people) {
       const at = `requests/${encodeURIComponent(asked.code)}`;
       row.append(
@@ -1221,6 +1233,7 @@ function drawDesk(body, desk) {
   for (const leave of desk.leaves) {
     const row = text('div', '', 'leave');
     row.appendChild(text('p', `${leave.service.name} acts for ${leave.person.subject}: ${leave.reference}`));
+    allows(row, leave);
     if (leave.ended) row.appendChild(text('p', `ended ${leave.ended.at}`, 'dim'));
     else {
       row.append(

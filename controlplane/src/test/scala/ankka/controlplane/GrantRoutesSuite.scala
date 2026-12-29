@@ -282,6 +282,17 @@ class GrantRoutesSuite extends munit.FunSuite with LogCapturing:
     }
     cp.projector.sweepNow()
     assertEquals(written, Some(ankka.crd.ProjectActing("quiet", refused = true)))
+    // Leaves that allow changes are refused apart, and the sweep keeps both (feature 074).
+    val changes = Some("""{"admitted":false}""")
+    assertEquals(cp.send("PUT", "/organizations/quiet/acting/changes", changes, "quinn")._1, 204)
+    val both = ankka.crd.ProjectActing("quiet", refused = true, changesRefused = true)
+    cp.eventually("so is that of leaves that allow changes")(
+      Option.when(written.contains(both))(())
+    )
+    cp.projector.sweepNow()
+    assertEquals(written, Some(both))
+    val admits = Some("""{"admitted":true}""")
+    assertEquals(cp.send("PUT", "/organizations/quiet/acting/changes", admits, "quinn")._1, 204)
     assertEquals(refuse(true)._1, 204)
     cp.eventually("and is taken off it") {
       Option.when(written.contains(ankka.crd.ProjectActing("quiet", refused = false)))(())

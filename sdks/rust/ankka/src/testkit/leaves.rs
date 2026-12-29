@@ -10,7 +10,7 @@ use crate::effects::{CommandError, ErrorCode};
 use crate::host::native::leave_refusal;
 use crate::host::{Import, NativeHost};
 use crate::proto;
-use crate::services::ServiceResponse;
+use crate::services::{ServiceRef, ServiceResponse};
 
 const NOT_OPEN: &str = "no leave request is open to you under that code";
 const NO_SUCH_LEAVE: &str = "no such leave";
@@ -20,6 +20,10 @@ const NO_SUCH_LEAVE: &str = "no such leave";
 const OPEN_FOR: i64 = 10 * 60 * 1000;
 const TOKEN_LIFE: i64 = 5 * 60 * 1000;
 const BOUND: i64 = 8 * 60 * 60 * 1000;
+
+/// How long a token under a leave that allows changes lives, and such a leave lasts.
+const CHANGE_TOKEN_LIFE: i64 = 60 * 1000;
+const CHANGE_BOUND: i64 = 60 * 60 * 1000;
 
 /// Answers the calls about a person's leave for unit tests, as the control plane would. A handler
 /// asks; the test gives the leave or declines it by its code; and the handler finds out, takes
@@ -51,6 +55,7 @@ struct Held {
     terms: proto::AskLeaveRequest,
     standing: Standing,
     reads: BTreeMap<String, (i64, i64)>,
+    changes: HashMap<ServiceRef, (i64, i64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +80,7 @@ impl Desk {
             terms,
             standing: Standing::Open,
             reads: BTreeMap::new(),
+            changes: HashMap::new(),
         });
         self.leaves.last_mut().expect("just added")
     }
@@ -110,9 +116,40 @@ impl Desk {
     }
 }
 
+/// Why the control plane refuses to ask for `terms`, if it does.
+fn problem_of(terms: &proto::AskLeaveRequest) -> Option<&'static str> {
+    let (change, named) = (terms.allows == "change", &terms.services);
+    if terms.allows != "read" && !change {
+        Some("a leave allows 'read' or 'change'")
+    } else if !change && !named.is_empty() {
+        Some("a read-only leave names no service")
+    } else if change && named.is_empty() {
+        Some("a leave that allows changes names the services it allows them at")
+    } else if named.len() > 10 {
+        Some("a leave names at most 10 services")
+    } else if named.iter().any(|s| s.project == "platform") {
+        Some("a leave cannot name the control plane")
+    } else if change && !terms.organizations.is_empty() {
+        Some("a leave that allows changes states no reach")
+    } else if terms.reference.trim().is_empty() {
+        Some("a leave needs a reference: the service's own word for what it is for")
+    } else {
+        None
+    }
+}
+
 impl Held {
+    fn allows_changes(&self) -> bool {
+        self.terms.allows == "change"
+    }
+
     fn give(&mut self, person: &str) -> String {
-        let lasts = self.terms.lasts_seconds.map_or(BOUND, |s| s * 1000);
+        let bound = if self.allows_changes() {
+            CHANGE_BOUND
+        } else {
+            BOUND
+        };
+        let lasts = self.terms.lasts_seconds.map_or(bound, |s| s * 1000);
         self.standing = Standing::Given {
             person: person.to_string(),
             bound: crate::host::now() + lasts,
@@ -171,6 +208,51 @@ impl ScriptedLeaves {
         self.held.borrow_mut().add(terms).give(person)
     }
 
+    /// A leave `person` gave before the test began, for `reference`, that allows changes at
+    /// `services`; answers its id.
+    pub fn given_changing(
+        &self,
+        person: &str,
+        services: impl IntoIterator<Item = impl Into<ServiceRef>>,
+        reference: &str,
+    ) -> String {
+        let named = services.into_iter().map(|s| s.into().to_proto());
+        let terms = proto::AskLeaveRequest {
+            allows: "change".to_string(),
+            reference: reference.to_string(),
+            services: named.collect(),
+            ..Default::default()
+        };
+        self.held.borrow_mut().add(terms).give(person)
+    }
+
+    /// What `service`, which `leave` names, has told of the changes asked of it under the leave: the
+    /// kit makes none, so the test says. Until it does, each is none.
+    ///
+    /// # Panics
+    ///
+    /// When no such leave was given, or it does not name `service`.
+    pub fn changes(
+        &self,
+        leave: &str,
+        service: impl Into<ServiceRef>,
+        answered: i64,
+        refused: i64,
+    ) -> &ScriptedLeaves {
+        let service = service.into();
+        let mut desk = self.held.borrow_mut();
+        let Ok(held) = desk.given(leave) else {
+            panic!("no leave '{leave}' was given")
+        };
+        assert!(
+            held.terms.services.contains(&service.to_proto()),
+            "the leave '{leave}' does not name {service}"
+        );
+        held.changes.insert(service, (answered, refused));
+        drop(desk);
+        self
+    }
+
     /// Ends `leave`, as the person who gave it.
     ///
     /// # Panics
@@ -214,17 +296,8 @@ impl ScriptedLeaves {
         Ok(match import {
             Import::AskLeave => {
                 let terms: proto::AskLeaveRequest = read(request);
-                if terms.reference.trim().is_empty() {
-                    return Err(CommandError::new(
-                        ErrorCode::BadRequest,
-                        "a leave needs a reference: the service's own word for what it is for",
-                    ));
-                }
-                if terms.allows != "read" {
-                    return Err(CommandError::new(
-                        ErrorCode::BadRequest,
-                        "only a read-only leave can be asked for",
-                    ));
+                if let Some(problem) = problem_of(&terms) {
+                    return Err(CommandError::new(ErrorCode::BadRequest, problem));
                 }
                 let asked = proto::LeaveAsked {
                     code: desk.add(terms).code.clone(),
@@ -257,6 +330,8 @@ impl ScriptedLeaves {
                             display: None,
                         }),
                         bound_millis: Some(*bound),
+                        allows: held.terms.allows.clone(),
+                        services: held.terms.services.clone(),
                     },
                 };
                 proto::LeaveOutcomeReply {
@@ -267,9 +342,14 @@ impl ScriptedLeaves {
             Import::LeaveToken => {
                 let request: proto::LeaveTokenRequest = read(request);
                 let held = desk.standing(&request.leave)?;
+                let life = if held.allows_changes() {
+                    CHANGE_TOKEN_LIFE
+                } else {
+                    TOKEN_LIFE
+                };
                 let token = proto::TokenUnderLeave {
                     token: format!("token-under-{}", held.id),
-                    expires_at_millis: now + TOKEN_LIFE,
+                    expires_at_millis: now + life,
                 };
                 proto::LeaveTokenReply {
                     reply: Some(proto::leave_token_reply::Reply::Token(token)),
@@ -298,9 +378,37 @@ impl ScriptedLeaves {
                 }
                 .encode_to_vec()
             }
+            Import::LeaveChanges => {
+                let request: proto::LeaveChangesRequest = read(request);
+                let held = desk.given(&request.leave)?;
+                if !held.allows_changes() {
+                    return Err(CommandError::new(ErrorCode::NotFound, NO_SUCH_LEAVE));
+                }
+                let told = held.terms.services.iter().map(|named| {
+                    let service = ServiceRef::from_proto(named.clone());
+                    let (answered, refused) =
+                        held.changes.get(&service).copied().unwrap_or_default();
+                    proto::ServiceChanges {
+                        project: service.project,
+                        name: service.name,
+                        answered,
+                        refused,
+                    }
+                });
+                proto::LeaveChangesReply {
+                    services: told.collect(),
+                    error: None,
+                }
+                .encode_to_vec()
+            }
             Import::ControlPlaneRead => {
                 let request: proto::ControlPlaneReadRequest = read(request);
-                desk.standing(&request.leave)?;
+                if desk.standing(&request.leave)?.allows_changes() {
+                    return Err(CommandError::new(
+                        ErrorCode::Forbidden,
+                        "a leave that allows changes opens nothing of the control plane",
+                    ));
+                }
                 let path = &request.path;
                 let answer = desk.control_plane.get(path).cloned().unwrap_or_else(|| {
                     panic!(

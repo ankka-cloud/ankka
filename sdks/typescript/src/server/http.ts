@@ -19,7 +19,7 @@ import {
   type StreamFrame,
 } from "../_proto/ankka/protocol/v1/endpoint_pb.ts"
 import { codecFor, type Codec } from "../codec.ts"
-import { Headers, Query, metadataFromProto, withRequest, type Caller, type Principal, type RequestContext } from "../context.ts"
+import { actingOf, Headers, Query, metadataFromProto, withRequest, type Caller, type Principal, type RequestContext } from "../context.ts"
 import { CommandError, ErrorCode, httpStatusOf } from "../effects/common.ts"
 import type { Endpoint } from "../endpoint.ts"
 import { DecodingError } from "../json.ts"
@@ -57,9 +57,7 @@ export function principalOf(req: Pick<HttpRequest, "principal">): Principal | nu
     roles: Object.freeze([...p.roles]),
     claims: Object.freeze({ ...p.claims }),
     issuer: p.issuer ?? null,
-    acting: p.acting
-      ? Object.freeze({ project: p.acting.project, service: p.acting.service, leave: p.acting.leave, reference: p.acting.reference, allows: p.acting.allows })
-      : null,
+    acting: p.acting ? actingOf(p.acting) : null,
   })
 }
 

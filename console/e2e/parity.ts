@@ -31,6 +31,8 @@ const notThroughTheConsole = new Set([
   "POST /leaves",
   "GET /leaves/requests/{code}",
   "POST /leaves/{leaveId}/token",
+  // Feature 074: a service's runtime says what it was asked to change under leaves, by its certificate.
+  "POST /leaves/changes",
   // A service or a script asks whether a person may read a project; `ankka projects readers` does.
   "GET /projects/{projectId}/readers/{subject}",
 ]);

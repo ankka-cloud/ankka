@@ -52,6 +52,13 @@ type actingJSON struct {
 	Leave     string `json:"leave"`
 	Reference string `json:"reference"`
 	Allows    string `json:"allows"`
+
+	Services []serviceJSON `json:"services,omitempty"`
+}
+
+type serviceJSON struct {
+	Project string `json:"project"`
+	Name    string `json:"name"`
 }
 
 // principalHeader names p to a sidecar holding token.
@@ -59,6 +66,9 @@ func principalHeader(token string, p ankka.Principal) http.Header {
 	out := principalJSON{Subject: p.Subject, Name: p.Name, Email: p.Email, EmailVerified: p.EmailVerified, Roles: p.Roles, Claims: p.Claims, Issuer: p.Issuer}
 	if a := p.Acting; a != nil {
 		out.Acting = &actingJSON{Project: a.Project, Service: a.Service, Leave: a.Leave, Reference: a.Reference, Allows: a.Allows}
+		for _, s := range a.Services {
+			out.Acting.Services = append(out.Acting.Services, serviceJSON(s))
+		}
 	}
 	// Strings, a bool and maps of strings: nothing here can fail to be written.
 	data, _ := json.Marshal(out)
@@ -79,13 +89,38 @@ func (k *Kit) PersonHeader(subject, issuer string, with ...func(*ankka.Principal
 	return principalHeader(k.opts.env[localCallerToken], p)
 }
 
+// ActingOption is an option of ActingHeader.
+type ActingOption func(*ankka.Acting)
+
+// ChangesAt makes the leave one that allows changes at services. It opens a GET route and one marked
+// ChangesForPerson when one of them is the service under test, Kit.ServiceRef, and nothing when none
+// is.
+func ChangesAt(services ...ankka.ServiceRef) ActingOption {
+	return func(a *ankka.Acting) { a.Allows, a.Services = ankka.LeaveAllowsChange, services }
+}
+
 // ActingHeader is the header that makes a request arrive from service of project, acting for the
-// person subject under a read-only leave whose reference is reference. The route answers it as it
-// would in a cluster: the leave opens a GET route and one marked OnlyReads.
-func (k *Kit) ActingHeader(subject, issuer, project, service, reference string) http.Header {
+// person subject under a leave whose reference is reference: a read-only one, unless ChangesAt is
+// given. The route answers it as it would in a cluster: a read-only leave opens a GET route and one
+// marked OnlyReads.
+func (k *Kit) ActingHeader(subject, issuer, project, service, reference string, opts ...ActingOption) http.Header {
 	return k.PersonHeader(subject, issuer, func(p *ankka.Principal) {
 		p.Acting = &ankka.Acting{Project: project, Service: service, Leave: "leave-" + reference, Reference: reference, Allows: ankka.LeaveAllowsRead}
+		for _, f := range opts {
+			f(p.Acting)
+		}
 	})
+}
+
+const (
+	serviceProject = "ANKKA_SERVICE_PROJECT"
+	serviceName    = "ANKKA_SERVICE_NAME"
+)
+
+// ServiceRef is the service under test as a leave that allows changes names it: local/service,
+// unless Env gives ANKKA_SERVICE_PROJECT or ANKKA_SERVICE_NAME.
+func (k *Kit) ServiceRef() ankka.ServiceRef {
+	return ankka.ServiceRef{Project: k.opts.env[serviceProject], Name: k.opts.env[serviceName]}
 }
 
 // ---- answering the integration kit's leaves ----
@@ -100,13 +135,16 @@ type Leaves struct{ kit *Kit }
 func (k *Kit) Leaves() *Leaves { return &Leaves{kit: k} }
 
 // LeaveAsked is a leave the service asked for, and the code that answers it. Organizations is nil
-// when it reaches every organization of the person.
+// when it reaches every organization of the person. Allows is ankka.LeaveAllowsRead, or
+// ankka.LeaveAllowsChange at Services.
 type LeaveAsked struct {
 	Code          string
 	Project       string
 	Service       string
 	Reference     string
 	Organizations []string
+	Allows        string
+	Services      []ankka.ServiceRef
 	OpenUntil     time.Time
 }
 
@@ -165,21 +203,24 @@ func (l *Leaves) Next(ctx context.Context) (*LeaveAsked, error) {
 	defer cancel()
 	for {
 		var open []struct {
-			Code    string `json:"code"`
-			Service struct {
-				Project string `json:"project"`
-				Name    string `json:"name"`
-			} `json:"service"`
-			Reference     string    `json:"reference"`
-			OpenUntil     time.Time `json:"openUntil"`
-			Organizations []string  `json:"organizations"`
+			Code          string        `json:"code"`
+			Service       serviceJSON   `json:"service"`
+			Allows        string        `json:"allows"`
+			Services      []serviceJSON `json:"services"`
+			Reference     string        `json:"reference"`
+			OpenUntil     time.Time     `json:"openUntil"`
+			Organizations []string      `json:"organizations"`
 		}
 		if err := l.desk(ctx, http.MethodGet, "/requests", nil, &open); err != nil {
 			return nil, fmt.Errorf("waiting for the service to ask for a leave: %w", err)
 		}
 		for _, r := range open {
 			if l.kit.firstSeen(r.Code) {
-				return &LeaveAsked{Code: r.Code, Project: r.Service.Project, Service: r.Service.Name, Reference: r.Reference, Organizations: r.Organizations, OpenUntil: r.OpenUntil}, nil
+				asked := &LeaveAsked{Code: r.Code, Project: r.Service.Project, Service: r.Service.Name, Reference: r.Reference, Organizations: r.Organizations, Allows: r.Allows, OpenUntil: r.OpenUntil}
+				for _, s := range r.Services {
+					asked.Services = append(asked.Services, ankka.ServiceRef(s))
+				}
+				return asked, nil
 			}
 		}
 		select {
@@ -219,24 +260,40 @@ func (l *Leaves) Decline(ctx context.Context, code string) error {
 }
 
 // End ends leave, as the person who gave it. A token the service already took under it is handed out
-// again until a minute before its life ends, as in a cluster; no new one is given.
+// again until ten seconds before its life ends, as in a cluster; no new one is given.
 func (l *Leaves) End(ctx context.Context, leave string) error {
 	return l.desk(ctx, http.MethodPost, "/leaves/"+url.PathEscape(leave)+"/end", nil, nil)
 }
 
 // ---- the unit kits' leaves ----
 
+func serviceRefs(refs []ankka.ServiceRef) []*pb.ServiceRef {
+	var out []*pb.ServiceRef
+	for _, r := range refs {
+		out = append(out, &pb.ServiceRef{Project: r.Project, Name: r.Name})
+	}
+	return out
+}
+
 // scriptedLeave is one AnswerLeave, as one kit has it.
 type scriptedLeave struct {
 	LeaveAnswer
 	reference string
 	ended     bool
+	// saysNothing is whether the test left out what the leave allows: it is then what was asked for.
+	saysNothing bool
 }
 
 func scriptedLeaves(answers map[string]LeaveAnswer) []*scriptedLeave {
 	var out []*scriptedLeave
 	for _, reference := range sortedKeys(answers) {
 		l := &scriptedLeave{LeaveAnswer: answers[reference], reference: reference}
+		if l.Standing.Allows == "" {
+			l.saysNothing, l.Standing.Allows = true, ankka.LeaveAllowsRead
+			if len(l.Standing.Services) > 0 {
+				l.saysNothing, l.Standing.Allows = false, ankka.LeaveAllowsChange
+			}
+		}
 		if l.Code == "" {
 			l.Code = "code-" + reference
 		}
@@ -285,6 +342,14 @@ func (s *standIn) AskLeave(_ context.Context, req *pb.AskLeaveRequest) (*pb.AskL
 	if refused != nil {
 		return &pb.AskLeaveReply{Reply: &pb.AskLeaveReply_Error{Error: refused}}, nil
 	}
+	s.mu.Lock()
+	if l.saysNothing {
+		l.Standing.Allows, l.Standing.Services = req.GetAllows(), nil
+		for _, r := range req.GetServices() {
+			l.Standing.Services = append(l.Standing.Services, ankka.ServiceRef{Project: r.GetProject(), Name: r.GetName()})
+		}
+	}
+	s.mu.Unlock()
 	asked := &pb.LeaveAsked{Code: l.Code, OpenUntilMillis: time.Now().Add(10 * time.Minute).UnixMilli()}
 	return &pb.AskLeaveReply{Reply: &pb.AskLeaveReply_Asked{Asked: asked}}, nil
 }
@@ -307,11 +372,19 @@ func (s *standIn) LeaveOutcome(_ context.Context, req *pb.LeaveOutcomeRequest) (
 		bound := l.Standing.Bound.UnixMilli()
 		standing.Leave, standing.BoundMillis = &l.Standing.Leave, &bound
 		standing.Person = &pb.LeavePerson{Subject: l.Standing.Person.Subject}
+		standing.Allows, standing.Services = s.allowed(l)
 		if l.Standing.Person.Display != "" {
 			standing.Person.Display = &l.Standing.Person.Display
 		}
 	}
 	return &pb.LeaveOutcomeReply{Reply: &pb.LeaveOutcomeReply_Standing{Standing: standing}}, nil
+}
+
+// allowed is what l allows, and where, which asking may have said.
+func (s *standIn) allowed(l *scriptedLeave) (string, []*pb.ServiceRef) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return l.Standing.Allows, serviceRefs(l.Standing.Services)
 }
 
 // standing is the leave with this id, refused in the platform's words once the handler ended it.
@@ -330,10 +403,15 @@ func (s *standIn) standing(id string) (*scriptedLeave, *pb.Error) {
 
 // LeaveToken answers a token under a leave AnswerLeave says was given.
 func (s *standIn) LeaveToken(_ context.Context, req *pb.LeaveTokenRequest) (*pb.LeaveTokenReply, error) {
-	if _, refused := s.standing(req.GetLeave()); refused != nil {
+	l, refused := s.standing(req.GetLeave())
+	if refused != nil {
 		return &pb.LeaveTokenReply{Reply: &pb.LeaveTokenReply_Error{Error: refused}}, nil
 	}
-	token := &pb.TokenUnderLeave{Token: "token-under-" + req.GetLeave(), ExpiresAtMillis: time.Now().Add(5 * time.Minute).UnixMilli()}
+	life := 5 * time.Minute
+	if allows, _ := s.allowed(l); allows == ankka.LeaveAllowsChange {
+		life = time.Minute
+	}
+	token := &pb.TokenUnderLeave{Token: "token-under-" + req.GetLeave(), ExpiresAtMillis: time.Now().Add(life).UnixMilli()}
 	return &pb.LeaveTokenReply{Reply: &pb.LeaveTokenReply_Token{Token: token}}, nil
 }
 
@@ -362,9 +440,37 @@ func (s *standIn) LeaveReads(_ context.Context, req *pb.LeaveReadsRequest) (*pb.
 	return out, nil
 }
 
+// LeaveChanges answers the counts AnswerLeave gives, for every service the leave names.
+func (s *standIn) LeaveChanges(_ context.Context, req *pb.LeaveChangesRequest) (*pb.LeaveChangesReply, error) {
+	l, refused := s.given(req.GetLeave())
+	if refused != nil {
+		return &pb.LeaveChangesReply{Error: refused}, nil
+	}
+	allows, services := s.allowed(l)
+	if allows != ankka.LeaveAllowsChange {
+		return &pb.LeaveChangesReply{Error: &pb.Error{Code: pb.ErrorCode_NOT_FOUND, Message: "no such leave"}}, nil
+	}
+	out := &pb.LeaveChangesReply{}
+	for _, r := range services {
+		told := &pb.ServiceChanges{Project: r.GetProject(), Name: r.GetName()}
+		for _, c := range l.Changes {
+			if c.Service.Project == r.GetProject() && c.Service.Name == r.GetName() {
+				told.Answered, told.Refused = c.Answered, c.Refused
+			}
+		}
+		out.Services = append(out.Services, told)
+	}
+	return out, nil
+}
+
 // ControlPlaneRead answers from AnswerLeave's ControlPlane.
 func (s *standIn) ControlPlaneRead(_ context.Context, req *pb.ControlPlaneReadRequest) (*pb.ControlPlaneReadReply, error) {
 	l, refused := s.standing(req.GetLeave())
+	if refused == nil {
+		if allows, _ := s.allowed(l); allows == ankka.LeaveAllowsChange {
+			refused = &pb.Error{Code: pb.ErrorCode_FORBIDDEN, Message: "a leave that allows changes opens nothing of the control plane"}
+		}
+	}
 	if refused == nil && l.ControlPlane == nil {
 		refused = &pb.Error{Code: pb.ErrorCode_INTERNAL, Message: "a read of the control plane was not stubbed; set ControlPlane of the LeaveAnswer given to testkit.AnswerLeave"}
 	}

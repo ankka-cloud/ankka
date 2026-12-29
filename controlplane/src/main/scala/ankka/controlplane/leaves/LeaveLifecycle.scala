@@ -2,7 +2,13 @@ package ankka.controlplane.leaves
 
 import ankka.controlplane.api.LeaveEnd
 import ankka.controlplane.application.{OrganizationEntity, ServiceEntity}
-import ankka.controlplane.domain.{Attribution, OrganizationEvent, ServiceEvent, ServiceKey}
+import ankka.controlplane.domain.{
+  Attribution,
+  MembershipAnswer,
+  OrganizationEvent,
+  ServiceEvent,
+  ServiceKey
+}
 import ankka.core.{Codecs, CommandError, ComponentId, EntityId, ErrorCode, Serializer}
 import ankka.runtime.{AnkkaService, RuntimeExtension}
 import ankka.sdk.*
@@ -29,8 +35,9 @@ object ActingEnded:
 /**
  * Ends leaves nobody asked to end (feature 073): a service's, with the service; those of an
  * organization's services, when its owner refuses acting for people; and every one, when the
- * installation comes to refuse it. Each leave is found in the listing and ended by the leave
- * itself, so ending one twice changes nothing.
+ * installation comes to refuse it. Where only leaves that allow changes are refused (feature 074),
+ * only those end. Each leave is found in the listing and ended by the leave itself, so ending one
+ * twice changes nothing.
  *
  * The refusal is a setting, so it arrives with a restart: every instance looks while the setting
  * says so, and a leave an instance of the release before still gave is ended at the next look. The
@@ -70,13 +77,18 @@ final class LeaveEnding(
       case NonFatal(failure) =>
         log.warn("the leaves of an installation that refuses them could not be ended yet", failure)
 
-  /** Ends every standing leave when the installation refuses acting for people. */
+  /** Ends every standing leave the installation refuses: all of them, or those that change. */
   def pass(): Unit =
     if !settings.admitted then
       val standing = rows.ask(LeaveRows.standing).toVector
       standing.foreach(end(_, LeaveEnd.Refused))
       if standing.nonEmpty then
         log.info("ended {} leave(s): {}", standing.size, LeaveSettings.Refusal)
+    else if !settings.changing then
+      val standing = rows.ask(LeaveRows.standing).filter(_.terms.allowsChanges).toVector
+      standing.foreach(refuseChanges)
+      if standing.nonEmpty then
+        log.info("ended {} leave(s): {}", standing.size, LeaveSettings.ChangesRefusal)
 
   /** Ends what a gone service was given before it went, and nothing it was given since. */
   def withService(gone: ServiceGone): Unit =
@@ -91,15 +103,26 @@ final class LeaveEnding(
    * Once it is admitted again, only what was given before the refusal.
    */
   def withRefusal(refused: ActingEnded): Unit =
-    lazy val refuses = service.componentClient
-      .forEventSourcedEntity(EntityId(refused.organization))
-      .call(OrganizationEntity.roleOf)
-      .invoke("")
-      .actingRefused
+    refusedBy(refused, _.actingRefused).foreach(end(_, LeaveEnd.Refused))
+
+  /** The same, when it refuses leaves that allow changes: those, and no read-only one. */
+  def withChangesRefused(refused: ActingEnded): Unit =
+    refusedBy(refused, _.changesRefused).filter(_.terms.allowsChanges).foreach(refuseChanges)
+
+  private def refusedBy(
+      refused: ActingEnded,
+      still: MembershipAnswer => Boolean
+  ): Vector[Leave] =
+    lazy val refuses = still(
+      service.componentClient
+        .forEventSourcedEntity(EntityId(refused.organization))
+        .call(OrganizationEntity.roleOf)
+        .invoke("")
+    )
     rows
       .ask(LeaveRows.standingIn, "organization" -> refused.organization)
       .filter(leave => leave.givenAt.forall(!_.isAfter(refused.at)) || refuses)
-      .foreach(end(_, LeaveEnd.Refused))
+      .toVector
 
   private def service: AnkkaService =
     running.getOrElse(throw IllegalStateException("the control plane has not started"))
@@ -107,12 +130,16 @@ final class LeaveEnding(
   private def rows = service.viewClient.forView(LeaveRows)
 
   private def end(leave: Leave, how: LeaveEnd): Unit =
+    ending(leave)(_.call(LeaveEntity.end).withMetadata(platform).invoke(how): Unit)
+
+  private def refuseChanges(leave: Leave): Unit =
+    ending(leave)(_.call(LeaveEntity.refuseChanges).withMetadata(platform).invoke(): Unit)
+
+  private def platform = Attribution(Attribution.platform, clock.instant()).metadata
+
+  private def ending(leave: Leave)(told: EventSourcedEntityCalls => Unit): Unit =
     try
-      service.componentClient
-        .forEventSourcedEntity(EntityId(leave.id))
-        .call(LeaveEntity.end)
-        .withMetadata(Attribution(Attribution.platform, clock.instant()).metadata)
-        .invoke(how): Unit
+      told(service.componentClient.forEventSourcedEntity(EntityId(leave.id)))
       index.foreach(_.evict(leave.id))
     catch case e: CommandError if e.code == ErrorCode.NotFound => ()
 
@@ -165,9 +192,10 @@ object LeaveLifecycle:
         new LeaveLifecycle(ending, timers, clock)
 
 /**
- * Ends the leaves of an organization's own services when an owner refuses acting for people for it.
- * Admitting it again brings none back. The listing follows a moment behind, so a second look
- * follows, as it does for a service that went; the routes refuse by the organization meanwhile.
+ * Ends the leaves of an organization's own services when an owner refuses acting for people for it,
+ * and those of them that allow changes when an owner refuses only those. Admitting it again brings
+ * none back. The listing follows a moment behind, so a second look follows, as it does for a
+ * service that went; the routes refuse by the organization meanwhile.
  */
 final class LeaveRefusals(
     ending: LeaveEnding,
@@ -181,6 +209,10 @@ final class LeaveRefusals(
         val refused = ActingEnded(messageContext.subject, at.getOrElse(clock().instant()))
         ending.withRefusal(refused)
         LeaveTimers.lookAgain(timers(), refused)
+      case OrganizationEvent.ChangeLeavesRefused(_, at) =>
+        val refused = ActingEnded(messageContext.subject, at.getOrElse(clock().instant()))
+        ending.withChangesRefused(refused)
+        LeaveTimers.lookAgainAtChanges(timers(), refused)
       case _ => ()
     effects.ignore()
 

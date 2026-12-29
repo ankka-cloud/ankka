@@ -82,6 +82,12 @@ func Start(ctx context.Context, service *ankka.Service, opts ...StartOption) (*K
 	if o.env[localCallerToken] == "" {
 		o.env[localCallerToken] = callerToken()
 	}
+	// Which service the sidecar says it is, held against the services a leave that allows changes names.
+	for key, value := range map[string]string{serviceProject: "local", serviceName: "service"} {
+		if o.env[key] == "" {
+			o.env[key] = value
+		}
+	}
 	if o.image == "" {
 		o.image = SidecarImage()
 	}

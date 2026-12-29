@@ -24,7 +24,7 @@ import { httpRoutes } from "./http.ts"
 import { mcpRoutes } from "./mcp.ts"
 import { erasureRoutes } from "./erasure.ts"
 import { randomUUID } from "node:crypto"
-import { channelOf } from "../client.ts"
+import { channelOf, discoveredBy } from "../client.ts"
 import { currentKeyring, followNotices, installKeyring, Keyring, type KeyReply } from "../keyring.ts"
 import { olderThan } from "../startFrom.ts"
 import { PERSONAL_SINCE } from "./discovery.ts"
@@ -112,7 +112,10 @@ export class Server {
       routes: (router: ConnectRouter) => {
         discoveryRoutes(router, () => renderSpec(this.#context.registry), this.#context.log, {
           users: () => this.#context.registry.personalUsers,
-          discovered: (protocol) => this.#followNotices(protocol),
+          discovered: (protocol) => {
+            discoveredBy(this.#context.client, protocol)
+            this.#followNotices(protocol)
+          },
         })
         eventSourcedRoutes(router, this.#context)
         keyValueRoutes(router, this.#context)

@@ -94,6 +94,14 @@ pub(crate) fn older_than_acting(version: &str) -> bool {
     older_than(version, (1, 25))
 }
 
+/// The first protocol with a leave that allows changes, and routes marked as changing for a person.
+pub(crate) const CHANGING_SINCE: (u32, u32) = (1, 26);
+
+/// Whether a runtime speaking `version` predates a leave that allows changes.
+pub(crate) fn older_than_changing(version: &str) -> bool {
+    older_than(version, CHANGING_SINCE)
+}
+
 /// Whether a discovered component is a replicated entity or a consumer given mirrored changes.
 pub(crate) fn declares_replication(component: &proto::Component) -> bool {
     match &component.detail {

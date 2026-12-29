@@ -100,7 +100,9 @@ final class InstallationEndpoint(
       database = Some(databases.view),
       requestLimits = Some(edge.limits),
       actingForPeople = Some(if leaves.admitted then "admitted" else "refused"),
-      leaveBound = Some(leaves.bound.toSeconds)
+      leaveBound = Some(leaves.bound.toSeconds),
+      changingForPeople = Some(if leaves.changesAdmitted then "admitted" else "refused"),
+      changeLeaveBound = Some(leaves.changeBound.toSeconds)
     )
   }
 

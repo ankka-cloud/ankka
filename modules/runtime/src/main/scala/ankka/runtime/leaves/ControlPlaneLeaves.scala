@@ -4,6 +4,7 @@ import ankka.core.ErrorCode
 import ankka.runtime.{ControlPlaneHttp, LocalCallerToken, ServiceIdentity}
 import ankka.sdk.*
 import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArray, writeToArray, JsonValueCodec}
+import com.github.plokhotnyuk.jsoniter_scala.macros.{named, CodecMakerConfig, JsonCodecMaker}
 import com.typesafe.config.Config
 
 import java.net.URI
@@ -16,7 +17,7 @@ import scala.util.control.NonFatal
 /**
  * `Leaves` over the control plane's routes (feature 073), as this service: its certificate says who
  * asks, or, outside a cluster, the header the desk reads. One token is kept per leave, in memory,
- * and handed out until a minute before its life ends.
+ * and handed out until ten seconds before its life ends.
  */
 private[ankka] final class ControlPlaneLeaves(
     plane: ControlPlaneHttp,
@@ -35,7 +36,10 @@ private[ankka] final class ControlPlaneLeaves(
       terms.allows,
       terms.organizations,
       terms.reference,
-      terms.lasts.map(_.toSeconds)
+      terms.lasts.map(_.toSeconds),
+      Option.when(terms.services.nonEmpty)(
+        terms.services.map(s => LeaveWire.Service(s.project, s.name))
+      )
     )
     val asked = read[LeaveWire.Requested](send("POST", "/leaves", Some(writeToArray(body))))
     LeaveRequest(asked.code, asked.address, asked.openUntil)
@@ -46,7 +50,14 @@ private[ankka] final class ControlPlaneLeaves(
     (said.state, said.leave, said.person, said.bound) match
       case ("open", _, _, _)                                 => LeaveOutcome.Open
       case ("given", Some(leave), Some(person), Some(until)) =>
-        LeaveOutcome.Given(leave, LeavePerson(person.subject, person.display), until)
+        LeaveOutcome.Given(
+          leave,
+          LeavePerson(person.subject, person.display),
+          until,
+          // A control plane of before leaves that allow changes says nothing: it knows no other.
+          said.allows.getOrElse("read"),
+          said.services.map(s => ServiceRef(s.project, s.name))
+        )
       case ("declined", _, _, _) => LeaveOutcome.Declined
       case ("lapsed", _, _, _)   => LeaveOutcome.Lapsed
       case (other, _, _, _)      =>
@@ -76,11 +87,35 @@ private[ankka] final class ControlPlaneLeaves(
     val counts = read[LeaveWire.Reads](send("GET", s"/leaves/${segment(leave)}/reads"))
     LeaveReadCounts(counts.readings.map(r => LeaveReading(r.reading, r.answered, r.refused)))
 
+  def changes(leave: String): LeaveChangeCounts =
+    val counts = read[LeaveWire.Changes](send("GET", s"/leaves/${segment(leave)}/changes"))
+    LeaveChangeCounts(
+      counts.services.map(s => ServiceChanges(ServiceRef(s.project, s.name), s.answered, s.refused))
+    )
+
+  /**
+   * What this service's own servers were asked to change under leaves (feature 074): taken, or why
+   * not. `run` stands for the instance: totals of one run only grow.
+   */
+  private[leaves] def report(run: String, totals: Vector[LeaveTotals]): Either[String, Unit] =
+    val counts =
+      totals.map(t => LeaveWire.Counted(t.leave, t.answered, t.refused, t.first, t.last))
+    try
+      Right(
+        answered(
+          send("POST", "/leaves/changes", Some(writeToArray(LeaveWire.Report(run, counts))))
+        ): Unit
+      )
+    catch case failure: (LeavesUnavailable | LeaveRefused) => Left(failure.getMessage)
+
   def acting(leave: String): ActingClients = new ActingClients:
     def service(name: String): ServiceClient                  = as(services(name))
     def service(project: String, name: String): ServiceClient = as(services(project, name))
     val controlPlane: ActingControlPlane                      = (path: String) =>
-      val answer = send("GET", path, bearer = Some(token(leave).value))
+      val under = token(leave).value
+      if allowsChanges(under) then
+        throw LeaveRefused(LeaveWords.NothingOfTheControlPlane, ErrorCode.Forbidden)
+      val answer = send("GET", path, bearer = Some(under))
       ServiceResponse(
         answer.statusCode,
         answer.headers.firstValue("content-type").orElse(""),
@@ -156,8 +191,24 @@ private[ankka] final class ControlPlaneLeaves(
 
 private[ankka] object ControlPlaneLeaves:
 
-  /** A token is not handed out in the last minute of its life, which a request may outlast. */
-  val Spare: Duration = Duration.ofMinutes(1)
+  /**
+   * A token is not handed out in the last ten seconds of its life. Short because a token under a
+   * leave that allows changes lives one minute in all (feature 074), and enough because the service
+   * it is sent to checks it as the request arrives and allows a minute between clocks.
+   */
+  val Spare: Duration = Duration.ofSeconds(10)
+
+  private final case class Claims(@named("ankka_leave") leave: Option[Allows] = None)
+  private final case class Allows(allows: String = "read")
+  private given JsonValueCodec[Claims] =
+    JsonCodecMaker.make(CodecMakerConfig.withSkipUnexpectedFields(true))
+
+  /** What the control plane put in a token it gave this service, which nothing here decides by. */
+  private def allowsChanges(token: String): Boolean =
+    try
+      val payload = java.util.Base64.getUrlDecoder.decode(token.split('.')(1))
+      readFromArray[Claims](payload).leave.exists(_.allows == "change")
+    catch case NonFatal(_) => false
 
   private def segment(text: String): String =
     java.net.URLEncoder.encode(text, java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20")
@@ -174,15 +225,21 @@ private[ankka] object ControlPlaneLeaves:
       config: Config,
       identity: Either[String, ServiceIdentity],
       services: => ServiceClients
-  ): Leaves =
-    ControlPlaneHttp.at(config, "ankka.controlplane.url") match
-      case None        => Leaves.unavailable
-      case Some(plane) =>
-        val local = Option.unless(plane.secured) {
-          val named   = identity.toOption
-          val project = named.flatMap(_.project).getOrElse(ServiceIdentity.LocalProject)
-          // A service run locally that states no name is still one service to the desk.
-          val name = named.flatMap(_.service).getOrElse("service")
-          LocalCallerToken.CallerHeader -> s"${LocalCallerToken.value} service:$project/$name"
-        }
-        ControlPlaneLeaves(plane, services, local)
+  ): Leaves = client(config, identity, services).getOrElse(Leaves.unavailable)
+
+  /** The same, or none where no control plane is named. */
+  private[leaves] def client(
+      config: Config,
+      identity: Either[String, ServiceIdentity],
+      services: => ServiceClients
+  ): Option[ControlPlaneLeaves] =
+    ControlPlaneHttp.at(config, "ankka.controlplane.url").map { plane =>
+      val local = Option.unless(plane.secured) {
+        val named   = identity.toOption
+        val project = named.flatMap(_.project).getOrElse(ServiceIdentity.LocalProject)
+        // A service run locally that states no name is still one service to the desk.
+        val name = named.flatMap(_.service).getOrElse("service")
+        LocalCallerToken.CallerHeader -> s"${LocalCallerToken.value} service:$project/$name"
+      }
+      ControlPlaneLeaves(plane, services, local)
+    }

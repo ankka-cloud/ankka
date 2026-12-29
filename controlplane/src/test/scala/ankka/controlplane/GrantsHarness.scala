@@ -56,8 +56,11 @@ final class GrantsHarness(
   private val timers = ankka.runtime.TimerRuntime(200.millis, clock = identity.clock)
 
   /** What was read under each leave, kept as an installation keeps it, and what ends leaves. */
-  val leaveReads  = ankka.controlplane.leaves.PostgresLeaveReads()
-  val leaveEnding =
+  val leaveReads = ankka.controlplane.leaves.PostgresLeaveReads()
+
+  /** What named services said they changed under each leave. */
+  val leaveChanges = ankka.controlplane.leaves.PostgresLeaveChanges()
+  val leaveEnding  =
     ankka.controlplane.leaves.LeaveEnding(leaves(), identity.clock, Some(leaveIndex))
 
   private var kit: AnkkaTestKit = null
@@ -86,7 +89,8 @@ final class GrantsHarness(
         erasures = erasurePlane,
         leaves = leaves(),
         leaveIndex = Some(leaveIndex),
-        leaveReads = leaveReads
+        leaveReads = leaveReads,
+        leaveChanges = leaveChanges
       )*
     )
     val served =
@@ -95,10 +99,11 @@ final class GrantsHarness(
       ControlPlane.componentsWith(projector) ++ ControlPlane.leaveKeepers(
         timers,
         leaveReads,
+        leaveChanges,
         leaveEnding
       ),
       Seq(timers, ProjectionRuntime(), projector) ++ erasurePlane.toSeq ++
-        Seq(leaveReads, leaveEnding, served, tokens, leaveIndex),
+        Seq(leaveReads, leaveChanges, leaveEnding, served, tokens, leaveIndex),
       keyring = keyring
     )
     bound = s"http://127.0.0.1:${served.boundPort.getOrElse(sys.error("server did not bind"))}"

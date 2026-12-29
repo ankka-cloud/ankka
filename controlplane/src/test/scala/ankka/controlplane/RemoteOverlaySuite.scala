@@ -1445,6 +1445,8 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
     "requestLimitCeiling" -> "8888",
     "actingForPeople"     -> "refused",
     "leaveBound"          -> "2h",
+    "changingForPeople"   -> "refused",
+    "changeLeaveBound"    -> "7m",
     "actingOwnServices"   -> "meetings/smith"
   )
   private lazy val edgeRenders =
@@ -1500,11 +1502,23 @@ final class RemoteOverlaySuite extends FunSuite with LogCapturing:
   test("acting for people is written once and reaches the control plane, in both (feature 073)") {
     def said(render: String) =
       val env = containerEnv(render, "ankka-controlplane")
-      Vector("ANKKA_ACTING_FOR_PEOPLE", "ANKKA_LEAVE_BOUND", "ANKKA_ACTING_OWN_SERVICES").map(env)
+      Vector(
+        "ANKKA_ACTING_FOR_PEOPLE",
+        "ANKKA_LEAVE_BOUND",
+        "ANKKA_ACTING_OWN_SERVICES",
+        "ANKKA_CHANGING_FOR_PEOPLE",
+        "ANKKA_CHANGE_LEAVE_BOUND"
+      ).map(env)
     for (overlay, render) <- edgeRenders do
-      assertEquals(said(render), Vector("refused", "2h", "meetings/smith"), overlay)
+      assertEquals(
+        said(render),
+        Vector("refused", "2h", "meetings/smith", "refused", "7m"),
+        overlay
+      )
     // As shipped: admitted, for a working day, and no service is the installation's own.
-    for render <- Vector(local, remote) do assertEquals(said(render), Vector("admitted", "8h", ""))
+    // The change bound is left to the control plane: an hour, or the bound on a leave if shorter.
+    for render <- Vector(local, remote) do
+      assertEquals(said(render), Vector("admitted", "8h", "", "admitted", ""))
   }
 
   test("a local platform has a default request limit no developer's own use reaches") {

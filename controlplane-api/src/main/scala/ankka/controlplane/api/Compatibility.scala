@@ -90,9 +90,11 @@ object Protocol:
    * calls on `Client` (`AskLeave`, `LeaveOutcome`, `LeaveToken`, `EndLeave`, `LeaveReads`,
    * `ControlPlaneRead`), the acting service on a principal, the marks `only_reads` and
    * `refuses_acting` on a route and an endpoint, and `acting` on an event sourced entity's command
-   * and event (feature 073).
+   * and event (feature 073). 1.26 added a leave that allows changes at the services it names: the
+   * services on `AskLeave`, on a leave that was given and on the acting service, `LeaveChanges` on
+   * `Client`, and the mark `changes_for_person` on a route and an endpoint (feature 074).
    */
-  val version: ProtocolVersion = ProtocolVersion(1, 25)
+  val version: ProtocolVersion = ProtocolVersion(1, 26)
 
 object Compatibility:
 

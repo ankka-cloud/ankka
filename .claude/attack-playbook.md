@@ -173,6 +173,12 @@ new sensitive action is asked where its record is.
   a person agrees must not be framed or overlaid by another site or by a service on a sibling
   hostname, and text the asker supplied must not redraw it: escape sequences, line breaks and
   characters that turn the direction of text. Say what stops each.
+- **ANKKA-15. What ends a request that is still arriving when the permission it opened with is withdrawn?**
+  An answer that streams, a request that streams and a two-way call are three cases. Say what bounds
+  each, over HTTP and gRPC, when the sender chooses how long it lasts.
+- **ANKKA-16. Does a limit count requests where the work is in a list inside them?** Say what one accepted
+  request costs in statements, whether its entries may repeat, and which connection pool it holds while
+  it runs. The control plane's own tables share the journal's.
 
 ## When the change touches a model
 

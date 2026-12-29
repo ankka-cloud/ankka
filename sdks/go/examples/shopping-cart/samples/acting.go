@@ -36,6 +36,13 @@ var OrdersEndpoint = ankka.NewEndpoint("/orders", ankka.Authenticate(ankka.Issue
 		return "the addresses of " + req.Principal.Subject, nil
 	}).RefusesActing(),
 	// docs:end acting-marks
+	// docs:start acting-change-route
+	// Places an order as the person. A leave that allows changes opens it when it names this service,
+	// because the route says so: without the mark, only the person could call it.
+	ankka.Post("/", func(_ context.Context, req *ankka.Request, product string) (string, error) {
+		return fmt.Sprintf("ordered %s for %s", product, req.Principal.Subject), nil
+	}).ChangesForPerson(),
+	// docs:end acting-change-route
 )
 
 // docs:start acting-leaves
@@ -96,3 +103,53 @@ var MeetingsEndpoint = ankka.NewEndpoint("/meetings", ankka.Authenticate(ankka.I
 )
 
 // docs:end acting-leaves
+
+// docs:start acting-change-ask
+
+// orders is the service a leave names, by its project and its name there.
+var orders = ankka.ServiceRef{Project: "shop", Name: "orders"}
+
+// ErrandsEndpoint is an assistant's, which places orders for a person.
+var ErrandsEndpoint = ankka.NewEndpoint("/errands", ankka.Authenticate(ankka.Issuer("corp")),
+	// Ask to change what the person may at the orders service, and nowhere else.
+	ankka.Post("/{errand}/leave", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
+		asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{
+			ChangesAt: []ankka.ServiceRef{orders}, Reference: req.Param("errand"), Lasts: 10 * time.Minute})
+		if err != nil {
+			return "", err
+		}
+		return asked.Code, nil
+	}),
+	// Place an order as the person, once they have given the leave.
+	ankka.Post("/orders/{code}", func(ctx context.Context, req *ankka.Request, product string) (string, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		answer, err := ankka.CallServiceUnder(ctx, leave, orders.Name, ankka.ServiceRequest{
+			Project: orders.Project, Method: http.MethodPost, Path: "/orders/",
+			ContentType: "text/plain", Body: []byte(product)})
+		if err != nil {
+			return "", err
+		}
+		if answer.Status != http.StatusOK {
+			return "", &ankka.HttpProblem{Status: answer.Status, Message: string(answer.Body)}
+		}
+		return string(answer.Body), nil
+	}),
+	// How often the orders service made a change under the leave, and how often it was refused.
+	ankka.Get("/changes/{code}", func(ctx context.Context, req *ankka.Request) (string, error) {
+		leave, err := givenByCaller(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		changes, err := ankka.LeaveChanges(ctx, leave)
+		if err != nil {
+			return "", err
+		}
+		at := changes[0]
+		return fmt.Sprintf("%s: %d made, %d refused", at.Service, at.Answered, at.Refused), nil
+	}),
+)
+
+// docs:end acting-change-ask

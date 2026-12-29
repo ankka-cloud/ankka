@@ -1,5 +1,5 @@
-// Acting for a person as a TypeScript service does it (protocol 1.25): the principal's acting service, the
-// two marks in discovery and the runtime too old for them, what each call on a leave sends the sidecar and
+// Acting for a person as a TypeScript service does it (protocol 1.25, and 1.26 for a leave that
+// allows changes): the principal's acting service, the marks in discovery and the runtime too old for them, what each call on a leave sends the sidecar and
 // how each reply is read, who is given `leaves`, and the integration kit's headers.
 import { test, describe, before, after } from "node:test"
 import assert from "node:assert/strict"
@@ -17,20 +17,21 @@ import {
   type ControlPlaneReadReplySchema,
   type ControlPlaneReadRequest,
   type EndLeaveReplySchema,
+  type LeaveChangesReplySchema,
   type LeaveOutcomeReplySchema,
   type LeaveReadsReplySchema,
   type LeaveTokenReplySchema,
   type ServiceRequest,
 } from "../src/_proto/ankka/protocol/v1/client_pb.ts"
 import { ErrorCode as ProtoErrorCode } from "../src/_proto/ankka/protocol/v1/payload_pb.ts"
-import { ComponentClient, noClient } from "../src/client.ts"
+import { ComponentClient, discoveredBy, noClient } from "../src/client.ts"
 import { CommandError } from "../src/effects/common.ts"
 import { Leaves, LeaveRefused, LeavesUnavailable, ScriptedLeaves } from "../src/leaves.ts"
 import { ScriptedServices, noServices } from "../src/services.ts"
 import { Acl, get, post, sse, socket } from "../src/routes.ts"
 import { s } from "../src/schema.ts"
 import { Ankka, RegistrationError } from "../src/service.ts"
-import { actingRefusal } from "../src/server/discovery.ts"
+import { actingRefusal, changingRefusal } from "../src/server/discovery.ts"
 import { principalOf } from "../src/server/http.ts"
 import { Duration, Instant } from "../src/time.ts"
 import { EndpointTestKit } from "../src/testkit/unit.ts"
@@ -46,7 +47,8 @@ import { KeyValueEntity } from "../src/keyValueEntity.ts"
 import { View } from "../src/view.ts"
 import { startServer } from "./helpers.ts"
 
-const smith = { project: "meetings", service: "smith", leave: "leave-1", reference: "meeting-42", allows: "read" }
+const smith = { project: "meetings", service: "smith", leave: "leave-1", reference: "meeting-42", allows: "read", allowsChanges: false, services: [] }
+const orders = { project: "shop", name: "orders" }
 
 class Orders extends Endpoint {
   static readonly prefix = "/orders"
@@ -73,6 +75,25 @@ class Reports extends Endpoint {
   }
 }
 
+class Customer extends Endpoint {
+  static readonly prefix = "/customer"
+  static readonly acl = Acl.authenticated
+  static readonly changesForPerson = true
+  static readonly routes = {
+    place: post("/orders", s.string, () => "placed"),
+    move: post("/address", s.string, () => "moved", { changesForPerson: false }),
+  }
+}
+
+class Basket extends Endpoint {
+  static readonly prefix = "/basket"
+  static readonly acl = Acl.authenticated
+  static readonly routes = {
+    add: post("/items", s.string, () => "added", { changesForPerson: true }),
+    clear: post("/clear", s.string, () => "cleared"),
+  }
+}
+
 class Plain extends Endpoint {
   static readonly prefix = "/plain"
   static readonly acl = Acl.allowAll
@@ -89,6 +110,12 @@ describe("the acting service beside the principal", () => {
     assert.deepEqual((await kit.socket("/orders/open", [], { principal: { ...ada, acting: smith } })).sent, ["smith"])
   })
 
+  test("a leave that allows changes says so, and where", async () => {
+    const kit = EndpointTestKit.of(Orders)
+    const { allowsChanges: _, ...wire } = { ...smith, allows: "change", services: [orders] }
+    assert.deepEqual(JSON.parse((await kit.get("/orders/who", { principal: { ...ada, acting: wire } })).text()), { ...wire, allowsChanges: true })
+  })
+
   test("a tool call's principal is read by the same function", () => {
     const principal = { subject: "ada", emailVerified: false, roles: [], claims: {}, acting: smith } as unknown as NonNullable<Parameters<typeof principalOf>[0]["principal"]>
     assert.deepEqual(principalOf({ principal })?.acting, smith)
@@ -97,7 +124,7 @@ describe("the acting service beside the principal", () => {
 })
 
 describe("the marks in discovery", () => {
-  const service = (...endpoints: (typeof Orders | typeof Reports | typeof Plain)[]) => endpoints.reduce((b, e) => b.register(e as typeof Plain), Ankka.service({ client: noClient(), log: () => {} }))
+  const service = (...endpoints: (typeof Orders | typeof Reports | typeof Plain | typeof Customer | typeof Basket)[]) => endpoints.reduce((b, e) => b.register(e as typeof Plain), Ankka.service({ client: noClient(), log: () => {} }))
 
   test("a mark is on the route that states it and on the endpoint, and unset is absent", () => {
     const spec = service(Orders, Reports).spec()
@@ -121,13 +148,76 @@ describe("the marks in discovery", () => {
         for (const part of ["speaks protocol 1.24", "need 1.25", "Orders.search", "Orders.mine", "Reports"]) assert.ok(e.message.includes(part), e.message)
         return true
       })
-      assert.equal((await marked.discovery.discover({ protocolVersion: "1.25", runtimeVersion: "t" })).protocolVersion, "1.25")
+      assert.equal((await marked.discovery.discover({ protocolVersion: "1.25", runtimeVersion: "t" })).protocolVersion, "1.26")
       assert.ok((await plain.discovery.discover({ protocolVersion: "1.24", runtimeVersion: "t" })).endpoints.some((e) => e.id === "Plain"))
     } finally {
       await marked.stop()
       await plain.stop()
     }
     assert.equal(actingRefusal(service(Orders).spec(), "2.0"), undefined)
+  })
+
+  test("changesForPerson is on the route that states it and on the endpoint, and unset is absent", () => {
+    const spec = service(Customer, Basket).spec()
+    const marks = spec.endpoints.map((e) => [e.id, e.changesForPerson, ...e.routes.map((r) => r.changesForPerson)])
+    assert.deepEqual(marks.sort(), [["Basket", false, true, undefined], ["Customer", true, undefined, false]])
+  })
+
+  test("a runtime at 1.25 is refused changesForPerson and nothing else, naming 1.26, its own version and the routes", async () => {
+    const marked = await startServer(service(Customer, Basket))
+    const older = await startServer(service(Orders, Reports))
+    try {
+      await assert.rejects(marked.discovery.discover({ protocolVersion: "1.25", runtimeVersion: "t" }), (e: unknown) => {
+        assert.ok(e instanceof ConnectError)
+        assert.equal(e.code, Code.FailedPrecondition)
+        for (const part of ["speaks protocol 1.25", "changesForPerson needs 1.26", "Basket.add", "Customer"]) assert.ok(e.message.includes(part), e.message)
+        assert.ok(!e.message.includes("Basket.clear") && !e.message.includes("Customer.move"), e.message)
+        return true
+      })
+      assert.equal((await marked.discovery.discover({ protocolVersion: "1.26", runtimeVersion: "t" })).protocolVersion, "1.26")
+      assert.equal((await older.discovery.discover({ protocolVersion: "1.25", runtimeVersion: "t" })).protocolVersion, "1.26")
+    } finally {
+      await marked.stop()
+      await older.stop()
+    }
+    assert.equal(changingRefusal(service(Basket).spec(), "2.0"), undefined)
+  })
+
+  test("marks that contradict fail registration, naming the route and both", () => {
+    const problems = (cls: typeof Plain): readonly string[] => {
+      try {
+        Ankka.service({ client: noClient(), log: () => {} }).register(cls).validate()
+      } catch (e) {
+        assert.ok(e instanceof RegistrationError, String(e))
+        return e.problems
+      }
+      return []
+    }
+    const routes = (options: object) => ({ root: get("/", s.string, () => "plain"), act: post("/act", s.string, () => "done", options) })
+    class Reads extends Plain {
+      static override readonly routes = routes({ changesForPerson: true, onlyReads: true })
+    }
+    class Refuses extends Plain {
+      static override readonly routes = routes({ changesForPerson: true, refusesActing: true })
+    }
+    // The endpoint's mark meets the route's own, and a route may take itself out of it.
+    class Inherits extends Plain {
+      static readonly onlyReads = true
+      static override readonly routes = routes({ changesForPerson: true })
+    }
+    class Apart extends Plain {
+      static readonly onlyReads = true
+      static override readonly routes = routes({ changesForPerson: true, onlyReads: false })
+    }
+    class Opens extends Plain {
+      static override readonly routes = { root: get("/", s.string, () => "plain"), open: socket("/open", async () => {}, { changesForPerson: true }) }
+    }
+    const reads = "POST /plain/act is marked as only reading and as changing for a person; it can be one or the other"
+    assert.deepEqual(problems(Reads), [`Reads: ${reads}`])
+    assert.deepEqual(problems(Refuses), ["Refuses: POST /plain/act is marked as changing for a person and refuses acting services; it can be one or the other"])
+    assert.deepEqual(problems(Inherits), [`Inherits: ${reads}`])
+    assert.deepEqual(problems(Apart), [])
+    assert.match(problems(Opens).join(), /routes.open is a socket route, which no leave opens/)
   })
 
   test("a mark that is not true or false fails registration", () => {
@@ -153,6 +243,7 @@ describe("asking the sidecar", () => {
   let onToken: MessageInitShape<typeof LeaveTokenReplySchema> = {}
   let onEnd: MessageInitShape<typeof EndLeaveReplySchema> = {}
   let onReads: MessageInitShape<typeof LeaveReadsReplySchema> = {}
+  let onChanges: MessageInitShape<typeof LeaveChangesReplySchema> = {}
   let onControlPlane: MessageInitShape<typeof ControlPlaneReadReplySchema> = {}
 
   function told(request: { metadata?: { entries: { key: string; value: string }[] } }) {
@@ -169,6 +260,7 @@ describe("asking the sidecar", () => {
             async leaveToken(r) { told(r); return onToken },
             async endLeave(r) { told(r); return onEnd },
             async leaveReads(r) { told(r); return onReads },
+            async leaveChanges(r) { told(r); return onChanges },
             async controlPlaneRead(r) { read = r; told(r); return onControlPlane },
             async request(r) {
               sent.push(r)
@@ -200,6 +292,37 @@ describe("asking the sidecar", () => {
     assert.deepEqual([asked!.organizations, asked!.lastsSeconds], [[], undefined])
   })
 
+  test("ask for changes sends the services, and a read-only leave none", async () => {
+    onAsk = { reply: { case: "asked", value: { code: "C-3", openUntilMillis: 5000n } } }
+    const sentServices = () => asked!.services.map(({ project, name }) => ({ project, name }))
+    await leaves.ask({ changesAt: [orders], reference: "groceries" })
+    assert.deepEqual([asked!.allows, asked!.reference, sentServices()], ["change", "groceries", [orders]])
+    await leaves.ask({ reference: "groceries" })
+    assert.deepEqual([asked!.allows, sentServices()], ["read", []])
+    asked = undefined
+    await assert.rejects(leaves.ask({ allows: "read", changesAt: [orders], reference: "r" }), (e: unknown) => e instanceof LeaveRefused && e.code === "BAD_REQUEST")
+    assert.equal(asked, undefined)
+  })
+
+  test("a runtime at 1.25 is not asked for a leave that allows changes, and is asked for a read-only one", async () => {
+    const address = `127.0.0.1:${(server.address() as AddressInfo).port}`
+    const client = new ComponentClient(address)
+    // What discovery tells the process, which every handler's client then knows.
+    const process = await startServer(Ankka.service({ client, log: () => {} }).register(Plain))
+    const scoped = new Leaves(client.withMetadata(TRACE))
+    try {
+      await process.discovery.discover({ protocolVersion: "1.25", runtimeVersion: "t" })
+      asked = undefined
+      await assert.rejects(scoped.ask({ changesAt: [orders], reference: "r" }), (e: unknown) => e instanceof CommandError && e.code === "UNAVAILABLE" && e.message.includes("needs protocol 1.26") && e.message.includes("speaks 1.25"))
+      assert.equal(asked, undefined)
+      assert.equal((await scoped.ask({ reference: "r" })).code, "C-3")
+      await process.discovery.discover({ protocolVersion: "1.26", runtimeVersion: "t" })
+      assert.equal((await scoped.ask({ changesAt: [orders], reference: "r" })).code, "C-3")
+    } finally {
+      await process.stop()
+    }
+  })
+
   test("an empty list of organizations is refused, never sent as every one", async () => {
     asked = undefined
     await assert.rejects(leaves.ask({ reference: "r", organizations: [] }), (e: unknown) => e instanceof LeaveRefused && e.code === "BAD_REQUEST")
@@ -213,7 +336,11 @@ describe("asking the sidecar", () => {
       assert.deepEqual(await leaves.outcome("C-1"), { kind })
     }
     onOutcome = { reply: { case: "standing", value: { state: LeaveState.LEAVE_GIVEN, leave: "l1", person: { subject: "ada", display: "Ada" }, boundMillis: 9000n } } }
-    assert.deepEqual(await leaves.outcome("C-1"), { kind: "given", leave: "l1", person: { subject: "ada", display: "Ada" }, bound: Instant.ofEpochMilli(9000) })
+    assert.deepEqual(await leaves.outcome("C-1"), { kind: "given", leave: "l1", person: { subject: "ada", display: "Ada" }, bound: Instant.ofEpochMilli(9000), allows: "read", services: [] })
+    onOutcome = { reply: { case: "standing", value: { state: LeaveState.LEAVE_GIVEN, leave: "l2", person: { subject: "ada" }, boundMillis: 9000n, allows: "change", services: [orders] } } }
+    const changing = await leaves.outcome("C-3")
+    assert.ok(changing.kind === "given")
+    assert.deepEqual([changing.allows, changing.services], ["change", [orders]])
     onOutcome = { reply: { case: "standing", value: { state: LeaveState.LEAVE_STATE_UNSPECIFIED } } }
     await assert.rejects(leaves.outcome("C-1"), CommandError)
   })
@@ -253,6 +380,14 @@ describe("asking the sidecar", () => {
     assert.equal(await leaves.end("l1"), undefined)
   })
 
+  test("the changes are counted for each named service", async () => {
+    onChanges = { services: [{ ...orders, answered: 2n, refused: 1n }, { project: "shop", name: "billing" }] }
+    assert.deepEqual(await leaves.changes("l2"), [
+      { service: orders, answered: 2n, refused: 1n },
+      { service: { project: "shop", name: "billing" }, answered: 0n, refused: 0n },
+    ])
+  })
+
   test("every call carries the metadata of the handler making it", () => {
     assert.ok(metadata.length > 10)
     for (const m of metadata) assert.deepEqual(m, TRACE)
@@ -265,6 +400,7 @@ describe("asking the sidecar", () => {
       ["token", () => leaves.token("l")],
       ["end", () => leaves.end("l")],
       ["reads", () => leaves.reads("l")],
+      ["changes", () => leaves.changes("l")],
       ["controlPlane", () => leaves.acting("l").controlPlane.get("/x")],
     ]
     const answer = (message: string, code: ProtoErrorCode) => {
@@ -275,6 +411,7 @@ describe("asking the sidecar", () => {
       onControlPlane = { reply }
       onEnd = { error: reply.value }
       onReads = { error: reply.value }
+      onChanges = { error: reply.value }
     }
     answer("no such leave", ProtoErrorCode.NOT_FOUND)
     for (const [name, call] of calls) await assert.rejects(call(), (e: unknown) => e instanceof LeaveRefused && e.reason === "no such leave" && e.code === "NOT_FOUND", name)
@@ -288,6 +425,7 @@ describe("asking the sidecar", () => {
     for (const call of [() => old.ask({ reference: "r" }), () => old.outcome("C"), () => old.token("l"), () => old.end("l"), () => old.reads("l"), () => old.acting("l").controlPlane.get("/x")]) {
       await assert.rejects(call(), (e: unknown) => e instanceof CommandError && e.code === "UNAVAILABLE" && e.message.includes("protocol 1.25"))
     }
+    await assert.rejects(old.changes("l"), (e: unknown) => e instanceof CommandError && e.code === "UNAVAILABLE" && e.message.includes("needs protocol 1.26"))
   })
 })
 
@@ -336,6 +474,33 @@ describe("scripted leaves", () => {
     assert.throws(() => leaves.give(a.code, "ada"), /no open request/)
     await assert.rejects(leaves.outcome("other"), LeaveRefused)
     await assert.rejects(leaves.ask({ reference: " " }), LeaveRefused)
+  })
+
+  test("a leave that allows changes is given at its services, counts what a test tells, and reads no control plane", async () => {
+    const leaves = new ScriptedLeaves().answer("/projects/shop", ScriptedServices.json("{}"))
+    const { code } = await leaves.ask({ changesAt: [orders], reference: "groceries" })
+    const leave = leaves.give(code, "ada")
+    const given = await leaves.outcome(code)
+    assert.ok(given.kind === "given")
+    assert.deepEqual([given.allows, given.services], ["change", [orders]])
+    assert.deepEqual(await leaves.changes(leave), [{ service: orders, answered: 0n, refused: 0n }])
+    leaves.tell(leave, orders, { answered: 2n, refused: 1n })
+    assert.deepEqual(await leaves.changes(leave), [{ service: orders, answered: 2n, refused: 1n }])
+    assert.throws(() => leaves.tell(leave, { project: "shop", name: "billing" }, { answered: 1n }), /does not name shop\/billing/)
+    await assert.rejects(leaves.acting(leave).controlPlane.get("/projects/shop"), (e: unknown) => e instanceof LeaveRefused && e.reason === "a leave that allows changes opens nothing of the control plane")
+    assert.ok((await leaves.token(leave)).expiresAt.toEpochMilli() <= Date.now() + 60_000)
+    const reading = leaves.give((await leaves.ask({ reference: "a" })).code, "ada")
+    await assert.rejects(leaves.changes(reading), (e: unknown) => e instanceof LeaveRefused && e.reason === "no such leave")
+  })
+
+  test("what the control plane refuses of a leave that allows changes is refused in its words", async () => {
+    const leaves = new ScriptedLeaves()
+    const refused = async (terms: object, why: RegExp) => assert.rejects(leaves.ask({ reference: "r", ...terms }), (e: unknown) => e instanceof LeaveRefused && e.code === "BAD_REQUEST" && why.test(e.reason))
+    await refused({ changesAt: [] }, /names the services it allows them at/)
+    await refused({ changesAt: Array.from({ length: 11 }, (_, i) => ({ project: "shop", name: `s${i}` })) }, /at most 10 services/)
+    await refused({ changesAt: [{ project: "platform", name: "control-plane" }] }, /cannot name the control plane/)
+    await refused({ changesAt: [orders], organizations: ["acme"] }, /states no reach/)
+    assert.deepEqual(leaves.asked, [])
   })
 
   test("the control plane answers as scripted, is counted, and is refused once the leave ends", async () => {

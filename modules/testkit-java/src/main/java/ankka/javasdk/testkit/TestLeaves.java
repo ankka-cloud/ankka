@@ -1,5 +1,7 @@
 package ankka.javasdk.testkit;
 
+import ankka.javasdk.http.Acting;
+import ankka.javasdk.leaves.ServiceRef;
 import ankka.javasdk.testkit.bridge.ServiceKit;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,14 +31,31 @@ public final class TestLeaves {
     this.kit = kit;
   }
 
-  /** A leave a service asked for, and the code that answers it. */
+  /**
+   * A leave a service asked for, and the code that answers it: to {@code "read"}, or to {@code
+   * "change"} at {@code services}.
+   */
   public record Asked(
       String code,
       String project,
       String service,
       String reference,
       Optional<List<String>> organizations,
-      Instant openUntil) {}
+      Instant openUntil,
+      String allows,
+      List<ServiceRef> services) {
+
+    /** One that only reads. */
+    public Asked(
+        String code,
+        String project,
+        String service,
+        String reference,
+        Optional<List<String>> organizations,
+        Instant openUntil) {
+      this(code, project, service, reference, organizations, openUntil, Acting.READ, List.of());
+    }
+  }
 
   /**
    * The URL of the issuer a person signs in with here: what a service that admits one of {@link

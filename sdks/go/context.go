@@ -87,12 +87,18 @@ type Acting struct {
 	Leave string
 	// Reference is the service's own word for what the leave is for.
 	Reference string
-	// Allows is what the leave allows: "read", the only thing there is.
+	// Allows is what the leave allows: LeaveAllowsRead or, since 1.26, LeaveAllowsChange.
 	Allows string
+	// Services are where a leave that allows changes allows them; none under a read-only one (1.26).
+	Services []ServiceRef
 }
 
 // ReadOnly reports whether the leave lets the service read for the person and change nothing.
 func (a *Acting) ReadOnly() bool { return a != nil && a.Allows == LeaveAllowsRead }
+
+// AllowsChanges reports whether the leave lets the service change what the person may, at Services
+// and nowhere else.
+func (a *Acting) AllowsChanges() bool { return a != nil && a.Allows == LeaveAllowsChange }
 
 // Claim is the claim name as text, or "".
 func (p *Principal) Claim(name string) string {

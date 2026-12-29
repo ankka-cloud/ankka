@@ -94,7 +94,11 @@ private[ankka] final class LeaveDesk(
       case ("GET", leave :: "reads" :: Nil) =>
         // The desk stands in for no other route, so nothing was read here under any leave.
         json(200, LeaveWire.Reads(leaveOf(who, leave).id))
-      case _ => throw Refused(404, "the desk has no such route")
+      case ("POST", "changes" :: Nil) =>
+        report(who, readFromArray[LeaveWire.Report](body))
+        Answer(204, "")
+      case ("GET", leave :: "changes" :: Nil) => json(200, changes(leaveOf(who, leave)))
+      case _                                  => throw Refused(404, "the desk has no such route")
 
   private def control(method: String, path: List[String], body: Array[Byte]): Answer =
     def subject = readFromArray[LeaveWire.Subject](body).subject
@@ -140,7 +144,19 @@ private[ankka] final class LeaveDesk(
     }
 
   private def problemOf(terms: LeaveWire.Terms): Option[String] =
-    if terms.allows != "read" then Some("only a read-only leave can be asked for")
+    val change  = terms.allows == "change"
+    val named   = terms.named
+    val longest = boundOf(terms)
+    if terms.allows != "read" && !change then Some("a leave allows 'read' or 'change'")
+    else if !change && named.nonEmpty then Some("a read-only leave names no service")
+    else if change && named.isEmpty then
+      Some("a leave that allows changes names the services it allows them at")
+    else if named.size > 10 then Some("a leave names at most 10 services")
+    else if named.exists(_.project == "platform") then Some("a leave cannot name the control plane")
+    else if named.exists(s => !isName(s.project) || !isName(s.name)) then
+      Some("a service is named by its project's id and its name")
+    else if change && terms.organizations.isDefined then
+      Some("a leave that allows changes states no reach")
     else if terms.reference.trim.isEmpty then
       Some("a leave needs a reference: the service's own word for what it is for")
     else if terms.reference.length > 200 then Some("a reference is at most 200 characters")
@@ -153,9 +169,16 @@ private[ankka] final class LeaveDesk(
     else if terms.organizations.exists(_.exists(!OrganizationId.matches(_))) then
       Some("an organization is named by its id")
     else if terms.lasts.exists(_ <= 0) then Some("a leave lasts longer than no time")
-    else if terms.lasts.exists(_ > bound.toSeconds) then
-      Some(s"a leave lasts at most ${textOf(bound)}")
+    else if terms.lasts.exists(_ > longest.toSeconds) then
+      val leave = if change then "a leave that allows changes" else "a leave"
+      Some(s"$leave lasts at most ${textOf(longest)}")
     else None
+
+  private def isName(text: String): Boolean = ankka.core.Names.ServiceNamePattern.matches(text)
+
+  /** How long a leave may last: one that allows changes an hour, or less where any leave may. */
+  private def boundOf(terms: LeaveWire.Terms): Duration =
+    if terms.allows == "change" then Vector(bound, ChangeBound).min else bound
 
   // What the control plane allows of either, in its own copy: `LeaveContractSuite` holds the two to
   // the same answers.
@@ -171,7 +194,14 @@ private[ankka] final class LeaveDesk(
     val leave = byCode(code).filter(_.service == who).getOrElse(throw notOpen)
     leave.state match
       case State.Given | State.Ended =>
-        LeaveWire.Outcome("given", Some(leave.id), leave.person.map(_.wire), leave.bound)
+        LeaveWire.Outcome(
+          "given",
+          Some(leave.id),
+          leave.person.map(_.wire),
+          leave.bound,
+          Some(leave.terms.allows),
+          leave.terms.named
+        )
       case State.Asked    => LeaveWire.Outcome("open")
       case State.Declined => LeaveWire.Outcome("declined")
       case State.Lapsed   => LeaveWire.Outcome("lapsed")
@@ -180,7 +210,9 @@ private[ankka] final class LeaveDesk(
     val leave = leaveOf(who, id)
     leave.ended.foreach(e => throw Refused(409, sentence(e.how)))
     val person  = leave.person.get
-    val expires = Vector(now.plus(TokenLife), leave.bound.get).min
+    val change  = leave.terms.allows == "change"
+    val expires =
+      Vector(now.plus(if change then ChangeTokenLife else TokenLife), leave.bound.get).min
     LeaveWire.Token(
       signed(
         Claims(
@@ -197,12 +229,66 @@ private[ankka] final class LeaveDesk(
               leave.terms.reference,
               leave.terms.allows,
               leave.terms.organizations,
-              person.issuer.getOrElse(issuer)
+              person.issuer.getOrElse(issuer),
+              Option.when(change)(leave.terms.named.map(s => s"${s.project}/${s.name}"))
             )
           )
         )
       ),
       Instant.ofEpochSecond(expires.getEpochSecond)
+    )
+
+  // ── what was changed ──────────────────────────────────────────────────────
+
+  /** By leave, by service, by instance: the greatest each has told. */
+  private var told =
+    Map.empty[String, Map[LeaveWire.Service, Map[String, LeaveWire.Counted]]]
+
+  private def report(who: LeaveWire.Service, said: LeaveWire.Report): Unit =
+    if said.instance.isEmpty || said.instance.length > 64 ||
+      said.instance.exists(c => c <= ' ' || c > '~')
+    then throw Refused(400, "a report names its instance, in at most 64 plain characters")
+    if said.counts.size > 1000 then throw Refused(400, "a report tells of at most 1000 leaves")
+    if said.counts.exists(c => c.answered < 0 || c.refused < 0) then
+      throw Refused(400, "a count is a number of requests")
+    val since = now.minus(TellableFor)
+    val named = all
+      .filter(l => l.givenAt.isDefined && l.terms.named.contains(who))
+      .filter(_.ended.forall(_.at.isAfter(since)))
+      .map(_.id)
+      .toSet
+    synchronized {
+      said.counts.filter(c => named(c.leave)).foreach { next =>
+        val of     = told.getOrElse(next.leave, Map.empty)
+        val mine   = of.getOrElse(who, Map.empty)
+        val merged = mine.get(said.instance).fold(next) { before =>
+          before.copy(
+            answered = before.answered.max(next.answered),
+            refused = before.refused.max(next.refused),
+            first = Vector(before.first, next.first).min,
+            last = Vector(before.last, next.last).max
+          )
+        }
+        told += next.leave -> (of + (who -> (mine + (said.instance -> merged))))
+      }
+    }
+
+  private def changes(leave: Held): LeaveWire.Changes =
+    if leave.terms.allows != "change" then throw noLeave
+    val of = synchronized(told.getOrElse(leave.id, Map.empty))
+    LeaveWire.Changes(
+      leave.id,
+      leave.terms.named.map { s =>
+        val counts = of.getOrElse(s, Map.empty).values.toVector
+        LeaveWire.Changed(
+          s.project,
+          s.name,
+          counts.map(_.answered).sum,
+          counts.map(_.refused).sum,
+          counts.map(_.first).minOption,
+          counts.map(_.last).maxOption
+        )
+      }
     )
 
   /** A leave given to this service, standing or ended. */
@@ -223,7 +309,8 @@ private[ankka] final class LeaveDesk(
           l.terms.reference,
           l.openUntil,
           l.terms.organizations,
-          l.terms.lasts
+          l.terms.lasts,
+          l.terms.named
         )
       )
 
@@ -242,7 +329,8 @@ private[ankka] final class LeaveDesk(
       leave.copy(
         person = Some(Giver(person.subject, person.name, signedInWith)),
         givenAt = Some(since),
-        bound = Some(since.plus(leave.terms.lasts.fold(bound)(Duration.ofSeconds(_))))
+        bound =
+          Some(since.plus(leave.terms.lasts.fold(boundOf(leave.terms))(Duration.ofSeconds(_))))
       )
     }.view.get
 
@@ -324,7 +412,10 @@ private[ankka] object LeaveDesk:
   val PersonAudience: String = "local"
 
   val DefaultBound: Duration            = Duration.ofHours(8)
+  private val ChangeBound: Duration     = Duration.ofHours(1)
   private val OpenFor: Duration         = Duration.ofMinutes(10)
+  private val TellableFor: Duration     = Duration.ofMinutes(10)
+  private val ChangeTokenLife: Duration = Duration.ofMinutes(1)
   private val TokenLife: Duration       = Duration.ofMinutes(5)
   private val PersonTokenLife: Duration = Duration.ofHours(1)
 
@@ -392,7 +483,8 @@ private[ankka] object LeaveDesk:
         since,
         until,
         terms.organizations,
-        ended
+        ended,
+        terms.named
       )
 
   private def sentence(how: String): String = how match
@@ -420,7 +512,8 @@ private[ankka] object LeaveDesk:
       reference: String,
       allows: String,
       organizations: Option[Vector[String]],
-      issuer: String
+      issuer: String,
+      services: Option[Vector[String]] = None
   )
   private final case class Claims(
       iss: String,

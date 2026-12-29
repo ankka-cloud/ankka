@@ -44,6 +44,9 @@ class StreamRevocationSuite extends munit.FunSuite:
   private val server = HttpServer
     .at("127.0.0.1", 0)()
     .withMachines(MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey)))
+    .withActing(new ActingSource:
+      def standing: ActingStanding =
+        ActingStanding(self = Some(ankka.sdk.ServiceRef("shop", "orders"))))
   server.serve(Vector(new Orders), "127.0.0.1", 0, 5.seconds)
 
   override def afterAll(): Unit =
@@ -75,3 +78,18 @@ class StreamRevocationSuite extends munit.FunSuite:
       assert(lasted > 500.millis && lasted < 5.seconds, lasted.toString)
       assert(!own.isDone, "the stream the person's own token opened goes on")
     }
+
+  test("a stream opened under a leave that allows changes ends at its token's own expiry") {
+    val token = signer.sign(
+      signer.leaveClaims(
+        issuer,
+        lifetime = 2,
+        leave =
+          Some(MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/orders"))))
+      )
+    )
+    val began = System.nanoTime()
+    assert(open("/orders/feed", Some(token)).get(10, TimeUnit.SECONDS) > 0)
+    val lasted = (System.nanoTime() - began).nanos
+    assert(lasted > 500.millis && lasted < 5.seconds, lasted.toString)
+  }

@@ -345,7 +345,7 @@ private[deploy] final class Projection(
         .forEventSourcedEntity(EntityId(organization))
         .call(OrganizationEntity.roleOf)
         .invoke("")
-      Some(ankka.crd.ProjectActing(organization, standing.actingRefused))
+      Some(ankka.crd.ProjectActing(organization, standing.actingRefused, standing.changesRefused))
     catch case gone: ankka.core.CommandError if gone.code == ankka.core.ErrorCode.NotFound => None
 
   /** A project's declared topics, from the project itself; none for a project that is gone. */

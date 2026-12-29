@@ -35,5 +35,13 @@ final class CustomerOrdersEndpoint(authenticate: Acl) extends HttpEndpoint("/cus
   }
   // docs:end acting-marks
 
-  // Neither mark, and not a GET: a read-only leave does not open it.
-  post("/orders")(() => "placed")
+  // docs:start acting-change-route
+  // Places an order as the person. A leave that allows changes opens it where it names this
+  // service, because the route says so. A read-only leave does not open it.
+  changingForPerson {
+    post("/orders")(() => s"placed for ${principal.subject}")
+  }
+  // docs:end acting-change-route
+
+  // No mark, and not a GET: no leave opens it. The person changes their address themselves.
+  post("/addresses")(() => "moved")

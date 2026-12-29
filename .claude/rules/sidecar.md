@@ -197,6 +197,12 @@ records (kinds 3–7) never reach a process as events.
 - **The marks on a route are the sidecar's to enforce, so a runtime that cannot is refused** (protocol 1.25, feature 073). An
   SDK that declares `only_reads` or `refuses_acting` refuses discovery from an earlier runtime: read as absent, the
   second would admit a service its author shut out.
+- **A process that would ask for a leave that allows changes from a runtime before 1.26 is refused by its own SDK** (feature
+  074): the runtime would drop `services`, and the person would be asked for a read-only leave. The version is the one the
+  sidecar stated at discovery; a process not yet discovered sends, and the control plane refuses a leave that names none.
+- **The process kits' service is `local/ankka-test`** (Go's is `local/service`), and a leave names it by `service_ref`. It is
+  named by `ANKKA_SERVICE_PROJECT` and `ANKKA_SERVICE_NAME`, which a test's `Env` may override; the desk still counts under
+  the project `local`, which a local service cannot rename.
 - **`Principal.acting` is only told to a process that declared 1.25.** An older one sees the person and cannot tell.
 - **`ANKKA_LEAVES_DESK=local` makes a sidecar its own desk**, for the process kits: leaves are asked of and answered in memory,
   through `/_ankka` routes the kits drive. `LocalDeskMain`, in the same image, is the desk `ankka local up` runs for a project.

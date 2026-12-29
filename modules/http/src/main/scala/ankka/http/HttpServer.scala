@@ -86,6 +86,10 @@ final class HttpServer private (
   ): HttpServer =
     having(options.copy(answerObserver = Some(observer)))
 
+  /** Counts what is changed here under leaves in `counts`, which a suite then reads or reports. */
+  private[ankka] def withChangeCounts(counts: ChangeCounts): HttpServer =
+    having(options.copy(changeCounts = Some(counts)))
+
   /**
    * This server, answering `/_ankka/desk/…` with the control routes of a desk hosted beside the
    * service (feature 073): how a test kit on the other side of a container gives a leave. The desk
@@ -338,9 +342,13 @@ final class HttpServer private (
         directoryStorage,
         documentCheck,
         document,
-        configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none),
+        ActingSource.readBy(
+          ActingSource.self(config, tls),
+          configuredActing.orElse(ActingFile.fromConfig(config)).getOrElse(ActingSource.none)
+        ),
         answerObserver,
-        desk
+        desk,
+        Some(changeCounts.getOrElse(ChangeCounts.reported(system)))
       ).handle
 
     val server = Http()(using system).newServerAt(host, bindPort)
@@ -517,6 +525,7 @@ final class HttpServer private (
     }
 
     endpoints.foreach(endpoint => problems ++= endpoint.problems(mounting))
+    endpoints.foreach(endpoint => problems ++= HttpServer.contradictoryMarks(endpoint))
 
     // Every authenticator that needs the running service is given it now, so a start that cannot
     // give it fails here, naming why, instead of at the first request.
@@ -571,7 +580,8 @@ object HttpServer:
       documented: Boolean = true,
       configuredActing: Option[ActingSource] = None,
       answerObserver: Option[(RequestContext, RouteFacts, Int) => Unit] = None,
-      desk: Option[ankka.runtime.leaves.LeaveDesk] = None
+      desk: Option[ankka.runtime.leaves.LeaveDesk] = None,
+      changeCounts: Option[ChangeCounts] = None
   )
 
   /**
@@ -623,6 +633,25 @@ object HttpServer:
             .toVector
         )
 
+  /** Every route of an endpoint whose marks contradict each other (`ActingRules`). */
+  private def contradictoryMarks(e: HttpEndpoint): Vector[String] =
+    val marks =
+      e.rootRoutes.map(r =>
+        (r.method, r.template.render, r.onlyReads, r.refusesActing, r.changesForPerson)
+      ) ++ e.routes.map(r =>
+        (r.method, e.prefix + r.template.render, r.onlyReads, r.refusesActing, r.changesForPerson)
+      ) ++ e.streamRoutes.map(r =>
+        (r.method, e.prefix + r.template.render, r.onlyReads, r.refusesActing, r.changesForPerson)
+      )
+    marks.flatMap { (method, path, reads, refuses, changes) =>
+      ActingRules.contradictions(
+        s"$method $path",
+        reads.getOrElse(e.onlyReads),
+        refuses.getOrElse(e.refusesActing),
+        changes.getOrElse(e.changesForPerson)
+      )
+    }
+
   /**
    * Every ACL an endpoint states: its own, then each route's, root, plain, streaming and socket.
    */
@@ -668,18 +697,23 @@ private enum Matched:
         template: PathTemplate,
         reads: Option[Boolean],
         refuses: Option[Boolean],
+        changes: Option[Boolean],
         prefix: String = endpoint.prefix
     ) =
       RouteFacts(
         s"$method $prefix${template.render}",
         method == "GET" || reads.getOrElse(endpoint.onlyReads),
-        refuses.getOrElse(endpoint.refusesActing)
+        refuses.getOrElse(endpoint.refusesActing),
+        changes.getOrElse(endpoint.changesForPerson)
       )
     this match
-      case Plain(r, _)     => of(r.method, r.template, r.onlyReads, r.refusesActing)
-      case Root(r, _)      => of(r.method, r.template, r.onlyReads, r.refusesActing, prefix = "")
-      case Streaming(r, _) => of(r.method, r.template, r.onlyReads, r.refusesActing)
-      // A socket is a conversation, and never a read.
+      case Plain(r, _) =>
+        of(r.method, r.template, r.onlyReads, r.refusesActing, r.changesForPerson)
+      case Root(r, _) =>
+        of(r.method, r.template, r.onlyReads, r.refusesActing, r.changesForPerson, prefix = "")
+      case Streaming(r, _) =>
+        of(r.method, r.template, r.onlyReads, r.refusesActing, r.changesForPerson)
+      // A socket is a conversation: never a read, and never opened by a leave.
       case Socket(r, _) =>
         RouteFacts(
           s"SOCKET ${endpoint.prefix}${r.template.render}",
@@ -725,7 +759,8 @@ private final class Router(
     openApi: Option[(Acl, Array[Byte])] = None,
     acting: ActingSource = ActingSource.none,
     observer: Option[(RequestContext, RouteFacts, Int) => Unit] = None,
-    desk: Option[ankka.runtime.leaves.LeaveDesk] = None
+    desk: Option[ankka.runtime.leaves.LeaveDesk] = None,
+    changes: Option[ChangeCounts] = None
 ):
 
   private val revocable = java.util.concurrent.ConcurrentHashMap.newKeySet[Revocable]()
@@ -820,11 +855,12 @@ private final class Router(
       callers.callerOf(request) match
         case Left(reason)  => Future.successful(problem(HttpProblem.forbidden(reason)))
         case Right(caller) =>
-          val target = Some(GrantTarget.Route("GET", s"/${Router.OpenApiPath.mkString("/")}"))
+          val target  = Some(GrantTarget.Route("GET", s"/${Router.OpenApiPath.mkString("/")}"))
+          val context = withLeave(contextFor(request, caller))
           Future.successful(
             admitter.decide(
               acl,
-              withLeave(contextFor(request, caller)),
+              context,
               target,
               RouteFacts(s"GET /${Router.OpenApiPath.mkString("/")}", reads = true, false)
             ) match
@@ -834,8 +870,10 @@ private final class Router(
                 problem(HttpProblem.unauthorized("authentication required"))
                   .addHeader(headers.RawHeader("WWW-Authenticate", s"Bearer $challenge"))
               case Left(Refusal.Forbidden(reason))       => problem(HttpProblem.forbidden(reason))
-              case Left(Refusal.ActingForbidden(reason)) => problem(HttpProblem.forbidden(reason))
-              case Left(Refusal.Unavailable(reason))     =>
+              case Left(Refusal.ActingForbidden(reason)) =>
+                countRefusal(context, RouteFacts.unknown, byRules = true, 403)
+                problem(HttpProblem.forbidden(reason))
+              case Left(Refusal.Unavailable(reason)) =>
                 problem(HttpProblem(503, reason)).addHeader(headers.RawHeader("Retry-After", "5"))
           )
     else if path.startsWith(StoragePath) && !(processStorage && storageEndpoint.isEmpty) then
@@ -1081,6 +1119,19 @@ private final class Router(
   /** Decides every ACL this server is asked about; see `Admitter`. */
   private val admitter = Admitter(callers.self, grants, acting)
 
+  /** A refusal before any handler ran, counted when it is of a leave that allows changes. */
+  private def countRefusal(
+      context: RequestContext,
+      facts: RouteFacts,
+      byRules: Boolean,
+      status: Int
+  ): Unit =
+    changes.foreach { counts =>
+      val acting = Admission.actingOf(context).orElse(context.principal.flatMap(_.acting))
+      if byRules then counts.refusedByRules(acting)
+      else counts.answered(acting, facts, ChangeCounts.ofStatus(status))
+    }
+
   /** An answer that ran no handler, once an observer has been told of it. */
   private def observed(context: RequestContext, facts: RouteFacts, response: HttpResponse)(using
       system: ActorSystem[?]
@@ -1100,13 +1151,19 @@ private final class Router(
    */
   private def observing[A](context: RequestContext, facts: RouteFacts)(run: => A)(
       status: A => Int
-  )(using system: ActorSystem[?]): A = observer match
-    case None    => run
-    case Some(_) =>
+  )(using system: ActorSystem[?]): A =
+    if observer.isEmpty && !(changes.isDefined && ChangeCounts.counted(facts)) then run
+    else
       val answered =
         try Right(run)
         catch case NonFatal(failure) => Left(failure)
-      observe(context, facts, answered.fold(Router.problemOf(_).status, status))
+      val code = answered.fold(Router.problemOf(_).status, status)
+      observe(context, facts, code)
+      // The principal's, not the token's: a route that asks nobody who they are changed nothing
+      // for the person.
+      changes.foreach(
+        _.answered(context.principal.flatMap(_.acting), facts, ChangeCounts.ofStatus(code))
+      )
       answered.fold(throw _, identity)
 
   private def observe(context: RequestContext, facts: RouteFacts, status: Int)(using
@@ -1130,7 +1187,14 @@ private final class Router(
       target: Option[GrantTarget],
       facts: RouteFacts
   ): Either[HttpResponse, RequestContext] =
-    admitter.decide(acl, context, target, facts).left.map {
+    val decided = admitter.decide(acl, context, target, facts)
+    decided.left.foreach {
+      case Refusal.ActingForbidden(_) => countRefusal(context, facts, byRules = true, 403)
+      case Refusal.Forbidden(_)       => countRefusal(context, facts, byRules = false, 403)
+      case Refusal.Unauthenticated(_) => countRefusal(context, facts, byRules = false, 401)
+      case Refusal.Unavailable(_)     => ()
+    }
+    decided.left.map {
       case Refusal.Unauthenticated(challenge) =>
         problem(HttpProblem.unauthorized("authentication required"))
           .addHeader(
@@ -1219,7 +1283,11 @@ private final class Router(
           .withSizeLimit(maxStreamBytes)
           .dataBytes
           .runWith(org.apache.pekko.stream.scaladsl.StreamConverters.asInputStream(bodyTimeout))
-        val body = StreamedBody(entity.contentType.value, declared, input)
+        val body = StreamedBody(
+          entity.contentType.value,
+          declared,
+          context.leave.fold(input)(LeaveBody(input, _))
+        )
         answer(
           route,
           context,

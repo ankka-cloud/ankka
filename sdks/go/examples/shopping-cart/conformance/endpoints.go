@@ -879,6 +879,15 @@ func sortedRoles(p *ankka.Principal) []string {
 	return roles
 }
 
+// refNames are services as "project/name", an empty list when there is none.
+func refNames(refs []ankka.ServiceRef) []string {
+	out := make([]string, 0, len(refs))
+	for _, r := range refs {
+		out = append(out, r.String())
+	}
+	return out
+}
+
 func orNull(s string) *string {
 	if s == "" {
 		return nil
@@ -917,16 +926,22 @@ var Private = ankka.NewEndpoint("/private", ankka.Authenticate(ankka.Issuer("tes
 	// principal, and nothing when the person sent their own token.
 	ankka.Get("/acting", func(_ context.Context, req *ankka.Request) (string, error) {
 		type acting struct {
-			Project   string `json:"project"`
-			Service   string `json:"service"`
-			Leave     string `json:"leave"`
-			Reference string `json:"reference"`
-			Allows    string `json:"allows"`
+			Project       string   `json:"project"`
+			Service       string   `json:"service"`
+			Leave         string   `json:"leave"`
+			Reference     string   `json:"reference"`
+			Allows        string   `json:"allows"`
+			AllowsChanges bool     `json:"allowsChanges"`
+			Services      []string `json:"services"`
 		}
-		return jsonText(struct {
+		out := struct {
 			Subject string  `json:"subject"`
 			Acting  *acting `json:"acting"`
-		}{req.Principal.Subject, (*acting)(req.Principal.Acting)})
+		}{Subject: req.Principal.Subject}
+		if a := req.Principal.Acting; a != nil {
+			out.Acting = &acting{a.Project, a.Service, a.Leave, a.Reference, a.Allows, a.AllowsChanges(), refNames(a.Services)}
+		}
+		return jsonText(out)
 	}),
 	// Answered to the person and to nobody acting for them.
 	ankka.Get("/mine", func(context.Context, *ankka.Request) (string, error) { return "mine", nil }).RefusesActing(),
@@ -937,11 +952,23 @@ var Private = ankka.NewEndpoint("/private", ankka.Authenticate(ankka.Issuer("tes
 	ankka.Post("/orders/{id}/viewed", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
 		return ankka.Invoke[string](ctx, "conformance", req.Param("id"), "record", "viewed")
 	}).OnlyReads(),
+	// Opened by a leave that allows changes here, because its author marked it; the other is not.
+	ankka.Post("/changes", func(context.Context, *ankka.Request, ankka.Unit) (string, error) { return "changed", nil }).ChangesForPerson(),
+	ankka.Post("/settings", func(context.Context, *ankka.Request, ankka.Unit) (string, error) { return "set", nil }),
 
 	// Acting for a person: the service asks for their leave, learns what became of the request, and
 	// calls another service under it. A refusal is a 409 in the control plane's words.
 	ankka.Post("/leaves", func(ctx context.Context, _ *ankka.Request, reference string) (string, error) {
 		asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{Reference: reference})
+		if err != nil {
+			return "", refusedLeave(err)
+		}
+		return jsonText(map[string]string{"code": asked.Code})
+	}),
+	// The same, to change what the person may at one service and nowhere else.
+	ankka.Post("/leaves/changing", func(ctx context.Context, req *ankka.Request, reference string) (string, error) {
+		at := ankka.ServiceRef{Project: req.Query.Get("project"), Name: req.Query.Get("service")}
+		asked, err := ankka.AskLeave(ctx, ankka.LeaveTerms{ChangesAt: []ankka.ServiceRef{at}, Reference: reference})
 		if err != nil {
 			return "", refusedLeave(err)
 		}
@@ -953,11 +980,13 @@ var Private = ankka.NewEndpoint("/private", ankka.Authenticate(ankka.Issuer("tes
 			return "", refusedLeave(err)
 		}
 		out := struct {
-			State       string  `json:"state"`
-			Leave       *string `json:"leave"`
-			Person      *string `json:"person"`
-			BoundMillis *int64  `json:"boundMillis"`
-		}{State: string(standing.State)}
+			State       string   `json:"state"`
+			Leave       *string  `json:"leave"`
+			Person      *string  `json:"person"`
+			BoundMillis *int64   `json:"boundMillis"`
+			Allows      *string  `json:"allows"`
+			Services    []string `json:"services"`
+		}{State: string(standing.State), Allows: orNull(standing.Allows), Services: refNames(standing.Services)}
 		if standing.State == ankka.LeaveGiven {
 			bound := standing.Bound.UnixMilli()
 			out.Leave, out.Person, out.BoundMillis = &standing.Leave, &standing.Person.Subject, &bound
@@ -978,6 +1007,31 @@ var Private = ankka.NewEndpoint("/private", ankka.Authenticate(ankka.Issuer("tes
 			return "", refusedLeave(err)
 		}
 		return string(answer.Body), nil
+	}),
+	ankka.Post("/leaves/{leave}/change", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
+		answer, err := ankka.CallServiceUnder(ctx, req.Param("leave"), req.Query.Get("service"),
+			ankka.ServiceRequest{Method: http.MethodPost, Path: req.Query.Get("path")})
+		if err != nil {
+			return "", refusedLeave(err)
+		}
+		return string(answer.Body), nil
+	}),
+	// How often each service the leave names answered and refused a change under it.
+	ankka.Get("/leaves/{leave}/changes", func(ctx context.Context, req *ankka.Request) (string, error) {
+		changes, err := ankka.LeaveChanges(ctx, req.Param("leave"))
+		if err != nil {
+			return "", refusedLeave(err)
+		}
+		type counted struct {
+			Service  string `json:"service"`
+			Answered int64  `json:"answered"`
+			Refused  int64  `json:"refused"`
+		}
+		out := make([]counted, 0, len(changes))
+		for _, c := range changes {
+			out = append(out, counted{c.Service.String(), c.Answered, c.Refused})
+		}
+		return jsonText(out)
 	}),
 	ankka.Post("/leaves/{leave}/end", func(ctx context.Context, req *ankka.Request, _ ankka.Unit) (string, error) {
 		return "ended", refusedLeave(ankka.EndLeave(ctx, req.Param("leave")))

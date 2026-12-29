@@ -122,5 +122,7 @@ export interface EndpointClass<C extends Endpoint = Endpoint> {
   readonly onlyReads?: boolean
   /** Every route admits no service acting for a person (1.25), unless a route states its own. */
   readonly refusesActing?: boolean
+  /** Every route may be used to change something for a person (1.26), unless a route states its own. */
+  readonly changesForPerson?: boolean
   readonly routes: RouteTable<C>
 }

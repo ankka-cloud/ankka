@@ -933,13 +933,15 @@ Subcommands:
 ### `ankka organizations acting admit`
 
 ```text
-Usage: ankka organizations acting admit [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
+Usage: ankka organizations acting admit [--changes] [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
 
 Admit services acting for its members.
 
 Options and flags:
     --help
         Display this help text.
+    --changes
+        Only leaves that allow changes; read-only leaves stay as they are.
     --url <string>
         Control plane base URL. Defaults to the configured value.
     --token <string>
@@ -953,13 +955,15 @@ Options and flags:
 ### `ankka organizations acting refuse`
 
 ```text
-Usage: ankka organizations acting refuse [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
+Usage: ankka organizations acting refuse [--changes] [--url <string>] [--token <string>] [--project <string>] [--output <string>] <organization>
 
 Refuse every service acting for a person, whatever leave the person gave.
 
 Options and flags:
     --help
         Display this help text.
+    --changes
+        Only leaves that allow changes; read-only leaves stay as they are.
     --url <string>
         Control plane base URL. Defaults to the configured value.
     --token <string>
@@ -3324,6 +3328,7 @@ Usage:
     ankka leaves list
     ankka leaves end
     ankka leaves reads
+    ankka leaves changes
 
 Leaves: a service acting for you, for a while, because you said it may.
 
@@ -3342,6 +3347,8 @@ Subcommands:
         End a leave you gave: its service takes no new token under it.
     reads
         Show what a service read of the control plane under a leave you gave, answered and refused.
+    changes
+        Show what each service a leave you gave names was asked to change under it, answered and refused.
 ```
 
 ### `ankka leaves give`
@@ -3424,6 +3431,24 @@ Options and flags:
 Usage: ankka leaves reads [--url <string>] [--token <string>] [--output <string>] <leave>
 
 Show what a service read of the control plane under a leave you gave, answered and refused.
+
+Options and flags:
+    --help
+        Display this help text.
+    --url <string>
+        Control plane base URL. Defaults to the configured value.
+    --token <string>
+        Bearer token. Prefer ANKKA_TOKEN or the config file.
+    --output <string>, -o <string>
+        Output format: table or json.
+```
+
+### `ankka leaves changes`
+
+```text
+Usage: ankka leaves changes [--url <string>] [--token <string>] [--output <string>] <leave>
+
+Show what each service a leave you gave names was asked to change under it, answered and refused.
 
 Options and flags:
     --help

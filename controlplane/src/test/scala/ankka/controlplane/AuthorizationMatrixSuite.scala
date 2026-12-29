@@ -702,6 +702,7 @@ class AuthorizationMatrixSuite extends munit.FunSuite with LogCapturing:
     ("PUT", "/organizations/{organizationId}/members/{subject}/projects") ->
       """{"projects":["orders"]}""",
     ("PUT", "/organizations/{organizationId}/acting")                    -> """{"admitted":true}""",
+    ("PUT", "/organizations/{organizationId}/acting/changes")            -> """{"admitted":true}""",
     ("POST", "/organizations/{organizationId}/members/{subject}/repair") -> "{}",
     ("POST", "/organizations/{organizationId}/machines")                 -> """{"name":"walker"}""",
     ("PUT", "/organizations/{organizationId}/machines/{name}/byte-rates") ->

@@ -69,3 +69,9 @@ message WorkflowStanding {
   map<string, int32> retries = 3;    // retries so far, per step
   optional string failure = 4;       // why it failed, when it did
 }
+
+// 1.26: a service, named by the project it is in and its name there.
+message ServiceRef {
+  string project = 1;
+  string name = 2;
+}

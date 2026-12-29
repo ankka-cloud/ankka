@@ -2,9 +2,10 @@
 //! acting for the principal, say what a leave opens, and ask for a leave and call under one.
 
 use ankka::prelude::*;
-use ankka::serde_json::json;
+use ankka::serde_json::{Value, json};
 
 use crate::conformance::{Conformance, PrivateEndpoint};
+use crate::orders::OrderEntity;
 
 // docs:start acting-service
 /// Who asks: the person, and the service acting for them under their leave. There is none when the
@@ -25,6 +26,22 @@ async fn who(request: &Request) -> Result<String, HttpProblem> {
     Ok(json!({ "subject": person.subject, "acting": acting }).to_string())
 }
 // docs:end acting-service
+
+/// Who asks, with what the leave allows of changes, and where.
+async fn who_and_where(request: &Request) -> Result<String, HttpProblem> {
+    let mut said: Value = ankka::serde_json::from_str(&who(request).await?)
+        .map_err(|e| HttpProblem::new(500, e.to_string()))?;
+    if let Some(acting) = request.principal().and_then(Principal::acting) {
+        said["acting"]["allowsChanges"] = json!(acting.allows_changes());
+        said["acting"]["services"] = json!(named(acting.services()));
+    }
+    Ok(said.to_string())
+}
+
+/// Services as `project/name`.
+fn named(services: &[ServiceRef]) -> Vec<String> {
+    services.iter().map(ServiceRef::to_string).collect()
+}
 
 async fn viewed(request: &Request, (): ()) -> Result<String, HttpProblem> {
     let recorded = request
@@ -58,6 +75,41 @@ fn orders(routes: Routes<PrivateEndpoint>) -> Routes<PrivateEndpoint> {
         .only_reads()
 }
 // docs:end acting-marks
+
+// docs:start acting-change-route
+/// A person's own orders.
+pub struct CustomerOrdersEndpoint;
+
+impl Endpoint for CustomerOrdersEndpoint {
+    const ENDPOINT_ID: &'static str = "CustomerOrdersEndpoint";
+    const PREFIX: &'static str = "/customer";
+
+    fn acl() -> Acl {
+        Acl::Authenticated
+    }
+
+    fn routes() -> Routes<CustomerOrdersEndpoint> {
+        Routes::new()
+            // Opened by a leave that allows changes at this service, because it is marked.
+            .post("/orders", place)
+            .changing_for_person()
+    }
+}
+
+/// Places an order for the person, whoever asks for them.
+async fn place(request: &Request, item: String) -> Result<String, HttpProblem> {
+    let person = request
+        .principal()
+        .ok_or_else(|| HttpProblem::new(401, "sign in to order"))?;
+    let order = format!("{}-{item}", person.subject);
+    let placed: Result<Done, CommandError> = request
+        .client()
+        .invoke(OrderEntity, &order, "place", item)
+        .await;
+    placed?;
+    Ok(order)
+}
+// docs:end acting-change-route
 
 // docs:start acting-leaves
 /// An assistant that reads a person's orders during a meeting, once they give it leave to.
@@ -145,28 +197,96 @@ fn refused(error: LeaveError) -> HttpProblem {
 }
 // docs:end acting-leaves
 
+/// An assistant that orders for a person during a meeting, once they give it leave to.
+pub struct ShopperEndpoint;
+
+impl Endpoint for ShopperEndpoint {
+    const ENDPOINT_ID: &'static str = "ShopperEndpoint";
+    const PREFIX: &'static str = "/shopper";
+
+    fn acl() -> Acl {
+        Acl::Authenticated
+    }
+
+    fn routes() -> Routes<ShopperEndpoint> {
+        Routes::new()
+            .post("/{meeting}/leave", ask_to_order)
+            .post("/orders/{code}", order_for_caller)
+            .get("/orders/{code}/counts", counts_of_caller)
+    }
+}
+
+// docs:start acting-change-ask
+/// Asks to change what the person may at the orders service of the shop, and nowhere else.
+async fn ask_to_order(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let terms = LeaveTerms::changing([("shop", "orders")], request.path("meeting"))
+        .lasts(Duration::of_seconds(600));
+    let asked = leaves(request)?.ask(terms).await;
+    Ok(asked.map_err(refused)?.code)
+}
+
+/// Orders for the person who gave the leave, at the route the orders service marked.
+async fn order_for_caller(request: &Request, item: String) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let orders = leaves(request)?.acting(&leave).service_in("shop", "orders");
+    match orders.post("/customer/orders", &item).await {
+        Ok(order) => Ok(order),
+        // The leave has ended: no token was given under it, and nothing was sent.
+        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
+        Err(e) => Err(HttpProblem::new(502, e.to_string())),
+    }
+}
+
+/// How often each service the leave names did what was asked under it, and refused.
+async fn counts_of_caller(request: &Request) -> Result<String, HttpProblem> {
+    let leave = given_by_caller(request).await?;
+    let counts = leaves(request)?.changes(&leave).await.map_err(refused)?;
+    let said = counts
+        .iter()
+        .map(|c| format!("{}: {} done, {} refused", c.service, c.answered, c.refused));
+    Ok(said.collect::<Vec<_>>().join("\n"))
+}
+// docs:end acting-change-ask
+
 /// Asks for a leave. The person is shown the code, and answers it.
 async fn ask(request: &Request, reference: String) -> Result<String, HttpProblem> {
     let asked = leaves(request)?.ask(LeaveTerms::new(reference)).await;
     Ok(json!({ "code": asked.map_err(refused)?.code }).to_string())
 }
 
+/// Asks to change what the person may at one service, and nowhere else.
+async fn ask_to_change(request: &Request, reference: String) -> Result<String, HttpProblem> {
+    let query = |name: &str| {
+        let missing = || HttpProblem::new(400, format!("the query names no '{name}'"));
+        request.query(name).ok_or_else(missing)
+    };
+    let at = ServiceRef::new(query("project")?, query("service")?);
+    let terms = LeaveTerms::changing([at], reference);
+    let asked = leaves(request)?.ask(terms).await;
+    Ok(json!({ "code": asked.map_err(refused)?.code }).to_string())
+}
+
 /// What became of the request.
 async fn outcome(request: &Request) -> Result<String, HttpProblem> {
     let outcome = leaves(request)?.outcome(request.path("code")).await;
+    let ungiven = |state: &str| json!({ "state": state, "allows": null, "services": [] });
     let said = match outcome.map_err(refused)? {
-        LeaveOutcome::Open => json!({ "state": "open" }),
-        LeaveOutcome::Declined => json!({ "state": "declined" }),
-        LeaveOutcome::Lapsed => json!({ "state": "lapsed" }),
+        LeaveOutcome::Open => ungiven("open"),
+        LeaveOutcome::Declined => ungiven("declined"),
+        LeaveOutcome::Lapsed => ungiven("lapsed"),
         LeaveOutcome::Given {
             leave,
             person,
             bound,
+            allows,
+            services,
         } => json!({
             "state": "given",
             "leave": leave,
             "person": person.subject,
             "boundMillis": bound.epoch_millis(),
+            "allows": allows,
+            "services": named(&services),
         }),
     };
     Ok(said.to_string())
@@ -186,6 +306,36 @@ async fn call(request: &Request, (): ()) -> Result<String, HttpProblem> {
     }
 }
 
+/// Changes something at another service as the person who gave the leave.
+async fn change(request: &Request, (): ()) -> Result<String, HttpProblem> {
+    let service = request.query("service").unwrap_or("orders");
+    let path = request.query("path").unwrap_or("/orders");
+    let acting = leaves(request)?.acting(request.path("leave"));
+    let sent = acting.service(service);
+    match sent.request("POST", path, RequestOptions::default()).await {
+        Ok(answer) => Ok(String::from_utf8_lossy(&answer.body).into_owned()),
+        Err(ServiceError::Refused(refusal)) => Err(refused(refusal.into())),
+        Err(e) => Err(HttpProblem::new(502, e.to_string())),
+    }
+}
+
+/// How often each service the leave names answered and refused a change under it.
+async fn changes(request: &Request) -> Result<String, HttpProblem> {
+    let counts = leaves(request)?.changes(request.path("leave")).await;
+    let said: Vec<Value> = counts
+        .map_err(refused)?
+        .iter()
+        .map(|c| {
+            json!({
+                "service": c.service.to_string(),
+                "answered": c.answered,
+                "refused": c.refused,
+            })
+        })
+        .collect();
+    Ok(Value::from(said).to_string())
+}
+
 /// Ends the leave: no token is given under it from now on.
 async fn end(request: &Request, (): ()) -> Result<String, HttpProblem> {
     let ended = leaves(request)?.end(request.path("leave")).await;
@@ -200,10 +350,21 @@ async fn token(request: &Request, (): ()) -> Result<String, HttpProblem> {
 /// The routes, added to the endpoint's.
 pub fn private(routes: Routes<PrivateEndpoint>) -> Routes<PrivateEndpoint> {
     orders(routes)
-        .get("/acting", who)
+        .get("/acting", who_and_where)
+        // Opened by a leave that allows changes here, because it is marked; the other is not.
+        .post("/changes", async |_: &Request, (): ()| {
+            Ok("changed".to_string())
+        })
+        .changing_for_person()
+        .post("/settings", async |_: &Request, (): ()| {
+            Ok("set".to_string())
+        })
         .post("/leaves", ask)
+        .post("/leaves/changing", ask_to_change)
         .get("/leaves/requests/{code}", outcome)
         .post("/leaves/{leave}/token", token)
         .post("/leaves/{leave}/call", call)
+        .post("/leaves/{leave}/change", change)
+        .get("/leaves/{leave}/changes", changes)
         .post("/leaves/{leave}/end", end)
 }

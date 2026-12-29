@@ -5,7 +5,8 @@ import ankka.javasdk.Ankka
 import ankka.javasdk.bridge.TestAcls
 import ankka.javasdk.client.ServiceResponse
 import ankka.javasdk.problems.ServiceProblems
-import ankka.javasdk.testkit.kinds.broken.ReadingTools
+import ankka.javasdk.leaves.ServiceRef
+import ankka.javasdk.testkit.kinds.broken.{ChangingTools, ReadingTools}
 import ankka.javasdk.testkit.{AnkkaTestKit, Settings}
 import ankka.testkit.LogCapturing
 import io.grpc.stub.{ClientCalls, MetadataUtils}
@@ -54,6 +55,7 @@ class ActingSuite extends munit.FunSuite with LogCapturing:
         .register(classOf[Smith.Asking])
         .withEndpoint(classOf[Orders])
         .withEndpoint(classOf[Orders.Diary])
+        .withEndpoint(classOf[Orders.Desk])
         .withEndpoint(classOf[Smith])
         .withGrpcEndpoint(classOf[MarkedGreeter]),
       Settings.defaults().withScriptedService("orders")
@@ -104,6 +106,69 @@ class ActingSuite extends munit.FunSuite with LogCapturing:
     assertEquals(send("GET", "/orders/mine", ada), (200, "mine"))
     refused(send("GET", "/diary", smith), Refuses)
     assertEquals(send("GET", "/diary", ada), (200, "dear diary"))
+  }
+
+  // ── A leave that allows changes (feature 074) ─────────────────────────────
+
+  private def changing(at: ServiceRef*): Option[Header] =
+    Some(kit.asActing("ada", "meetings", "smith", "meeting-42", at.asJava))
+
+  test("a test names itself in a leave that allows changes, and only a marked route is opened") {
+    val here = changing(kit.serviceRef())
+    assertEquals(send("POST", "/orders/o1/change", here), (200, s"o1 true [${kit.serviceRef()}]"))
+    assertEquals(send("POST", "/orders/o1/change", ada), (200, "o1 hers"))
+    assertEquals(send("POST", "/coded/change", here), (200, "changed"))
+    assertEquals(send("POST", "/desk", here), (200, "written"))
+    refused(send("POST", "/orders", here), "not marked as changing for a person")
+    refused(send("POST", "/coded/plain", here), "not marked as changing for a person")
+    refused(send("POST", "/orders/o1/change", smith), ReadOnly)
+  }
+
+  test("a leave that names another service opens nothing here") {
+    val elsewhere = changing(ServiceRef.of("shop", "core"))
+    for (method, path) <- Vector("POST" -> "/orders/o1/change", "GET" -> "/orders/whose") do
+      refused(send(method, path, elsewhere), "the leave does not name this service")
+  }
+
+  test("a route with marks that contradict each other stops the start") {
+    val said = intercept[Throwable](
+      AnkkaTestKit.start(Ankka.service("broken").withEndpoint(classOf[Orders.Contradicted])).close()
+    )
+    val words = Iterator.iterate(said)(_.getCause).takeWhile(_ != null).mkString("\n")
+    assert(words.contains("marked as only reading and as changing for a person"), words)
+  }
+
+  test("a gRPC method marked as changing for a person is opened, and another is not") {
+    val marked =
+      AnkkaTestKit.start(Ankka.service("c").withGrpcEndpoint(classOf[MarkedGreeter.Changing]))
+    try
+      val here =
+        marked.asActing("ada", "meetings", "smith", "m", java.util.List.of(marked.serviceRef()))
+      assertEquals(grpc(marked, Greeter.HELLO, here), Right("changed"))
+      denied(grpc(marked, Greeter.FIND, here), "not marked as changing for a person")
+      denied(grpc(marked, Greeter.HELLO, smith.get), ReadOnly)
+    finally marked.close()
+  }
+
+  test("a leave that allows changes is asked for, given, counted, declined and ended") {
+    val code  = send("POST", "/smith/ask-changing", body = "meeting-50")._2
+    val asked = LazyList.continually(kit.leaves().next()).find(_.code == code).get
+    assertEquals((asked.allows, asked.services.toString), ("change", "[shop/core]"))
+    val leave = kit.leaves().give(code, "ada")
+    assertEquals(send("GET", s"/smith/outcome/$code")._2, s"$leave ada change [shop/core]")
+    val counts = send("GET", s"/smith/changes/$leave")._2
+    assertEquals(counts, "[ServiceChanges[service=shop/core, answered=0, refused=0]]")
+    assertEquals(send("GET", s"/smith/plane/$leave")._1, 403)
+    // Ended before a token was taken under it: one already held is good for its minute.
+    val ended =
+      kit.leaves().give(send("POST", "/smith/ask-changing", body = "meeting-52")._2, "ada")
+    kit.leaves().end(ended)
+    assert(!kit.leaves().standing.contains(ended))
+    val (status, body) = send("GET", s"/smith/orders/$ended")
+    assert(status >= 400 && body.contains("the leave was ended by the person"), s"$status $body")
+    val other = send("POST", "/smith/ask-changing", body = "meeting-51")._2
+    kit.leaves().decline(other)
+    assertEquals(send("GET", s"/smith/outcome/$other"), (200, "declined"))
   }
 
   test("a wrong method is a 405 to whoever the path's route admits, and no other path is told of") {
@@ -176,6 +241,13 @@ class ActingSuite extends munit.FunSuite with LogCapturing:
       Ankka.service("broken").withMcpEndpoint(classOf[ReadingTools]).start()
     ).problems.asScala.map(_.toString).mkString("\n")
     assert(problems.contains("@OnlyReads"), problems)
+  }
+
+  test("an MCP endpoint marked @ChangesForPerson is refused at start") {
+    val problems = intercept[ServiceProblems](
+      Ankka.service("broken").withMcpEndpoint(classOf[ChangingTools]).start()
+    ).problems.asScala.map(_.toString).mkString("\n")
+    assert(problems.contains("@ChangesForPerson"), problems)
   }
 
   private def granted(reference: String): String =

@@ -255,6 +255,8 @@ message Endpoint {
   // 1.25: what every route of the endpoint is, unless the route states its own.
   bool only_reads = 6;
   bool refuses_acting = 7;
+  // 1.26: every route may be used to change something for a person, unless it states its own.
+  bool changes_for_person = 8;
   enum Acl { ALLOW_ALL = 0; DENY_ALL = 1; AUTHENTICATED = 2; CALLERS = 3; }
 }
 
@@ -292,6 +294,9 @@ message Route {
   optional bool only_reads = 9;
   // 1.25: the route admits no service acting for a person. Absent: the endpoint's.
   optional bool refuses_acting = 10;
+  // 1.26: the route may be used to change something for a person, so a leave that allows changes and
+  // names this service opens it. Never with only_reads or refuses_acting. Absent: the endpoint's.
+  optional bool changes_for_person = 11;
 }
 
 message Problem { string message = 1; }

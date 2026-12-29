@@ -15,8 +15,8 @@
 //! Every call is awaited until the service answers or the runtime's wait for it ends (protocol
 //! 1.10).
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::codec::{decode_edge_payload, encode_edge_payload};
 use crate::context::Metadata;
@@ -47,6 +47,50 @@ impl Services {
     /// The service `name` of `project`. Whether it admits this service is its own ACL's decision.
     pub fn service_in(&self, project: &str, name: &str) -> ServiceClient {
         ServiceClient::new(name, Some(project), self.metadata.clone())
+    }
+}
+
+/// A service, named by its project and its name there: where a leave allows changes, say. A pair
+/// of the two is one: `("shop", "orders").into()`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ServiceRef {
+    /// Its project.
+    pub project: String,
+    /// Its name.
+    pub name: String,
+}
+
+impl ServiceRef {
+    /// The service `name` of `project`.
+    pub fn new(project: impl Into<String>, name: impl Into<String>) -> ServiceRef {
+        ServiceRef {
+            project: project.into(),
+            name: name.into(),
+        }
+    }
+
+    pub(crate) fn from_proto(service: proto::ServiceRef) -> ServiceRef {
+        ServiceRef::new(service.project, service.name)
+    }
+
+    pub(crate) fn to_proto(&self) -> proto::ServiceRef {
+        proto::ServiceRef {
+            project: self.project.clone(),
+            name: self.name.clone(),
+        }
+    }
+}
+
+/// `project/name`.
+impl std::fmt::Display for ServiceRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.project, self.name)
+    }
+}
+
+impl<P: Into<String>, N: Into<String>> From<(P, N)> for ServiceRef {
+    fn from((project, name): (P, N)) -> ServiceRef {
+        ServiceRef::new(project, name)
     }
 }
 

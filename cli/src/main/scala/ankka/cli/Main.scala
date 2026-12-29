@@ -235,24 +235,40 @@ object Main:
       "acting",
       "Whether services acting for people may reach an organization. Owners only."
     ) {
-      def answer(name: String, help: String, admitted: Boolean, said: String) =
+      val changesOnly = Opts
+        .flag("changes", "Only leaves that allow changes; read-only leaves stay as they are.")
+        .orFalse
+      def answer(
+          name: String,
+          help: String,
+          admitted: Boolean,
+          said: String,
+          saidOfChanges: String
+      ) =
         Opts.subcommand(name, help) {
-          (Opts.argument[String]("organization"), contextOpt).mapN { (org, ctx) => () =>
-            ctx.client.setActing(org, admitted)
-            s"'$org' $said"
+          (Opts.argument[String]("organization"), changesOnly, contextOpt).mapN {
+            (org, changes, ctx) => () =>
+              if changes then
+                ctx.client.setChanging(org, admitted)
+                s"'$org' $saidOfChanges"
+              else
+                ctx.client.setActing(org, admitted)
+                s"'$org' $said"
           }
         }
       answer(
         "admit",
         "Admit services acting for its members.",
         admitted = true,
-        "admits acting for people"
+        "admits acting for people",
+        "admits leaves that allow changes"
       ).orElse(
         answer(
           "refuse",
           "Refuse every service acting for a person, whatever leave the person gave.",
           admitted = false,
-          "refuses acting for people; its services learn of it within two minutes"
+          "refuses acting for people; its services learn of it within two minutes",
+          "refuses leaves that allow changes; its services learn of it within two minutes"
         )
       )
     }
@@ -1255,7 +1271,17 @@ object Main:
       }
     }
 
-    give.orElse(decline).orElse(list).orElse(end).orElse(reads)
+    val changes = Opts.subcommand(
+      "changes",
+      "Show what each service a leave you gave names was asked to change under it, answered and " +
+        "refused."
+    ) {
+      (leave, contextWithoutProject).mapN { (leave, ctx) => () =>
+        Output.leaveChanges(ctx.client.leaveChanges(leave), ctx.format)
+      }
+    }
+
+    give.orElse(decline).orElse(list).orElse(end).orElse(reads).orElse(changes)
   }
 
   // ── services ──────────────────────────────────────────────────────────────

@@ -63,7 +63,8 @@ class DiscoveryAuthSuite extends munit.FunSuite:
       routes = Seq(
         route("plain"),
         route("own").withOnlyReads(false).withRefusesActing(true),
-        route("feed").withStreaming(true).withRefusesActing(true)
+        route("feed").withStreaming(true).withRefusesActing(true),
+        route("confirm").withOnlyReads(false).withChangesForPerson(true)
       )
     )
     val settings = Settings("127.0.0.1:9", 0, "127.0.0.1", 1.second, 1.second, 1.second, 1.second)
@@ -76,12 +77,48 @@ class DiscoveryAuthSuite extends munit.FunSuite:
     val endpoint = RemoteEndpoint.from(declared, conversation, settings)
     assert(endpoint.onlyReads && !endpoint.refusesActing)
     assertEquals(
-      endpoint.routes.map(r => (r.onlyReads, r.refusesActing)),
-      Vector((None, None), (Some(false), Some(true)))
+      endpoint.routes.map(r => (r.onlyReads, r.refusesActing, r.changesForPerson)),
+      Vector(
+        (None, None, None),
+        (Some(false), Some(true), None),
+        (Some(false), None, Some(true))
+      )
     )
     assertEquals(
       endpoint.streamRoutes.map(r => (r.onlyReads, r.refusesActing)),
       Vector((None, Some(true)))
+    )
+  }
+
+  test("a mark that contradicts another is refused in the words a Scala service is refused in") {
+    val declared = Spec(
+      protocolVersion = Discovery.ProtocolVersion,
+      endpoints = Seq(
+        EndpointSpec(
+          id = "Orders",
+          prefix = "/orders",
+          acl = EndpointSpec.Acl.ALLOW_ALL,
+          changesForPerson = true,
+          routes = Seq(
+            route("plain").withMethod("POST"),
+            route("search").withMethod("POST").withOnlyReads(true),
+            route("mine").withMethod("POST").withRefusesActing(true),
+            route("count").withMethod("POST").withOnlyReads(true).withChangesForPerson(false),
+            route("live").withSocket(true).withRefusesActing(true)
+          )
+        )
+      )
+    )
+    assertEquals(
+      Discovery.validate(declared, Discovery.ProtocolVersion, authConfigured = true).left.toOption,
+      Some(
+        Vector(
+          "endpoint 'Orders': POST /orders/search is marked as only reading and as changing for a " +
+            "person; it can be one or the other",
+          "endpoint 'Orders': POST /orders/mine is marked as changing for a person and refuses " +
+            "acting services; it can be one or the other"
+        )
+      )
     )
   }
 

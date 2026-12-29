@@ -113,6 +113,14 @@ final class ControlPlaneClient(settings: Settings):
       Some(writeToString(OrganizationActing(admitted)))
     ): Unit
 
+  /** Admits or refuses leaves that allow changes in an organization (feature 074). */
+  def setChanging(id: String, admitted: Boolean): Unit =
+    send(
+      "PUT",
+      s"/organizations/${segment(id)}/acting/changes",
+      Some(writeToString(OrganizationChanging(admitted)))
+    ): Unit
+
   /** Whether a person may read a project, asked without reading it as them (feature 073). */
   def mayRead(projectId: String, subject: String): MayRead =
     get[MayRead](s"/projects/${segment(projectId)}/readers/${segment(subject)}")
@@ -349,6 +357,10 @@ final class ControlPlaneClient(settings: Settings):
 
   def leaveReads(leave: String): LeaveReadCounts =
     get[LeaveReadCounts](s"/leaves/${segment(leave)}/reads")
+
+  /** What each service a leave names was asked to change under it (feature 074). */
+  def leaveChanges(leave: String): LeaveChangeCounts =
+    get[LeaveChangeCounts](s"/leaves/${segment(leave)}/changes")
 
   /** A code as it is sent: the spaces a person may type in it say nothing. */
   private def typed(code: String): String = segment(code.filterNot(_.isWhitespace))

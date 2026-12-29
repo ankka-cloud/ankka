@@ -1325,8 +1325,8 @@ val baseUrl = kit.http()
 ### As a person, and as a service acting for one
 
 A route that authenticates people is called as one without an issuer or a token: the kit makes the header that says who
-the request is from. `asPerson` is a person, and `asActing` a service acting for one under a read-only leave, which
-the route answers as it would on the platform:
+the request is from. `asPerson` is a person, and `asActing` a service acting for one under a read-only leave, or under one that
+allows changes at services the test names, which the route answers as it would on the platform:
 
 **Scala**
 
@@ -1563,7 +1563,7 @@ func TestTheOrdersAreReadByAPersonAndByAServiceActingForThem(t *testing.T) {
 
 It works only between a test and the service it started, and never over TLS. When the service under test asks for a leave
 itself, the kit answers for the person: the next request with its code, and then giving, declining or ending it. A
-service keeps a token for a few minutes, so a test that a refusal is handled ends the leave before the service has
+service keeps a token for most of its life, so a test that a refusal is handled ends the leave before the service has
 taken one, or has the service end it. See [Acting for a person](acting-for-a-person.md).
 
 ### Held to its OpenAPI document

@@ -13,7 +13,11 @@ package ankka.javasdk.leaves;
  * }
  * }</pre>
  *
- * The service's descriptor must declare {@code actsForPeople}. Every call blocks, as a call to
+ * A leave that allows changes ({@link LeaveTerms#changing}, feature 074) opens, at the services it
+ * names and nowhere else, what they read and the routes whose author marked them {@code
+ * @ChangesForPerson}.
+ *
+ * <p>The service's descriptor must declare {@code actsForPeople}. Every call blocks, as a call to
  * another service does. What the control plane refuses is a {@link LeaveRefused} in its words;
  * where none is reachable, or it does not answer, a {@link LeavesUnavailable}.
  */
@@ -26,8 +30,9 @@ public interface Leaves {
   LeaveOutcome outcome(String code);
 
   /**
-   * A token under a leave, to send as a bearer. It lives five minutes; one is kept and handed out
-   * again until a minute before its life ends. {@link #acting} takes and sends it for you.
+   * A token under a leave, to send as a bearer. It lives five minutes, or one under a leave that
+   * allows changes; one is kept and handed out
+   * again until ten seconds before its life ends. {@link #acting} takes and sends it for you.
    */
   LeaveToken token(String leave);
 
@@ -36,6 +41,12 @@ public interface Leaves {
 
   /** How often each thing was read on the control plane under a leave, answered and refused. */
   LeaveReadCounts reads(String leave);
+
+  /**
+   * How often each service a leave names answered and refused a change under it. Each tells of what
+   * it did some ten seconds after it did it. Refused, as a leave that is none, of a read-only one.
+   */
+  LeaveChangeCounts changes(String leave);
 
   /** Clients whose requests are made for the person who gave the leave. */
   ActingClients acting(String leave);

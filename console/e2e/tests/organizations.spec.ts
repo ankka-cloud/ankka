@@ -141,3 +141,28 @@ test("073 an owner refuses acting for people and admits it again; a member only 
   await page.getByRole("button", { name: "Admit acting for people" }).click();
   await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "admitted");
 });
+
+test("074 an owner refuses leaves that allow changes alone; refusing acting for people disables that, and says why", async ({ page, target, signIn, unique, audit }) => {
+  test.skip(target.kind !== "fake", "seeded memberships need the fake");
+  const org = unique("changing-org");
+  seedTenancy(target, { org, project: unique("p") });
+  await signIn(page, "owner", `/organizations/${org}`);
+  await expect(page.locator("[data-changing]")).toHaveAttribute("data-changing", "admitted");
+  await page.getByRole("button", { name: "Refuse leaves that allow changes" }).click();
+  await expect(page.locator("[data-changing]")).toHaveAttribute("data-changing", "refused");
+  // Read-only leaves are as they were.
+  await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "admitted");
+  await page.getByRole("button", { name: "Admit leaves that allow changes" }).click();
+  await expect(page.locator("[data-changing]")).toHaveAttribute("data-changing", "admitted");
+
+  await page.getByRole("button", { name: "Refuse acting for people" }).click();
+  await expect(page.locator("[data-acting]")).toHaveAttribute("data-acting", "refused");
+  await expect(page.locator("[data-changing]")).toContainText("admit that first");
+  await expect(page.getByRole("button", { name: "Refuse leaves that allow changes" })).toBeDisabled();
+  await audit(page);
+
+  await page.context().clearCookies();
+  await signIn(page, "member", `/organizations/${org}`);
+  await expect(page.locator("[data-changing]")).toHaveAttribute("data-changing", "refused");
+  await expect(page.getByRole("button", { name: /allow changes/ })).toHaveCount(0);
+});

@@ -14,7 +14,7 @@ repository) uses ``ankka-sidecar:latest``, the image ``sbt sidecar/Docker/publis
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 
 import asyncio
 import base64
@@ -39,7 +39,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from ankka.autonomous import Notification, TaskSnapshot, TaskType
 from ankka.client import ComponentClient
-from ankka.context import Acting, Caller, Gateway, MachineCaller, Principal, ServiceCaller
+from ankka.context import Acting, Caller, Gateway, MachineCaller, Principal, ServiceCaller, ServiceRef
 from ankka.server import Server
 from ankka.service import ServiceBuilder
 from ankka.storage import STORAGE_BACKEND, Buckets, from_environment
@@ -132,7 +132,8 @@ class KitKeyring:
 @dataclass(frozen=True)
 class LeaveAsk:
     """A leave the service under test asked for, and the code that answers it. ``organizations`` is
-    None for every organization of the person."""
+    None for every organization of the person. It ``allows`` ``"read"``, or ``"change"`` at
+    ``services``."""
 
     code: str
     project: str
@@ -140,6 +141,8 @@ class LeaveAsk:
     reference: str
     organizations: tuple[str, ...] | None
     open_until: datetime
+    allows: str = "read"
+    services: tuple[ServiceRef, ...] = ()
 
 
 class KitLeaves:
@@ -152,7 +155,8 @@ class KitLeaves:
         await kit.leaves.end(leave)
 
     There is no control plane behind it: ``leaves.reads`` is empty and a read of the control plane
-    under a leave is refused. The leaves are the sidecar's: ``kit.restart()`` forgets every one."""
+    under a leave is refused. ``leaves.changes`` says what the service under test told of a leave that
+    names it, some ten seconds after it changed something. The leaves are the sidecar's: ``kit.restart()`` forgets every one."""
 
     def __init__(self, kit: AnkkaTestKit) -> None:
         self._kit = kit
@@ -180,6 +184,8 @@ class KitLeaves:
                         r["reference"],
                         tuple(named) if named is not None else None,
                         datetime.fromisoformat(r["openUntil"]),
+                        r.get("allows", "read"),
+                        tuple(ServiceRef(s["project"], s["name"]) for s in r.get("services", ())),
                     )
             if time.monotonic() >= deadline:
                 raise AssertionError(f"the service asked for no leave within {within}s")
@@ -235,6 +241,8 @@ def encode_principal(principal: Principal) -> str:
             "reference": a.reference,
             "allows": a.allows,
         }
+        if a.services:
+            said["acting"]["services"] = [{"project": s.project, "name": s.name} for s in a.services]
     return base64.urlsafe_b64encode(json.dumps(said).encode("utf-8")).decode("ascii").rstrip("=")
 
 
@@ -318,6 +326,14 @@ class AnkkaTestKit:
         # `caller_headers`, `person_headers` and `acting_headers` put it on a request. A caller's `env` may set it instead.
         self.caller_token = self.env.get("ANKKA_LOCAL_CALLER_TOKEN") or secrets.token_hex(24)
 
+    @property
+    def service_ref(self) -> ServiceRef:
+        """Which service this one is: what a leave that allows changes names it by. ``local/ankka-test``,
+        unless ``ANKKA_SERVICE_PROJECT`` and ``ANKKA_SERVICE_NAME`` in the kit's ``env`` say otherwise."""
+        return ServiceRef(
+            self.env.get("ANKKA_SERVICE_PROJECT") or "local", self.env.get("ANKKA_SERVICE_NAME") or "ankka-test"
+        )
+
     @classmethod
     async def start(
         cls,
@@ -397,7 +413,8 @@ class AnkkaTestKit:
             .with_kwargs(extra_hosts={"host.docker.internal": "host-gateway"})
         )
         issuer = {} if "ANKKA_AUTH_ISSUERS" in self.env else KIT_ISSUER
-        for key, value in {**issuer, **self.env}.items():
+        named = {"ANKKA_SERVICE_PROJECT": self.service_ref.project, "ANKKA_SERVICE_NAME": self.service_ref.name}
+        for key, value in {**issuer, **self.env, **named}.items():
             sidecar = sidecar.with_env(key, value)
         _start_or_explain(sidecar, "the sidecar")
         self._sidecar = sidecar
@@ -563,12 +580,26 @@ class AnkkaTestKit:
         return self._principal_headers(Principal(subject, name, roles=frozenset(roles), claims=dict(claims or {}), issuer=issuer))
 
     def acting_headers(
-        self, person: str, project: str, service: str, reference: str, *, allows: str = "read"
+        self,
+        person: str,
+        project: str,
+        service: str,
+        reference: str,
+        *,
+        allows: str = "read",
+        changes_at: Sequence[tuple[str, str]] | None = None,
     ) -> dict[str, str]:
         """The headers that make a request arrive from ``service`` of ``project``, acting for
         ``person`` under a leave whose reference is ``reference``. The route answers it as it would
-        in a cluster: a leave that allows ``"read"`` opens a GET and a route marked ``only_reads``."""
-        acting = Acting(project, service, f"leave-{reference}", reference, allows)
+        in a cluster: a leave that allows ``"read"`` opens a GET and a route marked ``only_reads``.
+
+        ``changes_at`` makes it a leave that allows changes at the services named, each by its project
+        and its name. It opens a route marked ``changes_for_person`` when one of them is the service
+        under test, ``kit.service_ref``, and nothing when none is."""
+        named = tuple(ServiceRef(*s) for s in changes_at or ())
+        if changes_at is not None:
+            allows = "change"
+        acting = Acting(project, service, f"leave-{reference}", reference, allows, named)
         return self._principal_headers(Principal(person, issuer="ankka", acting=acting))
 
     def _principal_headers(self, principal: Principal) -> dict[str, str]:

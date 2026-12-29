@@ -57,7 +57,8 @@ object ProjectConfig:
   val ActingKey: String = "acting.json"
 
   def renderActing(acting: ProjectActing): String =
-    s"""{"organization":${quote(acting.organization)},"refused":${acting.refused}}"""
+    s"""{"organization":${quote(acting.organization)},"refused":${acting.refused},""" +
+      s""""changesRefused":${acting.changesRefused}}"""
 
   def renderMachines(machines: Settings.MachineIssuer): String =
     s"""{"issuer":${quote(machines.issuer)},"jwksUrl":${quote(machines.jwksUrl)}}"""

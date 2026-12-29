@@ -83,6 +83,7 @@ export function Submit({
   primary,
   className,
   label,
+  disabled,
 }: {
   intent?: string;
   children: ReactNode;
@@ -92,12 +93,14 @@ export function Submit({
   className?: string;
   /** The control's accessible name, when its content is an icon. */
   label?: string;
+  /** Not to be used now; the page says why beside it. */
+  disabled?: boolean;
 }) {
   const navigation = useNavigation();
   const busy = navigation.state === "submitting" && (intent === undefined || navigation.formData?.get("intent") === intent);
   const classes = className ?? button({ variant: danger ? "danger" : primary ? "primary" : "default" });
   return (
-    <button type="submit" className={classes} disabled={busy} aria-busy={busy || undefined} aria-label={label} title={label}>
+    <button type="submit" className={classes} disabled={busy || disabled} aria-busy={busy || undefined} aria-label={label} title={label}>
       {children}
     </button>
   );

@@ -8,6 +8,7 @@ import ankka.javasdk.Ankka
 import ankka.javasdk.bridge.Acls
 import ankka.javasdk.client.ServiceResponse
 import ankka.javasdk.http.Acl
+import ankka.javasdk.leaves.ServiceRef
 import ankka.javasdk.testkit.AnkkaTestKit
 import ankka.javasdk.testkit.Settings
 import kotlin.test.Test
@@ -71,6 +72,43 @@ class ActingSamplesTest {
         return asked.code
     }
     // docs:end acting-kit
+
+    // docs:start acting-change-test
+    /** A leave that allows changes places an order where it names this service, and nowhere else. */
+    @Test
+    fun `a leave that allows changes places an order where it names this service`() {
+        val here = listOf(kit.serviceRef())
+        val assistant = kit.asActing("ada", "support", "assistant", "chat-7", here).toPair()
+        val placed = kit.send("POST", "/customer/orders", headers = mapOf(assistant))
+        assertEquals("placed for ada", placed.body)
+
+        val elsewhere = listOf(ServiceRef("shop", "billing"))
+        val other = kit.asActing("ada", "support", "assistant", "chat-7", elsewhere).toPair()
+        val refused = kit.send("POST", "/customer/orders", headers = mapOf(other))
+        assertEquals(403, refused.status)
+        assertTrue(refused.body.contains("the leave does not name this service"), refused.body)
+    }
+    // docs:end acting-change-test
+
+    @Test
+    fun `a leave that allows changes is asked for, given and used at the service it names`() {
+        val orders = kit.service("orders")
+        orders.answer { ServiceResponse(200, "text/plain", "placed for ada".toByteArray(), listOf()) }
+        val before = orders.requests().size
+        val ada = mapOf(kit.asPerson("ada").toPair())
+        val code = kit.send("POST", "/assistant/chat-8/leave/orders", headers = ada).body
+        val asked = kit.leaves().next()
+        assertEquals("change", asked.allows)
+        assertEquals(listOf(ServiceRef("shop", "orders")), asked.services)
+        kit.leaves().give(code, "ada")
+        assertEquals("placed for ada", kit.send("POST", "/assistant/orders/$code/place", headers = ada).body)
+        assertEquals("POST", orders.requests()[before].method)
+        assertEquals("orders: 0 made, 0 refused", kit.get("/assistant/orders/$code/changes", ada).body)
+        orders.answer { ServiceResponse(404, "text/plain", "sold out".toByteArray(), listOf()) }
+        val unplaced = kit.send("POST", "/assistant/orders/$code/place", headers = ada)
+        assertEquals(404, unplaced.status)
+        assertTrue(unplaced.body.contains("sold out"), unplaced.body)
+    }
 
     @Test
     fun `the marks open a search to a read-only leave, and close the addresses to it`() {

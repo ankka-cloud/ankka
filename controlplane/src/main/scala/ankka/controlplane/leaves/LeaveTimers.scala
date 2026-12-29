@@ -11,11 +11,15 @@ import scala.concurrent.duration.{DurationInt, DurationLong, FiniteDuration}
 /**
  * What a leave's timer does (feature 073): asks the leave to record that its times have passed, and
  * at the last of them, ninety days after it was over, deletes it with the counts of what was read
- * under it. A read never waits for it; it is what puts the lapse and the end at the bound on the
- * record, and in the person's list, of a leave nobody asks after.
+ * and changed under it. A read never waits for it; it is what puts the lapse and the end at the
+ * bound on the record, and in the person's list, of a leave nobody asks after.
  */
-final class LeaveTimers(context: TimedActionContext, reads: LeaveReads, end: LeaveEnding)
-    extends TimedAction:
+final class LeaveTimers(
+    context: TimedActionContext,
+    reads: LeaveReads,
+    changes: LeaveChanges,
+    end: LeaveEnding
+) extends TimedAction:
 
   def due(leave: String): Effect =
     val entity = context.componentClient.forEventSourcedEntity(EntityId(leave))
@@ -25,6 +29,7 @@ final class LeaveTimers(context: TimedActionContext, reads: LeaveReads, end: Lea
       if state.keptUntil.exists(!_.isAfter(context.clock.instant())) then
         // The counts first: a run cut short between the two finds the leave again and does both.
         reads.remove(leave)
+        changes.remove(leave)
         entity.call(LeaveEntity.forget).withMetadata(as).invoke(): Unit
       else
         // Set again for the bound when the leave was given while this was on its way.
@@ -44,23 +49,33 @@ final class LeaveTimers(context: TimedActionContext, reads: LeaveReads, end: Lea
     end.withRefusal(organization)
     effects.done()
 
+  /** The same, where only leaves that allow changes are refused (feature 074). */
+  def changesRefused(organization: ActingEnded): Effect =
+    end.withChangesRefused(organization)
+    effects.done()
+
 /** Hosts the timed action, over where the counts are kept. */
-final class LeaveTimersHost(reads: LeaveReads, end: LeaveEnding)
+final class LeaveTimersHost(reads: LeaveReads, changes: LeaveChanges, end: LeaveEnding)
     extends TimedAction.Companion[LeaveTimers](LeaveTimers.Id):
 
-  def create(context: TimedActionContext): LeaveTimers = new LeaveTimers(context, reads, end)
+  def create(context: TimedActionContext): LeaveTimers =
+    new LeaveTimers(context, reads, changes, end)
 
   val due   = handler("due")(_.due)
   val ended = handler("service-gone")(_.ended)
 
   val refused = handler("acting-refused")(_.refused)
 
+  // A name of its own: an instance of the release before would end the read-only leaves as well.
+  val changesRefused = handler("change-leaves-refused")(_.changesRefused)
+
 object LeaveTimers:
 
   val Id: ComponentId = ComponentId("leave-timers")
 
   /** The handlers by name, to schedule: what hosts them is made with the service. */
-  private val calls = LeaveTimersHost(LeaveReads.none, LeaveEnding(LeaveSettings.default))
+  private val calls =
+    LeaveTimersHost(LeaveReads.none, LeaveChanges.none, LeaveEnding(LeaveSettings.default))
 
   def nameOf(leave: String): String = s"leave-$leave"
 
@@ -82,6 +97,14 @@ object LeaveTimers:
       s"leaves-refused-by-${refused.organization}",
       LookAgainAfter,
       calls.refused.deferred(refused)
+    )
+
+  /** The same, for those of them that allow changes. */
+  def lookAgainAtChanges(timers: TimerScheduler, refused: ActingEnded): Unit =
+    timers.createSingleTimer(
+      s"change-leaves-refused-by-${refused.organization}",
+      LookAgainAfter,
+      calls.changesRefused.deferred(refused)
     )
 
   val LookAgainAfter: FiniteDuration = 1.minute

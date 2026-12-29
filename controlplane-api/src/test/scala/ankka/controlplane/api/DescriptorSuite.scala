@@ -835,8 +835,8 @@ class DescriptorSuite extends munit.FunSuite:
     assertEquals(LeaveTerms(reference = "meeting-42").problems, Vector.empty)
     assertEquals(LeaveTerms(reference = "r" * 200).problems, Vector.empty)
     assertEquals(
-      LeaveTerms("change", reference = "meeting-42").problems,
-      Vector("only a read-only leave can be asked for")
+      LeaveTerms("write", reference = "meeting-42").problems,
+      Vector("a leave allows 'read' or 'change'")
     )
     for wrong <- Vector(
         LeaveTerms(),
@@ -847,6 +847,78 @@ class DescriptorSuite extends munit.FunSuite:
         LeaveTerms(reference = "r", lasts = Some(0L))
       )
     do assertEquals(wrong.problems.size, 1, wrong.toString)
+  }
+
+  private def changing(services: ServiceName*) =
+    LeaveTerms(LeaveTerms.Change, reference = "meeting-42", services = services.toVector)
+
+  test("a leave that allows changes names one to ten services and states no reach (feature 074)") {
+    val instance = ServiceName("shop", "instance")
+    assertEquals(changing(instance).problems, Vector.empty)
+    val ten = Vector.tabulate(10)(n => ServiceName("shop", s"s$n"))
+    assertEquals(changing(ten*).problems, Vector.empty)
+    for (wrong, said) <- Vector(
+        changing() -> "a leave that allows changes names the services it allows them at",
+        changing((ten :+ instance)*) -> "a leave names at most 10 services",
+        changing(instance).copy(organizations = Some(Vector("acme"))) ->
+          "a leave that allows changes states no reach",
+        LeaveTerms(reference = "r", services = Vector(instance)) ->
+          "a read-only leave names no service",
+        changing(
+          ServiceName("platform", "controlplane")
+        )                                 -> "a leave cannot name the control plane",
+        changing(ServiceName("shop", "")) -> "a service is named by its project's id and its name",
+        changing(ServiceName("Shop/x", "instance")) ->
+          "a service is named by its project's id and its name"
+      )
+    do assertEquals(wrong.problems, Vector(said), wrong.toString)
+  }
+
+  test("a service named twice is kept once, and counted once (feature 074)") {
+    val ten   = Vector.tabulate(10)(n => ServiceName("shop", s"s$n"))
+    val twice = changing((ten ++ ten)*)
+    assertEquals(twice.problems, Vector.empty)
+    assertEquals(twice.folded.services, ten)
+  }
+
+  test("what a leave that allows changes adds is omitted from a read-only one (feature 074)") {
+    val at    = java.time.Instant.EPOCH
+    val quiet = Vector(
+      writeToString(LeaveTerms(reference = "r")),
+      writeToString(LeaveOutcome(LeaveRequestState.Open)),
+      writeToString(LeaveAsked("smith", "meetings", "acme", "read", "r", at, at)),
+      writeToString(
+        LeaveView(
+          "id",
+          ServiceName("meetings", "smith"),
+          "read",
+          "r",
+          LeavePerson("ada"),
+          at,
+          at,
+          ended = Some(LeaveEnded(LeaveEnd.Refused, at))
+        )
+      ),
+      writeToString(Installation("0.23.0"))
+    )
+    for text <- quiet; key <- Vector("services", "of", "changingForPeople", "changeLeaveBound") do
+      assert(!text.contains(s"\"$key\""), s"$key in $text")
+  }
+
+  test("a leave as the release before wrote it is read as read only (feature 074)") {
+    val old = """{"id":"id","service":{"project":"meetings","name":"smith"},"allows":"read",""" +
+      """"reference":"r","person":{"subject":"ada"},"givenAt":"1970-01-01T00:00:00Z",""" +
+      """"bound":"1970-01-01T00:00:00Z","ended":{"how":"refused","at":"1970-01-01T00:00:00Z"}}"""
+    val view = readFromString[LeaveView](old)
+    assertEquals(view.services, Vector.empty)
+    assertEquals(
+      view.ended.map(_.sentence),
+      Some("the leave was ended by a refusal of acting for people")
+    )
+    assertEquals(
+      view.ended.map(_.copy(of = Some(LeaveEnd.OfChanges)).sentence),
+      Some("the leave was ended by a refusal of leaves that allow changes")
+    )
   }
 
   test("how a leave ended is a word, never an object (feature 073)") {

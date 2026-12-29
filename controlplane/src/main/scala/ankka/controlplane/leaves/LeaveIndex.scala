@@ -1,5 +1,6 @@
 package ankka.controlplane.leaves
 
+import ankka.controlplane.api.ServiceName
 import ankka.controlplane.auth.JournalFollower
 import ankka.http.VerifiedLeave
 import ankka.runtime.{AnkkaService, JournalRecord, RuntimeExtension}
@@ -33,8 +34,9 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
 
   private val log   = LoggerFactory.getLogger("ankka.controlplane.leaves")
   private val live  = new ConcurrentHashMap[String, Live]()
-  private val asked = new ConcurrentHashMap[String, LeaveService]()
+  private val asked = new ConcurrentHashMap[String, Asked]()
   private val ended = new ConcurrentHashMap[String, Instant]()
+  private val late  = new ConcurrentHashMap[String, Late]()
 
   @volatile private var caughtUp                         = false
   @volatile private var switch: Option[UniqueKillSwitch] = None
@@ -62,14 +64,21 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
   /** Knows a leave now, on the node that gave it, without waiting for the journal. */
   def admit(leave: Leave): Unit =
     for person <- leave.person; bound <- leave.bound if !ended.containsKey(leave.id) do
-      live.put(leave.id, Live(leave.service, person.subject, bound)): Unit
+      live.put(leave.id, Live(leave.service, person.subject, bound, leave.terms.services)): Unit
+
+  /**
+   * Whether a leave allows changes at `service`, or did until a while ago: a service tells what it
+   * changed under a leave some seconds after it did, by when the leave may be over (feature 074).
+   */
+  def names(id: String, service: ServiceName): Boolean =
+    val since = clock.instant().minus(NamedFor)
+    Option(live.get(id)).exists(l => l.bound.isAfter(since) && l.services.contains(service)) ||
+    Option(late.get(id)).exists(l => l.at.isAfter(since) && l.services.contains(service))
 
   /** Forgets a leave now, on the node that ended it. */
   def evict(id: String): Unit =
-    remember(id)
-    live.remove(id): Unit
-
-  private def remember(id: String): Unit = remembered(ended, id, clock.instant())
+    remembered(ended, id, clock.instant())
+    Option(live.remove(id)).foreach(over(late, id, _, clock.instant(), clock.instant()))
 
   def start(service: AnkkaService): Unit =
     given system: ActorSystem[?] = service.system
@@ -95,6 +104,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
     live.clear()
     asked.clear()
     ended.clear()
+    late.clear()
 
   private def follow(journal: R2dbcReadJournal, from: Offset)(using
       system: ActorSystem[?]
@@ -111,7 +121,9 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
 
   private def apply(envelope: EventEnvelope[JournalRecord]): Offset =
     val id = typed.PersistenceId.extractEntityId(envelope.persistenceId)
-    decode(envelope.event).foreach(event => fold(live, asked, ended, id, event, clock.instant()))
+    decode(envelope.event).foreach(event =>
+      fold(live, asked, ended, late, id, event, clock.instant())
+    )
     envelope.offset
 
   private def decode(record: JournalRecord): Option[LeaveEvent] =
@@ -125,7 +137,7 @@ final class LeaveIndex(clock: Clock = Clock.systemUTC()) extends RuntimeExtensio
           None
 
   private[ankka] def applyEvent(id: String, event: LeaveEvent): Unit =
-    fold(live, asked, ended, id, event, clock.instant())
+    fold(live, asked, ended, late, id, event, clock.instant())
 
   private[ankka] def markCaughtUp(): Unit = caughtUp = true
 
@@ -135,7 +147,34 @@ object LeaveIndex:
   val EntityType: String = LeaveEntity.componentId
 
   /** One given leave, as admitting a token under it needs it. */
-  final case class Live(service: LeaveService, person: String, bound: Instant)
+  final case class Live(
+      service: LeaveService,
+      person: String,
+      bound: Instant,
+      /** Where it allows changes; empty for a read-only leave. */
+      services: Vector[ServiceName] = Vector.empty
+  )
+
+  /** A leave asked for and not yet answered: who asked, and where it would allow changes. */
+  final case class Asked(service: LeaveService, services: Vector[ServiceName] = Vector.empty)
+
+  /** Where a leave that is over allowed changes, and when it was over. */
+  final case class Late(services: Vector[ServiceName], at: Instant)
+
+  /** How long after a leave is over what was changed under it may still be told. */
+  val NamedFor: Duration = Duration.ofMinutes(10)
+
+  private def over(
+      late: ConcurrentHashMap[String, Late],
+      id: String,
+      leave: Live,
+      at: Instant,
+      now: Instant
+  ): Unit =
+    val since = now.minus(NamedFor)
+    late.values.removeIf(!_.at.isAfter(since))
+    if leave.services.nonEmpty && at.isAfter(since) then
+      late.put(id, Late(leave.services, at)): Unit
 
   /**
    * How long an ended leave's id is kept: far longer than its giving can still be on its way, and
@@ -159,22 +198,24 @@ object LeaveIndex:
    */
   def fold(
       live: ConcurrentHashMap[String, Live],
-      asked: ConcurrentHashMap[String, LeaveService],
+      asked: ConcurrentHashMap[String, Asked],
       ended: ConcurrentHashMap[String, Instant],
+      late: ConcurrentHashMap[String, Late],
       id: String,
       event: LeaveEvent,
       now: Instant
   ): Unit =
     import LeaveEvent.*
     event match
-      case LeaveAsked(service, _, _, _, _) =>
-        if !ended.containsKey(id) then asked.put(id, service): Unit
+      case LeaveAsked(service, terms, _, _, _) =>
+        if !ended.containsKey(id) then asked.put(id, Asked(service, terms.services)): Unit
       case LeaveGiven(person, bound, _, _) =>
-        Option(asked.remove(id)).foreach { service =>
-          if !ended.containsKey(id) then live.put(id, Live(service, person.subject, bound)): Unit
+        Option(asked.remove(id)).foreach { by =>
+          if !ended.containsKey(id) then
+            live.put(id, Live(by.service, person.subject, bound, by.services)): Unit
         }
       case _: LeaveDeclined | _: LeaveLapsed => asked.remove(id): Unit
-      case _: LeaveEnded                     =>
+      case over_ : LeaveEnded                =>
         remembered(ended, id, now)
         asked.remove(id)
-        live.remove(id): Unit
+        Option(live.remove(id)).foreach(over(late, id, _, over_.at.getOrElse(now), now))

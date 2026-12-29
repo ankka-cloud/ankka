@@ -72,6 +72,12 @@ an ACL. Exposing a service changes who can *reach* an endpoint, never who is *al
 10. **A service beside a sidecar never binds a port.** The sidecar serves the declared routes, applies
     the ACL and forwards. In Python pass `self.request.metadata` with `with_metadata` so the handler's calls
     appear under the request's trace; in TypeScript `this.client` is already scoped to the request; in Go the handler's `ctx` carries it. `Acl.AUTHENTICATED` answers 503 for now.
+11. **A route opens to a service acting for a person only as far as its author says.** Under a read-only leave: a
+    plain `GET`, and what is marked as only reading. Under a leave that allows changes: those, and what is marked
+    as changing for a person (`changingForPerson { … }`, `@ChangesForPerson`, `changes_for_person=True`,
+    `changesForPerson: true`, `.changing_for_person()`, `.ChangesForPerson()`), and only where the leave names this
+    service. The handler still decides what the person may do. Mark a route that changes something as changing,
+    never as only reading; the two marks together stop the service starting. A socket and an MCP tool take neither.
 
 ## Before writing an endpoint
 

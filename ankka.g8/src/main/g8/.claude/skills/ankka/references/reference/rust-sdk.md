@@ -15,11 +15,11 @@ version of the platform you deploy to:
 
 ```toml
 [dependencies]
-ankka = "0.22.0"
+ankka = "0.23.0"
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-ankka = { version = "0.22.0", features = ["testkit"] }   # the integration testkit, which needs Docker
+ankka = { version = "0.23.0", features = ["testkit"] }   # the integration testkit, which needs Docker
 ```
 
 The `testkit` feature adds a Docker client and an HTTP client, so a service's own dependencies carry no
@@ -435,8 +435,9 @@ required, as in the other SDKs: an endpoint without one does not compile. A rout
 `"METHOD template"`. A route can stream, or open a socket; see
 [Routes that stream, and sockets](#routes-that-stream-and-sockets). See [HTTP endpoints](../build/http-endpoints.md).
 
-A service acting for a person is `principal().and_then(|p| p.acting())`: `project`, `service`, `leave`, `reference` and
-`allows`. `.only_reads()` and `.refusing_acting()` after a route mark it. See [Acting for a person](../build/acting-for-a-person.md).
+A service acting for a person is `principal().and_then(|p| p.acting())`: `project`, `service`, `leave`, `reference`,
+`allows` and `services`, with `allows_changes()`. `.only_reads()`, `.changing_for_person()` and `.refusing_acting()` after a route
+mark it. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## Calling components
 
@@ -539,10 +540,10 @@ service answers, `unresolvable`, `unanswered` and `mismatch` make a call fail in
 every request made, and `run(|| …)` runs the code under test with them in place. A call to a service with
 no script fails the test, naming the service.
 
-`ctx.leaves()` acts for a person, and is `None` where a component cannot call another service: `ask(LeaveTerms)`,
-`outcome(code)`, `token(leave)`, `end(leave)`, `reads(leave)`, and `acting(leave)`, whose `service(name)`,
+`ctx.leaves()` acts for a person, and is `None` where a component cannot call another service: `ask(LeaveTerms)`, where `LeaveTerms::changing(services, reference)` asks to change things at the services named,
+`outcome(code)`, `token(leave)`, `end(leave)`, `reads(leave)`, `changes(leave)`, and `acting(leave)`, whose `service(name)`,
 `service_in(project, name)` and `control_plane().get(path)` call as them. A failure is a `LeaveError`. `ScriptedLeaves`
-plays the person in a unit test. Needs protocol 1.25. See [Acting for a person](../build/acting-for-a-person.md).
+plays the person in a unit test. Needs protocol 1.25, and 1.26 for changes. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## The time and random bytes
 
@@ -663,7 +664,7 @@ its own runs it with `ankka::testkit::block_on`. `ScriptedServices`, `with_clock
 [Testing](../build/testing.md).
 
 `kit.person_header(subject)` and `kit.acting_header(…)` make a request arrive from a person or from a service acting for
-one, and `kit.leaves()` answers for the person when the service asks for a leave. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
+one, `.changes_at([kit.service_ref()])` making its leave one that allows changes at the service under test, and `kit.leaves()` answers for the person when the service asks for a leave. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## Developing the crate
 

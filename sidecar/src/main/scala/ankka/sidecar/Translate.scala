@@ -150,7 +150,14 @@ private[sidecar] object Translate:
       p.claims,
       p.issuer,
       p.acting.map(a =>
-        ankka.protocol.v1.endpoint.Acting(a.project, a.service, a.leave, a.reference, a.allows)
+        ankka.protocol.v1.endpoint.Acting(
+          a.project,
+          a.service,
+          a.leave,
+          a.reference,
+          a.allows,
+          a.services.map(s => ankka.protocol.v1.payload.ServiceRef(s.project, s.name))
+        )
       )
     )
   def toHttpRequest(r: HttpForward): PbHttpRequest =

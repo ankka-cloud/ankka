@@ -36,6 +36,7 @@ use crate::codec::Auto;
 use crate::context::{Context, Metadata};
 use crate::effects::http::{HttpProblem, IntoResponse, Response};
 use crate::proto;
+use crate::services::ServiceRef;
 
 /// An HTTP endpoint. Implement it on a unit struct and hand the value to
 /// [`Service::endpoint`](crate::Service::endpoint).
@@ -63,6 +64,13 @@ pub trait Endpoint: Sized + 'static {
     /// their own token. Say it of one route with [`Routes::refusing_acting`]. Needs a runtime at
     /// protocol 1.25.
     fn refuses_acting() -> bool {
+        false
+    }
+
+    /// Whether every route may be used to change something for a person, so that a leave that allows
+    /// changes and names this service opens it. A socket takes no such mark: no leave opens one. Say
+    /// it of one route with [`Routes::changing_for_person`]. Needs a runtime at protocol 1.26.
+    fn changes_for_person() -> bool {
         false
     }
 }
@@ -271,6 +279,7 @@ impl Principal {
                 leave: a.leave.clone(),
                 reference: a.reference.clone(),
                 allows: a.allows.clone(),
+                services: a.services.iter().map(ServiceRef::to_proto).collect(),
             }),
         }
     }
@@ -287,8 +296,10 @@ pub struct Acting {
     pub leave: String,
     /// The service's own word for what the leave is for.
     pub reference: String,
-    /// What the leave allows: `"read"`.
+    /// What the leave allows: `"read"`, or `"change"` at [`services`](Acting::services).
     pub allows: String,
+    /// Where a leave that allows changes allows them (protocol 1.26); none under a read-only one.
+    pub services: Vec<ServiceRef>,
 }
 
 impl Acting {
@@ -306,7 +317,34 @@ impl Acting {
             leave: format!("leave-{reference}"),
             reference,
             allows: "read".to_string(),
+            services: Vec::new(),
         }
+    }
+
+    /// `service` of `project` acting under a leave for `reference` that allows changes at
+    /// `services`, whose id is `leave-<reference>`: what a test names one with.
+    pub fn changing(
+        project: impl Into<String>,
+        service: impl Into<String>,
+        reference: impl Into<String>,
+        services: impl IntoIterator<Item = impl Into<ServiceRef>>,
+    ) -> Acting {
+        Acting {
+            allows: "change".to_string(),
+            services: services.into_iter().map(Into::into).collect(),
+            ..Acting::reading(project, service, reference)
+        }
+    }
+
+    /// Where a leave that allows changes allows them; none under a read-only one.
+    pub fn services(&self) -> &[ServiceRef] {
+        &self.services
+    }
+
+    /// Whether the leave lets the service change something for the person, at the services it names.
+    /// A route a handler runs for has been held to that already.
+    pub fn allows_changes(&self) -> bool {
+        self.allows == "change"
     }
 
     /// Whether the leave lets the service read for the person and change nothing.
@@ -477,6 +515,7 @@ struct RouteEntry {
     /// What the route says of itself; `None` is the endpoint's.
     only_reads: Option<bool>,
     refuses_acting: Option<bool>,
+    changes_for_person: Option<bool>,
     handler: RouteHandler,
 }
 
@@ -627,6 +666,22 @@ impl<E: Endpoint> Routes<E> {
         })
     }
 
+    /// Says that the route declared last may be used to change something for a person: a service with
+    /// a leave that allows changes and names this service may ask it, as the person. A route that
+    /// only reads or refuses acting services takes no such mark, and neither does a socket. Needs a
+    /// runtime at protocol 1.26.
+    pub fn changing_for_person(self) -> Routes<E> {
+        self.with_changing_for_person(true)
+    }
+
+    /// Says whether the route declared last changes for a person, over what
+    /// [`Endpoint::changes_for_person`] says of them all.
+    pub fn with_changing_for_person(self, changes_for_person: bool) -> Routes<E> {
+        self.of_the_last("says what changes for a person", |route| {
+            route.changes_for_person = Some(changes_for_person);
+        })
+    }
+
     /// Changes the route declared last; `does` is what the endpoint did, should there be none.
     fn of_the_last(mut self, does: &str, change: impl FnOnce(&mut RouteEntry)) -> Routes<E> {
         match self.entries.last_mut() {
@@ -721,6 +776,7 @@ impl<E: Endpoint> Routes<E> {
             acl: None,
             only_reads: None,
             refuses_acting: None,
+            changes_for_person: None,
             handler,
         });
         self
@@ -833,6 +889,7 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
                 allow_callers: r.acl.as_ref().map(Acl::callers).unwrap_or_default(),
                 only_reads: r.only_reads,
                 refuses_acting: r.refuses_acting,
+                changes_for_person: r.changes_for_person,
             })
             .collect();
         routes.sort_by(|a, b| a.id.cmp(&b.id));
@@ -844,6 +901,7 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
             allow_callers: acl.callers(),
             only_reads: E::only_reads(),
             refuses_acting: E::refuses_acting(),
+            changes_for_person: E::changes_for_person(),
         }
     }
 
@@ -875,6 +933,7 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
                  HTTP endpoint"
             ));
         }
+        problems.extend(self.contradictory_marks());
         problems
     }
 
@@ -893,6 +952,47 @@ impl<E: Endpoint> RegisteredEndpoint for EndpointRegistration<E> {
 }
 
 impl<E: Endpoint> EndpointRegistration<E> {
+    /// Marks that cannot stand together, each the endpoint's where the route says nothing: the
+    /// runtime refuses them too, in the same words. A socket is held to its own mark alone, since
+    /// the endpoint's does nothing to it.
+    fn contradictory_marks(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        for r in &self.routes.entries {
+            let route = format!(
+                "endpoint '{}': {} {}{}",
+                E::ENDPOINT_ID,
+                r.method,
+                E::PREFIX,
+                r.template
+            );
+            if r.socket() {
+                if r.changes_for_person == Some(true) {
+                    problems.push(format!(
+                        "{route} is marked as changing for a person and opens a socket, which no \
+                         leave opens"
+                    ));
+                }
+                continue;
+            }
+            if !r.changes_for_person.unwrap_or_else(E::changes_for_person) {
+                continue;
+            }
+            if r.only_reads.unwrap_or_else(E::only_reads) {
+                problems.push(format!(
+                    "{route} is marked as only reading and as changing for a person; it can be one \
+                     or the other"
+                ));
+            }
+            if r.refuses_acting.unwrap_or_else(E::refuses_acting) {
+                problems.push(format!(
+                    "{route} is marked as changing for a person and refuses acting services; it can \
+                     be one or the other"
+                ));
+            }
+        }
+        problems
+    }
+
     async fn answer(&self, request: proto::HttpRequest) -> proto::HttpReply {
         let Some(route) = self
             .routes
@@ -956,6 +1056,7 @@ pub(crate) fn principal_of(p: proto::Principal) -> Principal {
             leave: a.leave,
             reference: a.reference,
             allows: a.allows,
+            services: a.services.into_iter().map(ServiceRef::from_proto).collect(),
         }),
     }
 }
@@ -1214,6 +1315,159 @@ mod tests {
             crate::service::acting_refusal(&[route(None, None)], "1.24"),
             None
         );
+    }
+
+    struct Changing;
+
+    impl Endpoint for Changing {
+        const ENDPOINT_ID: &'static str = "Changing";
+        const PREFIX: &'static str = "/changing";
+
+        fn acl() -> Acl {
+            Acl::Authenticated
+        }
+
+        fn changes_for_person() -> bool {
+            true
+        }
+
+        fn routes() -> Routes<Changing> {
+            Routes::new()
+                .post("/place", async |_: &Request, (): ()| Ok(Done))
+                .post("/settings", async |_: &Request, (): ()| Ok(Done))
+                .with_changing_for_person(false)
+                .post("/cancel", async |_: &Request, (): ()| Ok(Done))
+                .changing_for_person()
+                .socket("/live", async |_: &Request, _: crate::live::Socket| Ok(()))
+        }
+    }
+
+    #[test]
+    fn a_route_is_marked_as_changing_for_a_person_or_is_what_its_endpoint_is() {
+        let registered = EndpointRegistration::<Changing>::new();
+        // The endpoint's mark says nothing of its socket.
+        assert_eq!(registered.problems(), Vec::<String>::new());
+        let endpoint = registered.to_endpoint();
+        assert!(endpoint.changes_for_person);
+        let marks: Vec<(&str, Option<bool>)> = endpoint
+            .routes
+            .iter()
+            .map(|r| (r.id.as_str(), r.changes_for_person))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("GET /live", None),
+                ("POST /cancel", Some(true)),
+                ("POST /place", None),
+                ("POST /settings", Some(false)),
+            ]
+        );
+        assert!(
+            !EndpointRegistration::<Marked>::new()
+                .to_endpoint()
+                .changes_for_person
+        );
+    }
+
+    #[test]
+    fn marks_that_cannot_stand_together_are_refused_naming_the_route_and_both() {
+        struct Torn;
+        impl Endpoint for Torn {
+            const ENDPOINT_ID: &'static str = "Torn";
+            const PREFIX: &'static str = "/torn";
+            fn acl() -> Acl {
+                Acl::Authenticated
+            }
+            fn only_reads() -> bool {
+                true
+            }
+            fn routes() -> Routes<Torn> {
+                Routes::new()
+                    // The endpoint's mark against the route's own.
+                    .post("/a", async |_: &Request, (): ()| Ok(Done))
+                    .changing_for_person()
+                    .post("/b", async |_: &Request, (): ()| Ok(Done))
+                    .with_only_reads(false)
+                    .refusing_acting()
+                    .changing_for_person()
+                    .socket("/c", async |_: &Request, _: crate::live::Socket| Ok(()))
+                    .changing_for_person()
+                    .post("/fine", async |_: &Request, (): ()| Ok(Done))
+                    .with_only_reads(false)
+                    .changing_for_person()
+            }
+        }
+        assert_eq!(
+            EndpointRegistration::<Torn>::new().problems(),
+            [
+                "endpoint 'Torn': POST /torn/a is marked as only reading and as changing for a \
+                 person; it can be one or the other",
+                "endpoint 'Torn': POST /torn/b is marked as changing for a person and refuses \
+                 acting services; it can be one or the other",
+                "endpoint 'Torn': GET /torn/c is marked as changing for a person and opens a \
+                 socket, which no leave opens",
+            ]
+        );
+    }
+
+    #[test]
+    fn changing_for_a_person_is_refused_by_a_runtime_before_1_26() {
+        let of_a_route = proto::Endpoint {
+            id: "Orders".to_string(),
+            routes: vec![proto::Route {
+                changes_for_person: Some(true),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let of_the_endpoint = proto::Endpoint {
+            id: "Orders".to_string(),
+            changes_for_person: true,
+            ..Default::default()
+        };
+        for marked in [[of_a_route], [of_the_endpoint]] {
+            let refused = crate::service::changing_refusal(&marked, "1.25").unwrap_or_default();
+            assert!(
+                refused.contains("Orders mark routes as changing for a person")
+                    && refused.contains("needs protocol 1.26")
+                    && refused.contains("speaks 1.25"),
+                "{refused}"
+            );
+            assert_eq!(crate::service::changing_refusal(&marked, "1.26"), None);
+            assert_eq!(crate::service::acting_refusal(&marked, "1.24"), None);
+        }
+        let plain = [EndpointRegistration::<Marked>::new().to_endpoint()];
+        assert_eq!(crate::service::changing_refusal(&plain, "1.25"), None);
+
+        // The service itself is refused so.
+        let service = crate::Service::new("test").endpoint(Changing);
+        let spoken = |version: &str| proto::SidecarInfo {
+            protocol_version: version.to_string(),
+            ..Default::default()
+        };
+        let refused = service.spec(&spoken("1.25")).unwrap_err();
+        assert!(refused.contains("needs protocol 1.26"), "{refused}");
+        assert!(service.spec(&spoken("1.26")).is_ok());
+    }
+
+    #[test]
+    fn a_principal_is_read_with_what_the_leave_allows_and_where() {
+        let acting = Acting::changing("meetings", "smith", "m-42", [("shop", "orders")]);
+        let read = principal_of(Principal::new("ada").with_acting(acting).to_proto());
+        let read = read.acting().expect("a service acts");
+        assert_eq!(
+            (
+                read.allows.as_str(),
+                read.allows_changes(),
+                read.read_only()
+            ),
+            ("change", true, false)
+        );
+        assert_eq!(read.services(), [ServiceRef::new("shop", "orders")]);
+        assert_eq!(read.leave, "leave-m-42");
+        let reading = Acting::reading("meetings", "smith", "m-42");
+        assert!(!reading.allows_changes() && reading.services().is_empty());
     }
 
     #[test]

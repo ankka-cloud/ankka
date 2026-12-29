@@ -3,7 +3,7 @@ package ankka.controlplane.leaves
 import ankka.controlplane.api.*
 import ankka.controlplane.api.Wire.given
 import ankka.controlplane.application.{OrganizationEntity, ProjectEntity, ServiceEntity}
-import ankka.controlplane.auth.TokenBucket
+import ankka.controlplane.auth.{Authorization, TokenBucket}
 import ankka.controlplane.domain.{Actor, Attribution, ServiceKey}
 import ankka.core.{CommandError, Done, EntityId, ErrorCode, Metadata}
 import ankka.http.*
@@ -28,6 +28,7 @@ final class LeaveEndpoint(
     tokens: LeaveSigner,
     index: Option[LeaveIndex],
     reads: LeaveReads,
+    changes: LeaveChanges,
     clock: Clock = Clock.systemUTC(),
     /** How soon every instance has heard of a leave another was given: none, where there is one. */
     heardWithin: Duration = Duration.ZERO
@@ -42,12 +43,17 @@ final class LeaveEndpoint(
   private val answers   = TokenBucket(AnswersAMinute, clock)
   private val issued    = TokenBucket(TokensAMinute, clock)
   private val requests  = TokenBucket(RequestsAMinute, clock)
+  private val reports   = TokenBucket(ReportsAMinute, clock)
+  private val writing   = Turns(LeaveEndpoint.TurnWithin)
   private lazy val rows = clients.viewClient.forView(LeaveRows)
 
   // ── the service's ─────────────────────────────────────────────────────────
 
-  postBody("/") { (terms: LeaveTerms) =>
+  postBody("/") { (sent: LeaveTerms) =>
     val (project, name) = service()
+    // A service named twice is named once. One that does not exist is not looked for: the answer
+    // would tell whoever asks which services there are.
+    val terms = sent.folded
     // Each request is an entity, a timer and a row: a loop in one service would fill them for all.
     requests.take(s"$project/$name").foreach(wait => throw tooMany("leaves asked for", wait))
     if !settings.admitted then throw forbidden(LeaveSettings.Refusal)
@@ -56,11 +62,16 @@ final class LeaveEndpoint(
     val organization = organizationOf(project).getOrElse(
       throw forbidden(s"service '$name' does not declare that it acts for people")
     )
-    if refuses(organization) then
-      throw forbidden(ankka.controlplane.auth.Authorization.actingRefused(organization))
+    val standing = membership(organization, "")
+    if standing.actingRefused then throw forbidden(Authorization.actingRefused(organization))
+    if terms.allowsChanges then
+      if !settings.changesAdmitted then throw forbidden(LeaveSettings.ChangesRefusal)
+      if standing.changesRefused then throw forbidden(Authorization.changesRefused(organization))
     terms.problems.headOption.foreach(problem => throw CommandError(problem))
-    if terms.lasts.exists(_ > settings.bound.toSeconds) then
-      throw CommandError(s"a leave lasts at most ${settings.boundText}")
+    val longest = settings.boundOf(terms)
+    if terms.lasts.exists(_ > longest.toSeconds) then
+      val leave = if terms.allowsChanges then "a leave that allows changes" else "a leave"
+      throw CommandError(s"$leave lasts at most ${LeaveSettings.text(longest)}")
     val asked         = AskLeave(LeaveService(project, name, organization), terms)
     val (code, leave) = ask(asked, actorOf(project, name))
     Respond(
@@ -86,7 +97,9 @@ final class LeaveEndpoint(
         state,
         Some(leave.id),
         leave.person.map(p => LeavePerson(p.subject, p.display)),
-        leave.bound
+        leave.bound,
+        Some(leave.terms.allows),
+        leave.terms.services
       )
     else LeaveOutcome(state)
   }
@@ -109,12 +122,36 @@ final class LeaveEndpoint(
         standing
     // The installation or the service's organization refuses, or the service no longer declares it,
     // and what ends leaves for that has not reached this one yet.
-    if !settings.admitted || organizationOf(project).exists(refuses) then
+    val organization = organizationOf(project).map(membership(_, ""))
+    if !settings.admitted || organization.exists(_.actingRefused) then
       throw CommandError(LeaveEnd.Refused.sentence, ErrorCode.Conflict)
+    if leave.terms.allowsChanges &&
+      (!settings.changing || organization.exists(_.changesRefused))
+    then
+      throw CommandError(
+        LeaveEnd.sentence(LeaveEnd.Refused, Some(LeaveEnd.OfChanges)),
+        ErrorCode.Conflict
+      )
     if !declares(project, name) then
       throw CommandError(LeaveEnd.WithService.sentence, ErrorCode.Conflict)
     issued.take(leaveId).foreach(wait => throw tooMany("tokens asked for under this leave", wait))
     Respond(tokens.issue(leave), 200, Vector("Cache-Control" -> "no-store"))
+  }
+
+  // What an instance of a named service was asked to change under leaves. An entry of a leave that
+  // does not name the caller is dropped and not said: the answer would tell it which leaves stand.
+  postBody("/changes") { (report: ChangeReport) =>
+    val (project, name) = service()
+    reports.take(s"$project/$name").foreach(wait => throw tooMany("reports of changes", wait))
+    LeaveChanges.problem(report).foreach(why => throw CommandError(why))
+    val caller = ServiceName(project, name)
+    val named  = report.counts.filter(c => index.exists(_.names(c.leave, caller)))
+    if named.nonEmpty then
+      // The service sends its totals again, whole, when it is told to come back.
+      writing.taking(s"$project/$name")(
+        changes.record(caller, report.instance, named.map(LeaveChanges.within(_, clock.instant())))
+      )
+    Done: Done
   }
 
   // ── the person's ──────────────────────────────────────────────────────────
@@ -129,7 +166,8 @@ final class LeaveEndpoint(
       reference = leave.terms.reference,
       until = clock.instant().plusSeconds(lengthOf(leave)),
       openUntil = leave.openUntil.getOrElse(clock.instant()),
-      organizations = leave.terms.organizations
+      organizations = leave.terms.organizations,
+      services = leave.terms.services
     )
   }
 
@@ -185,6 +223,21 @@ final class LeaveEndpoint(
     LeaveReadCounts(leave.id, reads.of(leave.id))
   }
 
+  get("/{leaveId}/changes") { (leaveId: String) =>
+    val leave = mine(leaveId)
+    // A read-only leave changes nothing anywhere: there is no such thing to read of one.
+    if !leave.terms.allowsChanges then throw CommandError(Leave.NoSuchLeave, ErrorCode.NotFound)
+    val told = changes.of(leave.id)
+    LeaveChangeCounts(
+      leave.id,
+      leave.terms.services.map(s =>
+        told
+          .find(t => t.project == s.project && t.name == s.name)
+          .getOrElse(ServiceChanges(s.project, s.name, 0, 0))
+      )
+    )
+  }
+
   // ── who asks ──────────────────────────────────────────────────────────────
 
   /** The calling service. A request that presents a person's token is the person's. */
@@ -221,7 +274,11 @@ final class LeaveEndpoint(
     answers.take(who.subject).foreach(wait => throw tooMany("codes entered", wait))
     byCode(code)
       .filter(_.state.contains(LeaveState.Asked))
-      .filter(leave => settings.admitted && !refuses(leave.service.organization))
+      .filter { leave =>
+        val organization = membership(leave.service.organization, "")
+        settings.admitted && !organization.actingRefused &&
+        (!leave.terms.allowsChanges || settings.changing && !organization.changesRefused)
+      }
       .filter(leave => mayGive(who, leave.service))
       .filter(leave => declares(leave.service.project, leave.service.name))
       .getOrElse(throw notOpen)
@@ -256,10 +313,6 @@ final class LeaveEndpoint(
   /** A path parameter arrives as it was sent, and a person may type a code with a space in it. */
   private def byCode(code: String): Option[Leave] =
     LeaveCodes.leaveOf(code.replace("%20", " ")).flatMap(find)
-
-  /** Whether an owner of the organization refused acting for people for it. */
-  private def refuses(organization: String): Boolean =
-    membership(organization, "").actingRefused
 
   /** Whether the service exists and its descriptor declares that it acts for people. */
   private def declares(project: String, name: String): Boolean =
@@ -300,7 +353,7 @@ final class LeaveEndpoint(
 
   /** How long the leave lasts, given now: as asked, and never past what the installation allows. */
   private def lengthOf(leave: Leave): Long =
-    val longest = settings.bound.toSeconds
+    val longest = settings.boundOf(leave.terms).toSeconds
     leave.terms.lasts.fold(longest)(_.min(longest))
 
   private def giver(who: Principal) = LeaveGiver(who.subject, displayOf(who), issuer)
@@ -321,6 +374,15 @@ object LeaveEndpoint:
 
   /** How many leaves one service may ask for a minute, on one node. */
   val RequestsAMinute: Int = 30
+
+  /**
+   * How many reports of changes one service may make a minute, on one node: a hundred instances of
+   * it, each reporting every ten seconds.
+   */
+  val ReportsAMinute: Int = 600
+
+  /** How long one report of a service waits for the one before it to be written. */
+  val TurnWithin: Duration = Duration.ofSeconds(2)
 
   /** How many tokens may be taken under one leave a minute, on one node. */
   val TokensAMinute: Int = 60

@@ -33,6 +33,16 @@ class ActingFileSuite extends munit.FunSuite:
     assertEquals(acting.standing, ActingStanding())
   }
 
+  test("the file says whether only leaves that allow changes are refused, and a missing key no") {
+    val file = inDirectory()
+    write(file, """{"organization":"acme","refused":false,"changesRefused":true}""", 1_000_000L)
+    val acting = ActingFile(file, 0.millis)
+    assertEquals(acting.standing, ActingStanding(Some("acme"), changesRefused = true))
+    // As an operator of the release before writes it.
+    write(file, """{"organization":"acme","refused":false}""", 2_000_000L)
+    assertEquals(acting.standing, ActingStanding(Some("acme")))
+  }
+
   test("a file that cannot be read keeps what was last read, and is read again once it can be") {
     val file = inDirectory()
     write(file, """{"organization":"acme","refused":true}""", 1_000_000L)

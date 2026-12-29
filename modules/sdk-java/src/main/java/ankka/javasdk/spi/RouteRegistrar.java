@@ -20,8 +20,8 @@ public interface RouteRegistrar {
   /**
    * One route: its verb ({@code GET}, {@code POST}, {@code PUT}, {@code DELETE} or {@code PATCH}),
    * its path template, the type its body is read as ({@code null} for none), its handler, and
-   * whether it was declared as only reading and as refusing a service acting for a person (feature
-   * 073); a mark left off here is its class's.
+   * whether it was declared as only reading, as refusing a service acting for a person (feature
+   * 073) and as changing for a person (feature 074); a mark left off here is its class's.
    */
   record Declaration(
       String verb,
@@ -30,13 +30,26 @@ public interface RouteRegistrar {
       Handler handler,
       List<Description> described,
       boolean onlyReads,
-      boolean refusesActing) {
+      boolean refusesActing,
+      boolean changesForPerson) {
 
     public Declaration {
       described = List.copyOf(described);
     }
 
-    /** A route with neither mark. */
+    /** A route not marked as changing for a person. */
+    public Declaration(
+        String verb,
+        String template,
+        @Nullable Type body,
+        Handler handler,
+        List<Description> described,
+        boolean onlyReads,
+        boolean refusesActing) {
+      this(verb, template, body, handler, described, onlyReads, refusesActing, false);
+    }
+
+    /** A route with no mark. */
     public Declaration(
         String verb,
         String template,

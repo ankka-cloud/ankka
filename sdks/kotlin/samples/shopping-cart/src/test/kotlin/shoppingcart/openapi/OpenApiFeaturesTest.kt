@@ -18,7 +18,7 @@ import org.junit.platform.suite.api.SelectFile
 import org.junit.platform.suite.api.Suite
 
 /**
- * `features/openapi-documents/languages.feature` (feature 067) and the outline of `marks.feature`
+ * `features/openapi-documents/languages.feature` (feature 067) and the outlines of `marks.feature`
  * (feature 073): their Kotlin rows, against the cart written in Kotlin and a route marked in it. Its document is written by its own `main`, as `ankka openapi` writes it, and
  * compared with the Scala cart's kept document. The Scala and Java rows are skipped here and run by
  * `OpenApiJavaFeatures`; the rows of languages with no document yet are `OpenApiCommandSuite`'s.
@@ -36,7 +36,8 @@ class OpenApiFeaturesTest {
         const val SCENARIOS =
             "^(the same service has the same document in every language that has one" +
                 "|a route description says the same in every language that has one" +
-                "|a route's marks are in the document in every language that has one)$"
+                "|a route's marks are in the document in every language that has one" +
+                "|a route marked as changing for a person says so in the document in every language that has one)$"
     }
 }
 
@@ -62,6 +63,18 @@ class OpenApiSteps {
     fun markedRoute(route: String) {
         assertEquals("POST /players/me/search", route)
         main = "shoppingcart.openapi.MarkedPlayersKt"
+    }
+
+    @Given("the route {string} is marked as changing for a person")
+    fun changingRoute(route: String) {
+        assertEquals("POST /players/{playerId}/ban", route)
+        main = "shoppingcart.openapi.MarkedPlayersKt"
+    }
+
+    @Then("the document says that the route {string} changes for a person")
+    fun changesForPerson(route: String) {
+        val op = WrittenDocument.operations(document, "/players").getValue(route)
+        assertTrue(op.path("x-ankka-changes-for-person").asBoolean(false), "$op")
     }
 
     @Given("the service {string} is written in {string}")
@@ -122,5 +135,5 @@ private val kotlinRows = ConcurrentLinkedQueue<String>()
 // Top-level, so it is a plain static method: cucumber refuses a companion object's.
 @AfterAll
 fun everyKotlinRowRan() {
-    assertEquals(3, kotlinRows.size, "Kotlin rows run: $kotlinRows")
+    assertEquals(4, kotlinRows.size, "Kotlin rows run: $kotlinRows")
 }

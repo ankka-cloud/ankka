@@ -78,7 +78,7 @@ someone says which.
   helper, a defensive copy) silently moves the field under this project's key, where an erasure in
   the producing project no longer reaches it.
 - **A mark on a Java endpoint's class is folded onto each of its routes** (feature 073). Every Java
-  endpoint is served inside one Scala endpoint, so its `onlyReads` and `refusesActing` cannot say one
+  endpoint is served inside one Scala endpoint, so its `onlyReads`, `changesForPerson` and `refusesActing` cannot say one
   class's mark: `bridge/Routes` puts the class's on each route. A new endpoint-wide property needs the
   same, and a test with a second, unmarked endpoint in the service.
 - **The test kit's `asPerson` and `asActing` are admitted only where a token would be**: `Acl.oidc()`,

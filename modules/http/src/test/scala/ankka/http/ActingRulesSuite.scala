@@ -1,6 +1,7 @@
 package ankka.http
 
 import ankka.runtime.RotatingTls
+import ankka.sdk.ServiceRef
 
 import java.time.Instant
 
@@ -107,10 +108,133 @@ class ActingRulesSuite extends munit.FunSuite:
   }
 
   test("a leave that allows what this service does not know opens nothing") {
-    assert(decided(Some(leave(allows = "change")), reads).left.exists {
-      case Refusal.ActingForbidden(reason) => reason.contains("'change'")
+    assert(decided(Some(leave(allows = "write")), reads).left.exists {
+      case Refusal.ActingForbidden(reason) => reason.contains("'write'")
       case _                               => false
     })
+  }
+
+  // ── a leave that allows changes (feature 074) ─────────────────────────────
+
+  private val here      = ServiceRef("shop", "orders")
+  private val elsewhere = ServiceRef("shop", "billing")
+  private val known     = acme.copy(self = Some(here))
+  private val marked    = writes.copy(changesForPerson = true)
+
+  private def changing(services: ServiceRef*) =
+    val read = leave(allows = "change")
+    read.copy(acting = read.acting.copy(services = services.toVector))
+
+  test("every pairing of leave, route, service and standing is answered as the contract says") {
+    val routes = for
+      (route, reading, mark) <- Vector(
+        (reads, true, false),
+        (marked, false, true),
+        (writes, false, false),
+        // A socket, as the router describes one.
+        (RouteFacts("SOCKET /orders", reads = false, refusesActing = false), false, false)
+      )
+      refuses <- Vector(false, true)
+    yield (route.copy(refusesActing = refuses), reading, mark, refuses)
+    val selves    = Vector(Some(here), Some(elsewhere), None)
+    val standings = Vector(
+      acme,
+      acme.copy(refused = true),
+      acme.copy(changesRefused = true),
+      ActingStanding(everyOrganization = true, controlPlane = true)
+    )
+    val rows = for
+      allows                          <- Vector("read", "change", "write")
+      (route, reading, mark, refuses) <- routes
+      self                            <- selves
+      standing                        <- standings
+    yield
+      val asked =
+        if allows == "change" then changing(here, ServiceRef("shop", "stock")) else leave(allows)
+      // The contract's own table, written again: not what the rules under test compute.
+      val expected = allows match
+        case "change" =>
+          if standing.controlPlane then
+            Some("a leave that allows changes opens nothing of the control plane")
+          else if !self.contains(here) then Some("the leave does not name this service")
+          else if refuses then Some("this route admits no service acting for a person")
+          else if standing.refused then Some("this organization refuses acting for people")
+          else if standing.changesRefused then
+            Some("this organization refuses leaves that allow changes")
+          else if reading || mark then None
+          else Some("this route is not marked as changing for a person")
+        case "read" =>
+          if refuses then Some("this route admits no service acting for a person")
+          else if !reading then Some("the leave is read only")
+          else if standing.refused then Some("this organization refuses acting for people")
+          else None
+        case _ =>
+          if refuses then Some("this route admits no service acting for a person")
+          else Some("this service does not know what a leave that allows 'write' allows")
+      val answered = decided(Some(asked), route, standing.copy(self = self))
+      assertEquals(
+        answered.left.toOption,
+        expected.map(Refusal.ActingForbidden(_)),
+        s"$allows at $route, self $self, $standing"
+      )
+      allows
+    assertEquals(rows.size, 3 * 8 * 3 * 4)
+  }
+
+  test("what a leave allows, and where, is the leave's to say, whatever the principal says") {
+    def says(acting: Acting) =
+      Acl.Authenticate(_ => AuthDecision.Allow(Principal("ada", acting = Some(acting))))
+    // A read-only leave whose principal claims more.
+    val more = leave().acting.copy(allows = "change", services = Vector(here))
+    assertEquals(
+      decided(Some(leave()), marked, known, says(more)),
+      refused("the leave is read only")
+    )
+    // One that allows changes elsewhere, whose principal claims it is read only, or names this one.
+    val away = changing(elsewhere)
+    Vector(leave().acting, more).foreach { acting =>
+      assertEquals(
+        decided(Some(away), reads, known, says(acting)),
+        refused("the leave does not name this service")
+      )
+    }
+    // And the handler is told what the leave says.
+    assertEquals(
+      decided(Some(changing(here)), marked, known, says(leave().acting))
+        .map(_.flatMap(_.acting).map(a => (a.allowsChanges, a.services))),
+      Right(Some((true, Vector(here))))
+    )
+  }
+
+  test("a service a leave names is served its own marked route by that leave") {
+    val itself = changing(here).copy(acting =
+      Acting("shop", "orders", "leave-1", "meeting-42", "change", Vector(here))
+    )
+    assert(decided(Some(itself), marked, known).isRight)
+  }
+
+  test("an organization that admits leaves that allow changes again is opened by one again") {
+    val held   = java.util.concurrent.atomic.AtomicReference(known.copy(changesRefused = true))
+    val source = new ActingSource:
+      def standing: ActingStanding = held.get()
+    val admitter = Admitter(self, Grants.none, source)
+    def asked    = admitter.decide(people, context(Some(changing(here))), None, marked)
+    assertEquals(asked.left.toOption, Some(Refusal.ActingForbidden(ActingRules.ChangesRefused)))
+    held.set(known)
+    assert(asked.isRight)
+  }
+
+  test("a service is itself by its settings where it has no certificate, and not by half of them") {
+    def named(settings: String) =
+      ActingSource.self(com.typesafe.config.ConfigFactory.parseString(settings), None)
+    assertEquals(
+      named("""ankka.service { project = "shop", name = "orders" }"""),
+      Some(here)
+    )
+    assertEquals(named("""ankka.service { project = "shop", name = "" }"""), None)
+    assertEquals(named("""ankka.service { name = "orders" }"""), None)
+    val file = ActingSource.readBy(Some(here), ActingSource.fixed(acme))
+    assertEquals(file.standing, known)
   }
 
   test("a decision asked outside a route opens nothing to an acting service") {

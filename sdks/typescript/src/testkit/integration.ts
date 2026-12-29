@@ -21,7 +21,7 @@ import type { StartedNetwork, StartedTestContainer } from "testcontainers"
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import type { ComponentClient } from "../client.ts"
 import type { SseFrame } from "./unit.ts"
-import type { Acting, Principal } from "../context.ts"
+import { serviceRefs, type Acting, type ServiceRef } from "../context.ts"
 import type { ServiceBuilder } from "../service.ts"
 import type { Server } from "../server/server.ts"
 import { chooseStorage, type Buckets } from "../storage.ts"
@@ -128,6 +128,9 @@ const KIT_ISSUER: Readonly<Record<string, string>> = {
   ANKKA_AUTH_ANKKA_AUDIENCE: "kit",
 }
 
+/** Which service the one under test is, unless the test's `env` says: the JVM kit's own. */
+const KIT_SERVICE: ServiceRef = { project: "local", name: "ankka-test" }
+
 /** What a person is signed in with, for `kit.personHeaders`; every part may be left out. */
 export interface PersonOptions {
   readonly name?: string
@@ -147,14 +150,16 @@ export interface ActingOptions {
   readonly reference: string
   /** The leave's id; `leave-<reference>` when absent. */
   readonly leave?: string
-  /** `read` when absent. */
+  /** The leave allows changes at these services: name `kit.serviceRef` for the one under test. A read-only leave when absent. */
+  readonly changesAt?: readonly ServiceRef[]
+  /** What the leave allows: `change` with `changesAt`, and `read` without, when absent. */
   readonly allows?: string
 }
 
 /** The header the sidecar reads a person from, outside a cluster, from whoever holds its local caller token. */
-function principalHeaders(token: string, subject: string, person: PersonOptions, acting?: Acting): Record<string, string> {
+function principalHeaders(token: string, subject: string, person: PersonOptions, acting?: Omit<Acting, "allowsChanges">): Record<string, string> {
   // The runtime's own JSON of a principal: what is absent is left out.
-  const principal: Partial<Principal> = {
+  const principal = {
     subject,
     ...(person.name !== undefined ? { name: person.name } : {}),
     ...(person.email !== undefined ? { email: person.email } : {}),
@@ -175,6 +180,9 @@ export interface LeaveAsked {
   readonly reference: string
   /** The organizations asked for; `null` for every one the person is a member of. */
   readonly organizations: readonly string[] | null
+  /** `"read"`, or `"change"` at `services`. */
+  readonly allows: string
+  readonly services: readonly ServiceRef[]
   readonly openUntil: Instant
 }
 
@@ -182,7 +190,8 @@ export interface LeaveAsked {
  * The people the service asks for a leave (protocol 1.25): `kit.leaves`. The service asks as it would of
  * the control plane, the test answers for the person, and the tokens the service then takes are real and
  * signed. A desk in the kit's sidecar stands in for the control plane: `reads` is empty, a read of the
- * control plane is refused, and `kit.restart()` forgets every leave.
+ * control plane is refused, `changes` says what the service under test told when a leave names it, and
+ * `kit.restart()` forgets every leave.
  */
 export class KitLeaves {
   readonly #url: () => string
@@ -209,7 +218,7 @@ export class KitLeaves {
   async next(withinMillis = 30_000): Promise<LeaveAsked> {
     const deadline = Date.now() + withinMillis
     for (;;) {
-      const open = (await this.#ask("GET", "/requests")) as { code: string; service: { project: string; name: string }; reference: string; organizations?: string[]; openUntil: string }[]
+      const open = (await this.#ask("GET", "/requests")) as { code: string; service: { project: string; name: string }; reference: string; organizations?: string[]; openUntil: string; allows?: string; services?: ServiceRef[] }[]
       const asked = open.find((r) => !this.#seen.has(r.code))
       if (asked) {
         this.#seen.add(asked.code)
@@ -219,6 +228,8 @@ export class KitLeaves {
           service: asked.service.name,
           reference: asked.reference,
           organizations: asked.organizations ?? null,
+          allows: asked.allows ?? "read",
+          services: serviceRefs(asked.services),
           openUntil: Instant.parse(asked.openUntil),
         })
       }
@@ -238,7 +249,8 @@ export class KitLeaves {
 
   /**
    * Ends the leave, as the person who gave it. The service is given no new token under it; one the runtime
-   * already took is handed out until a minute before its five are up, as in a cluster.
+   * already took is handed out until ten seconds before its life is up, as in a cluster: five minutes, or
+   * one under a leave that allows changes.
    */
   async end(leave: string): Promise<void> {
     await this.#ask("POST", `/leaves/${encodeURIComponent(leave)}/end`)
@@ -439,11 +451,20 @@ export class AnkkaTestKit {
   /**
    * The headers that make a request arrive from a service acting for `person` under a leave. The route
    * answers it as it would in a cluster: a read-only leave opens a GET and a route marked `onlyReads`,
-   * and no route marked `refusesActing`.
+   * and no route marked `refusesActing`. With `changesAt`, a leave that allows changes opens those and a
+   * route marked `changesForPerson`, when it names `kit.serviceRef`, and nothing when it does not.
    */
   actingHeaders(person: string, by: ActingOptions, options: PersonOptions = {}): Record<string, string> {
-    const { project, service, reference, leave = `leave-${reference}`, allows = "read" } = by
-    return principalHeaders(this.#callerToken, person, options, { project, service, leave, reference, allows })
+    const { project, service, reference, leave = `leave-${reference}`, changesAt = [], allows = changesAt.length > 0 ? "change" : "read" } = by
+    return principalHeaders(this.#callerToken, person, options, { project, service, leave, reference, allows, services: serviceRefs(changesAt) })
+  }
+
+  /**
+   * Which service the one under test is, as a leave that allows changes names it: `local/ankka-test`, unless
+   * `ANKKA_SERVICE_PROJECT` and `ANKKA_SERVICE_NAME` in the kit's `env` say otherwise.
+   */
+  get serviceRef(): ServiceRef {
+    return Object.freeze({ project: this.#env.ANKKA_SERVICE_PROJECT ?? KIT_SERVICE.project, name: this.#env.ANKKA_SERVICE_NAME ?? KIT_SERVICE.name })
   }
 
   /** The component client every handler in `service` uses, pointed at the sidecar's mapped callback port. */
@@ -534,6 +555,8 @@ export class AnkkaTestKit {
         ANKKA_OBSERVABILITY_ADDRESS: `0.0.0.0:${LOCAL_ENDPOINT_PORT}`,
         // The desk, which answers for the control plane and for the people asked: `leaves`.
         ANKKA_LEAVES_DESK: "local",
+        ANKKA_SERVICE_PROJECT: this.serviceRef.project,
+        ANKKA_SERVICE_NAME: this.serviceRef.name,
         ...("ANKKA_AUTH_ISSUERS" in this.#env ? {} : KIT_ISSUER),
         ...this.#env,
         ANKKA_LOCAL_CALLER_TOKEN: this.#callerToken,

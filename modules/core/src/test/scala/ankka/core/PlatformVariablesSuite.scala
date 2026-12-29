@@ -67,6 +67,9 @@ class PlatformVariablesSuite extends munit.FunSuite:
         "ANKKA_ACTING_FOR_PEOPLE",
         "ANKKA_LEAVE_BOUND",
         "ANKKA_ACTING_OWN_SERVICES",
+        "ANKKA_CHANGING_FOR_PEOPLE",
+        "ANKKA_CHANGE_LEAVE_BOUND",
+        "ANKKA_SERVICE_PROJECT",
         "ANKKA_CONSOLE_URL"
       )
     )

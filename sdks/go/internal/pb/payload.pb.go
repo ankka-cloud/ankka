@@ -603,6 +603,59 @@ func (x *WorkflowStanding) GetFailure() string {
 	return ""
 }
 
+// 1.26: a service, named by the project it is in and its name there.
+type ServiceRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Project       string                 `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceRef) Reset() {
+	*x = ServiceRef{}
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceRef) ProtoMessage() {}
+
+func (x *ServiceRef) ProtoReflect() protoreflect.Message {
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceRef.ProtoReflect.Descriptor instead.
+func (*ServiceRef) Descriptor() ([]byte, []int) {
+	return file_ankka_protocol_v1_payload_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ServiceRef) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *ServiceRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type Metadata_Entry struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -613,7 +666,7 @@ type Metadata_Entry struct {
 
 func (x *Metadata_Entry) Reset() {
 	*x = Metadata_Entry{}
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[8]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -625,7 +678,7 @@ func (x *Metadata_Entry) String() string {
 func (*Metadata_Entry) ProtoMessage() {}
 
 func (x *Metadata_Entry) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[8]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -665,7 +718,7 @@ type Outcome_Reply struct {
 
 func (x *Outcome_Reply) Reset() {
 	*x = Outcome_Reply{}
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[10]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +730,7 @@ func (x *Outcome_Reply) String() string {
 func (*Outcome_Reply) ProtoMessage() {}
 
 func (x *Outcome_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[10]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -715,7 +768,7 @@ type Outcome_NoReply struct {
 
 func (x *Outcome_NoReply) Reset() {
 	*x = Outcome_NoReply{}
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[11]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -727,7 +780,7 @@ func (x *Outcome_NoReply) String() string {
 func (*Outcome_NoReply) ProtoMessage() {}
 
 func (x *Outcome_NoReply) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[11]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -751,7 +804,7 @@ type Retention_DeleteNow struct {
 
 func (x *Retention_DeleteNow) Reset() {
 	*x = Retention_DeleteNow{}
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[12]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -763,7 +816,7 @@ func (x *Retention_DeleteNow) String() string {
 func (*Retention_DeleteNow) ProtoMessage() {}
 
 func (x *Retention_DeleteNow) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[12]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -788,7 +841,7 @@ type Retention_ExpireAfter struct {
 
 func (x *Retention_ExpireAfter) Reset() {
 	*x = Retention_ExpireAfter{}
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[13]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -800,7 +853,7 @@ func (x *Retention_ExpireAfter) String() string {
 func (*Retention_ExpireAfter) ProtoMessage() {}
 
 func (x *Retention_ExpireAfter) ProtoReflect() protoreflect.Message {
-	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[13]
+	mi := &file_ankka_protocol_v1_payload_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -876,7 +929,11 @@ const file_ankka_protocol_v1_payload_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01B\a\n" +
 	"\x05_stepB\n" +
 	"\n" +
-	"\b_failure*\xa9\x01\n" +
+	"\b_failure\":\n" +
+	"\n" +
+	"ServiceRef\x12\x18\n" +
+	"\aproject\x18\x01 \x01(\tR\aproject\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name*\xa9\x01\n" +
 	"\tErrorCode\x12\f\n" +
 	"\bINTERNAL\x10\x00\x12\x0f\n" +
 	"\vBAD_REQUEST\x10\x01\x12\x10\n" +
@@ -903,7 +960,7 @@ func file_ankka_protocol_v1_payload_proto_rawDescGZIP() []byte {
 }
 
 var file_ankka_protocol_v1_payload_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ankka_protocol_v1_payload_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_ankka_protocol_v1_payload_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_ankka_protocol_v1_payload_proto_goTypes = []any{
 	(ErrorCode)(0),                // 0: ankka.protocol.v1.ErrorCode
 	(*Payload)(nil),               // 1: ankka.protocol.v1.Payload
@@ -914,25 +971,26 @@ var file_ankka_protocol_v1_payload_proto_goTypes = []any{
 	(*Retention)(nil),             // 6: ankka.protocol.v1.Retention
 	(*Empty)(nil),                 // 7: ankka.protocol.v1.Empty
 	(*WorkflowStanding)(nil),      // 8: ankka.protocol.v1.WorkflowStanding
-	(*Metadata_Entry)(nil),        // 9: ankka.protocol.v1.Metadata.Entry
-	nil,                           // 10: ankka.protocol.v1.Error.DetailsEntry
-	(*Outcome_Reply)(nil),         // 11: ankka.protocol.v1.Outcome.Reply
-	(*Outcome_NoReply)(nil),       // 12: ankka.protocol.v1.Outcome.NoReply
-	(*Retention_DeleteNow)(nil),   // 13: ankka.protocol.v1.Retention.DeleteNow
-	(*Retention_ExpireAfter)(nil), // 14: ankka.protocol.v1.Retention.ExpireAfter
-	nil,                           // 15: ankka.protocol.v1.WorkflowStanding.RetriesEntry
+	(*ServiceRef)(nil),            // 9: ankka.protocol.v1.ServiceRef
+	(*Metadata_Entry)(nil),        // 10: ankka.protocol.v1.Metadata.Entry
+	nil,                           // 11: ankka.protocol.v1.Error.DetailsEntry
+	(*Outcome_Reply)(nil),         // 12: ankka.protocol.v1.Outcome.Reply
+	(*Outcome_NoReply)(nil),       // 13: ankka.protocol.v1.Outcome.NoReply
+	(*Retention_DeleteNow)(nil),   // 14: ankka.protocol.v1.Retention.DeleteNow
+	(*Retention_ExpireAfter)(nil), // 15: ankka.protocol.v1.Retention.ExpireAfter
+	nil,                           // 16: ankka.protocol.v1.WorkflowStanding.RetriesEntry
 }
 var file_ankka_protocol_v1_payload_proto_depIdxs = []int32{
-	9,  // 0: ankka.protocol.v1.Metadata.entries:type_name -> ankka.protocol.v1.Metadata.Entry
+	10, // 0: ankka.protocol.v1.Metadata.entries:type_name -> ankka.protocol.v1.Metadata.Entry
 	0,  // 1: ankka.protocol.v1.Error.code:type_name -> ankka.protocol.v1.ErrorCode
-	10, // 2: ankka.protocol.v1.Error.details:type_name -> ankka.protocol.v1.Error.DetailsEntry
+	11, // 2: ankka.protocol.v1.Error.details:type_name -> ankka.protocol.v1.Error.DetailsEntry
 	3,  // 3: ankka.protocol.v1.Failure.error:type_name -> ankka.protocol.v1.Error
-	11, // 4: ankka.protocol.v1.Outcome.reply:type_name -> ankka.protocol.v1.Outcome.Reply
-	12, // 5: ankka.protocol.v1.Outcome.no_reply:type_name -> ankka.protocol.v1.Outcome.NoReply
+	12, // 4: ankka.protocol.v1.Outcome.reply:type_name -> ankka.protocol.v1.Outcome.Reply
+	13, // 5: ankka.protocol.v1.Outcome.no_reply:type_name -> ankka.protocol.v1.Outcome.NoReply
 	3,  // 6: ankka.protocol.v1.Outcome.error:type_name -> ankka.protocol.v1.Error
-	13, // 7: ankka.protocol.v1.Retention.delete_now:type_name -> ankka.protocol.v1.Retention.DeleteNow
-	14, // 8: ankka.protocol.v1.Retention.expire_after:type_name -> ankka.protocol.v1.Retention.ExpireAfter
-	15, // 9: ankka.protocol.v1.WorkflowStanding.retries:type_name -> ankka.protocol.v1.WorkflowStanding.RetriesEntry
+	14, // 7: ankka.protocol.v1.Retention.delete_now:type_name -> ankka.protocol.v1.Retention.DeleteNow
+	15, // 8: ankka.protocol.v1.Retention.expire_after:type_name -> ankka.protocol.v1.Retention.ExpireAfter
+	16, // 9: ankka.protocol.v1.WorkflowStanding.retries:type_name -> ankka.protocol.v1.WorkflowStanding.RetriesEntry
 	1,  // 10: ankka.protocol.v1.Outcome.Reply.payload:type_name -> ankka.protocol.v1.Payload
 	2,  // 11: ankka.protocol.v1.Outcome.Reply.metadata:type_name -> ankka.protocol.v1.Metadata
 	12, // [12:12] is the sub-list for method output_type
@@ -963,7 +1021,7 @@ func file_ankka_protocol_v1_payload_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ankka_protocol_v1_payload_proto_rawDesc), len(file_ankka_protocol_v1_payload_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

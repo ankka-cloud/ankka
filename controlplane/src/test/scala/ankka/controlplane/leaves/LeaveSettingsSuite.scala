@@ -1,6 +1,6 @@
 package ankka.controlplane.leaves
 
-import ankka.controlplane.api.ServiceName
+import ankka.controlplane.api.{LeaveTerms, ServiceName}
 import ankka.testkit.LogCapturing
 import com.typesafe.config.ConfigFactory
 
@@ -14,7 +14,9 @@ class LeaveSettingsSuite extends munit.FunSuite with LogCapturing:
 
   test("as shipped: admitted, eight hours, no service of its own, no console") {
     assertEquals(load(), LeaveSettings.default)
-    assertEquals(load().boundText, "8h")
+    assertEquals(LeaveSettings.text(load().bound), "8h")
+    assert(load().changesAdmitted)
+    assertEquals(load().changeBound, Duration.ofHours(1))
     assertEquals(load().addressOf("WDJB-MJHT"), None)
   }
 
@@ -26,7 +28,7 @@ class LeaveSettingsSuite extends munit.FunSuite with LogCapturing:
         |}""".stripMargin
     )
     assertEquals(read.admitted, false)
-    assertEquals(read.boundText, "90m")
+    assertEquals(LeaveSettings.text(read.bound), "90m")
     assertEquals(
       read.ownServices,
       Set(ServiceName("meetings", "smith"), ServiceName("ops", "scribe"))
@@ -42,9 +44,40 @@ class LeaveSettingsSuite extends munit.FunSuite with LogCapturing:
     assertEquals(load("ankka.controlplane.leaves.bound = 24h").bound, Duration.ofHours(24))
   }
 
+  test("leaves that allow changes are refused alone, and whenever acting for people is") {
+    val alone = load("ankka.controlplane.leaves.changing = Refused")
+    assertEquals((alone.admitted, alone.changesAdmitted), (true, false))
+    assert(!load("ankka.controlplane.leaves.acting = refused").changesAdmitted)
+  }
+
+  test("the bound on a leave that allows changes is an hour, or the bound on a leave if shorter") {
+    val change                    = LeaveTerms(allows = "change")
+    def bound(overrides: String*) =
+      val read = load(overrides.map("ankka.controlplane.leaves." + _).mkString("\n"))
+      (read.boundOf(change), read.boundOf(LeaveTerms()))
+    assertEquals(bound(), (Duration.ofHours(1), Duration.ofHours(8)))
+    assertEquals(bound("bound = 30m"), (Duration.ofMinutes(30), Duration.ofMinutes(30)))
+    assertEquals(bound("change-bound = 1m"), (Duration.ofMinutes(1), Duration.ofHours(8)))
+    assertEquals(bound("change-bound = 8h"), (Duration.ofHours(8), Duration.ofHours(8)))
+  }
+
+  test(
+    "the installation's bound for leaves that allow changes cannot be set longer than its bound on a leave"
+  ) {
+    val refused = intercept[IllegalArgumentException](
+      load("ankka.controlplane.leaves { bound = 8h, change-bound = 12h }")
+    )
+    Vector("ANKKA_CHANGE_LEAVE_BOUND", "'12h'", "ANKKA_LEAVE_BOUND", "'8h'").foreach(part =>
+      assert(refused.getMessage.contains(part), refused.getMessage)
+    )
+  }
+
   test("any other value stops the control plane, naming the key, the variable and the value") {
     Vector(
       ("leaves.acting = maybe", "leaves.acting", "ANKKA_ACTING_FOR_PEOPLE", "maybe"),
+      ("leaves.changing = maybe", "leaves.changing", "ANKKA_CHANGING_FOR_PEOPLE", "maybe"),
+      ("leaves.change-bound = 30s", "leaves.change-bound", "ANKKA_CHANGE_LEAVE_BOUND", "30s"),
+      ("leaves.change-bound = long", "leaves.change-bound", "ANKKA_CHANGE_LEAVE_BOUND", "long"),
       ("leaves.bound = 4m", "leaves.bound", "ANKKA_LEAVE_BOUND", "4m"),
       ("leaves.bound = 25h", "leaves.bound", "ANKKA_LEAVE_BOUND", "25h"),
       ("leaves.bound = long", "leaves.bound", "ANKKA_LEAVE_BOUND", "long"),

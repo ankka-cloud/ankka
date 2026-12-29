@@ -228,6 +228,11 @@ spec:
               value: "admitted"
             - name: ANKKA_LEAVE_BOUND
               value: "8h"
+            # The same for a leave that allows changes at the services it names (feature 074).
+            - name: ANKKA_CHANGING_FOR_PEOPLE
+              value: "admitted"
+            - name: ANKKA_CHANGE_LEAVE_BOUND
+              value: ""
             - name: ANKKA_ACTING_OWN_SERVICES
               value: ""
             # How this pod finds its peers — the same five variables the operator injects into

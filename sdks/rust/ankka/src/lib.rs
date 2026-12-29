@@ -67,13 +67,15 @@ pub use erasures::{AskErasure, ErasureAsked, Erasures};
 pub use join::{blocking, join_all};
 pub use leaves::{
     ActingClients, ActingControlPlane, LeaveError, LeaveOutcome, LeavePerson, LeaveReading,
-    LeaveRequest, LeaveTerms, LeaveToken, Leaves,
+    LeaveRequest, LeaveTerms, LeaveToken, Leaves, ServiceChanges,
 };
 pub use personal::{DataSubject, InvalidSubject, Personal};
 pub use reads::{Lifecycle, ReplicationStatus, WorkflowStatus};
 pub use secrets::Secrets;
 pub use service::{Problem, Service};
-pub use services::{RequestOptions, ServiceClient, ServiceError, ServiceResponse, Services};
+pub use services::{
+    RequestOptions, ServiceClient, ServiceError, ServiceRef, ServiceResponse, Services,
+};
 pub use standing::Standing;
 pub use start_from::StartFrom;
 pub use storage::{

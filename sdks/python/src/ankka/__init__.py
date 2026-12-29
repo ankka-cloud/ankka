@@ -16,6 +16,7 @@ from ankka.context import (  # noqa: E402
     Principal,
     RequestContext,
     ServiceCaller,
+    ServiceRef,
 )
 from ankka.effects.common import DeleteNow, Error, ErrorCode, ExpireAfter  # noqa: E402
 from ankka.effects.event_sourced import EventSourcedEffect, HandOver, ReadOnlyEffect, SetChange  # noqa: E402
@@ -61,6 +62,7 @@ from ankka.leaves import (  # noqa: E402
     LeavesUnavailable,
     LeaveToken,
     ScriptedLeaves,
+    ServiceChanges,
 )
 from ankka.service import Ankka, ServiceBuilder  # noqa: E402
 from ankka.start_from import StartFrom  # noqa: E402
@@ -95,6 +97,7 @@ __all__ = [
     "Socket", "SocketClosed",
     "Acting", "AskedLeave", "LeaveDeclined", "LeaveGiven", "LeaveLapsed", "LeaveOpen", "LeaveOutcome", "LeavePerson",
     "LeaveReading", "LeaveRefused", "LeaveRequest", "Leaves", "LeavesUnavailable", "LeaveToken", "ScriptedLeaves",
+    "ServiceChanges", "ServiceRef",
     "Bucket", "Buckets", "DirectoryBuckets", "InMemoryBuckets", "ObjectEntry", "ObjectInfo", "ObjectRules", "S3Buckets",
     "StoredObject",
     "command", "delete", "get", "graph", "json_codec", "patch", "post", "put", "query", "socket", "sse",

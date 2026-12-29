@@ -3,7 +3,7 @@ package ankka.sidecar.conformance
 import ankka.testkit.TestSocket
 import ankka.core.secrets.DerivedIds
 import ankka.testkit.LogCapturing
-import ankka.sdk.ServiceResponse
+import ankka.sdk.{ServiceRef, ServiceResponse}
 import ankka.http.{Acting, Caller, LocalCallers, LocalPrincipals, Principal}
 import ankka.agent.{ChatMessage, Json, TestModelProvider}
 import ankka.core.graph.{GraphDelta, PropertyValue}
@@ -1299,6 +1299,65 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
     opened("/private/socket", Map(herself)).close()
   }
 
+  // A leave that allows changes at the services it names (feature 074). The target is told of one by
+  // the same header, and knows its own name as every service does.
+  private def changingAt(services: ServiceRef*): (String, String) = LocalPrincipals.header(
+    Principal(
+      "ada",
+      issuer = Some("test"),
+      acting = Some(
+        Acting("meetings", "smith", "leave-2", "meeting-42", Acting.Change, services.toVector)
+      )
+    )
+  )
+  private def changing: (String, String) = changingAt(target.serviceRef)
+
+  private def refusedAs(r: Reply, words: String): Unit =
+    assertEquals(r.status, 403, r.toString)
+    assert(r.body.contains(words), r.body)
+
+  test("http.change-opens-marked: a leave that allows changes opens a POST marked for it") {
+    val r = send("POST", "/private/changes", headers = Seq(changing))
+    assertEquals((r.status, r.body), (200, "changed"))
+    assertEquals(send("POST", "/private/changes", headers = Seq(herself)).body, "changed")
+  }
+
+  test("http.change-refuses-unmarked: it is refused on a POST that is not marked, saying why") {
+    refusedAs(
+      send("POST", "/private/settings", headers = Seq(changing)),
+      "not marked as changing for a person"
+    )
+    assertEquals(send("POST", "/private/settings", headers = Seq(herself)).body, "set")
+  }
+
+  test("http.change-refuses-unnamed: a service the leave does not name refuses every route") {
+    val elsewhere = changingAt(ServiceRef("shop", "core"))
+    for (method, path) <- Vector("POST" -> "/changes", "GET" -> "/", "POST" -> "/orders/search") do
+      refusedAs(
+        send(method, s"/private$path", headers = Seq(elsewhere)),
+        "the leave does not name this service"
+      )
+  }
+
+  test("http.change-opens-get-when-named: it reads where it is named") {
+    assertEquals(get("/private/", changing).body, "private")
+    assertEquals(send("POST", "/private/orders/search", headers = Seq(changing)).body, "found")
+  }
+
+  test("http.read-only-refuses-marked: a read-only leave is refused on a marked POST") {
+    readOnly(send("POST", "/private/changes", headers = Seq(acting)))
+  }
+
+  test("http.acting-allows-changes: a handler reads what the leave allows, and where") {
+    val told = get("/private/acting", changing).json("acting").getOrElse(fail("no acting service"))
+    assertEquals(told("allows").flatMap(_.asString), Some("change"))
+    assertEquals(told("allowsChanges"), Some(Json.Bool(true)))
+    assertEquals(told("services"), Some(Json.Arr(Vector(Json.Str(target.serviceRef.toString)))))
+    val reads = get("/private/acting", acting).json("acting").getOrElse(fail("no acting service"))
+    assertEquals(reads("allowsChanges"), Some(Json.Bool(false)))
+    assertEquals(reads("services"), Some(Json.Arr(Vector.empty)))
+  }
+
   test("http.head-as-get: HEAD answers as the GET would, with no body") {
     val asked = get("/private/acting", herself)
     val head  = send("HEAD", "/private/acting", headers = Seq(herself))
@@ -1380,6 +1439,57 @@ class ConformanceSuite extends munit.FunSuite with LogCapturing:
       assertEquals(refused.status, 409, refused.toString)
       assert(refused.body.contains("the leave was ended by the service"), refused.body)
     assertEquals(target.scripted.requests, Vector.empty)
+  }
+
+  /** Asks, as the target's service, for a leave that allows changes at `at`, and gives it. */
+  private def grantedChanging(at: ServiceRef): (String, String) =
+    val asked = leaveRoute(
+      "POST",
+      s"/changing?project=${at.project}&service=${at.name}",
+      Some("meeting-42")
+    )
+    assertEquals(asked.status, 200, asked.toString)
+    val code = asked.json("code").flatMap(_.asString).getOrElse(fail(asked.body))
+    (code, target.leaves.give(code, "ada", ConformanceTarget.issuer.issuer))
+
+  test("leave.ask-change-and-call: a service asks to change at a named service, and calls it") {
+    target.scripted.clear()
+    target.scripted.answer(_ =>
+      ankka.sdk.ServiceResponse(200, "text/plain", "done".getBytes, Vector.empty)
+    )
+    val at            = ServiceRef(target.serviceRef.project, "scripted")
+    val (code, leave) = grantedChanging(at)
+    val learned       = leaveRoute("GET", s"/requests/$code").json
+    assertEquals(learned("allows").flatMap(_.asString), Some("change"), learned.render)
+    assertEquals(learned("services"), Some(Json.Arr(Vector(Json.Str(at.toString)))))
+    val r = leaveRoute("POST", s"/$leave/change?service=scripted&path=/changes")
+    assertEquals((r.status, r.body), (200, "done"))
+    val sent = target.scripted.requests.head
+    assertEquals((sent.method, sent.path), ("POST", "/changes"))
+    val bearer = sent.header("authorization").getOrElse(fail("no token was sent"))
+    val said   = String(java.util.Base64.getUrlDecoder.decode(bearer.split('.')(1)), "UTF-8")
+    assert(said.contains(""""allows":"change"""") && said.contains(at.toString), said)
+  }
+
+  test("leave.changes: a service learns how often a named service changed under its leave") {
+    val (_, leave) = grantedChanging(target.serviceRef)
+    val token      = leaveRoute("POST", s"/$leave/token").json("token").flatMap(_.asString).get
+    val bearer     = "Authorization" -> s"Bearer $token"
+    assertEquals(send("POST", "/private/changes", headers = Seq(bearer)).body, "changed")
+    assertEquals(send("POST", "/private/settings", headers = Seq(bearer)).status, 403)
+    def counts   = leaveRoute("GET", s"/$leave/changes")
+    val expected = Json.Arr(
+      Vector(
+        Json.obj(
+          "service"  -> Json.Str(target.serviceRef.toString),
+          "answered" -> Json.Num(1),
+          "refused"  -> Json.Num(1)
+        )
+      )
+    )
+    eventually()(Option.when(counts.json == expected)(()))
+    val refused = leaveRoute("GET", s"/${granted()}/changes")
+    assertEquals(refused.status, 409, "a read-only leave has no change counts")
   }
 
   test("leave.attribution: an event of a handler run under a leave names person and service") {

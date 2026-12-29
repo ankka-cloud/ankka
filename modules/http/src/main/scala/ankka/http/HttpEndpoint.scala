@@ -89,14 +89,22 @@ final case class Acting(
     service: String,
     leave: String,
     reference: String,
-    allows: String = Acting.Read
+    allows: String = Acting.Read,
+    /** Where the leave allows changes: the services it names, none under a read-only one. */
+    services: Vector[ankka.sdk.ServiceRef] = Vector.empty
 ):
   /** Whether the leave lets the service read for the person and change nothing. */
   def readOnly: Boolean = allows == Acting.Read
 
+  /** Whether the leave allows changes, at `services` and nowhere else (feature 074). */
+  def allowsChanges: Boolean = allows == Acting.Change
+
 object Acting:
-  /** What a read-only leave allows; the only kind of leave there is. */
+  /** What a read-only leave allows. */
   val Read: String = "read"
+
+  /** What a leave that allows changes allows, at the services it names. */
+  val Change: String = "change"
 
 /**
  * What an authenticating ACL answers.
@@ -249,7 +257,9 @@ private[ankka] final case class Route(
     /** Whether the route only reads, whatever its method; `None` means the endpoint's. */
     onlyReads: Option[Boolean] = None,
     /** Whether it refuses a service acting for a person; `None` means the endpoint's. */
-    refusesActing: Option[Boolean] = None
+    refusesActing: Option[Boolean] = None,
+    /** Whether it may change something for a person; `None` means the endpoint's. */
+    changesForPerson: Option[Boolean] = None
 ):
   def describe: String = s"$method ${template.render}"
 
@@ -270,7 +280,8 @@ private[ankka] final case class StreamRoute(
     shape: RouteShape = RouteShape.unknown,
     /** As on `Route`. */
     onlyReads: Option[Boolean] = None,
-    refusesActing: Option[Boolean] = None
+    refusesActing: Option[Boolean] = None,
+    changesForPerson: Option[Boolean] = None
 ):
   def describe: String = s"$method ${template.render} (SSE)"
 
@@ -355,6 +366,13 @@ abstract class HttpEndpoint(val prefix: String):
   def refusesActing: Boolean = false
 
   /**
+   * Whether every route of this endpoint may be used to change something for a person (feature
+   * 074). A service acting for a person under a leave that allows changes and names this service is
+   * admitted on a route that says this. Say it of one route with `changingForPerson`.
+   */
+  def changesForPerson: Boolean = false
+
+  /**
    * Declares routes that only read, whatever their method: a search that is a `POST`, say. A
    * service acting for a person under a read-only leave is admitted on them, which is what the mark
    * decides; it is the author's word that the handler changes nothing. It is also written in the
@@ -383,6 +401,27 @@ abstract class HttpEndpoint(val prefix: String):
     scopedRefuses = Some(true)
     try declare
     finally scopedRefuses = enclosing
+
+  /**
+   * Declares routes that may be used to change something for a person (feature 074): a service
+   * acting for one is admitted on them under a leave that allows changes and names this service,
+   * and on no other route that changes something. It is the author's word that the change is one a
+   * person may hand to a service. It is also written in the service's OpenAPI document.
+   *
+   * {{{
+   * changingForPerson {
+   *   post("/{orderId}/confirm") { (orderId: String) => ... }
+   * }
+   * }}}
+   *
+   * A route may not also be marked as only reading or as refusing acting services: a service that
+   * declares either does not start. A mark on a socket has no effect: no leave opens one.
+   */
+  protected def changingForPerson(declare: => Unit): Unit =
+    val enclosing = scopedChanges
+    scopedChanges = Some(true)
+    try declare
+    finally scopedChanges = enclosing
 
   /**
    * Declares routes that carry `describe`'s description into the service's OpenAPI document
@@ -465,6 +504,7 @@ abstract class HttpEndpoint(val prefix: String):
   // The marks in scope (feature 073), scoped as the ACL is.
   private var scopedReads: Option[Boolean]   = None
   private var scopedRefuses: Option[Boolean] = None
+  private var scopedChanges: Option[Boolean] = None
 
   // The `described` scopes around the routes being declared, outermost first (feature 067).
   private var scopedDescriptions: Vector[DescribedScope] = Vector.empty
@@ -596,7 +636,8 @@ abstract class HttpEndpoint(val prefix: String):
       scopedAcl,
       shape = shapeOf(template, path.parsers, None, answerOf(response)),
       onlyReads = scopedReads,
-      refusesActing = scopedRefuses
+      refusesActing = scopedRefuses,
+      changesForPerson = scopedChanges
     )
 
   /** Records a route whose handler takes its path parameters and then the decoded body. */
@@ -621,7 +662,8 @@ abstract class HttpEndpoint(val prefix: String):
       scopedAcl,
       shape = shapeOf(template, path.parsers, bodyOf(from), answerOf(response)),
       onlyReads = scopedReads,
-      refusesActing = scopedRefuses
+      refusesActing = scopedRefuses,
+      changesForPerson = scopedChanges
     )
 
   /**
@@ -651,7 +693,8 @@ abstract class HttpEndpoint(val prefix: String):
         answerOf(response)
       ),
       scopedReads,
-      scopedRefuses
+      scopedRefuses,
+      scopedChanges
     )
 
   /**
@@ -676,7 +719,8 @@ abstract class HttpEndpoint(val prefix: String):
       scopedAcl,
       shapeOf(template, path.parsers, None, eventsAnswer),
       scopedReads,
-      scopedRefuses
+      scopedRefuses,
+      scopedChanges
     )
 
   /** Records a server-sent-events route that is a `POST` with a decoded body. */
@@ -700,7 +744,8 @@ abstract class HttpEndpoint(val prefix: String):
       scopedAcl,
       shapeOf(template, path.parsers, bodyOf(from), eventsAnswer),
       scopedReads,
-      scopedRefuses
+      scopedRefuses,
+      scopedChanges
     )
 
   private def bodyArg[B](bytes: Array[Byte])(using from: FromBody[B]): B =

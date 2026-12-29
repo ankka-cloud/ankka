@@ -76,7 +76,16 @@ object Acls:
       p.roles.asScala.toSet,
       p.claims.asScala.toMap,
       p.issuer.toScala,
-      p.acting.toScala.map(a => http.Acting(a.project, a.service, a.leave, a.reference, a.allows))
+      p.acting.toScala.map(a =>
+        http.Acting(
+          a.project,
+          a.service,
+          a.leave,
+          a.reference,
+          a.allows,
+          a.services.asScala.toVector.map(s => ankka.sdk.ServiceRef(s.project, s.name))
+        )
+      )
     )
 
   private[bridge] def javaPrincipal(p: http.Principal): Principal =
@@ -88,7 +97,18 @@ object Acls:
       p.roles.asJava,
       p.claims.asJava,
       p.issuer.toJava,
-      p.acting.map(a => Acting(a.project, a.service, a.leave, a.reference, a.allows)).toJava
+      p.acting
+        .map(a =>
+          Acting(
+            a.project,
+            a.service,
+            a.leave,
+            a.reference,
+            a.allows,
+            a.services.map(JavaLeaves.serviceRef).asJava
+          )
+        )
+        .toJava
     )
 
   /** A Java caller as the server names it; a test kit makes a request arrive as one. */

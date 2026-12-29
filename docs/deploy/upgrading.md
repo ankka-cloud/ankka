@@ -36,7 +36,7 @@ In a service created from the template:
 <!-- untested: the release a service pins, which docs sync keeps at the newest release -->
 ```scala
 // build.sbt
-val ankkaVersion = "0.22.0"
+val ankkaVersion = "0.23.0"
 ```
 
 ///
@@ -46,7 +46,7 @@ val ankkaVersion = "0.22.0"
   "name": "orders",
   "service": {
     "image": "orders:latest",
-    "runtime": "0.22.0"
+    "runtime": "0.23.0"
   }
 }
 ```
@@ -148,6 +148,28 @@ the render.
 An installation whose overlay is a copy of `kustomization/overlays/cloud` takes that overlay's new `replacements` as well,
 which copy the three values to the control plane, and the base domain and HTTPS port to the route that limits how fast
 codes are entered.
+
+## Services can change things for people
+
+An installation admits [leaves that allow changes](../platform/acting-for-people.md#when-the-service-asks-to-change-something)
+unless it says otherwise. To refuse them from the start, and keep read-only leaves, set `changingForPeople` to `"refused"` on
+the `ankka-platform` ConfigMap before upgrading. The other key is `changeLeaveBound`, `"1h"`. State both: a replacement whose
+key is missing fails the render. An overlay that is a copy of `kustomization/overlays/cloud` takes its two new `replacements` too.
+
+Upgrade the control plane and the operator first, then the services. No route is opened by the upgrade: a leave that allows
+changes opens only routes marked as changing for a person, which no service has until its author marks one. A service still
+running an earlier release refuses every token under such a leave, `403`, and goes on admitting read-only leaves.
+
+Code that asks for leaves, or tests with them, may need an edit to compile with this release. Nothing changes on the wire or
+in what is stored.
+
+| Language | What to change |
+|---|---|
+| Scala | `LeaveOutcome.Given` has two more fields, `allows` and `services`: a pattern that names its three needs five. A `Leaves` of your own implements `changes`. The test kit's `asActing` takes `changesAt` where it took `allows`. |
+| Java | A record pattern over `LeaveOutcome.Given` names two more components. A `Leaves` of your own implements `changes`. |
+| Kotlin | A `Leaves` of your own implements `changes`. |
+| Rust | A pattern over `LeaveOutcome::Given` ends in `..`. The test kit's `acting_header` returns an `ActingHeader` where it returned a pair. |
+| Go | `LeaveStanding` and `Acting` hold slices, so `==` no longer compares two of them; compare the fields, or use `reflect.DeepEqual`. |
 
 ## Consumer groups are named for the service
 

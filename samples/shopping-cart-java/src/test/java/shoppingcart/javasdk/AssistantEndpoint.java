@@ -10,7 +10,10 @@ import ankka.javasdk.http.ProblemException;
 import ankka.javasdk.leaves.LeaveOutcome;
 import ankka.javasdk.leaves.LeaveRefused;
 import ankka.javasdk.leaves.LeaveTerms;
+import ankka.javasdk.leaves.ServiceRef;
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /** An assistant that reads a customer's orders for them, once they give it leave to. */
 // docs:start acting-leaves
@@ -67,5 +70,40 @@ public class AssistantEndpoint extends HttpEndpoint {
     leaves().end(givenByCaller(code));
     return Done.done();
   }
+  // docs:end acting-leaves
+
+  // docs:start acting-change-ask
+  /** The one service the leave allows changes at, by its project and its name. */
+  private static final ServiceRef ORDERS = new ServiceRef("shop", "orders");
+
+  /** Asks to change what the person may change at the orders service, and nowhere else. */
+  @Post("/assistant/{conversation}/leave/orders")
+  public String askToOrder(String conversation) {
+    return leaves().ask(LeaveTerms.changing(List.of(ORDERS), conversation)).code();
+  }
+
+  /** Places an order as the person. The orders service decides, and may refuse. */
+  @Post("/assistant/orders/{code}/place")
+  public String place(String code) {
+    var leave = givenByCaller(code);
+    try {
+      var orders = leaves().acting(leave).service(ORDERS.project(), ORDERS.name());
+      var answer = orders.request("POST", "/customer/orders", null, null);
+      if (answer.status() != 200) {
+        throw new ProblemException(new Problem(answer.status(), "Not ordered", answer.text()));
+      }
+      return answer.text();
+    } catch (LeaveRefused refused) {
+      throw new ProblemException(refused.problem());
+    }
+  }
+
+  /** How often the orders service made a change under the leave, and how often it was refused. */
+  @Get("/assistant/orders/{code}/changes")
+  public String changes(String code) {
+    return leaves().changes(givenByCaller(code)).services().stream()
+        .map(at -> at.service().name() + ": " + at.answered() + " made, " + at.refused() + " refused")
+        .collect(Collectors.joining(", "));
+  }
+  // docs:end acting-change-ask
 }
-// docs:end acting-leaves

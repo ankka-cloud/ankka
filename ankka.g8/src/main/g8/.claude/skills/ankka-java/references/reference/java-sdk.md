@@ -1117,10 +1117,11 @@ A gRPC endpoint, `GrpcEndpoint`, declares its methods in its constructor against
 [MCP endpoints](../build/mcp-endpoints.md) and [gRPC endpoints](../build/grpc-endpoints.md).
 
 A service acting for a person is `principal().get().acting()`, an `Optional<Acting>` of `project`, `service`, `leave`,
-`reference` and `allows`. `@OnlyReads` and `@RefusesActingServices` go on a handler method or the endpoint class, and
-`@AnswersForCaller` marks a route in the OpenAPI document; a `GrpcEndpoint` has `onlyReading(() -> …)` and
-`refusingActingServices(() -> …)` around its method declarations. `leaves()` acts for a person: `ask(LeaveTerms)`,
-`outcome(code)`, `token(leave)`, `end(leave)`, `reads(leave)` and `acting(leave)`, whose `service(name)` and
+`reference`, `allows` and `services`, with `allowsChanges()`. `@OnlyReads`, `@ChangesForPerson` and `@RefusesActingServices` go on a handler method or the endpoint class, and
+`@AnswersForCaller` marks a route in the OpenAPI document; a `GrpcEndpoint` has `onlyReading(() -> …)`,
+`changingForPerson(() -> …)` and `refusingActingServices(() -> …)` around its method declarations. `leaves()` acts for a person: `ask(LeaveTerms)`,
+where `LeaveTerms.changing(services, reference)` asks to change things at the services named, `outcome(code)`, `token(leave)`,
+`end(leave)`, `reads(leave)`, `changes(leave)` and `acting(leave)`, whose `service(name)` and
 `controlPlane().get(path)` call as them. It throws `LeaveRefused` and `LeavesUnavailable`. See [Acting for a person](../build/acting-for-a-person.md).
 
 ## Calling components
@@ -1272,7 +1273,8 @@ uses, so a kit and a running service cannot disagree about what an effect means.
 holds a broker in memory, so a consumer that publishes runs without one. See [Testing](../build/testing.md).
 
 `kit.asPerson(subject)` and `kit.asActing(person, project, service, reference)` answer the header that makes a request
-arrive from a person or from a service acting for one, as a `Map.Entry`. `kit.leaves()` answers for the person when the
+arrive from a person or from a service acting for one, as a `Map.Entry`. A list of services after the reference makes the leave one that allows changes there, and
+`kit.serviceRef()` is the service under test. `kit.leaves()` answers for the person when the
 service asks for a leave: `next()`, `give(code, person)`, `decline(code)`, `end(leave)`. See [Testing as a person](../build/testing.md#as-a-person-and-as-a-service-acting-for-one).
 
 ## Developing the SDK

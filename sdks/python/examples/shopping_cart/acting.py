@@ -46,9 +46,13 @@ class OrdersEndpoint(Endpoint):
         return "visa"
     # docs:end acting-marks
 
-    @post("/")
+    # docs:start acting-change-route
+    # A service acting for a person may place an order for them, under a leave that allows changes and
+    # names this service. A read-only leave is refused here, and so is one that names other services.
+    @post("/", changes_for_person=True)
     def place(self) -> str:
         return "placed"
+    # docs:end acting-change-route
 
 
 class MeetingsEndpoint(Endpoint):
@@ -97,3 +101,30 @@ class MeetingsEndpoint(Endpoint):
         await self.leaves.end(await self._given_by_caller(code))
         return "ended"
     # docs:end acting-leaves
+
+    # docs:start acting-change-ask
+    @post("/{meeting}/order-leave")
+    async def ask_to_order(self, meeting: str) -> str:
+        """Asks to change something for the person at the shop's orders service, and nowhere else."""
+        asked = await self.leaves.ask(meeting, changes_at=[("shop", "orders")])
+        return asked.code
+
+    @post("/orders/{code}")
+    async def order(self, code: str) -> str:
+        """Places an order for the person, as they would place it themselves."""
+        leave = await self._given_by_caller(code)
+        try:
+            answer = await self.leaves.acting(leave).service("orders", project="shop").request("POST", "/orders/")
+        except LeaveRefused as refused:
+            raise HttpProblem(409, refused.reason) from refused
+        if answer.status != 200:  # the orders service decides, as it does for the person
+            raise HttpProblem(answer.status, answer.text)
+        return answer.text
+
+    @get("/orders/{code}/changes")
+    async def changes(self, code: str) -> str:
+        """What each service the leave names was asked to change. A change is counted some ten seconds
+        after it was made."""
+        counts = await self.leaves.changes(await self._given_by_caller(code))
+        return "\n".join(f"{c.service}: {c.answered} answered, {c.refused} refused" for c in counts)
+    # docs:end acting-change-ask

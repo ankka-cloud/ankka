@@ -180,7 +180,8 @@ export function discoveryRoutes(router: ConnectRouter, spec: () => Spec, log: (m
         // Last: an older runtime is told the oldest thing it lacks first.
         mcpRefusal(answer, info.protocolVersion) ??
         personalRefusal(answer, personal?.users() ?? [], info.protocolVersion) ??
-        actingRefusal(answer, info.protocolVersion)
+        actingRefusal(answer, info.protocolVersion) ??
+        changingRefusal(answer, info.protocolVersion)
       if (why !== undefined) {
         log(`ankka: ${why}`)
         problems.push(why)
@@ -259,6 +260,18 @@ export function actingRefusal(spec: Spec, runtime: string): string | undefined {
   ])
   if (marked.length === 0) return undefined
   return `this runtime speaks protocol ${runtime || "unknown"}; onlyReads and refusesActing need 1.25 (${marked.join(", ")})`
+}
+
+/** The protocol version whose runtimes open a route marked `changesForPerson` to a leave that allows changes. */
+export const CHANGING_SINCE: readonly [number, number] = [1, 26]
+
+/** Why `spec` cannot be declared to a runtime speaking `runtime`, or undefined. A runtime before 1.26
+ * would read `changesForPerson` as absent: no leave would ever open the route, and nothing would say why. */
+export function changingRefusal(spec: Spec, runtime: string): string | undefined {
+  if (!olderThan(runtime, CHANGING_SINCE)) return undefined
+  const marked = spec.endpoints.flatMap((e) => [...(e.changesForPerson ? [e.id] : []), ...e.routes.filter((r) => r.changesForPerson).map((r) => `${e.id}.${r.id}`)])
+  if (marked.length === 0) return undefined
+  return `this runtime speaks protocol ${runtime || "unknown"}; changesForPerson needs 1.26 (${marked.join(", ")})`
 }
 
 /** The protocol version whose runtimes serve a process's MCP endpoint. */

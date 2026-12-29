@@ -6,6 +6,7 @@ import ankka.controlplane.application.ServiceEntity
 import ankka.controlplane.domain.{ActingRecord, Actor, Attribution, ServiceKey}
 import ankka.core.EntityId
 import ankka.runtime.JournalRecord
+import ankka.runtime.leaves.LeaveCodes
 import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import org.apache.pekko.persistence.query.PersistenceQuery
 import org.apache.pekko.persistence.r2dbc.query.scaladsl.R2dbcReadJournal
@@ -16,6 +17,20 @@ import scala.concurrent.duration.DurationInt
 
 /** `features/leaves/record.feature`, over the control plane in this JVM (`LeavesHarness`). */
 class LeaveRecordFeatures extends LeaveSteps("../features/leaves/record.feature"):
+
+  private val named = NamedServices(world)
+
+  override def beforeAll(): Unit =
+    super.beforeAll()
+    named.start()
+
+  override def afterAll(): Unit =
+    named.stop()
+    super.afterAll()
+
+  override def beforeEach(context: BeforeEach): Unit =
+    super.beforeEach(context)
+    named.begin()
 
   private var shown = Map.empty[String, (Int, String)]
 
@@ -111,7 +126,6 @@ class LeaveRecordFeatures extends LeaveSteps("../features/leaves/record.feature"
 
   // ── the leave's own record ────────────────────────────────────────────────
 
-  When("{string} gives the leave")((person: String) => gives(person))
   When("{string} declines the leave") { (person: String) =>
     assertEquals(world.decline(id(person), code)._1, 204)
   }
@@ -219,4 +233,162 @@ class LeaveRecordFeatures extends LeaveSteps("../features/leaves/record.feature"
     )
     val printed = ankka.cli.Output.history(history, ankka.cli.Format.Table)
     assert(printed.contains(s"$person via $name of ${id(project)} ($reference)"), printed)
+  }
+
+  // ── a leave that allows changes (feature 074) ─────────────────────────────
+
+  private def serves(name: String, proj: String): Unit =
+    service(name, proj, acts = false)
+    named.is(name, id(proj))
+
+  Given(
+    "a deployed service {string} in {string} with an authenticated route {string} that is marked as changing for a person and an authenticated route {string}"
+  ) { (name: String, proj: String, marked: String, other: String) =>
+    serves(name, proj)
+    assert(named.declared(name, marked).changesForPerson)
+    assert(!named.declared(name, other).changesForPerson)
+  }
+  Given(
+    "a deployed service {string} in {string} with an authenticated route {string} that is marked as changing for a person"
+  ) { (name: String, proj: String, marked: String) =>
+    serves(name, proj)
+    assert(named.declared(name, marked).changesForPerson)
+  }
+  Given("a deployed service {string} in {string} with an authenticated route {string}") {
+    (name: String, proj: String, route: String) =>
+      serves(name, proj)
+      assert(named.declared(name, route).reads)
+  }
+  Given(
+    "a deployed service {string} in {string} with an authenticated route {string} that is marked as changing for a person and whose handler records an event"
+  ) { (name: String, proj: String, marked: String) =>
+    serves(name, proj)
+    assert(named.declared(name, marked).changesForPerson)
+    named.recording = true
+  }
+
+  private def sent(from: String, times: Int, route: String, to: String, reference: String) =
+    val under = world.tokenUnder(leaveFor(reference))
+    (1 to times).map { _ =>
+      named.send(to, route, under, ankka.http.Caller.Service(id(projectOf(from)), from))._1
+    }.toVector
+
+  Given(
+    "{string} has sent {string} requests to the route {string} and {string} requests to the route {string} of {string} with a token under the leave with the reference \"meeting-43\""
+  ) {
+    (
+        from: String,
+        times: String,
+        route: String,
+        others: String,
+        other: String,
+        to: String
+    ) =>
+      // A step takes six values at most, so the one leave of the scenario is named in its words.
+      val reference = "meeting-43"
+      assertEquals(sent(from, times.toInt, route, to, reference).toSet, Set(200))
+      assertEquals(sent(from, others.toInt, other, to, reference).toSet, Set(403))
+  }
+  Given(
+    "{string} has sent {string} requests to the route {string} of {string} with a token under the leave with the reference {string}"
+  ) { (from: String, times: String, route: String, to: String, reference: String) =>
+    assertEquals(sent(from, times.toInt, route, to, reference).toSet, Set(200))
+  }
+  When(
+    "{string} sends a request to the route {string} of {string} with a token under the leave with the reference {string}"
+  ) { (from: String, route: String, to: String, reference: String) =>
+    assertEquals(sent(from, 1, route, to, reference), Vector(200))
+  }
+  Given("{string} has ended the leave with the reference {string}") {
+    (who: String, reference: String) => endsOne(who, leaveFor(reference))
+  }
+
+  private var changesOf = ""
+
+  private def readChanges(who: String, reference: String): (Int, String) =
+    changesOf = reference
+    val path   = s"/leaves/${leaveFor(reference).id}/changes"
+    val answer =
+      if services.contains(who) then cp.sendAsService("GET", path, None, id(projectOf(who)), who)
+      else cp.send("GET", path, as = id(who))
+    shown += who -> answer
+    answered = answer
+    answer
+
+  /** What the counts are once every service has told what it counted, after the read above. */
+  private def changed(reference: String): Vector[(String, String, Long, Long)] =
+    named.report()
+    world
+      .read[LeaveChangeCounts](readChanges("smith", reference))
+      .services
+      .map(s => (s.project, s.name, s.answered, s.refused))
+
+  When("{string} reads the change counts of the leave with the reference {string}") {
+    (who: String, reference: String) => readChanges(who, reference): Unit
+  }
+  Then(
+    "within {string} seconds the change counts show the service {string} of {string} answered {string} times"
+  )((_: String, name: String, proj: String, times: String) => answers(name, proj, times))
+  Then("the change counts show the service {string} of {string} answered {string} times") {
+    (name: String, proj: String, times: String) => answers(name, proj, times)
+  }
+  private def answers(name: String, proj: String, times: String): Unit =
+    assertEquals(
+      changed(changesOf).map(c => (c._1, c._2, c._3)),
+      Vector((id(proj), name, times.toLong))
+    )
+  Then("the change counts show the service {string} of {string} refused {string} times") {
+    (name: String, proj: String, times: String) =>
+      assertEquals(
+        changed(changesOf).map(c => (c._1, c._2, c._4)),
+        Vector((id(proj), name, times.toLong))
+      )
+  }
+  When(
+    "{string}, {string} and {string} each read the change counts of the leave with the reference {string}"
+  ) { (a: String, b: String, c: String, reference: String) =>
+    Vector(a, b, c).foreach(readChanges(_, reference): Unit)
+  }
+  Then("{string} and {string} are shown the change counts") { (a: String, b: String) =>
+    Vector(a, b).foreach { who =>
+      val counts = world.read[LeaveChangeCounts](shown(who))
+      assertEquals(counts.leave, leaveFor(changesOf).id)
+      // Named, and nothing told of it yet.
+      assertEquals(counts.services, Vector(ServiceChanges(id("shop"), "core", 0, 0)))
+    }
+  }
+  When("{string} seconds have passed") { (seconds: String) =>
+    world.advance(java.time.Duration.ofSeconds(seconds.toLong))
+  }
+  Then("the change counts of the leave with the reference {string} show nothing") {
+    (reference: String) =>
+      assertEquals(changed(reference).map(c => (c._3, c._4)), Vector((0L, 0L)))
+  }
+
+  Then("the attribution of the event names {string}") { (person: String) =>
+    assert(named.recorded.last.startsWith(s"${id(person)} by "), named.recorded.toString)
+  }
+  Then("the attribution names the acting service {string} of {string} and the reference {string}") {
+    (name: String, proj: String, reference: String) =>
+      assert(
+        named.recorded.last.endsWith(s" by ${id(proj)}/$name for $reference"),
+        named.recorded.toString
+      )
+  }
+
+  Then("the record names the service {string} of {string} and that the leave allows changes") {
+    (name: String, proj: String) =>
+      val services = Vector(ServiceName(id(proj), name))
+      val leave    = LeaveCodes.leaveOf(code).get
+      // The journal, which is the record, and what the person is shown of it.
+      journal(LeaveEntity.componentId.toString, leave)
+        .map(r => LeaveEntity.eventSerializer.fromBytes(r.payload))
+        .head match
+        case LeaveEvent.LeaveAsked(_, terms, _, _, _) =>
+          assertEquals((terms.allows, terms.services), (LeaveTerms.Change, services))
+        case other => fail(other.toString)
+      val listed = cp.eventually("it is listed") {
+        world.listed(id("ada")).find(_.id == leave)
+      }
+      assertEquals((listed.allows, listed.services), (LeaveTerms.Change, services))
   }

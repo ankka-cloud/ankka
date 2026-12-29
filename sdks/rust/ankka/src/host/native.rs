@@ -52,6 +52,7 @@ pub(crate) fn stands_in(import: Import) -> bool {
             | Import::LeaveToken
             | Import::EndLeave
             | Import::LeaveReads
+            | Import::LeaveChanges
             | Import::ControlPlaneRead => LEAVES.with(|l| l.borrow().is_some()),
             _ => false,
         }
@@ -261,6 +262,11 @@ pub(crate) fn leave_refusal(import: Import, error: proto::Error) -> Vec<u8> {
             error: Some(error),
         }
         .encode_to_vec(),
+        Import::LeaveChanges => proto::LeaveChangesReply {
+            services: Vec::new(),
+            error: Some(error),
+        }
+        .encode_to_vec(),
         Import::ControlPlaneRead => proto::ControlPlaneReadReply {
             reply: Some(proto::control_plane_read_reply::Reply::Error(error)),
         }
@@ -402,6 +408,7 @@ pub(crate) fn call(import: Import, request: &[u8]) -> Vec<u8> {
         | Import::LeaveToken
         | Import::EndLeave
         | Import::LeaveReads
+        | Import::LeaveChanges
         | Import::ControlPlaneRead => call_leave(import, request),
         Import::Lifecycle => proto::LifecycleReply {
             result: Some(proto::lifecycle_reply::Result::Error(unavailable)),

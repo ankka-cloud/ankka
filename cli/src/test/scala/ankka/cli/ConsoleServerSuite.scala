@@ -124,6 +124,21 @@ final class ConsoleServerSuite extends FunSuite:
     }
   }
 
+  test("the leaves panel says what a leave allows, and at which services") {
+    withConsole(FakeSource()) { server =>
+      val (status, script) = get(server, "/app.js")
+      assertEquals(status, 200)
+      // The console's own words, held to the page's source: there is no browser here.
+      for words <- Vector(
+          "It may change things at:",
+          "It can also read there. It reaches nothing else.",
+          "It changes nothing.",
+          "this version does not know what that allows"
+        )
+      do assert(script.contains(words), words)
+    }
+  }
+
   test("a page whose name was made to resolve to this machine is answered nothing") {
     val source = FakeSource()
     withConsole(source) { server =>

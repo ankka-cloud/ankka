@@ -1,5 +1,6 @@
 package ankka.grpc
 
+import ankka.http.LeaveTokens
 import ankka.runtime.AnkkaExecutors
 import io.grpc.{Metadata, ServerCall, Status}
 import org.apache.pekko.NotUsed
@@ -103,7 +104,9 @@ private[grpc] object Streams:
   final class Inbound(
       call: ServerCall[Array[Byte], Any],
       out: Outgoing,
-      parse: Array[Byte] => Either[Status, Any]
+      parse: Array[Byte] => Either[Status, Any],
+      /** Whether what admitted the call is over: a part that arrives then is not handed on. */
+      over: () => Boolean = () => false
   ) extends Requests[Any]:
     private val arrived                   = LinkedBlockingQueue[Signal]()
     private var lookahead: Option[Signal] = None
@@ -125,10 +128,17 @@ private[grpc] object Streams:
         if !asked then
           call.request(1)
           asked = true
-        val signal = arrived.take()
+        val signal = arrived.take() match
+          case Signal.Part(_) if over() => ended()
+          case other                    => other
         lookahead = Some(signal)
         signal
       }
+
+    private def ended(): Signal =
+      cancelled = true
+      out.close(Status.UNAUTHENTICATED.withDescription(LeaveTokens.EndedWhileSent), Metadata())
+      Signal.Cancelled(LeaveTokens.EndedWhileSent)
 
     def hasNext: Boolean = peek() match
       case Signal.Part(_)           => true

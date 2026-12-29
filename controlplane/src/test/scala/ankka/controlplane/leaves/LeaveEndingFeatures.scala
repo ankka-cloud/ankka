@@ -16,6 +16,13 @@ import scala.concurrent.{Await, Future}
 /** `features/leaves/ending.feature`, over the control plane in this JVM (`LeavesHarness`). */
 class LeaveEndingFeatures extends LeaveSteps("../features/leaves/ending.feature"):
 
+  override protected lazy val ranElsewhere: Map[String, String] = Map(
+    "the installation's bound for leaves that allow changes cannot be set longer than its bound on a leave" ->
+      "LeaveSettingsSuite"
+  )
+
+  private val named = NamedServices(world)
+
   // ── a service with an authenticated route, beside the control plane ───────
 
   /** A route of a service of `acme`, holding a request in its handler while a case asks it to. */
@@ -51,10 +58,17 @@ class LeaveEndingFeatures extends LeaveSteps("../features/leaves/ending.feature"
         )
       )
     kit = AnkkaTestKit.start(Seq.empty, Seq(server))
+    named.start()
 
   override def afterAll(): Unit =
+    named.stop()
     if kit != null then kit.stop()
     super.afterAll()
+
+  override def beforeEach(context: BeforeEach): Unit =
+    super.beforeEach(context)
+    named.begin()
+    named.is("core", id("instance"))
 
   private def orderRoute(): (Int, Option[String], String) =
     val (name, value) = kit.asCaller(Caller.Service(id("meetings"), "smith"))
@@ -199,6 +213,129 @@ class LeaveEndingFeatures extends LeaveSteps("../features/leaves/ending.feature"
     world.advance(Duration.ofMinutes(2))
     Thread.sleep(1000)
     world.tokenUnder(theLeave): Unit
+  }
+
+  // ── a leave that allows changes (feature 074) ─────────────────────────────
+
+  Then("{string} is shown the leave with the reference {string} as read only") {
+    (person: String, reference: String) =>
+      val shown = isListed(person, reference)(_ => true)
+      assertEquals((shown.allows, shown.services), ("read", Vector.empty))
+  }
+  Then(
+    "{string} is shown the leave with the reference {string} as allowing changes at the service {string} of the project {string}"
+  ) { (person: String, reference: String, name: String, project: String) =>
+    val shown = isListed(person, reference)(_ => true)
+    assertEquals((shown.allows, shown.services), ("change", Vector(ServiceName(id(project), name))))
+    val lines = ankka.cli.Output
+      .leaves(world.listed(id(person)), ankka.cli.Format.Table)
+      .linesIterator
+      .toVector
+    assert(
+      lines.exists(l => l.contains("changes") && l.contains(s"$name of ${id(project)}")),
+      lines.mkString("\n")
+    )
+  }
+  Given(
+    "the installation's bound on a leave is {string} hours and its bound on a leave that allows changes is {string} hour"
+  ) { (hours: String, changing: String) =>
+    world.settings = world.settings.copy(
+      bound = Duration.ofHours(hours.toLong),
+      changeBound = Duration.ofHours(changing.toLong)
+    )
+  }
+  Given("the installation's bound on a leave that allows changes is {string} hour") {
+    (hours: String) =>
+      world.settings = world.settings.copy(changeBound = Duration.ofHours(hours.toLong))
+  }
+  When(
+    "{string} asks for a leave that allows changes at {string} of {string} that lasts {string} hours"
+  ) { (name: String, at: String, project: String, hours: String) =>
+    askAs(name, changing("meeting-43", at -> project).copy(lasts = Some(hours.toLong * 3600)))
+  }
+  Given(
+    "{string} has asked for a leave that allows changes at {string} of {string} and stated no length"
+  ) { (name: String, at: String, project: String) =>
+    asked(name, changing("meeting-43", at -> project))
+  }
+  Then("the refusal names the bound of {string} hour") { (hours: String) =>
+    assertEquals(answered._1, 400)
+    assert(
+      answered._2.contains(s"a leave that allows changes lasts at most ${hours}h"),
+      answered._2
+    )
+  }
+
+  private def smith                      = Caller.Service(id("meetings"), "smith")
+  private def sentTo(route: String): Int = named.send("core", route, token, smith)._1
+
+  /** The token's life: one minute, by its own claims. */
+  private def life: Duration =
+    Duration.ofSeconds(claims.get("exp").asLong - claims.get("iat").asLong)
+
+  Given("{string} has taken a token under the leave with the reference {string}") {
+    (_: String, reference: String) =>
+      takeToken(leaveFor(reference))
+      // It opens the route now, so what is refused later is refused for its time.
+      assertEquals(sentTo("POST /changes"), 200)
+  }
+  When("{string} minute has passed since the token was issued") { (minutes: String) =>
+    assertEquals(life, Duration.ofMinutes(minutes.toLong))
+    world.advance(life)
+  }
+  Then("a request to an authenticated route of {string} with the token is challenged") {
+    (name: String) =>
+      // Past what every service allows another's clock, which is on top of the token's own minute.
+      world.advance(MachineTokens.Skew.plusSeconds(1))
+      assertEquals(named.send(name, "GET /changes", token, smith)._1, 401)
+  }
+  When("{string} ends the leave with the reference {string}") { (who: String, reference: String) =>
+    endsOne(who, leaveFor(reference))
+  }
+  Then(
+    "within {string} seconds a request to a route of {string} marked as changing for a person with the token is challenged"
+  ) { (seconds: String, name: String) =>
+    val ended = now
+    while named.send(name, "POST /changes", token, smith)._1 != 401 do
+      world.advance(Duration.ofSeconds(5))
+      assert(!now.isAfter(ended.plusSeconds(seconds.toLong)), s"served ${now} after $ended")
+  }
+  Then("no request with the token is served after that") { () =>
+    Vector(1L, 60L, 3600L).foreach { later =>
+      world.advance(Duration.ofSeconds(later))
+      assertEquals((sentTo("POST /changes"), sentTo("GET /changes")), (401, 401))
+    }
+  }
+  Then("{string} is shown the leave with the reference {string} as ended by the service") {
+    (person: String, reference: String) =>
+      isListed(person, reference)(_.ended.exists(_.how == LeaveEnd.ByService)): Unit
+  }
+
+  Given("an authenticated route {string} of {string}, which answers as a stream") {
+    (route: String, name: String) => assert(named.declared(name, route).reads)
+  }
+  private var streaming: java.util.concurrent.CompletableFuture[(Int, String)] = null
+  Given(
+    "{string} is being answered a stream by {string} with a token under the leave with the reference {string}"
+  ) { (_: String, route: String, reference: String) =>
+    // The server ends a stream by its own clock, so the token is made as one with a few seconds
+    // left would have been: by a clock that is behind by the rest of its minute.
+    world.clock.set(java.time.Instant.now().minusSeconds(55))
+    takeToken(leaveFor(reference))
+    streaming = named.begun("core", route, token, smith)
+    cp.eventually("the stream is being answered") {
+      Option.when(named.ran.exists(_.route == route))(())
+    }
+    Thread.sleep(500)
+    assert(!streaming.isDone, "the stream goes on while the token lives")
+  }
+  Then("the stream is ended") { () =>
+    val expires     = claims.get("exp").asLong
+    val (status, _) = streaming.get(30, TimeUnit.SECONDS)
+    assertEquals(status, 200)
+    val over = java.time.Instant.now()
+    assert(over.getEpochSecond >= expires - 1, s"ended $over, before $expires")
+    assert(over.isBefore(java.time.Instant.ofEpochSecond(expires + 10)), s"ended $over")
   }
 
   // ── beside the scenarios ──────────────────────────────────────────────────

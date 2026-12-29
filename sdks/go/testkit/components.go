@@ -68,10 +68,13 @@ type LeaveAnswer struct {
 	// Code is the code AskLeave answers; "code-<reference>" when empty.
 	Code string
 	// Standing is what became of the request; the zero value is open. A leave given with no id is
-	// "leave-<reference>".
+	// "leave-<reference>", and one that says nothing of what it allows allows what was asked for.
 	Standing ankka.LeaveStanding
 	// Reads are the counts LeaveReads answers.
 	Reads []ankka.LeaveReading
+	// Changes are the counts LeaveChanges answers under a leave that allows changes; a service the
+	// leave names that they do not is answered as having told of nothing.
+	Changes []ankka.ServiceChanges
 	// ControlPlane answers ReadControlPlane, given its path.
 	ControlPlane func(path string) (*ankka.ServiceResponse, error)
 }

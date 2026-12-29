@@ -923,6 +923,16 @@
     gap: 10px;
   }
 
+  /* A leave that allows changes: a frame a read-only request never has, beside its words. */
+  .ac-leave-changes {
+    border-left: 6px double var(--ac-color-red);
+  }
+
+  .ac-leave-changes ul {
+    padding-left: 20px;
+    list-style: disc;
+  }
+
   .ac-danger-zone p {
     color: var(--ac-color-ink-2);
     font-size: 0.8125rem;

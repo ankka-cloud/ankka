@@ -51,6 +51,20 @@ public class MarkedGreeter extends GrpcEndpoint {
     }
   }
 
+  /** One method that a leave that allows changes opens (feature 074), and one it does not. */
+  public static class Changing extends GrpcEndpoint {
+    public Changing() {
+      super(SERVICE);
+      changingForPerson(() -> unary(Greeter.HELLO, name -> "changed"));
+      unary(Greeter.FIND, name -> "found");
+    }
+
+    @Override
+    protected Acl acl() {
+      return TestAcls.tokens();
+    }
+  }
+
   /** The mark on the class is every method's. */
   @RefusesActingServices
   public static class Alone extends GrpcEndpoint {

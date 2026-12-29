@@ -1,5 +1,6 @@
 package ankka.grpc
 
+import ankka.core.{CommandError, ErrorCode}
 import ankka.fixtures.v1.cart.*
 import ankka.http.*
 import com.typesafe.config.ConfigFactory
@@ -42,13 +43,16 @@ class ActingAdmissionSuite extends munit.FunSuite:
 
   private def outcome(
       headers: Seq[(String, String)],
-      standing: ActingStanding = ActingStanding()
+      standing: ActingStanding = ActingStanding(),
+      carts: => GrpcEndpoint = new Carts,
+      counts: Option[ChangeCounts] = None
   )(call: io.grpc.Channel => Any): (Status.Code, String) =
-    val server = GrpcServer
-      .at("127.0.0.1", 0)()
+    val plain  = GrpcServer.at("127.0.0.1", 0)()
+    val server = counts
+      .fold(plain)(plain.withChangeCounts)
       .withMachines(MachineTokens.withKeys(issuer, Map(signer.kid -> signer.publicKey)))
       .withActing(ActingSource.fixed(standing))
-    server.serve(Vector(new Carts, new Orders), "127.0.0.1", 0, ConfigFactory.load())
+    server.serve(Vector(carts, new Orders), "127.0.0.1", 0, ConfigFactory.load())
     val channel = GrpcChannels.plaintext(server.boundPort.getOrElse(fail("not bound")))
     try
       val metadata = Metadata()
@@ -140,6 +144,56 @@ class ActingAdmissionSuite extends munit.FunSuite:
     }
   }
 
+  // ── a leave that allows changes (feature 074) ─────────────────────────────
+
+  private val here = ankka.sdk.ServiceRef("shop", "orders")
+
+  private final class Confirms extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    unary(CartServiceGrpc.METHOD_GET_CART)(request => Cart(request.cartId))
+    changingForPerson {
+      unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
+        seen.set(call.principal)
+        Cart(request.cartId)
+      }
+    }
+
+  private def changing(services: String*) =
+    val leave = MachineTokenSigner.leave("change", services = Some(services.toVector))
+    Seq(
+      "authorization" -> s"Bearer ${signer.sign(signer.leaveClaims(issuer, leave = Some(leave)))}"
+    )
+
+  test("a method marked as changing for a person is opened by a leave that names the service") {
+    seen.set(None)
+    val standing = ActingStanding(self = Some(here))
+    def at(headers: Seq[(String, String)])(call: io.grpc.Channel => Any) =
+      outcome(headers, standing, new Confirms)(call)
+    assertEquals(at(changing("shop/orders"))(add)._1, Status.Code.OK)
+    assertEquals(
+      seen.get.flatMap(_.acting).map(a => (a.allowsChanges, a.services)),
+      Some((true, Vector(here)))
+    )
+    assertEquals(
+      at(changing("shop/orders"))(get),
+      (denied, "this route is not marked as changing for a person")
+    )
+    assertEquals(at(changing("shop/stock"))(add), (denied, "the leave does not name this service"))
+    assertEquals(at(bearer())(add), (denied, "the leave is read only"))
+  }
+
+  test("a method whose marks contradict each other keeps the service from starting") {
+    final class Both extends GrpcEndpoint(OrderServiceGrpc.SERVICE):
+      val acl: Acl                    = people
+      override def onlyReads: Boolean = true
+      changingForPerson(unary(OrderServiceGrpc.METHOD_GET_ORDER)(_ => Order()))
+    val problem = intercept[IllegalArgumentException](GrpcServer.validate(Vector(new Both)))
+    assert(
+      problem.getMessage.contains("is marked as only reading and as changing for a person"),
+      problem.getMessage
+    )
+  }
+
   test("the organization's refusal and the leave's reach hold for a method") {
     assertEquals(
       outcome(bearer(), ActingStanding(Some("acme"), refused = true))(get),
@@ -153,4 +207,159 @@ class ActingAdmissionSuite extends munit.FunSuite:
       outcome(bearer(Some(Vector("acme"))), ActingStanding(Some("acme")))(get)._1,
       Status.Code.OK
     )
+  }
+
+  /** One method marked as changing for a person, which answers as the cart's id says. */
+  private final class Changing extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    unary(CartServiceGrpc.METHOD_GET_CART)(request => Cart(request.cartId))
+    changingForPerson {
+      unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
+        request.cartId match
+          case "missing" => throw CommandError("no such cart", ErrorCode.NotFound)
+          case "closed"  => throw CommandError("the cart is closed", ErrorCode.Conflict)
+          case "broken"  => throw IllegalStateException("broken")
+          case "blank"   => throw CommandError("no cart", ErrorCode.BadRequest)
+          case id        => Cart(id)
+      }
+    }
+
+  test("what a marked method answers under a leave that allows changes is counted by its status") {
+    val leave = MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/orders")))
+    val token = signer.sign(signer.leaveClaims(issuer, leave = Some(leave)))
+    val under = Seq("authorization" -> s"Bearer $token")
+    val named = ActingStanding(self = Some(ankka.sdk.ServiceRef("shop", "orders")))
+
+    val counts                                     = ChangeCounts()
+    def add(id: String)(carrying: io.grpc.Channel) =
+      CartServiceGrpc.blockingStub(carrying).addItem(AddItemRequest(id))
+    def asked(call: io.grpc.Channel => Any) =
+      outcome(under, named, new Changing, Some(counts))(call)._1
+    assertEquals(asked(add("c1")), Status.Code.OK)
+    assertEquals(asked(add("missing")), Status.Code.NOT_FOUND)
+    assertEquals(asked(add("closed")), Status.Code.FAILED_PRECONDITION)
+    assertEquals(asked(add("broken")), Status.Code.INTERNAL)
+    assertEquals(asked(add("blank")), Status.Code.INVALID_ARGUMENT)
+    // Neither marked: refused by the leave's rules, and counted as that.
+    assertEquals(asked(get), denied)
+    assertEquals(outcome(Nil, named, new Changing, Some(counts))(add("c1"))._1, Status.Code.OK)
+
+    // A call is counted as it ends, which its caller may hear of first.
+    var seen     = (0L, 0L)
+    val deadline = System.nanoTime() + 5_000_000_000L
+    while seen != (1L, 3L) && System.nanoTime() < deadline do
+      counts.report { totals =>
+        seen = (totals.map(_.answered).sum, totals.map(_.refused).sum)
+        false
+      }
+      Thread.sleep(10)
+    assertEquals(seen, (1L, 3L))
+  }
+
+  // ── a request still being sent when the token ends ────────────────────────
+
+  private val applied = java.util.concurrent.ConcurrentLinkedQueue[Int]()
+
+  private final class Imports extends GrpcEndpoint(CartStreamsGrpc.SERVICE):
+    import org.apache.pekko.stream.scaladsl.Source
+    val acl: Acl = people
+    changingForPerson {
+      clientStream(CartStreamsGrpc.METHOD_IMPORT_ITEMS) { requests =>
+        requests.foreach(item => applied.add(item.quantity): Unit)
+        ImportSummary(applied.size)
+      }
+      serverStream(CartStreamsGrpc.METHOD_WATCH_CART) { _ =>
+        applied.add(0)
+        Source.empty[Cart]
+      }
+      bidiStream(CartStreamsGrpc.METHOD_CONVERSE) { requests =>
+        requests.foreach(line => applied.add(line.sequence): Unit)
+        Source.empty[Line]
+      }
+    }
+
+  private final class Applying extends GrpcEndpoint(CartServiceGrpc.SERVICE):
+    val acl: Acl = people
+    changingForPerson {
+      unary(CartServiceGrpc.METHOD_GET_CART)(request => Cart(request.cartId))
+      unary(CartServiceGrpc.METHOD_ADD_ITEM) { request =>
+        applied.add(request.quantity)
+        Cart(request.cartId)
+      }
+    }
+
+  /** Sends `first`, waits until the token is over, then sends `late`; what the call ended as. */
+  private def late[A, B](
+      endpoint: => GrpcEndpoint,
+      method: io.grpc.MethodDescriptor[A, B],
+      first: Option[A],
+      late: A
+  ): (Status.Code, String) =
+    applied.clear()
+    // Over, with the minute for clocks, four to five seconds from now.
+    val token = signer.sign(
+      signer.leaveClaims(
+        issuer,
+        now = java.time.Instant.now().minusSeconds(115),
+        lifetime = 60,
+        leave =
+          Some(MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/core"))))
+      )
+    )
+    outcome(
+      Seq("authorization" -> s"Bearer $token"),
+      ActingStanding(self = Some(ankka.sdk.ServiceRef("shop", "core"))),
+      endpoint
+    ) { carrying =>
+      val done = scala.concurrent.Promise[Unit]()
+      // Called as a stream whatever the method is: grpc-java otherwise keeps the headers of a call
+      // with one request until the request is sent, and the call would arrive after the token ended.
+      val sending = method.toBuilder.setType(io.grpc.MethodDescriptor.MethodType.BIDI_STREAMING)
+      val call    = carrying.newCall(sending.build(), io.grpc.CallOptions.DEFAULT)
+      call.start(
+        new io.grpc.ClientCall.Listener[B]:
+          override def onClose(status: Status, trailers: Metadata): Unit =
+            if status.isOk then done.trySuccess(()): Unit
+            else done.tryFailure(status.asException): Unit
+        ,
+        Metadata()
+      )
+      call.request(2)
+      first.foreach(call.sendMessage)
+      Thread.sleep(6000)
+      call.sendMessage(late)
+      call.halfClose()
+      scala.concurrent.Await.result(done.future, scala.concurrent.duration.Duration(10, "s"))
+    }
+
+  private val ended =
+    (Status.Code.UNAUTHENTICATED, "the leave's token ended while the request was being sent")
+
+  private def told: Vector[Any] = applied.toArray.toVector
+
+  test("a part sent after the leave's token is over is not handed on, and the call is refused") {
+    val method       = CartStreamsGrpc.METHOD_IMPORT_ITEMS
+    def item(n: Int) = AddItemRequest(quantity = n)
+    assertEquals(late(new Imports, method, Some(item(1)), item(2)), ended)
+    assertEquals(told, Vector[Any](1))
+  }
+
+  test("a two-way call's late part is not handed on either") {
+    val method = CartStreamsGrpc.METHOD_CONVERSE
+    assertEquals(
+      late(new Imports, method, Some(Line(sequence = 1)), Line(sequence = 2)),
+      ended
+    )
+    assertEquals(told, Vector[Any](1))
+  }
+
+  test("a method that takes one request does not run on one held back until the token is over") {
+    assertEquals(
+      late(new Applying, CartServiceGrpc.METHOD_ADD_ITEM, None, AddItemRequest(quantity = 7)),
+      ended
+    )
+    assertEquals(told, Vector.empty[Any])
+    val watch = CartStreamsGrpc.METHOD_WATCH_CART
+    assertEquals(late(new Imports, watch, None, GetCartRequest()), ended)
+    assertEquals(told, Vector.empty[Any])
   }

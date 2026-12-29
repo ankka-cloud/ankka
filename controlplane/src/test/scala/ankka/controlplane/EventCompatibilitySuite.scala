@@ -117,8 +117,10 @@ class EventCompatibilitySuite extends munit.FunSuite with LogCapturing:
         OrganizationEvent.MemberLimited("bob", Set("shop")),
       """{"type":"MemberLimitRemoved","subject":"bob"}""" ->
         OrganizationEvent.MemberLimitRemoved("bob"),
-      """{"type":"ActingRefused"}"""  -> OrganizationEvent.ActingRefused(),
-      """{"type":"ActingAdmitted"}""" -> OrganizationEvent.ActingAdmitted()
+      """{"type":"ActingRefused"}"""        -> OrganizationEvent.ActingRefused(),
+      """{"type":"ActingAdmitted"}"""       -> OrganizationEvent.ActingAdmitted(),
+      """{"type":"ChangeLeavesRefused"}"""  -> OrganizationEvent.ChangeLeavesRefused(),
+      """{"type":"ChangeLeavesAdmitted"}""" -> OrganizationEvent.ChangeLeavesAdmitted()
     )
     (before ++ since).foreach { (json, event) =>
       assertEquals(read(json), event)
@@ -972,7 +974,7 @@ class ErasureRequestEventCompatibilitySuite extends munit.FunSuite with LogCaptu
   }
 
   test("no event of a leave holds its code, a token or an email address (feature 073)") {
-    import ankka.controlplane.api.{LeaveEnd, LeaveTerms}
+    import ankka.controlplane.api.{LeaveEnd, LeaveTerms, ServiceName}
     import ankka.controlplane.leaves.*
     import ankka.controlplane.leaves.LeaveEvent.*
     import com.fasterxml.jackson.databind.JsonNode
@@ -982,6 +984,11 @@ class ErasureRequestEventCompatibilitySuite extends munit.FunSuite with LogCaptu
     val smith  = LeaveService("meetings", "smith", "acme")
     val events = Vector[LeaveEvent](
       LeaveAsked(smith, LeaveTerms(reference = "meeting-42"), at, by, Some(at)),
+      LeaveAsked(
+        smith,
+        LeaveTerms("change", None, "m", Some(60), Vector(ServiceName("instance", "core"))),
+        at
+      ),
       LeaveGiven(giver, at, by, Some(at)),
       LeaveDeclined(giver, by, Some(at)),
       LeaveLapsed(by, Some(at)),
@@ -997,6 +1004,21 @@ class ErasureRequestEventCompatibilitySuite extends munit.FunSuite with LogCaptu
     assertEquals(
       held,
       Set("type", "service", "project", "name", "organization", "terms", "reference") ++
-        Set("openUntil", "actor", "subject", "display", "at", "person", "issuer", "bound", "how")
+        Set("openUntil", "actor", "subject", "display", "at", "person", "issuer", "bound", "how") ++
+        Set("allows", "services", "lasts")
     )
+  }
+
+  test("a leave asked for before leaves that allow changes is read only and names no service") {
+    import ankka.controlplane.leaves.*
+    val released =
+      """{"type":"LeaveAsked","service":{"project":"meetings","name":"smith","organization":"acme"},""" +
+        """"terms":{"reference":"meeting-42","organizations":["acme"]},""" +
+        """"openUntil":"2026-12-24T09:10:00Z","at":"2026-12-24T09:00:00Z"}"""
+    LeaveEntity.eventSerializer.fromBytes(released.getBytes("UTF-8")) match
+      case LeaveEvent.LeaveAsked(_, terms, _, _, _) =>
+        assertEquals(terms.allows, "read")
+        assertEquals(terms.services, Vector.empty)
+        assertEquals(terms.organizations, Some(Vector("acme")))
+      case other => fail(other.toString)
   }

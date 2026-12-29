@@ -103,6 +103,8 @@ impl services::discovery_server::Discovery for Served {
                 info.runtime_version, info.protocol_version
             ),
         );
+        info.protocol_version
+            .clone_into(&mut self.process.spoken.lock().expect("it is only replaced"));
         // Discovered, perhaps by a program that has just replaced another: one that stopped before it
         // handed a notice on hands it never again, so every key is asked for again.
         self.process.keyring.drop_all();

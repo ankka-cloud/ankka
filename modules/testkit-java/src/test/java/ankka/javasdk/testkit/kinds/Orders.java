@@ -1,5 +1,6 @@
 package ankka.javasdk.testkit.kinds;
 
+import ankka.javasdk.annotations.ChangesForPerson;
 import ankka.javasdk.annotations.Get;
 import ankka.javasdk.annotations.OnlyReads;
 import ankka.javasdk.annotations.Post;
@@ -40,6 +41,13 @@ public class Orders extends HttpEndpoint implements RouteRegistrar {
     return "found";
   }
 
+  @Post("/orders/{id}/change")
+  @ChangesForPerson
+  public String change(String id) {
+    var acting = principal().orElseThrow().acting();
+    return id + acting.map(a -> " " + a.allowsChanges() + " " + a.services()).orElse(" hers");
+  }
+
   @Get("/orders/mine")
   @RefusesActingServices
   public String mine() {
@@ -63,7 +71,38 @@ public class Orders extends HttpEndpoint implements RouteRegistrar {
         new Declaration(
             "POST", "/coded/search", null, (r, p, b) -> "found", List.of(), true, false),
         new Declaration("GET", "/coded/mine", null, (r, p, b) -> "mine", List.of(), false, true),
+        new Declaration(
+            "POST", "/coded/change", null, (r, p, b) -> "changed", List.of(), false, false, true),
         new Declaration("POST", "/coded/plain", null, (r, p, b) -> "placed"));
+  }
+
+  /** Two marks that contradict each other: the service does not start. */
+  public static class Contradicted extends HttpEndpoint {
+    @Override
+    protected Acl acl() {
+      return TestAcls.tokens();
+    }
+
+    @Post("/contradicted")
+    @OnlyReads
+    @ChangesForPerson
+    public String both() {
+      return "both";
+    }
+  }
+
+  /** The mark on the class is every route's. */
+  @ChangesForPerson
+  public static class Desk extends HttpEndpoint {
+    @Override
+    protected Acl acl() {
+      return TestAcls.tokens();
+    }
+
+    @Post("/desk")
+    public String write() {
+      return "written";
+    }
   }
 
   /** Every route is answered to the person alone. */

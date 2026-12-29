@@ -16,12 +16,10 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
     "guessing codes is slowed for each client address" -> "LeavesClusterFeatures"
   )
 
-  private var openUntil = java.time.Instant.EPOCH
-
   When("{string} asks for a read-only leave with the reference {string}") {
     (name: String, reference: String) => askAs(name, terms(reference))
   }
-  When("{string} asks for a leave that allows changes") { (name: String) =>
+  When("{string} asks for a leave that allows changes and names no service") { (name: String) =>
     askAs(name, terms("meeting-42").copy(allows = "change"))
   }
   When("{string} asks for a read-only leave that lasts {string} hours") {
@@ -42,26 +40,12 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
       world.settings = world.settings.copy(ownServices = Set(ServiceName(id(project), name)))
   }
 
-  Then("{string} is given an address and a code for the person") { (_: String) =>
-    assertEquals(answered._1, 201, answered._2)
-    val asked = readFromString[LeaveRequested](answered._2)
-    assert(LeaveCodes.leaveOf(asked.code).isDefined, asked.code)
-    assertEquals(
-      asked.address,
-      Some(s"${LeavesHarness.Console}/leaves/answer?code=${asked.code}")
-    )
-  }
   Then("{string} is given a code for the person and no address") { (_: String) =>
     assertEquals(answered._1, 201, answered._2)
     val asked = readFromString[LeaveRequested](answered._2)
     assert(LeaveCodes.leaveOf(asked.code).isDefined, asked.code)
     assertEquals(asked.address, None)
   }
-  Then("{string} is told until when the leave request stays open") { (_: String) =>
-    openUntil = readFromString[LeaveRequested](answered._2).openUntil
-    assertEquals(openUntil, now.plus(Leave.OpenFor))
-  }
-
   When("{string}, who is signed in, opens the address of the leave request")((person: String) =>
     openAddress(person)
   )
@@ -83,6 +67,25 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
       ("read", Some(Vector(id(org))), reference, now.plus(world.settings.bound))
     )
   }
+  Given("a deployed service {string} in the project {string} of {string}") {
+    (name: String, of: String, org: String) =>
+      project(of, org)
+      service(name, of, acts = false)
+  }
+  Then(
+    "{string} is shown that the leave allows changes, at the service {string} of the project {string}, is for {string}, and until when it lasts"
+  ) { (_: String, name: String, of: String, reference: String) =>
+    val shown = world.read[LeaveAsked](answered)
+    assertEquals(
+      (shown.allows, shown.services, shown.reference, shown.until),
+      ("change", Vector(ServiceName(id(of), name)), reference, now.plus(world.settings.changeBound))
+    )
+    assertEquals(shown.organizations, None)
+  }
+  Then("{string} is not shown that the leave is read only") { (_: String) =>
+    val words = ankka.cli.LeavesCommand.terms(world.read[LeaveAsked](answered))
+    assert(!words.contains("reading only") && !words.contains("changes nothing"), words)
+  }
   Then("{string} is told the leave request is not open to them and is shown nothing of it") {
     (person: String) => sameAsNeverIssued(person)
   }
@@ -100,7 +103,6 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
       assertEquals(limited._1, 204, limited._2)
   }
 
-  When("{string} gives the leave")((person: String) => give(person))
   Given("{string} has given the leave")((person: String) => gives(person))
   When("{string} declines the leave")((person: String) =>
     answered = world.decline(id(person), code)
@@ -112,15 +114,6 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
     (minutes: String) => world.advance(Duration.ofMinutes(minutes.toLong))
   }
 
-  Then("{string} learns that the leave was given by {string}, and its bound") {
-    (name: String, person: String) =>
-      assertEquals(answered._1, 200, answered._2)
-      val known = outcome(name)
-      assertEquals(known.state, LeaveRequestState.Given)
-      assertEquals(known.person.map(_.subject), Some(id(person)))
-      assertEquals(known.leave, Some(leaveOf(person).id))
-      assertEquals(known.bound, Some(now.plus(world.settings.bound)))
-  }
   Then("{string} has given {string} a leave with the reference {string}") {
     (person: String, name: String, reference: String) =>
       cp.eventually("the leave is listed") {
@@ -181,16 +174,14 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
     assertEquals(answered._1, 400)
     assert(answered._2.contains(s"a leave lasts at most ${hours}h"), answered._2)
   }
-  Then("the leave ends by itself {string} hours after it was given") { (hours: String) =>
-    val leave = theLeave
-    assertEquals(leave.bound, leave.givenAt.plus(Duration.ofHours(hours.toLong)))
-    world.tokenUnder(leave): Unit
-    world.clock.set(leave.bound)
-    assertEquals(world.token(leave.service.project, leave.service.name, leave.id)._1, 409)
-  }
-  Then("the refusal says that only a read-only leave can be asked for") { () =>
+  Then(
+    "the refusal says that a leave that allows changes names the services it allows them at"
+  ) { () =>
     assertEquals(answered._1, 400)
-    assert(answered._2.contains("only a read-only leave can be asked for"), answered._2)
+    assert(
+      answered._2.contains("a leave that allows changes names the services it allows them at"),
+      answered._2
+    )
   }
   Then("the refusal says that {string} does not declare that it acts for people") {
     (name: String) =>
@@ -284,6 +275,15 @@ class LeaveGivingFeatures extends LeaveSteps("../features/leaves/giving.feature"
     Vector("'smith'", s"'${id("meetings")}'", s"'${id("acme")}'", "reading only", "meeting-42")
       .foreach(said => assert(printed.indexOf(said) >= 0 && printed.indexOf(said) < question, said))
     assert(printed.contains(leaveOf("ada").id), printed)
+  }
+
+  Then(
+    "{string} is shown that the leave allows changes, at the service {string} of the project {string}, before she confirms"
+  ) { (_: String, name: String, of: String) =>
+    val question = printed.indexOf("Give this leave? [y/N]")
+    val said     = printed.indexOf(s"allows:  changes at $name of ${id(of)}")
+    assert(said >= 0 && said < question, printed)
+    assert(!printed.contains("reading only"), printed)
   }
 
   /** The real command line against this control plane, with a config file of its own. */

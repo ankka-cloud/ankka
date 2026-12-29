@@ -82,9 +82,11 @@ import {
   type ErasureRequestSummary,
   type ErasureRequestView,
   leaveAskedSchema,
+  leaveChangeCountsSchema,
   leaveReadCountsSchema,
   leaveViewSchema,
   type LeaveAsked,
+  type LeaveChangeCounts,
   type LeaveReadCounts,
   type LeaveView,
 } from "./schemas.ts";
@@ -226,6 +228,11 @@ export class ControlPlaneClient {
     return this.#call("PUT", `/organizations/${segment(id)}/acting`, { body: { admitted } });
   }
 
+  /** Admits or refuses leaves that allow changes in an organization (feature 074). */
+  setChanging(id: string, admitted: boolean): Promise<void> {
+    return this.#call("PUT", `/organizations/${segment(id)}/acting/changes`, { body: { admitted } });
+  }
+
   removeMember(id: string, subject: string): Promise<void> {
     return this.#call("DELETE", `/organizations/${segment(id)}/members/${segment(subject)}`);
   }
@@ -269,6 +276,11 @@ export class ControlPlaneClient {
   /** What was read of the control plane under a leave, answered and refused apart. */
   leaveReads(id: string): Promise<LeaveReadCounts> {
     return this.#call("GET", `/leaves/${segment(id)}/reads`, { schema: leaveReadCountsSchema });
+  }
+
+  /** What each service the leave names was asked to change under it (feature 074). */
+  leaveChanges(id: string): Promise<LeaveChangeCounts> {
+    return this.#call("GET", `/leaves/${segment(id)}/changes`, { schema: leaveChangeCountsSchema });
   }
 
   endLeave(id: string): Promise<void> {

@@ -184,6 +184,67 @@ class LeaveLifecycleSuite extends munit.FunSuite with LogCapturing:
     finally world.advance(java.time.Duration.ofSeconds(5))
   }
 
+  private def changing(project: String, service: String, reference: String): LeaveView =
+    val terms = LeaveTerms(
+      allows = "change",
+      reference = reference,
+      services = Vector(ServiceName("meetings", "core"))
+    )
+    val asked = world.read[LeaveRequested](world.ask(project, service, terms), 201)
+    world.read[LeaveView](world.give("ada", asked.code))
+
+  private def ofChanges(leave: LeaveView): Boolean =
+    world.listed("ada").exists(l => l.id == leave.id && l.ended.exists(_.of.contains("changes")))
+
+  test("an organization that refuses leaves that allow changes ends those, and no read-only one") {
+    cp.organization("tyrell", "tess")
+    cp.project("nexus", "tyrell", "tess")
+    cp.member("ada", "tyrell", "tess")
+    world.deploy("nexus", "scribe", "tess")
+    val reads  = world.granted("nexus", "scribe", "ada", "p")
+    val before = changing("nexus", "scribe", "q")
+    val open   = world.read[LeaveRequested](
+      world.ask(
+        "nexus",
+        "scribe",
+        LeaveTerms("change", None, "r", None, Vector(ServiceName("meetings", "core")))
+      ),
+      201
+    )
+    // Not waiting for the listing: the first look may be made before the leaves are in it.
+    val body = Some("""{"admitted":false}""")
+    assertEquals(cp.send("PUT", "/organizations/tyrell/acting/changes", body, "tess")._1, 204)
+    // At once, by the organization itself: no token, and nothing more is given.
+    val refused = token(before)
+    assertEquals(refused._1, 409)
+    assert(refused._2.contains("ended by a refusal of leaves that allow changes"), refused._2)
+    assertEquals(world.give("ada", open.code)._1, 404)
+    assertEquals(endOfInTime("ada", before), LeaveEnd.Refused)
+    assert(ofChanges(before))
+    assertEquals(token(reads)._1, 200)
+    listed("ada", reads)
+    // Told again, as by the second look, it still ends no read-only leave.
+    cp.leaveEnding.withChangesRefused(ActingEnded("tyrell", world.clock.instant()))
+    assertEquals(token(reads)._1, 200)
+  }
+
+  test("an installation that comes to refuse leaves that allow changes ends those alone") {
+    world.deploy("meetings", "both", "olga")
+    val reads  = world.granted("meetings", "both", "ada", "s")
+    val change = changing("meetings", "both", "t")
+    Vector(reads, change).foreach(listed("ada", _))
+    world.settings = world.settings.copy(changing = false)
+    assertEquals(token(change)._1, 409)
+    cp.leaveEnding.pass()
+    assertEquals(endOf("ada", change), LeaveEnd.Refused)
+    assert(ofChanges(change))
+    // Ended as it was: a second refusal, of everything, does not write over how.
+    world.settings = world.settings.copy(admitted = false)
+    cp.leaveEnding.pass()
+    assertEquals(endOf("ada", reads), LeaveEnd.Refused)
+    assert(ofChanges(change) && !ofChanges(reads))
+  }
+
   test("an installation that comes to refuse acting for people ends every standing leave") {
     world.deploy("meetings", "last", "olga")
     val leave = world.granted("meetings", "last", "ada", "i")
