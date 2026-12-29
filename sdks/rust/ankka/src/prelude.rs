@@ -36,7 +36,7 @@ pub use crate::live::{
 pub use crate::personal::{DataSubject, Personal};
 pub use crate::reads::{Lifecycle, ReplicationStatus, WorkflowStatus};
 pub use crate::service::Service;
-pub use crate::services::{RequestOptions, ServiceError, ServiceResponse};
+pub use crate::services::{RequestOptions, ServiceError, ServiceRef, ServiceResponse};
 pub use crate::standing::Standing;
 pub use crate::start_from::StartFrom;
 pub use crate::storage::{

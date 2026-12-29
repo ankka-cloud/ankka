@@ -78,6 +78,8 @@ pub enum Import {
     EndLeave,
     /// `leave_reads`: `LeaveReadsRequest` in, `LeaveReadsReply` out (protocol 1.25).
     LeaveReads,
+    /// `leave_changes`: `LeaveChangesRequest` in, `LeaveChangesReply` out (protocol 1.26).
+    LeaveChanges,
     /// `control_plane_read`: `ControlPlaneReadRequest` in, `ControlPlaneReadReply` out (protocol
     /// 1.25).
     ControlPlaneRead,
@@ -183,7 +185,7 @@ pub(crate) async fn client_key<T: Message + Default>(
     ask(import, request, |r| native::call_client_key(import, r)).await
 }
 
-/// The six by which a service acts for a person.
+/// The seven by which a service acts for a person.
 pub(crate) async fn leave<T: Message + Default>(
     import: Import,
     request: impl Message,

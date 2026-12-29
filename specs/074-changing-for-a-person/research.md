@@ -475,8 +475,8 @@ The *Verify first, gathered* list, read against the code before anything relied 
    for a person"; a route that refuses acting services 403; `till`'s marked route 403 "the leave does not
    name this service". The counts read 2 made and 2 refused. After `ankka local leaves end` a token `smith`
    already held was still good, as agreed, and refused with a 401 106 seconds later, inside the two minutes.
-10. **Each process's reference conforms at 1.26** (2026-12-27): TypeScript, Python and Go 217 cases, 0
-   failed, as Scala, Java and Kotlin; two runs cannot share a machine, since the sidecar's callback port,
+10. **Each process's reference conforms at 1.26** (2026-12-27): TypeScript, Python, Go and Rust 217
+   cases, 0 failed, as Scala, Java and Kotlin; two runs cannot share a machine, since the sidecar's callback port,
    9011, is fixed.
 
 ## Found during implementation

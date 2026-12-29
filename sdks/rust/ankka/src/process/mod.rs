@@ -125,6 +125,15 @@ pub(crate) struct Process {
     pub(crate) store: storage::Store,
     /// What the platform has said it refused.
     pub(crate) refused: std::sync::Mutex<Vec<String>>,
+    /// The protocol the runtime that discovered this process last speaks; empty until one has.
+    pub(crate) spoken: std::sync::Mutex<String>,
+}
+
+impl Process {
+    /// The protocol the runtime beside this process speaks.
+    pub(crate) fn spoken(&self) -> String {
+        self.spoken.lock().expect("it is only replaced").clone()
+    }
 }
 
 thread_local! {
@@ -226,6 +235,7 @@ pub fn start(
         client,
         store,
         refused: Default::default(),
+        spoken: Default::default(),
     });
     let workers = workers::Workers::start(settings.workers, build, &process)?;
     // Bound here rather than by the server, so a port that is taken is said now.

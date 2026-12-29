@@ -17,7 +17,7 @@ pub mod unit;
 
 #[cfg(feature = "testkit")]
 pub use integration::{
-    AnkkaTestKit, AskedLeave, DirectoryStore, Http, Process, TestLeaves, TestkitError,
+    ActingHeader, AnkkaTestKit, AskedLeave, DirectoryStore, Http, Process, TestLeaves, TestkitError,
 };
 pub use kinds::{
     AgentReply, AgentTestKit, Answered, AutonomousAgentTestKit, ConsumerTestKit,

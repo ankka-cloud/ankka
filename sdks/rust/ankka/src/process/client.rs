@@ -277,6 +277,7 @@ pub(crate) fn method_of(import: Import) -> (&'static str, &'static str) {
         Import::LeaveToken => ("/ankka.protocol.v1.Client/LeaveToken", "1.25"),
         Import::EndLeave => ("/ankka.protocol.v1.Client/EndLeave", "1.25"),
         Import::LeaveReads => ("/ankka.protocol.v1.Client/LeaveReads", "1.25"),
+        Import::LeaveChanges => ("/ankka.protocol.v1.Client/LeaveChanges", "1.26"),
         Import::ControlPlaneRead => ("/ankka.protocol.v1.Client/ControlPlaneRead", "1.25"),
         // A process reads its own environment, speaks to its own store, seals its own fields and
         // reads a streamed reply as it comes (`live`).
@@ -290,17 +291,22 @@ pub(crate) fn method_of(import: Import) -> (&'static str, &'static str) {
     }
 }
 
+/// What a handler is told of a call the runtime is too old for.
+pub(crate) fn too_old(what: &str, since: &str) -> CommandError {
+    CommandError::new(
+        ErrorCode::Unavailable,
+        format!(
+            "{what} needs protocol {since}, and the runtime beside this process speaks an \
+             earlier one; run a runtime speaking {since} or later"
+        ),
+    )
+}
+
 /// A failed call as a handler sees it. `what` was asked, and `since` is the first protocol that has
 /// it.
 pub(crate) fn refusal(what: &str, since: &str, status: &Status) -> CommandError {
     match status.code() {
-        Code::Unimplemented => CommandError::new(
-            ErrorCode::Unavailable,
-            format!(
-                "{what} needs protocol {since}, and the runtime beside this process speaks an \
-                 earlier one; run a runtime speaking {since} or later"
-            ),
-        ),
+        Code::Unimplemented => too_old(what, since),
         Code::DeadlineExceeded => CommandError::new(ErrorCode::Timeout, status.message()),
         Code::Unavailable => CommandError::new(ErrorCode::Unavailable, status.message()),
         _ => CommandError::new(ErrorCode::Internal, status.message()),
@@ -436,6 +442,7 @@ mod tests {
             (Import::EndLeave, "1.25"),
             (Import::LeaveReads, "1.25"),
             (Import::ControlPlaneRead, "1.25"),
+            (Import::LeaveChanges, "1.26"),
         ] {
             let (_, first) = method_of(import);
             let lacking = Status::unimplemented("unknown method");

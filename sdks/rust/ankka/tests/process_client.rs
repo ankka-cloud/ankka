@@ -51,6 +51,21 @@ impl Endpoint for Api {
                 },
             )
             .get(
+                "/leave/changing",
+                async |r: &Request| -> Result<String, HttpProblem> {
+                    let leaves = r.context().leaves().expect("a route may act for a person");
+                    let terms = LeaveTerms::changing([("shop", "orders")], "m-42");
+                    Ok(leaves.ask(terms).await?.code)
+                },
+            )
+            .get(
+                "/leave/changes",
+                async |r: &Request| -> Result<String, HttpProblem> {
+                    let leaves = r.context().leaves().expect("a route may act for a person");
+                    Ok(format!("{:?}", leaves.changes("leave-1").await?))
+                },
+            )
+            .get(
                 "/boom",
                 async |_: &Request| -> Result<String, HttpProblem> {
                     tokio::task::yield_now().await;
@@ -133,6 +148,52 @@ fn asking_a_leave_of_a_program_too_old_for_it_says_which_protocol_it_needs() {
         let (status, said) = response(get(channel(serving.address()).await, "/leave", "").await);
         assert_eq!(status, 503, "{said}");
         assert!(said.contains("needs protocol 1.25"), "{said}");
+    });
+}
+
+#[test]
+fn a_leave_that_allows_changes_is_asked_of_no_program_before_1_26() {
+    let (listener, address) = listener();
+    let serving = serve(build, &address.to_string());
+    platform().block_on(async {
+        let asks = StandIn {
+            leaves: true,
+            ..Default::default()
+        };
+        run(asks, listener);
+        let channel = channel(serving.address()).await;
+        let mut discovery =
+            proto::services::discovery_client::DiscoveryClient::new(channel.clone());
+        for (spoken, status, words) in [
+            ("1.25", 503, "needs protocol 1.26"),
+            // Asked, as a program that knows the services is.
+            ("1.26", 200, "code-1"),
+        ] {
+            let info = proto::SidecarInfo {
+                protocol_version: spoken.into(),
+                ..Default::default()
+            };
+            discovery.discover(info).await.unwrap();
+            let answered = response(get(channel.clone(), "/leave/changing", "").await);
+            assert_eq!(answered.0, status, "{}", answered.1);
+            assert!(answered.1.contains(words), "{}", answered.1);
+            // A read-only leave is asked for of either.
+            let read_only = response(get(channel.clone(), "/leave", "").await);
+            assert_eq!(read_only, (200, "code-1".into()));
+        }
+    });
+}
+
+#[test]
+fn change_counts_asked_of_a_program_too_old_for_them_say_which_protocol_they_need() {
+    let (listener, address) = listener();
+    let serving = serve(build, &address.to_string());
+    platform().block_on(async {
+        run(StandIn::default(), listener);
+        let answered = get(channel(serving.address()).await, "/leave/changes", "").await;
+        let (status, said) = response(answered);
+        assert_eq!(status, 503, "{said}");
+        assert!(said.contains("needs protocol 1.26"), "{said}");
     });
 }
 

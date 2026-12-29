@@ -36,6 +36,8 @@ pub struct StandIn {
     pub keys: Option<Arc<Mutex<Keys>>>,
     /// The answers of a program new enough to stream them.
     pub script: Option<Arc<Script>>,
+    /// Whether the program is new enough to be asked for a leave: each is under `code-1`.
+    pub leaves: bool,
 }
 
 /// What a streamed call answers, as a test sends it.
@@ -123,6 +125,22 @@ impl services::client_server::Client for StandIn {
     $(async fn $name(&self, _: Asked<proto::$request>) -> Result<Answered<proto::$reply>, Status> {
         Err(Status::unimplemented("not in this version"))
     })*
+
+    async fn ask_leave(
+        &self,
+        _: Asked<proto::AskLeaveRequest>,
+    ) -> Result<Answered<proto::AskLeaveReply>, Status> {
+        if !self.leaves {
+            return Err(Status::unimplemented("not in this version"));
+        }
+        let asked = proto::LeaveAsked {
+            code: "code-1".into(),
+            ..Default::default()
+        };
+        Ok(Answered::new(proto::AskLeaveReply {
+            reply: Some(proto::ask_leave_reply::Reply::Asked(asked)),
+        }))
+    }
 
     type InvokeStreamStream = Answering<proto::StreamToken>;
     async fn invoke_stream(
@@ -243,11 +261,11 @@ stand_in! {
     ask_erasure: AskErasureRequest => AskErasureReply;
     lifecycle: LifecycleRequest => LifecycleReply;
     replication: ReplicationRequest => ReplicationReply;
-    ask_leave: AskLeaveRequest => AskLeaveReply;
     leave_outcome: LeaveOutcomeRequest => LeaveOutcomeReply;
     leave_token: LeaveTokenRequest => LeaveTokenReply;
     end_leave: EndLeaveRequest => EndLeaveReply;
     leave_reads: LeaveReadsRequest => LeaveReadsReply;
+    leave_changes: LeaveChangesRequest => LeaveChangesReply;
     control_plane_read: ControlPlaneReadRequest => ControlPlaneReadReply;
 }
 
