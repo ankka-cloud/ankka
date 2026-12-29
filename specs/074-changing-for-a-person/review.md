@@ -112,3 +112,154 @@ the commits already follow those lines. No split is asked for now, since the lan
 - **Run here:** `docs check` (121 pages, no problems) and `.github/features-check.sh` (0 findings).
 - **Not run:** the sbt, SDK, console and cluster suites, being long, or needing Docker or an sbt server. The results in
   `research.md` are the author's and were not reproduced.
+
+## Second round
+
+The fixes, `18950e6...34fc485`: 38 files, +733 -66, about 300 lines of it hand-written code and tests.
+
+**Verdict:** Approve with comments
+**What it does:** Answers the first round and the attack review: a streamed request under a leave is read no further once
+its token is over, a report of changes is folded and written as one statement, a marked `GET` counts nothing, and the
+upgrade page, limitations and three samples are corrected.
+**Read:** every hand-written line of the range, and around it `Binding`, `Streams`, `HttpServer`'s admission and dispatch,
+`Database`, `SqlFragment`, `LeaveEndpoint`, `ChangeReporter`, and the suites the new tests sit in. The rendered skills
+were skimmed as outputs.
+**Languages:** no sample is missing from any language, so nothing blocks under `REVIEW.md`. Streamed request bodies and
+gRPC endpoints exist only in Scala, Java and Kotlin, and no process reads one through the sidecar.
+
+### Blocking
+
+None. The comments under Should fix are expected before merge, or an answer to each.
+
+### Should fix
+
+- `modules/grpc/src/main/scala/ankka/grpc/Binding.scala:179` — issue (non-blocking): the fix for attack finding 1 leaves a
+  gRPC method that takes *one* request open to the same thing. A call is admitted on its headers (`startCall`), and the
+  handler runs at `onHalfClose`; nothing asks `over` between. A sender can open unary calls on a marked method with a
+  good token, hold back the message, and send it after the leave has ended: the change is applied. Only the connection's
+  age ends the wait (2 minutes, ±10%, and 5 seconds' grace), so a change can land some two minutes past the two that SC-003 and
+  the limitations page promise. No limit on calls open at once is set. Plain HTTP routes are bounded by the
+  10-second body timeout. Found by reading; not run.
+  Suggestion: in the `Unary` and `ServerStream` handlers, before `run`, close with the same `UNAUTHENTICATED` when
+  `context.leave.exists(_.over(Instant.now()))`, and add a test that sends the one message late.
+  Resolved: both kinds ask again when the request arrives, and a late one ends `UNAUTHENTICATED` unrun; tested for each, and seen to fail without it, a2194f7
+- `cli/src/main/scala/ankka/cli/LeavesCommand.scala:39` — issue (non-blocking): only ASCII blanks are folded. Java's `\s`
+  does not match a no-break space, an em space or an ideographic space (checked: U+00A0, U+2003 and U+3000 all stay), and
+  `LeaveTerms.unprintable` refuses none of them, being space separators. Eighty of those still push `reaches: …` to the
+  start of a wrapped row, which is what the note was about. A browser folds only ASCII blanks too, so "a browser folds
+  them itself" does not hold for these either.
+  Suggestion: `replaceAll("[\\s\\p{Z}]+", " ")`, with U+3000 or U+2003 in the test; the same fold where the console shows
+  the reference.
+  Resolved: `[\s\p{Z}]+` in the command line, tested with four kinds of blank; the console's answer page folds its own, fefe48b
+- `controlplane/src/main/scala/ankka/controlplane/leaves/LeaveEndpoint.scala:154` — issue (non-blocking): the lock waits
+  without a limit, and does not hold what its comment says when it matters. `record` gives up after 10 seconds and
+  releases the turn while its statement still runs and still holds its connection, so on a slow database the next report
+  takes another connection. Meanwhile up to 600 reports a minute can arrive and queue, long after their callers have gone.
+  No test covers the lock: `LeaveChangesSuite`, which the resolution names, calls `record` directly.
+  Suggestion: `tryLock` for a second or two, then `503`, which the reporter already answers by sending the whole total
+  again; keep the turn until the statement's future completes, not until the wait ends. Test it with a `LeaveChanges`
+  that blocks and records how many are inside at once.
+  Resolved: a report waits two seconds for its turn and is then answered as unavailable, which the reporter sends again; the database ends the statement before the node gives up on it. `TurnsSuite` holds one at a time, the bound and the release, e5888d6
+- `controlplane/src/main/scala/ankka/controlplane/leaves/LeaveChanges.scala:167` — issue (non-blocking, if-minor): the SQL
+  text now differs with the number of leaves in a report. The journal's pool keeps up to 5,000 prepared statements a
+  connection (`statement-cache-size`, Pekko's default), so each size up to 1,000 is a new prepared statement on every
+  connection it reaches, of up to 5,000 parameters. The statement it replaces was one text. A sender needs that
+  many distinct leaves naming its service, so it is slow to reach. Read, not measured.
+  Suggestion: one fixed text with the entries in one parameter, such as `jsonb_to_recordset($1::jsonb)`; it also removes
+  the `VALUES` building.
+  Resolved: one text, the entries in one JSON parameter; not measured, e5888d6
+- `modules/grpc/src/main/scala/ankka/grpc/Admission.scala:235` and `modules/http/src/main/scala/ankka/http/HttpServer.scala:1160`
+  — issue (non-blocking): a streamed request cut by its token's end counts as *refused*, since `401` and
+  `UNAUTHENTICATED` do, although the parts before the cut were applied. A service can therefore change things as it
+  streams, let the token run out, and the person reads "0 made, 1 refused". Before the fix such a request counted as made.
+  Suggestion: count a cut request as answered, since its handler had begun; or say on the limitations page that a refused
+  one may have changed something, which today only says what was changed stays changed.
+  Resolved: said on the limitations page, that a request cut short counts as refused though what it had changed stays changed, fc59ddf
+- `samples/shopping-cart-java/src/test/scala/ankka/javasdk/testkit/ActingSamplesSuite.scala:101` — issue (non-blocking):
+  the tests of the changed samples pass with the old code. Java's and Kotlin's (`ActingSamplesTest.kt:107`) have the
+  orders service answer `409`, which is what the samples said for every failure before; TypeScript's `acting.test.ts`
+  has no failed order at all. Python's answers `404` and does show it.
+  Suggestion: answer `404` in Java and Kotlin, add the case to TypeScript, and assert the text as well.
+  Resolved: Java and Kotlin answer `404` and assert the text; TypeScript has the case, 68ab409
+- `docs/build/acting-for-a-person.md:836` — issue (non-blocking): the page tells an author that an *answered* stream ends
+  with the token, and not that a request they read as a stream fails part way. The author of such a route has to know that
+  its reads can fail with `401` (`UNAUTHENTICATED` in gRPC) after some parts were applied; only the limitations page says so.
+  Not blocking: no language's sample or page is behind another's, and the limitation is written.
+  Suggestion: one sentence there, with the advice to apply an upload whole at its end or to make each part safe to repeat.
+  Resolved: said there, with the advice, fc59ddf
+
+### Nits
+
+- `modules/http/src/test/scala/ankka/http/LeaveBodySuite.scala:91` and
+  `modules/grpc/src/test/scala/ankka/grpc/ActingAdmissionSuite.scala:273` — nitpick (non-blocking): the token has one to two seconds
+  left when signed, and the first part must be admitted and read within them; a slow runner fails both for no fault. It
+  cannot pass falsely. Four or five seconds left and a later second part would cost little.
+  Resolved: four to five seconds left, and the late part at six, a2194f7
+- `modules/grpc/src/test/scala/ankka/grpc/ActingAdmissionSuite.scala:259` — nitpick (non-blocking): the two-way method goes
+  through the same `inboundOf`, and no test sends it a late part. Removing it from `BidiStream` leaves everything green.
+  Resolved: a two-way call's late part has its own test, a2194f7
+- `controlplane/src/test/scala/ankka/controlplane/leaves/LeaveChangesSuite.scala:100` — nitpick (non-blocking): the totals
+  asserted are the same when each entry is its own statement, as before. The test proves the fold, not the one statement;
+  the thousand leaves are checked at the first and the last only.
+  Resolved: each of the thousand leaves is checked. That it is one statement is still read from the code, not proved by a test, e5888d6
+- `specs/074-changing-for-a-person/contracts/runtime.md:49` — nitpick (non-blocking): "Streams … the existing rule; nothing
+  new" is no longer so; the contract should state how a request being sent ends.
+  Left: nit. `contracts/` is part of the signed design; `docs/build/acting-for-a-person.md` says how such a request ends.
+- `docs/deploy/upgrading.md:169` — nitpick (non-blocking): the row for Java and Kotlin speaks of a record pattern, which
+  Kotlin does not have; a Kotlin author has only the `Leaves` implementation to change.
+  Resolved: the row is split, fc59ddf
+
+### Questions
+
+- `controlplane/src/main/scala/ankka/controlplane/leaves/LeaveEndpoint.scala:150` — question: is a node whose follower has
+  fallen behind, or stopped, seen by anything? The first round's answer holds for ordinary lag. Its last clause does not:
+  a token is issued from the leave's entity and not from the node's index (`:115`), and a token that allows changes is
+  never used at the control plane, so such a node goes on issuing them while it drops their reports with `204`. If its
+  readiness covers a stopped follower, that settles it; otherwise answer `503` for a leave the index does not know, or
+  name it in the limitations.
+  Answered: the clause was wrong: such a node does go on issuing them. A follower does not stop, it is run again from where it was within thirty seconds (`JournalFollower`), so what is lost is what is reported while a node cannot read its journal. No readiness check was found or added for it; the limitations page names it, fc59ddf
+
+### Whether each resolution holds
+
+`review.md`, first round:
+
+| Finding | Holds |
+|---|---|
+| No attack review | Yes. The report is there, every finding is answered, and the playbook has ANKKA-15 and ANKKA-16. |
+| A marked `GET` counted | Yes. One condition, asked by both places; the new case fails without it. |
+| Breaks not on the upgrade page | Yes for the page. The `!` and `BREAKING CHANGE:` wait for the pull request; no commit carries them yet. |
+| `Leaves.token` says five minutes | Yes. |
+| Misplaced comment | Yes. |
+| List of refusal reasons | Yes. |
+| Samples answer `409` for all | Yes in the code and on the page; the tests do not show it (above). |
+| Can a true report be lost | In the main; one clause is wrong (Questions). |
+
+`attack-review.md`:
+
+| Finding | Holds |
+|---|---|
+| 1. A request still being sent | In part. HTTP streams, client streams and two-way calls: yes. gRPC methods that take one request: no (above). |
+| 2. One report, a thousand statements | Yes for the fan-out and the order rows are locked in. The turn is weaker than said, and untested (above). |
+| Whose the services are | Yes, in the limitations. |
+| A reference imitates a line | In part: ASCII blanks only (above). |
+| No file of refusals | Yes, in the limitations. |
+| A service known by its name | Yes, in the limitations. |
+| A count is the service's word | Yes, in the limitations. |
+| Least bound `1m` | Yes; `LeaveSettings.ShortestChangeBound` is one minute. |
+
+### Praise
+
+- `modules/http/src/main/scala/ankka/http/LeaveBody.scala:17` — praise: the token is asked about after the read, where the
+  waiting is, so a read that blocked past the end hands on nothing; and the end of the body is always told.
+- `controlplane/src/main/scala/ankka/controlplane/leaves/LeaveChanges.scala:93` — praise: folding is what makes the one
+  statement legal, since PostgreSQL refuses to update a row twice in one `ON CONFLICT`. Taking the fold out turns the
+  Postgres suite red, and `ORDER BY` keeps two nodes locking rows in one order.
+
+### Checks applied
+
+- **General groups:** correctness, error handling, concurrency, security, data, performance, tests, compatibility,
+  documentation, commit hygiene. **Skipped:** dependencies (none changed) and the pull request template (none yet).
+- **Language skills:** Scala in full; the one changed line each of Java, Kotlin and TypeScript by reading.
+- **Run here:** `docs check` (121 pages, no problems), and the folding expression against six characters in a JVM.
+- **Not run:** every sbt and SDK suite, since an sbt server this review did not start may be using this worktree. That a test fails
+  without its fix was judged by reading.
