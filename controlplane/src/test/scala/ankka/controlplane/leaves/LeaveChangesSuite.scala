@@ -97,6 +97,20 @@ abstract class LeaveChangesBehaviours extends munit.FunSuite with LogCapturing:
     assertEquals(counted("many"), Vector(("core", most + 8L, 0L), ("orders", 2L, 0L)))
   }
 
+  test("a report that repeats a leave a thousand times is one entry of it, the greatest") {
+    val told = (1 to 500).toVector.map(n => total("again", n.toLong, 501L - n))
+    changes.record(core, "a", told ++ told :+ total("beside", 2))
+    assertEquals(counted("again"), Vector(("core", 500L, 500L)))
+    assertEquals(counted("beside"), Vector(("core", 2L, 0L)))
+    assertEquals(LeaveChanges.folded(told ++ told).size, 1)
+    changes.record(core, "a", Vector.empty)
+  }
+
+  test("a report of a thousand leaves is written whole") {
+    changes.record(core, "a", (1 to 1000).toVector.map(n => total(s"w$n", n.toLong)))
+    assertEquals(counted("w1") ++ counted("w1000"), Vector(("core", 1L, 0L), ("core", 1000L, 0L)))
+  }
+
   test("a leave's counts are removed whole, and no other's") {
     changes.record(core, "a", Vector(total("gone", 1), total("kept", 1)))
     changes.remove("gone")

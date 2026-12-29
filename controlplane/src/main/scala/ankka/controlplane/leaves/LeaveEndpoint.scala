@@ -10,6 +10,8 @@ import ankka.http.*
 import ankka.runtime.leaves.LeaveCodes
 
 import java.time.{Clock, Duration, Instant}
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * `/leaves` (feature 073, contracts/control-plane.md): a service asks for a leave, a person gives
@@ -44,6 +46,7 @@ final class LeaveEndpoint(
   private val issued    = TokenBucket(TokensAMinute, clock)
   private val requests  = TokenBucket(RequestsAMinute, clock)
   private val reports   = TokenBucket(ReportsAMinute, clock)
+  private val writing   = ConcurrentHashMap[String, ReentrantLock]()
   private lazy val rows = clients.viewClient.forView(LeaveRows)
 
   // ── the service's ─────────────────────────────────────────────────────────
@@ -146,7 +149,13 @@ final class LeaveEndpoint(
     val caller = ServiceName(project, name)
     val named  = report.counts.filter(c => index.exists(_.names(c.leave, caller)))
     if named.nonEmpty then
-      changes.record(caller, report.instance, named.map(LeaveChanges.within(_, clock.instant())))
+      // One of a service's reports is written at a time on a node: a service that sends many at once
+      // waits on itself, and does not hold every connection the journal needs.
+      val turn = writing.computeIfAbsent(s"$project/$name", _ => ReentrantLock())
+      turn.lock()
+      try
+        changes.record(caller, report.instance, named.map(LeaveChanges.within(_, clock.instant())))
+      finally turn.unlock()
     Done: Done
   }
 

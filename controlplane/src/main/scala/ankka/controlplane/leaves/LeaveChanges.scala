@@ -89,6 +89,10 @@ object LeaveChanges:
       last = if next.last.isAfter(before.last) then next.last else before.last
     )
 
+  /** A report with one entry a leave, in the leaves' order: what it repeats is merged. */
+  private[leaves] def folded(totals: Vector[LeaveTotals]): Vector[LeaveTotals] =
+    totals.groupMapReduce(_.leave)(identity)(merged).values.toVector.sortBy(_.leave)
+
 /** In memory: for a control plane with no database, in a suite. */
 final class InMemoryLeaveChanges extends LeaveChanges:
   import LeaveChanges.*
@@ -152,31 +156,41 @@ final class PostgresLeaveChanges(timeout: FiniteDuration = 10.seconds)
   private def await[A](work: Database => Future[A]): A =
     Await.result(work(database.getOrElse(LeaveChanges.closed)), timeout)
 
-  // One leave after another in one order, so two reports that both write `other` wait for each
-  // other rather than for ever.
+  // One statement, whatever a report repeats: it holds a connection of the pool the journal uses.
+  // Its leaves are in one order, so two reports that both write `other` wait for each other rather
+  // than for ever.
   def record(service: ServiceName, instance: String, totals: Vector[LeaveTotals]): Unit =
-    val most  = LeaveChanges.MostInstances.toLong
-    val other = LeaveChanges.Other
-    await(
-      _.executeAllInTransaction(totals.sortBy(_.leave).map { told =>
-        val of =
-          sql"leave_id = ${told.leave} AND project = ${service.project} AND service = ${service.name}"
-        sql"INSERT INTO leave_changes " ++
-          sql"(leave_id, project, service, instance, answered, refused, first_at, last_at) " ++
-          sql"SELECT ${told.leave}, ${service.project}, ${service.name}, " ++
-          sql"CASE WHEN EXISTS (SELECT 1 FROM leave_changes WHERE " ++ of ++
-          sql" AND instance = $instance) OR (SELECT count(*) FROM leave_changes WHERE " ++ of ++
-          sql" AND instance <> $other) < $most THEN $instance ELSE $other END, " ++
-          sql"${told.answered}, ${told.refused}, ${told.first}, ${told.last} " ++
-          SqlFragment.raw(
-            "ON CONFLICT (leave_id, project, service, instance) DO UPDATE SET " +
-              "answered = GREATEST(leave_changes.answered, EXCLUDED.answered), " +
-              "refused = GREATEST(leave_changes.refused, EXCLUDED.refused), " +
-              "first_at = LEAST(leave_changes.first_at, EXCLUDED.first_at), " +
-              "last_at = GREATEST(leave_changes.last_at, EXCLUDED.last_at)"
-          )
-      })
-    ): Unit
+    val told = LeaveChanges.folded(totals)
+    if told.nonEmpty then
+      val most  = LeaveChanges.MostInstances.toLong
+      val other = LeaveChanges.Other
+      val rows  = told
+        .map(t =>
+          sql"(${t.leave}::text, ${t.answered}::bigint, ${t.refused}::bigint, " ++
+            sql"${t.first}::timestamptz, ${t.last}::timestamptz)"
+        )
+        .reduce((before, next) => before ++ SqlFragment.raw(", ") ++ next)
+      val of =
+        sql"c.leave_id = told.leave AND c.project = ${service.project} AND c.service = ${service.name}"
+      await(
+        _.execute(
+          sql"INSERT INTO leave_changes " ++
+            sql"(leave_id, project, service, instance, answered, refused, first_at, last_at) " ++
+            sql"SELECT told.leave, ${service.project}, ${service.name}, " ++
+            sql"CASE WHEN EXISTS (SELECT 1 FROM leave_changes c WHERE " ++ of ++
+            sql" AND c.instance = $instance) OR (SELECT count(*) FROM leave_changes c WHERE " ++ of ++
+            sql" AND c.instance <> $other) < $most THEN $instance ELSE $other END, " ++
+            sql"told.answered, told.refused, told.first_at, told.last_at FROM (VALUES " ++ rows ++
+            SqlFragment.raw(
+              ") AS told (leave, answered, refused, first_at, last_at) ORDER BY told.leave " +
+                "ON CONFLICT (leave_id, project, service, instance) DO UPDATE SET " +
+                "answered = GREATEST(leave_changes.answered, EXCLUDED.answered), " +
+                "refused = GREATEST(leave_changes.refused, EXCLUDED.refused), " +
+                "first_at = LEAST(leave_changes.first_at, EXCLUDED.first_at), " +
+                "last_at = GREATEST(leave_changes.last_at, EXCLUDED.last_at)"
+            )
+        )
+      ): Unit
 
   def of(leave: String): Vector[ServiceChanges] =
     await(
