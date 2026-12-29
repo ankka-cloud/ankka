@@ -255,3 +255,53 @@ class ActingAdmissionSuite extends munit.FunSuite:
       Thread.sleep(10)
     assertEquals(seen, (1L, 3L))
   }
+
+  test("a part sent after the leave's token is over is not handed on, and the call is refused") {
+    val applied = java.util.concurrent.ConcurrentLinkedQueue[Int]()
+    final class Imports extends GrpcEndpoint(CartStreamsGrpc.SERVICE):
+      val acl: Acl = people
+      changingForPerson {
+        clientStream(CartStreamsGrpc.METHOD_IMPORT_ITEMS) { requests =>
+          requests.foreach(item => applied.add(item.quantity): Unit)
+          ImportSummary(applied.size)
+        }
+      }
+      serverStream(CartStreamsGrpc.METHOD_WATCH_CART)(_ =>
+        org.apache.pekko.stream.scaladsl.Source.empty[Cart]
+      )
+      bidiStream(CartStreamsGrpc.METHOD_CONVERSE)(_.asSource)
+    // Over, with the minute for clocks, one to two seconds from now.
+    val token = signer.sign(
+      signer.leaveClaims(
+        issuer,
+        now = java.time.Instant.now().minusSeconds(118),
+        lifetime = 60,
+        leave =
+          Some(MachineTokenSigner.leave(allows = "change", services = Some(Vector("shop/core"))))
+      )
+    )
+    val ended = outcome(
+      Seq("authorization" -> s"Bearer $token"),
+      ActingStanding(self = Some(ankka.sdk.ServiceRef("shop", "core"))),
+      new Imports
+    ) { carrying =>
+      val done     = scala.concurrent.Promise[Unit]()
+      val requests = io.grpc.stub.ClientCalls.asyncClientStreamingCall(
+        carrying.newCall(CartStreamsGrpc.METHOD_IMPORT_ITEMS, io.grpc.CallOptions.DEFAULT),
+        new io.grpc.stub.StreamObserver[ImportSummary]:
+          def onNext(summary: ImportSummary): Unit = ()
+          def onError(failure: Throwable): Unit    = done.tryFailure(failure): Unit
+          def onCompleted(): Unit                  = done.trySuccess(()): Unit
+      )
+      requests.onNext(AddItemRequest(quantity = 1))
+      Thread.sleep(3000)
+      requests.onNext(AddItemRequest(quantity = 2))
+      requests.onCompleted()
+      scala.concurrent.Await.result(done.future, scala.concurrent.duration.Duration(10, "s"))
+    }
+    assertEquals(
+      ended,
+      (Status.Code.UNAUTHENTICATED, "the leave's token ended while the request was being sent")
+    )
+    assertEquals(applied.toArray.toVector, Vector[Any](1))
+  }

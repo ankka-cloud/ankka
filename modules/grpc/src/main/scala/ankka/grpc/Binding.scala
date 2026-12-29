@@ -211,7 +211,7 @@ private[grpc] object Binding:
         }
       case Handler.ClientStream(run) =>
         calls(declared, acl, admission, spans, hosting) { (call, context, out, _, listener, span) =>
-          val inbound = listener.inbound(Streams.Inbound(call, out, parse(declared, _)))
+          val inbound = listener.inbound(inboundOf(declared, call, context, out))
           AnkkaExecutors.virtual.execute { () =>
             span.within {
               try
@@ -225,7 +225,7 @@ private[grpc] object Binding:
       case Handler.BidiStream(run) =>
         calls(declared, acl, admission, spans, hosting) {
           (call, context, out, readiness, listener, span) =>
-            val inbound = listener.inbound(Streams.Inbound(call, out, parse(declared, _)))
+            val inbound = listener.inbound(inboundOf(declared, call, context, out))
             AnkkaExecutors.virtual.execute { () =>
               span.within {
                 answerWith(declared, context, out, readiness, listener, hosting)(
@@ -234,6 +234,20 @@ private[grpc] object Binding:
               }
             }
         }
+
+  /** The requests of one call: under a leave, read no further than its token's life (074). */
+  private def inboundOf(
+      declared: DeclaredMethod,
+      call: ServerCall[Array[Byte], Any],
+      context: RequestContext,
+      out: Outgoing
+  ): Streams.Inbound =
+    Streams.Inbound(
+      call,
+      out,
+      parse(declared, _),
+      () => context.leave.exists(_.over(java.time.Instant.now()))
+    )
 
   /** What a call's listener does, filled in by the kind of method it serves. */
   private final class CallListener(readiness: Readiness, out: Outgoing)

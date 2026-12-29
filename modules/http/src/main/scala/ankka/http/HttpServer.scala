@@ -1283,7 +1283,11 @@ private final class Router(
           .withSizeLimit(maxStreamBytes)
           .dataBytes
           .runWith(org.apache.pekko.stream.scaladsl.StreamConverters.asInputStream(bodyTimeout))
-        val body = StreamedBody(entity.contentType.value, declared, input)
+        val body = StreamedBody(
+          entity.contentType.value,
+          declared,
+          context.leave.fold(input)(LeaveBody(input, _))
+        )
         answer(
           route,
           context,

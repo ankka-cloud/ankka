@@ -21,7 +21,13 @@ final case class VerifiedLeave(
     organizations: Option[Vector[String]],
     /** When the token stops being one: a stream it opened is ended by then. */
     expiresAt: Instant
-)
+):
+  /**
+   * Whether the token is over at `now`, with the minute its admission allows for clocks: when a
+   * request still being sent under it is read no further (feature 074).
+   */
+  private[ankka] def over(now: Instant): Boolean =
+    !expiresAt.plus(PlatformTokens.Skew).isAfter(now)
 
 /**
  * Reads the token under a leave a request carries, sent by the service it names: an acting service
@@ -71,6 +77,9 @@ private[ankka] final class LeaveTokens(platform: PlatformTokens):
     )
 
 private[ankka] object LeaveTokens:
+
+  /** What a request still being sent when its token ends is told. */
+  val EndedWhileSent: String = "the leave's token ended while the request was being sent"
 
   /**
    * Where the leave allows changes. One that allows them and does not say where, or says it in a
