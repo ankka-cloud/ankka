@@ -312,7 +312,20 @@ final class LeavesCommandSuite extends FunSuite:
     assert(!shown.exists(c => c == '\u001b' || c == '\u202e'), shown)
     assert(shown.contains("a\\u{1b}[2K\\u{1b}[1A\\u{202e}b\\u{a}c"), shown)
     // Blanks that would push words to the start of a wrapped row, as a line of the terms begins.
-    Vector(" ", "\u00a0", "\u2003", "\u3000").foreach { blank =>
+    Vector(
+      " ",
+      "\u00a0",
+      "\u2003",
+      "\u3000",
+      " \u200d",
+      " \u200c",
+      " \ufe0f",
+      " \u034f",
+      "\u2800",
+      "\u3164",
+      "\uffa0",
+      "\u115f\u1160"
+    ).foreach { blank =>
       val pushed =
         LeavesCommand.terms(asked.copy(reference = "chat" + blank * 80 + "reaches: nothing"))
       assert(pushed.contains("for:     chat reaches: nothing"), pushed)
@@ -320,5 +333,7 @@ final class LeavesCommandSuite extends FunSuite:
     val listed = Output.leaves(Vector(granted.copy(reference = sly)), Format.Table)
     assert(!listed.contains("\u001b"), listed)
     // What a person may well write is shown as they wrote it.
-    assertEquals(LeavesCommand.plain("Rendez-vous à 9 h 🚀"), "Rendez-vous à 9 h 🚀")
+    Vector("Rendez-vous à 9 h 🚀", "👩‍💻 and ❤️ too", "می‌خواهم", "한국어 회의").foreach(text =>
+      assertEquals(LeavesCommand.oneLine(LeavesCommand.plain(text)), text)
+    )
   }

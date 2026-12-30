@@ -10,6 +10,7 @@ import { ControlPlaneError } from "../client/errors.ts";
 import type { LeaveAsked } from "../client/schemas.ts";
 import { ConsoleErrorBoundary } from "../ui/errors.tsx";
 import { ConsoleLink, Field, Submit, ConsoleForm, useConsole, when } from "../ui/console.tsx";
+import { oneLine } from "../ui/one-line.ts";
 import { button } from "../ui/primitives/button.ts";
 import { Page } from "../ui/shell.tsx";
 import { Refused } from "../ui/refused.tsx";
@@ -148,7 +149,7 @@ export default function AnswerLeave() {
         )}
         <dt>What for</dt>
         <dd data-reference>
-          <code>{asked.reference.replace(/\s+/g, " ")}</code>
+          <code>{oneLine(asked.reference)}</code>
         </dd>
         <dt>Until</dt>
         <dd data-until={asked.until}>{when(asked.until)}, or until you end it</dd>

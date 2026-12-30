@@ -21,6 +21,20 @@ private[ankka] object LeavesCommand:
       .map(c => if LeaveTerms.unprintable(c) then f"\\u{$c%x}" else Character.toString(c))
       .mkString
 
+  private val Blank  = "\\s\\p{Z}\\u115F\\u1160\\u2800\\u3164\\uFFA0"
+  private val NoRoom =
+    "\\u034F\\u17B4\\u17B5\\u180B-\\u180F\\u200C\\u200D\\uFE00-\\uFE0F\\x{E0100}-\\x{E01EF}"
+  private val Blanks = s"[$Blank][$Blank$NoRoom]*".r
+
+  /**
+   * Every run of blanks as one space: enough of them would push words to the start of a wrapped
+   * row, where a line of the terms begins. Beside the blanks Unicode calls spaces there are letters
+   * and a symbol that draw nothing, and characters that take no room and could stand between two
+   * blanks. One of those beside a letter or an emoji is kept. The console folds the same ones
+   * (`one-line.ts`).
+   */
+  def oneLine(text: String): String = Blanks.replaceAllIn(text, " ")
+
   /** What the person is shown before they answer: who acts, what it may do, for what, how long. */
   def terms(asked: LeaveAsked): String =
     val reach = asked.organizations match
@@ -36,7 +50,7 @@ private[ankka] object LeavesCommand:
       )}', asks to act as you.
        |  allows:  $allows
        |  reaches: $reach
-       |  for:     ${plain(asked.reference).replaceAll("[\\s\\p{Z}]+", " ")}
+       |  for:     ${oneLine(plain(asked.reference))}
        |  until:   ${asked.until.truncatedTo(
         ChronoUnit.SECONDS
       )}, or until you end it""".stripMargin
