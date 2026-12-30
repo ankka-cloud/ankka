@@ -5,8 +5,8 @@ import ankka.runtime.{AnkkaExecutors, Database, SqlFragment}
 import ankka.testkit.{AnkkaTestKit, LogCapturing}
 
 import java.time.Instant
-import scala.concurrent.duration.DurationInt
-import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.duration.{DurationInt, DurationLong}
+import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.util.Random
 
 /** What named services say they changed under a leave (feature 074, R10), wherever it is kept. */
@@ -144,6 +144,7 @@ final class PostgresLeaveChangesSuite extends LeaveChangesBehaviours:
   // Two of them, as two nodes of one control plane, whose tables are made at the same time.
   private val one               = PostgresLeaveChanges()
   private val other             = PostgresLeaveChanges()
+  private val brief             = PostgresLeaveChanges(2.seconds)
   private var kit: AnkkaTestKit = null
 
   private object turn extends LeaveChanges:
@@ -159,10 +160,54 @@ final class PostgresLeaveChangesSuite extends LeaveChangesBehaviours:
   override def beforeAll(): Unit =
     assertEquals(one.readiness.map(_()), Some(false))
     intercept[ankka.core.CommandError](one.of("l")): Unit
-    kit = AnkkaTestKit.start(Seq.empty, Seq(one, other))
+    kit = AnkkaTestKit.start(Seq.empty, Seq(one, other, brief))
     assertEquals(one.readiness.map(_()), Some(true))
 
   override def afterAll(): Unit = if kit != null then kit.stop()
+
+  test("a report that is given up on has left no statement running") {
+    given ExecutionContext = AnkkaExecutors.virtual
+    val core               = ServiceName("shop", "core")
+    val report             = Vector(LeaveTotals("held", 1, 0, at, at))
+    one.record(core, "a", report)
+    val database = Database()(using kit.service.system)
+    val locked   = Promise[Unit]()
+    val release  = Promise[Unit]()
+    val holding  = database.inTransaction { tx =>
+      val taken = tx.execute(
+        SqlFragment.raw("SELECT 1 FROM leave_changes WHERE leave_id = 'held' FOR UPDATE")
+      )
+      locked.completeWith(taken.map(_ => ()))
+      taken.flatMap(_ => release.future)
+    }
+    try
+      Await.result(locked.future, 10.seconds)
+      intercept[Exception](brief.record(core, "a", report)): Unit
+      val running = Await.result(
+        database.query(
+          SqlFragment.raw(
+            "SELECT count(*)::bigint AS n FROM pg_stat_activity WHERE state = 'active' AND " +
+              "datname = current_database() AND query LIKE 'INSERT INTO leave_changes%'"
+          )
+        )(_.get("n", classOf[java.lang.Long]).longValue),
+        10.seconds
+      )
+      assertEquals(running, Vector(0L))
+    finally
+      release.success(())
+      Await.result(holding, 10.seconds)
+    one.record(core, "a", Vector(LeaveTotals("held", 2, 0, at, at)))
+    assertEquals(one.of("held").map(_.answered), Vector(2L))
+  }
+
+  test("a statement and the pool's wait before it are over before the report is given up on") {
+    val pool = kit.service.system.settings.config
+      .getDuration("pekko.persistence.r2dbc.connection-factory.acquire-timeout")
+      .toMillis
+      .millis
+    val within = PostgresLeaveChanges.Within
+    assert(pool + PostgresLeaveChanges.statementWithin(within) < within, s"the pool waits $pool")
+  }
 
   test("one instance is one row of a leave, however often it reports") {
     (1 to 5).foreach(n =>

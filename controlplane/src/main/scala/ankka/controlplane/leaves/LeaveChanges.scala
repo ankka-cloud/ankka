@@ -139,8 +139,9 @@ final class InMemoryLeaveChanges extends LeaveChanges:
 /**
  * In the control plane's own database, whose table is made here as `PostgresLeaveReads` makes its.
  */
-final class PostgresLeaveChanges(timeout: FiniteDuration = 10.seconds)
-    extends RuntimeExtension
+final class PostgresLeaveChanges(
+    timeout: FiniteDuration = PostgresLeaveChanges.Within
+) extends RuntimeExtension
     with LeaveChanges:
   import PostgresLeaveChanges.*
 
@@ -160,7 +161,7 @@ final class PostgresLeaveChanges(timeout: FiniteDuration = 10.seconds)
 
   // One statement of one text, whatever a report holds or repeats: it takes a connection of the pool
   // the journal uses, which also keeps what it has prepared. It is ended before it is given up on,
-  // so a report that failed holds nothing. Its leaves are in one order, so two reports that both
+  // however long the pool made it wait for that connection, so a report that failed holds nothing. Its leaves are in one order, so two reports that both
   // write `other` wait for each other rather than for ever.
   def record(service: ServiceName, instance: String, totals: Vector[LeaveTotals]): Unit =
     val told = LeaveChanges.folded(totals)
@@ -170,7 +171,8 @@ final class PostgresLeaveChanges(timeout: FiniteDuration = 10.seconds)
       val entries = writeToString(ChangeReport(instance, told))
       val of      =
         sql"c.leave_id = told.leave AND c.project = ${service.project} AND c.service = ${service.name}"
-      val ended = SqlFragment.raw(s"SET LOCAL statement_timeout = ${timeout.toMillis * 4 / 5}")
+      val ended =
+        SqlFragment.raw(s"SET LOCAL statement_timeout = ${statementWithin(timeout).toMillis}")
       await(
         _.executeAllInTransaction(
           Vector(
@@ -222,6 +224,15 @@ final class PostgresLeaveChanges(timeout: FiniteDuration = 10.seconds)
     await(_.execute(sql"DELETE FROM leave_changes WHERE leave_id = $leave")): Unit
 
 object PostgresLeaveChanges:
+
+  /** How long a report is waited for, the wait for a connection of the pool included. */
+  val Within: FiniteDuration = 10.seconds
+
+  /**
+   * How long its statement may run. The pool may take half of `timeout` to hand over a connection
+   * (`acquire-timeout`, five seconds), and what is left is for the statement and for ending it.
+   */
+  private[leaves] def statementWithin(timeout: FiniteDuration): FiniteDuration = timeout * 2 / 5
 
   /** One node at a time makes the table: two making it at once is an error, not a wait. */
   val Schema: Vector[String] = Vector(
