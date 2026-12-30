@@ -94,6 +94,9 @@ private[grpc] object Streams:
   private enum Signal:
     case Part(bytes: Array[Byte])
     case End
+
+    /** The caller ended the stream once what admitted the call was over. */
+    case EndedLate
     case Cancelled(reason: String)
 
   /**
@@ -105,7 +108,7 @@ private[grpc] object Streams:
       call: ServerCall[Array[Byte], Any],
       out: Outgoing,
       parse: Array[Byte] => Either[Status, Any],
-      /** Whether what admitted the call is over: a part that arrives then is not handed on. */
+      /** Whether what admitted the call is over: what arrives then is not handed on. */
       over: () => Boolean = () => false
   ) extends Requests[Any]:
     private val arrived                   = LinkedBlockingQueue[Signal]()
@@ -115,8 +118,9 @@ private[grpc] object Streams:
 
     // Listener side.
     def onMessage(bytes: Array[Byte]): Unit = arrived.put(Signal.Part(bytes))
-    def onHalfClose(): Unit                 = arrived.put(Signal.End)
-    def onCancel(reason: String): Unit      =
+    // Decided as it arrives: a stream that was whole in time is, however slowly it is read.
+    def onHalfClose(): Unit = arrived.put(if over() then Signal.EndedLate else Signal.End)
+    def onCancel(reason: String): Unit =
       cancelled = true
       arrived.put(Signal.Cancelled(reason))
 
@@ -130,6 +134,7 @@ private[grpc] object Streams:
           asked = true
         val signal = arrived.take() match
           case Signal.Part(_) if over() => ended()
+          case Signal.EndedLate         => ended()
           case other                    => other
         lookahead = Some(signal)
         signal
@@ -143,6 +148,7 @@ private[grpc] object Streams:
     def hasNext: Boolean = peek() match
       case Signal.Part(_)           => true
       case Signal.End               => false
+      case Signal.EndedLate         => throw CallCancelled(LeaveTokens.EndedWhileSent)
       case Signal.Cancelled(reason) => throw CallCancelled(reason)
 
     def next(): Any = peek() match
@@ -155,6 +161,7 @@ private[grpc] object Streams:
             cancelled = true
             out.close(status, Metadata())
             throw CallCancelled(status.getDescription)
+      case Signal.EndedLate => throw CallCancelled(LeaveTokens.EndedWhileSent)
       case Signal.End => throw java.util.NoSuchElementException("the caller has ended the stream")
       case Signal.Cancelled(reason) => throw CallCancelled(reason)
 
