@@ -2245,6 +2245,10 @@ the same name, and any other metadata is sent as additional headers. Each messag
 same way, with a `ce-id` of its own. A [graph consumer](graph.md)'s records carry
 `ce-type: ankka.graph-delta.v1`.
 
+A view or a consumer reads these attributes of a message it is handed; see
+[what a change arrives with](consumers.md#sources). The headers that do not begin `ce-` are not handed to
+it.
+
 Every reader of the topic sees `ce-subject`, including readers outside the project. Set it explicitly on a
 topic another project or a machine reads, so it carries no id the payload was written to keep out.
 

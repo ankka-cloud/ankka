@@ -262,6 +262,44 @@ fn a_consumer_decides_per_message() {
     assert!(matches!(kit.on_deleted("a"), ConsumerEffect::Ignore));
 }
 
+/// Publishes the id of each message it reads, and nothing for a message with none.
+struct Ids;
+
+impl Consumer for Ids {
+    type Message = Counted;
+    const COMPONENT_ID: &'static str = "ids";
+
+    fn source() -> Source {
+        Source::topic("counts")
+    }
+
+    fn start_from() -> Option<StartFrom> {
+        Some(StartFrom::Earliest)
+    }
+
+    fn produces_to() -> Option<&'static str> {
+        Some("ids")
+    }
+
+    async fn on_message(_: Counted, ctx: &Context) -> ConsumerEffect {
+        match ctx.metadata().event_id() {
+            Some(id) => consumer::produce(id.to_string()),
+            None => consumer::ignore(),
+        }
+    }
+}
+
+#[test]
+fn a_consumer_reads_the_id_of_a_topics_message() {
+    let kit = ConsumerTestKit::<Ids>::new().attributes(Metadata::new().set("ce-id", "id-1"));
+    match kit.on_message("a", Counted::Added { by: 1 }) {
+        ConsumerEffect::Produce(Ok(payload), _) => assert_eq!(payload.data, b"id-1"),
+        other => panic!("{other:?}"),
+    }
+    let without = ConsumerTestKit::<Ids>::new().on_message("a", Counted::Added { by: 1 });
+    assert!(matches!(without, ConsumerEffect::Ignore));
+}
+
 // ── a consumer that publishes several messages for one message ──
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

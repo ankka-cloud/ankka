@@ -42,6 +42,12 @@ class Metadata:
         return self.get("ce-subject")
 
     @property
+    def event_id(self) -> str | None:
+        """``ce-id``: on a message read from a topic, the id its publisher gave it, the same when it
+        is delivered again. None when it had none, and for a change from an entity or a workflow."""
+        return self.get("ce-id")
+
+    @property
     def sequence_number(self) -> int | None:
         """``ankka.sequence``: the change's sequence number (an entity's event or revision)."""
         value = self.get("ankka.sequence")

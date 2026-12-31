@@ -358,7 +358,9 @@ These are part of the protocol, and an SDK that ignores one misbehaves in ways t
 - **A view or consumer learns of its source's deletion** by a request with `deleted = true` and no event. The
   default answer is to delete the row, for a view, or ignore it, for a consumer. The source's id travels as
   the metadata entry `ce-subject`, and the change's sequence number as `ankka.sequence`: an event's sequence
-  number, a key value entity's revision, and `0` for a topic's message. A deletion has a sequence number
+  number, a key value entity's revision, and `0` for a topic's message. A topic's message brings its other
+  CloudEvents attributes too (`ce-id`, `ce-type`, `ce-time`), each when its publisher sent it, and none of the
+  publisher's other headers; an earlier runtime sends the subject alone. A deletion has a sequence number
   of its own, above every earlier change to the entity, for both kinds of entity.
 - **A keyed view's change names its source and carries no row.** A view declared with `sources` rather than
   `source` is sent each change with `source_id`, the component it came from, and answers `rows`: the rows to

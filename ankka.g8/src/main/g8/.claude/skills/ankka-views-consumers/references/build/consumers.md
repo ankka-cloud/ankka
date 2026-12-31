@@ -47,8 +47,17 @@ key value entity's revision. A topic's message has no sequence number, and reads
 | The sequence number | `messageContext.sequenceNumber` | `self.metadata.sequence_number` | `this.sequenceNumber` | `ctx.sequence()` | `Sequence` |
 | The installation that wrote it | `messageContext.installation` | `self.installation` | `this.installation` | `ctx.written_at()` | `Installation` |
 | Whether it was written here | `messageContext.localOrigin` | `self.local_origin` | `this.localOrigin` | `ctx.local_origin()` | `Local` |
+| The message's id, from a topic | `messageContext.metadata.eventId` | `self.metadata.event_id` | `this.metadata["ce-id"]` | `ctx.metadata().event_id()` | `Metadata["ce-id"]` |
 
-The last two say something only for a change from a [replicated entity](../concepts/replicated-entities.md);
+Java and Kotlin read the same from `messageContext()`: `subject()`, `sequenceNumber()`, `installation()`,
+`localOrigin()`, and the id as `metadata().get("ce-id")`.
+
+A message read from a topic arrives with the CloudEvents attributes its publisher sent, by name in the same
+metadata: `ce-id`, `ce-type`, `ce-time` and any other that begins `ce-`. Each is there only when the
+publisher sent it, and a change from an entity or a workflow has none but its subject. The publisher's other
+headers are not handed over.
+
+The installation and whether it was written here say something only for a change from a [replicated entity](../concepts/replicated-entities.md);
 for every other change the installation is absent and the change is written here.
 
 ## Effects
@@ -799,7 +808,7 @@ in Java and Kotlin; Python, TypeScript, Rust and Go declare no output.
 
 ## Making a consumer safe to repeat
 
-Because a change can arrive more than once, design the reaction so a repeat does no harm. Three ways work
+Because a change can arrive more than once, design the reaction so a repeat does no harm. Four ways work
 well:
 
 - **Make the target idempotent.** Setting a value is safe to repeat; adding to one is not. The notifier
@@ -809,8 +818,11 @@ well:
   done.
 - **Let the receiver deduplicate.** Put what identifies the change into the published message: the
   source's id and the change's sequence number. A receiver can then drop a message it has already
-  processed. Do not rely on the CloudEvents `ce-id` for this: it is generated each time a message is
-  published, so a redelivered change is published under a new one.
+  processed. Do not rely on the CloudEvents `ce-id` of what your consumer publishes for this: it is
+  generated each time a message is published, so a redelivered change is published under a new one.
+- **Keep the ids of the messages handled**, for a consumer of a topic. A topic's message has no sequence
+  number, but one handed over again carries the `ce-id` it carried before. It tells apart deliveries of
+  one record only: a publisher that sends the same thing twice sends two ids, unless it sets the id itself.
 
 Only the developer knows whether a repeat is harmless, which is why deduplication is not done for you.
 

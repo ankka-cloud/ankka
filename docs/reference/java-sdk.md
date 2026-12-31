@@ -275,7 +275,7 @@ See [Key value entities](../build/key-value-entities.md).
 | Must define | `source()`, a `ChangeSource`; `onChange(Src change)` returning a `ViewEffect<Row>` |
 | May define | `onDelete()`, which deletes the row by default; `version()`, whose raising rebuilds the view into a fresh table; `parallelism()`, four by default |
 | Sources | `ChangeSource.of(Entity.class)`, an entity's events or state; `ofWorkflow(Workflow.class)`, a workflow's state; `ofTopic(topic, Type.class)` or `ofTopic(project, topic, Type.class)`, then `.fromEarliest()`, `.fromLatest()`, `.from(instant)`, `.withContract(contract)`, `.onBroker(name)`, `.parallel()` |
-| In a handler | `rowState()`, the row held for the source id, as an `Optional`; `updateContext()` (`subject()`, `sequenceNumber()`, `localOrigin()`, `installation()`, `standing()`) |
+| In a handler | `rowState()`, the row held for the source id, as an `Optional`; `updateContext()` (`subject()`, `sequenceNumber()`, `localOrigin()`, `installation()`, `standing()`, `metadata()`) |
 | Effects | `effects().updateRow(row)`, `deleteRow()`, `ignore()` |
 | Declared queries | `public static final ViewQuery` fields: `ViewQuery.declare(name, sql)`, `.watched()`; `ViewQuery.tableOf(View.class)` names the table |
 | Querying | `viewClient().forView(View.class)`: `get(key)`, `all()`, `all(limit)`, `count()`, `ask(query, values)`, `askStream(...)`, `watch(query, values)`, `watchRow(key)`, and `…Async` forms |
@@ -422,7 +422,7 @@ public class JoinedRows extends KeyedView<JoinedRows.JoinedRow> {
 | Base class | `Consumer<Src, Out>`; `Out` is `Void` for one that publishes nothing |
 | Must define | `source()`, a `ChangeSource`; `onChange(Src change)` returning a `ConsumerEffect<Out>` |
 | May define | `onDelete()`, which ignores by default; `publishes()`, an `Optional<Publication>` (`Publication.to(topic)`, `to(project, topic)`, then `.withContract(contract)`, `.onBroker(name)`); `mirroredChanges()`; `version()`; `parallelism()` |
-| In a handler | `messageContext()` (`subject()`, `sequenceNumber()`, `localOrigin()`, `installation()`, `standing()`), `componentClient()`, `services()`, `secrets()`, `storage()`, `erasures()` |
+| In a handler | `messageContext()` (`subject()`, `sequenceNumber()`, `localOrigin()`, `installation()`, `standing()`, `metadata()`: a topic message's CloudEvents attributes), `componentClient()`, `services()`, `secrets()`, `storage()`, `erasures()` |
 | Effects | `effects().publish(message)`, `publish(message, key)`, `publishAll(messages)`, `publishMessages(outgoings)`, `done()`, `ignore()` |
 | One of several messages | `Outgoing.of(payload)`, then `.withKey(key)` and `.withMetadata(name, value)` |
 

@@ -60,6 +60,12 @@ impl Metadata {
         self.get("ce-subject")
     }
 
+    /// `ce-id`: on a message read from a topic, the id its publisher gave it, the same when it is
+    /// delivered again. `None` when it had none, and for a change from an entity or a workflow.
+    pub fn event_id(&self) -> Option<&str> {
+        self.get("ce-id")
+    }
+
     /// `ankka.sequence`: the change's sequence number.
     pub fn sequence_number(&self) -> Option<i64> {
         self.get("ankka.sequence").and_then(|s| s.parse().ok())

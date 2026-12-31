@@ -700,12 +700,12 @@ class Produced:
     metadata: Metadata
 
 
-def _change_metadata(subject: str, sequence: int | None) -> Metadata:
+def _change_metadata(subject: str, sequence: int | None, attributes: Metadata | None = None) -> Metadata:
     """As the runtime sends a change: the source's id, its sequence number when it has one, and
     the protocol the runtime speaks — this SDK's own, so several messages are accepted."""
     from ankka.service import PROTOCOL_VERSION
 
-    metadata = Metadata().set("ce-subject", subject)
+    metadata = (attributes or Metadata()).set("ce-subject", subject)
     if sequence is not None:
         metadata = metadata.set("ankka.sequence", str(sequence))
     return metadata.set("ankka.protocol", PROTOCOL_VERSION)
@@ -727,22 +727,34 @@ class ConsumerTestKit:
         return cls(consumer_cls, storage)
 
     def on_message(
-        self, message: Any, subject: str = "test", *, sequence: int | None = None, standing: Standing | None = None
+        self,
+        message: Any,
+        subject: str = "test",
+        *,
+        sequence: int | None = None,
+        standing: Standing | None = None,
+        metadata: Metadata | None = None,
     ) -> ConsumerEffect:
         """``sequence`` is the change's sequence number, as ``self.metadata.sequence_number``;
-        ``standing``, a workflow's, as ``self.standing``."""
+        ``standing``, a workflow's, as ``self.standing``; ``metadata``, a topic message's
+        CloudEvents attributes (``ce-id``, ``ce-type``), read from ``self.metadata``."""
         mc = self.consumer_cls.message_codec
-        return self._handle(mc.encode(message), subject, sequence, standing)
+        return self._handle(mc.encode(message), subject, sequence, standing, metadata)
 
     def on_delete(self, subject: str = "test", *, sequence: int | None = None) -> ConsumerEffect:
         return self._handle(None, subject, sequence)
 
     def _handle(
-        self, message_bytes: bytes | None, subject: str, sequence: int | None, standing: Standing | None = None
+        self,
+        message_bytes: bytes | None,
+        subject: str,
+        sequence: int | None,
+        standing: Standing | None = None,
+        metadata: Metadata | None = None,
     ) -> ConsumerEffect:
         consumer = self.consumer_cls(_NoClient())
         consumer.storage = self.storage
-        effect = _run(consumer._handle(message_bytes, _change_metadata(subject, sequence), standing))
+        effect = _run(consumer._handle(message_bytes, _change_metadata(subject, sequence, metadata), standing))
         from ankka.effects.consumer import Produce, ProduceAll
 
         oc = self.consumer_cls.out_codec

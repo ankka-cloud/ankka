@@ -198,6 +198,20 @@ describe("consumers and timed actions", () => {
     assert.deepEqual(kit.produced, [{ payload: { n: 2, from: "src-1" }, metadata: { "x-ping": "2" } }])
   })
 
+  test("a consumer reads the id of a topic's message, and none when it was sent none", async () => {
+    const ids: (string | undefined)[] = []
+    class Ids extends Ponger {
+      override onMessage(message: Infer<typeof Ping>) {
+        ids.push(this.metadata["ce-id"])
+        return super.onMessage(message)
+      }
+    }
+    const kit = ConsumerTestKit.of(Ids)
+    await kit.onMessage({ n: 1 }, "src-1", { "ce-id": "id-1" })
+    await kit.onMessage({ n: 1 }, "src-1")
+    assert.deepEqual(ids, ["id-1", undefined])
+  })
+
   test("a consumer produces several messages in order, each with its key and its metadata", async () => {
     const kit = ConsumerTestKit.of(Fanout)
     const effect = await kit.onMessage({ n: 7 }, "src-1")

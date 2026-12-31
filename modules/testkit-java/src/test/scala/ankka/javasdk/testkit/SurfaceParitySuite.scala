@@ -153,7 +153,8 @@ class SurfaceParitySuite extends munit.FunSuite:
       ) ++ rows("View", "sdk.ChangeContext")(
         "subject"        -> j(Chg, "subject"),
         "sequenceNumber" -> j(Chg, "sequenceNumber"),
-        "localOrigin"    -> j(Chg, "localOrigin")
+        "localOrigin"    -> j(Chg, "localOrigin"),
+        "metadata"       -> j(Chg, "metadata")
       ) ++ rows("View", "core.effect.ViewEffects")(
         "updateRow" -> j(classOf[effect.ViewEffects[?]], "updateRow"),
         "deleteRow" -> j(classOf[effect.ViewEffects[?]], "deleteRow"),
@@ -193,7 +194,8 @@ class SurfaceParitySuite extends munit.FunSuite:
         "subject"        -> j(Chg, "subject"),
         "sequenceNumber" -> j(Chg, "sequenceNumber"),
         "localOrigin"    -> j(Chg, "localOrigin"),
-        "installation"   -> j(Chg, "installation")
+        "installation"   -> j(Chg, "installation"),
+        "metadata"       -> j(Chg, "metadata")
       ) ++ rows("Consumer", "core.effect.ConsumerEffects")(
         "produce"    -> j(classOf[effect.ConsumerEffects[?]], "publish"),
         "produceAll" -> j(classOf[effect.ConsumerEffects[?]], "publishAll"),

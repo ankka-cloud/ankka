@@ -27,7 +27,9 @@ class TopicSourceSuite extends munit.FunSuite with LogCapturing:
         StockLevels.descriptor,
         LowStockNotifier.descriptor,
         StockFanout.descriptor,
-        TopiclessFanout.descriptor
+        TopiclessFanout.descriptor,
+        AttributeRows.descriptor,
+        AttributeReader.descriptor
       ),
       Seq(ProjectionRuntime.withBroker(broker, broker))
     )
@@ -166,6 +168,53 @@ class TopicSourceSuite extends munit.FunSuite with LogCapturing:
     val all = lines("fan-4").map(_.text.takeRight(2))
     assertEquals(all.count(_ == "2}"), 1, "the refused message is there now")
     assert(all.count(_ == "1}") >= 2, s"and the accepted ones were published again: $all")
+  }
+
+  // ── features/topics/attributes.feature ─────────────────────────────────────
+
+  private def deliverWith(sku: String, metadata: Metadata, delta: Int = 1) =
+    scala.concurrent.Await.result(
+      broker.publish(
+        "attribute-events",
+        eventSerializer.toBytes(StockEvent(sku, delta, "w1")),
+        metadata.withSubject(sku)
+      ),
+      10.seconds
+    )
+
+  private def read(sku: String): Vector[Metadata] =
+    AttributeReader.seen.asScala.toVector.collect { case (`sku`, m) => m }
+
+  test("a consumer and a view read the id, the type and the time of a message") {
+    val _ = deliverWith(
+      "attr-1",
+      Metadata.of("ce-id" -> "id-1", "ce-type" -> "moved", "ce-time" -> "2026-12-31T10:00:00Z")
+    )
+    val told = eventually("the consumer saw it")(read("attr-1").headOption)
+    assertEquals(told.eventId, Some("id-1"))
+    assertEquals(told.eventType, Some("moved"))
+    assertEquals(told.get("ce-time"), Some("2026-12-31T10:00:00Z"))
+    val row =
+      eventually("the row appears")(testKit.service.viewClient.forView(AttributeRows).get("attr-1"))
+    assertEquals(row.seen, List(Attributes.of(told)))
+  }
+
+  test("a message that is delivered again has the id it had before") {
+    val first =
+      scala.util.Try(deliverWith("attr-2", Metadata.of("ce-id" -> "id-2"), delta = 0))
+    assert(first.isFailure, "the first delivery is not handled")
+    val _   = scala.concurrent.Await.result(broker.redeliver("attribute-events"), 10.seconds)
+    val ids = eventually("both deliveries")(Some(read("attr-2")).filter(_.sizeIs >= 2))
+    assertEquals(ids.map(_.eventId).distinct, Vector(Some("id-2")))
+  }
+
+  test("what a publisher sends beside a message's attributes is not handed to a handler") {
+    val _ = deliverWith(
+      "attr-3",
+      Metadata.of("ce-id" -> "id-3", "ankka.sequence" -> "9", "x-internal" -> "secret")
+    )
+    val told = eventually("the consumer saw it")(read("attr-3").headOption)
+    assert(told.toSeq.forall((k, _) => k.startsWith("ce-")), told.toString)
   }
 
   test("several messages with no topic to publish to fail the message, naming the consumer") {
