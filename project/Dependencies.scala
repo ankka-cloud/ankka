@@ -27,15 +27,15 @@ object Dependencies {
     val pekkoMgmt = "1.2.1"
 
     val jsoniter  = "2.45.0"
-    val anthropic = "3.25.0"
+    val anthropic = "3.27.0"
     // OpenAI's official Java SDK (feature 052), transport only, as Anthropic's is. Apache-2.0.
-    val openai = "5.10.0"
+    val openai = "5.12.1"
 
     val logback = "1.6.10"
     val munit   = "1.3.7"
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
     val gherkin             = "43.1.2"
-    val cucumberExpressions = "20.2.0"
+    val cucumberExpressions = "20.3.0"
     val testcontainers      = "2.0.5"
     val r2dbcPostgres       = "1.1.4.RELEASE"
     val fabric8             = "7.9.1"
@@ -56,7 +56,7 @@ object Dependencies {
      * Test scope only: an S3 client nobody here wrote, to sign and send requests to the object
      * store the way a service's own client would (feature 034, R20). Never on a main classpath.
      */
-    val awsSdk = "2.61.4"
+    val awsSdk = "2.61.7"
 
     /**
      * grpc-java, named here rather than taken from the ScalaPB plugin's `grpcJavaVersion`. The
