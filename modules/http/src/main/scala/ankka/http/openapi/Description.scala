@@ -10,11 +10,23 @@ import scala.compiletime.{summonFrom, summonInline}
  */
 final case class QueryParameter(name: String, kind: String, required: Boolean)
 
+/** A header a handler reads: its name, its `FromQuery` type, and whether it must be sent. */
+final case class HeaderParameter(name: String, kind: String, required: Boolean)
+
+private[ankka] object HeaderParameter:
+  /**
+   * The headers an OpenAPI document may not describe as parameters: a reader ignores them, since
+   * the content types and `security` say what they hold.
+   */
+  private val Said = Set("accept", "content-type", "authorization")
+
+  def saidElsewhere(name: String): Boolean = Said(name.toLowerCase(java.util.Locale.ROOT))
+
 /**
  * What a route declares about itself beyond its handler's types (feature 067): a summary, the shape
- * of a body or an answer whose type says none, answers by status, refusals, query parameters and
- * route tags. Given to `described` around one or more routes, or as an endpoint's `description` for
- * all of its routes:
+ * of a body or an answer whose type says none, answers by status, a stream's events, refusals,
+ * query parameters, headers, that it needs a token, and route tags. Given to `described` around one
+ * or more routes, or as an endpoint's `description` for all of its routes:
  *
  * {{{
  * described(_.summary("A player's messages").answers[Messages].refuses(404, "not found")
@@ -33,7 +45,10 @@ final class Description private (
     private[ankka] val refusalShapes: Vector[ShapeOf[?]],
     private[ankka] val queries: Vector[QueryParameter],
     private[ankka] val tags: Vector[String],
-    private[ankka] val answersCaller: Boolean
+    private[ankka] val answersCaller: Boolean,
+    private[ankka] val streamed: Vector[ShapeOf[?]],
+    private[ankka] val headers: Vector[HeaderParameter],
+    private[ankka] val token: Boolean
 ):
   private def copy(
       summaries: Vector[String] = summaries,
@@ -43,7 +58,10 @@ final class Description private (
       refusalShapes: Vector[ShapeOf[?]] = refusalShapes,
       queries: Vector[QueryParameter] = queries,
       tags: Vector[String] = tags,
-      answersCaller: Boolean = answersCaller
+      answersCaller: Boolean = answersCaller,
+      streamed: Vector[ShapeOf[?]] = streamed,
+      headers: Vector[HeaderParameter] = headers,
+      token: Boolean = token
   ): Description =
     Description(
       summaries,
@@ -53,7 +71,10 @@ final class Description private (
       refusalShapes,
       queries,
       tags,
-      answersCaller
+      answersCaller,
+      streamed,
+      headers,
+      token
     )
 
   /** One line saying what the route is for. */
@@ -84,6 +105,16 @@ final class Description private (
     copy(answered = answered :+ (status -> Some(ShapeOf.of(jsonSchema))))
 
   /**
+   * The shape of each event's data, for a route that answers a stream of server-sent events. Events
+   * of several shapes are one sealed type.
+   */
+  def streams[A](using shape: ShapeOf[A]): Description = copy(streamed = streamed :+ shape)
+
+  /** The shape of each event's data as JSON Schema. */
+  def streams(jsonSchema: String): Description =
+    copy(streamed = streamed :+ ShapeOf.of(jsonSchema))
+
+  /**
    * A refusal: `refuses[Refusal](403, "wrong brand")` with a shape of its own, `refuses(404, "not
    * found")` with the endpoint's refusal shape, else the platform's. One method, as for `answers`.
    */
@@ -109,6 +140,25 @@ final class Description private (
   private[ankka] def querying(parameter: QueryParameter): Description =
     copy(queries = queries :+ parameter)
 
+  /** A header the handler reads, which may be left out. */
+  def header[A](name: String)(using from: FromQuery[A]): Description =
+    copy(headers = headers :+ HeaderParameter(name, from.name, required = false))
+
+  /** A header the handler reads, which must be sent. */
+  def headerRequired[A](name: String)(using from: FromQuery[A]): Description =
+    copy(headers = headers :+ HeaderParameter(name, from.name, required = true))
+
+  /** A header by its kind's name, for a language whose types are not Scala's. */
+  private[ankka] def reading(header: HeaderParameter): Description =
+    copy(headers = headers :+ header)
+
+  /**
+   * The route needs a bearer token, for an ACL that asks for one in a function of its own, which
+   * the document cannot read. It only says so: the ACL still decides who is let in, and an ACL that
+   * allows all contradicts it.
+   */
+  def needsToken: Description = copy(token = true)
+
   /** Route tags, by which a document is written for some of a service's routes. */
   def tag(name: String, more: String*): Description = copy(tags = tags ++ (name +: more))
 
@@ -130,12 +180,18 @@ final class Description private (
       refusalShapes ++ inner.refusalShapes,
       queries ++ inner.queries,
       tags ++ inner.tags,
-      answersCaller || inner.answersCaller
+      answersCaller || inner.answersCaller,
+      streamed ++ inner.streamed,
+      headers ++ inner.headers,
+      token || inner.token
     )
 
-  /** Whether it says something only one route may: a summary, a body shape or an answer. */
+  /**
+   * Whether it says something only one route may: a summary, a body shape, an answer or a stream's
+   * events.
+   */
   private[ankka] def namesOneRoute: Boolean =
-    summaries.nonEmpty || bodies.nonEmpty || answered.nonEmpty
+    summaries.nonEmpty || bodies.nonEmpty || answered.nonEmpty || streamed.nonEmpty
 
 object Description:
 
@@ -159,6 +215,9 @@ object Description:
       Vector.empty,
       Vector.empty,
       Vector.empty,
+      Vector.empty,
+      Vector.empty,
+      false,
       Vector.empty,
       Vector.empty,
       false

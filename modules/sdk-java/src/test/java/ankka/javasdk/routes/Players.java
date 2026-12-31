@@ -5,9 +5,11 @@ import ankka.javasdk.annotations.*;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.HttpEndpoint;
 import ankka.javasdk.http.Response;
+import ankka.javasdk.http.SseEvent;
 import ankka.javasdk.spi.RouteRegistrar;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /** Every OpenAPI annotation, on the class and on its handlers (feature 067). */
 @Tag("player")
@@ -32,6 +34,21 @@ public class Players extends HttpEndpoint implements RouteRegistrar {
   @ReadsQuery(name = "currency")
   public Messages messages(String playerId, @QueryParam("page") Optional<Integer> page) {
     return new Messages(List.of(), 0);
+  }
+
+  @Get("/players/{playerId}/ticket")
+  @ReadsHeader(name = "X-Copies", type = Integer.class)
+  public Profile ticket(
+      String playerId,
+      @Header("X-Ticket") String ticket,
+      @Header("Authorization") Optional<String> authorization) {
+    return new Profile(ticket, Optional.empty());
+  }
+
+  @Sse("/players/{playerId}/events")
+  @EventShape(Profile.class)
+  public Stream<SseEvent> events(String playerId) {
+    return Stream.empty();
   }
 
   @Put("/players/{playerId}")

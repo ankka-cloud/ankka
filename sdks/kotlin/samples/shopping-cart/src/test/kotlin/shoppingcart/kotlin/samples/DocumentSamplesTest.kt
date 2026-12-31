@@ -14,6 +14,17 @@ class DocumentSamplesTest {
     }
 
     @Test
+    fun `a route's headers, its events' shape and its need of a token are in the document`() {
+        val document = parcelsDocument()
+        val events = document.substringAfter("\"/parcels/{parcelId}/events\"").substringBefore("\"/parcels/{parcelId}/return\"")
+        assertTrue("#/components/schemas/ParcelMoved" in events, document)
+        assertTrue("\"security\"" in events, document)
+        val back = document.substringAfter("\"/parcels/{parcelId}/return\"")
+        assertTrue("\"Idempotency-Key\"" in back, document)
+        assertTrue("\"in\": \"header\"" in back, document)
+    }
+
+    @Test
     fun `a kit held to the document closes quietly when every answer is one it names`() {
         heldToItsDocument()
     }

@@ -42,6 +42,25 @@ Feature: A route description says what a route's types do not
     Then the route has the query parameter "page", an optional whole number
     And the route has the query parameter "status", a required text
 
+  Scenario: a described header is in the document with its type and whether it is required
+    Given the route description of "GET /players/{playerId}" names the header "X-Copies", an optional whole number
+    And its route description names the header "Idempotency-Key", a required text
+    When the developer writes the service's OpenAPI document
+    Then the route has the header "X-Copies", an optional whole number
+    And the route has the header "Idempotency-Key", a required text
+
+  Scenario: a stream of events described with a shape has that shape in the document
+    Given the route "GET /players/{playerId}/events" answers a stream of events
+    And its route description gives its events the shape of "Profile"
+    When the developer writes the service's OpenAPI document
+    Then the route's answer has the shape of "Profile"
+
+  Scenario: a route described as needing a token says so in the document
+    Given the endpoint's ACL is a function that asks for a token
+    And the route description of "GET /players/{playerId}" says that it needs a token
+    When the developer writes the service's OpenAPI document
+    Then the document says that the route needs a token
+
   Scenario: a shape described by a type is the named shape a typed route would have
     Given the route description of "GET /players/{playerId}" gives its answer the shape of the type "Profile"
     And the route "GET /players/{playerId}/summary" answers a "Profile"
@@ -65,6 +84,9 @@ Feature: A route description says what a route's types do not
       | gives the body a different shape                   | the body's two shapes       |
       | names a query parameter "playerId", a path parameter's name | the parameter "playerId" |
       | names the query parameter "page" twice             | the query parameter "page"  |
+      | names the header "X-Copies" twice                  | the header "X-Copies"       |
+      | gives its events a shape                           | a stream's events           |
+      | says that it needs a token                         | the route's ACL             |
 
   Scenario: describing a route changes nothing of how it answers
     Given the route "GET /players/{playerId}" has no route description

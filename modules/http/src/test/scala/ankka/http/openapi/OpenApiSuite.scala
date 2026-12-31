@@ -578,6 +578,70 @@ class OpenApiSuite extends munit.FunSuite:
     )
   }
 
+  test("a described header is in the document with its type and whether it is required") {
+    final class Players extends HttpEndpoint("/players"):
+      val acl: Acl = Acl.AllowAll
+      described(_.header[Int]("X-Copies").headerRequired[String]("Idempotency-Key")) {
+        get("/")(() => "p")
+      }
+    assertEquals(
+      Shapes.write(at(op(document(Players()), "/players", "get"), "parameters")),
+      """[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string"}},""" +
+        """{"name":"X-Copies","in":"header","required":false,"schema":{"type":"integer"}}]"""
+    )
+  }
+
+  test("a stream's events have the shape described, and its definitions are in the document") {
+    final class Players extends HttpEndpoint("/players"):
+      val acl: Acl = Acl.AllowAll
+      described(_.streams[players.Profile]) {
+        sse("/{playerId}/events")((_: String) => Source.single("changed"))
+      }
+    val d = document(Players())
+    assertEquals(
+      Shapes.write(at(op(d, "/players/{playerId}/events", "get"), "responses", "200", "content")),
+      s"""{"text/event-stream":{"schema":${ref("Profile")}}}"""
+    )
+    assert(has(json(d), "components", "schemas", "Profile"))
+    assertEquals(parserMessages(d), Vector.empty)
+  }
+
+  private final class Hidden(admits: Acl) extends HttpEndpoint("/players"):
+    val acl: Acl                       = admits
+    override protected def description = Description.none.needsToken
+    get("/")(() => "p")
+
+  test("a route described as needing a token says so, whatever function its ACL is") {
+    val asks = Acl.Authenticate(_ => AuthDecision.Unauthenticated("Bearer"))
+    val d    = document(Hidden(asks))
+    val o    = op(d, "/players", "get")
+    assertEquals(Shapes.write(at(o, "security")), """[{"bearer":[]}]""")
+    assert(!has(o, "x-ankka-admission"))
+    assert(has(json(d), "components", "securitySchemes", "bearer"))
+  }
+
+  /** What stops a document of one described `GET` that answers a string. */
+  private def refusedFor(describe: Description => Description, admits: Acl = Acl.AllowAll) =
+    final class One extends HttpEndpoint("/players"):
+      val acl: Acl = admits
+      described(describe)(get("/")(() => "p"))
+    HttpServer.at("127.0.0.1", 0)(_ => One()).openApi(Map.empty).left.getOrElse(Vector.empty)
+
+  test("a header twice whatever its case, or one the document says elsewhere, is refused") {
+    val twice = refusedFor(_.header[String]("X-Ticket").header[String]("x-ticket"))
+    assert(twice.exists(_.contains("the header \"X-Ticket\" is described twice")), twice)
+    for name <- Seq("Authorization", "accept", "Content-Type") do
+      val found = refusedFor(_.header[String](name))
+      assert(found.exists(_.contains(s"the header \"$name\"")), found)
+  }
+
+  test("events of a route that streams none, and a token where all are allowed, are refused") {
+    val events = refusedFor(_.streams[players.Profile])
+    assert(events.exists(_.contains("answers no stream of events")), events)
+    val token = refusedFor(_.needsToken)
+    assert(token.exists(_.contains("the route's ACL allows all")), token)
+  }
+
   test("a shape described by a type is the named shape a typed route would have") {
     final class Players extends HttpEndpoint("/players"):
       val acl: Acl = Acl.AllowAll

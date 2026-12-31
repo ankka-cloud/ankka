@@ -2,14 +2,27 @@ package shoppingcart
 
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
+import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
 import com.networknt.schema.{InputFormat, JsonSchemaFactory, SpecVersion}
+import ankka.core.Codecs
 import ankka.grpc.GrpcClients
-import ankka.http.{Acl, EndpointClients, HttpEndpoint, HttpServer}
+import ankka.http.openapi.Description
+import ankka.http.{
+  Acl,
+  AuthDecision,
+  EndpointClients,
+  HttpEndpoint,
+  HttpProblem,
+  HttpServer,
+  RequestContext,
+  SseEvent
+}
 import ankka.mcp.McpRuntime
 import ankka.runtime.ProjectionRuntime
 import ankka.testkit.{AnkkaTestKit, LogCapturing}
 import io.swagger.parser.OpenAPIParser
 import io.swagger.v3.parser.core.models.ParseOptions
+import org.apache.pekko.stream.scaladsl.Source
 import shoppingcart.api.*
 import shoppingcart.application.{CartRows, CheckoutLog, CheckoutWorkflow, ShoppingCartEntity}
 
@@ -266,3 +279,57 @@ class OpenApiDocumentSuite extends munit.FunSuite with LogCapturing:
       assert(response.body.contains("\"/carts/{cartId}/receipt\""), response.body)
     finally kit.stop()
   }
+
+  test("a route's headers, its events' shape and its need of a token are in the document") {
+    val served = HttpServer
+      .at("127.0.0.1", 0)(_ => ParcelEndpoint(_ => ParcelEndpoint.unknown))
+      .withOpenApi(Acl.AllowAll)
+    val kit = AnkkaTestKit.start(Seq.empty, Seq(served))
+    try
+      val port    = served.boundPort.getOrElse(fail("server did not bind"))
+      val request = JdkRequest.newBuilder(URI.create(s"http://127.0.0.1:$port/_ankka/openapi.json"))
+      val body    = http.send(request.build(), JdkResponse.BodyHandlers.ofString()).body
+      val paths   = ObjectMapper().readTree(body).path("paths")
+      val events  = paths.path("/parcels/{parcelId}/events").path("get")
+      assertEquals(
+        events.at("/responses/200/content/text~1event-stream/schema/$ref").asText,
+        "#/components/schemas/ParcelMoved"
+      )
+      assertEquals(events.path("security").toString, """[{"bearer":[]}]""")
+      val header = paths.path("/parcels/{parcelId}/return").path("post").path("parameters").get(1)
+      assertEquals(header.path("name").asText, "Idempotency-Key")
+      assertEquals(header.path("in").asText, "header")
+      assert(header.path("required").asBoolean)
+    finally kit.stop()
+  }
+
+object ParcelEndpoint:
+  final case class ParcelMoved(parcelId: String, place: String)
+  given JsonValueCodec[ParcelMoved] = Codecs.make
+
+  val unknown: AuthDecision = AuthDecision.Unauthenticated("Bearer")
+
+// docs:start headers-events
+final class ParcelEndpoint(signedIn: RequestContext => AuthDecision)
+    extends HttpEndpoint("/parcels"):
+  import ParcelEndpoint.{ParcelMoved, given}
+
+  // A function of the service's own, which the document cannot read; the description says it.
+  val acl: Acl                                    = Acl.Authenticate(signedIn)
+  override protected def description: Description = Description.none.needsToken
+
+  described(_.streams[ParcelMoved]) {
+    sseEvents("/{parcelId}/events") { (parcelId: String) =>
+      Source.single(SseEvent.json("moved", ParcelMoved(parcelId, "depot")))
+    }
+  }
+
+  described(_.headerRequired[String]("Idempotency-Key")) {
+    post("/{parcelId}/return") { (parcelId: String) =>
+      val key = request
+        .header("Idempotency-Key")
+        .getOrElse(throw HttpProblem.badRequest("Idempotency-Key is required"))
+      s"$parcelId is on its way back ($key)"
+    }
+  }
+// docs:end headers-events

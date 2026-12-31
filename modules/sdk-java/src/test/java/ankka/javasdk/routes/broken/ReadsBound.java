@@ -18,6 +18,12 @@ public class ReadsBound extends HttpEndpoint {
     return "";
   }
 
+  @Get("/z")
+  @ReadsHeader(name = "x-ticket")
+  public String z(@Header("X-Ticket") String ticket) {
+    return ticket;
+  }
+
   @Post("/y")
   @BodyShape(value = String.class, schema = "{}")
   public String n(@Body String text) {

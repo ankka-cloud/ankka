@@ -3305,8 +3305,8 @@ who may call each as far as its ACL tells. One per service. Avoid: swagger, API 
 
 ### route description
 What a route declares about itself beyond what its handler's types say: a summary, the
-shape of a body or an answer whose type is text or bytes, refusals, query parameters and route
-tags. It adds to what the route's declaration says and changes nothing of how the route answers.
+shape of a body or an answer whose type is text or bytes, the shape of a stream's events,
+refusals, query parameters, headers, that it needs a token, and route tags. It adds to what the route's declaration says and changes nothing of how the route answers.
 
 ### shape
 The JSON form of a body or an answer, as an OpenAPI document states it: derived from a

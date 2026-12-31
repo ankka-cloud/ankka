@@ -79,7 +79,9 @@ public interface RouteRegistrar {
       List<Shape> refusalShapes,
       List<Query> queries,
       List<String> tags,
-      boolean answersForCaller) {
+      boolean answersForCaller,
+      List<RequestHeader> headers,
+      boolean needsToken) {
 
     public Description {
       summaries = List.copyOf(summaries);
@@ -89,6 +91,30 @@ public interface RouteRegistrar {
       refusalShapes = List.copyOf(refusalShapes);
       queries = List.copyOf(queries);
       tags = List.copyOf(tags);
+      headers = List.copyOf(headers);
+    }
+
+    /** One that says nothing of headers or of a token. */
+    public Description(
+        List<String> summaries,
+        List<Shape> bodies,
+        List<Answer> answers,
+        List<Refusal> refusals,
+        List<Shape> refusalShapes,
+        List<Query> queries,
+        List<String> tags,
+        boolean answersForCaller) {
+      this(
+          summaries,
+          bodies,
+          answers,
+          refusals,
+          refusalShapes,
+          queries,
+          tags,
+          answersForCaller,
+          List.of(),
+          false);
     }
 
     /** One that does not say its routes answer for their caller. */
@@ -115,6 +141,9 @@ public interface RouteRegistrar {
 
   /** A query parameter the handler reads, as its type, and whether it must be sent. */
   record Query(String name, Class<?> type, boolean required) {}
+
+  /** A header the handler reads, as its type, and whether it must be sent. */
+  record RequestHeader(String name, Class<?> type, boolean required) {}
 
   /**
    * Answers one request. The reply is encoded as an annotated route's is: a record or other value

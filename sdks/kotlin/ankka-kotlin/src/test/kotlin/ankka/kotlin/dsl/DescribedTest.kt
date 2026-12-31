@@ -30,7 +30,7 @@ class DescribedEndpoint : HttpEndpoint(), RouteRegistrar {
             described({ answers(204) }) {
                 delete("/cards/{id}") { Done.DONE }
             }
-            described({ answers(204) }) {
+            described({ answers(204); header<Int>("X-Copies", required = true) }) {
                 post("/cards/{id}/teapot") { Response.status(418) }
             }
         }
@@ -59,6 +59,9 @@ class DescribedTest {
             assertTrue(card.contains("\"size\""), card)
             assertTrue(card.contains("\"cards\""), card)
             assertTrue(card.contains("\"204\""), card)
+            val teapot = document.substringAfter("\"/cards/{id}/teapot\"")
+            assertTrue(teapot.contains("\"X-Copies\""), teapot)
+            assertTrue(teapot.contains("\"in\": \"header\""), teapot)
             val bare = document.substringAfter("\"/bare/{id}\"").substringBefore("\"/cards/")
             assertTrue(bare.contains("x-ankka-incomplete"), bare)
             // A data class's defaulted and nullable fields are not required.

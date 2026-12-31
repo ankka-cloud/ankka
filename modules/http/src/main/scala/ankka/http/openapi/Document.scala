@@ -8,7 +8,7 @@ import ankka.core.shape.{Named, Shape, TypeName}
 private[ankka] enum Access:
   case Open, Token, NotOpen
 
-/** One parameter: `in` is `path` or `query`; `kind` the `FromPath` name of its type. */
+/** One parameter: `in` is `path`, `query` or `header`; `kind` the `FromPath` name of its type. */
 private[ankka] final case class Parameter(name: String, in: String, required: Boolean, kind: String)
 
 /** A body's or an answer's content: its media type and its shape, when it has one. */
@@ -102,7 +102,8 @@ private[ankka] final case class Document(
   private def operation(o: Operation): GraphJson =
     val pathParameters  = o.parameters.filter(_.in == "path")
     val queryParameters = o.parameters.filter(_.in == "query").sortBy(_.name)
-    val parameters      = (pathParameters ++ queryParameters).map { p =>
+    val headers         = o.parameters.filter(_.in == "header").sortBy(_.name)
+    val parameters      = (pathParameters ++ queryParameters ++ headers).map { p =>
       J.Obj(
         Vector(
           "name"     -> J.Str(p.name),

@@ -1,7 +1,7 @@
 package ankka.javasdk.bridge
 
 import ankka.core.shape.ShapeOf
-import ankka.http.openapi.{Description, QueryParameter}
+import ankka.http.openapi.{Description, HeaderParameter, QueryParameter}
 import ankka.javasdk.annotations
 import ankka.javasdk.spi.RouteRegistrar
 
@@ -10,8 +10,9 @@ import java.lang.reflect.AnnotatedElement
 /**
  * A Java endpoint's or handler's OpenAPI annotations as the `Description` a Scala route is given
  * (feature 067): what `described` says in Scala, said by `@Summary`, `@BodyShape`, `@Answers`,
- * `@Refuses`, `@RefusalShape`, `@ReadsQuery`, `@Tag` and `@AnswersForCaller`. A class gives every
- * route of its endpoint what it says, before the method's own.
+ * `@EventShape`, `@Refuses`, `@RefusalShape`, `@ReadsQuery`, `@ReadsHeader`, `@NeedsToken`, `@Tag`
+ * and `@AnswersForCaller`. A class gives every route of its endpoint what it says, before the
+ * method's own.
  */
 private[bridge] object Described:
 
@@ -62,6 +63,21 @@ private[bridge] object Described:
           problems += s"@ReadsQuery(\"${q.name}\") is read as ${q.`type`.getSimpleName}, which a " +
             "query cannot hold: String, Integer, Long, Double, Boolean or UUID"
     }
+    element.getAnnotationsByType(classOf[annotations.ReadsHeader]).foreach { h =>
+      kindOf(h.`type`) match
+        case Some(kind) => d = d.reading(HeaderParameter(h.name, kind, h.required))
+        case None       =>
+          problems += s"@ReadsHeader(\"${h.name}\") is read as ${h.`type`.getSimpleName}, which a " +
+            "header cannot hold: String, Integer, Long, Double, Boolean or UUID"
+    }
+    Option(element.getAnnotation(classOf[annotations.EventShape])).foreach { e =>
+      (named(e.value), e.schema.nonEmpty) match
+        case (true, true) => problems += "@EventShape names both a type and a schema; name one"
+        case (true, _)    => shape(e.value, "@EventShape").foreach(s => d = d.streams(using any(s)))
+        case (_, true)    => d = d.streams(e.schema)
+        case _            => problems += "@EventShape names neither a type nor a schema"
+    }
+    if element.isAnnotationPresent(classOf[annotations.NeedsToken]) then d = d.needsToken
     Option(element.getAnnotation(classOf[annotations.Tag])).foreach { t =>
       t.value.toList match
         case first :: more => d = d.tag(first, more*)
@@ -109,6 +125,14 @@ private[bridge] object Described:
           problems += s"query(\"${q.name}\") is read as ${q.`type`.getSimpleName}, which a " +
             "query cannot hold: String, Integer, Long, Double, Boolean or UUID"
     )
+    scope.headers.forEach(h =>
+      kindOf(h.`type`) match
+        case Some(kind) => d = d.reading(HeaderParameter(h.name, kind, h.required))
+        case None       =>
+          problems += s"header(\"${h.name}\") is read as ${h.`type`.getSimpleName}, which a " +
+            "header cannot hold: String, Integer, Long, Double, Boolean or UUID"
+    )
+    if scope.needsToken then d = d.needsToken
     scope.tags.forEach(t => d = d.tag(t))
     if scope.answersForCaller then d = d.answersForCaller
     val found = problems.result()
