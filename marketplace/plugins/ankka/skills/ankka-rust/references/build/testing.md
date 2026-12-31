@@ -738,9 +738,14 @@ same dispatch a running process uses:
 | `GraphConsumerTestKit::<G>::new()` | `on_message(subject, sequence, message)`, `on_deleted(subject, sequence)`, each returning the elements published |
 | `EndpointTestKit::<E>::new()` | an endpoint's routes by method and path |
 
-A kit built `.with_service(build())` answers its component's calls to the service's event sourced and
-key value entities in memory, each instance keeping its state from call to call; a call to a workflow or
-an agent, and every call without it, is refused as unavailable.
+A kit built `.with_service(build())` answers its component's calls to the service's entities and
+workflows in memory, each instance keeping its state from call to call; without it, every call is
+refused as unavailable. A workflow's command runs and its steps wait: `EndpointTestKit`'s
+`workflow::<C>(id)` takes up the instance a route started, and runs them.
+
+A call to an agent is refused as unavailable until `.with_agent(Agent, model)`, on `EndpointTestKit` and
+on `WorkflowTestKit`, gives that agent a `ScriptedModel`; one script answers all of its sessions, in
+order. A wait for a workflow's end is the runtime's, so it needs the integration kit.
 
 ### What a Go kit gives you
 
