@@ -14,6 +14,7 @@ import ankka.javasdk.bridge.{
   JavaWorkflowHost,
   JavaViews,
   References,
+  Stores,
   Views,
   Workflows
 }
@@ -27,6 +28,7 @@ import ankka.javasdk.client.{
 }
 import ankka.javasdk.component.GraphDelta
 import ankka.javasdk.http.Problem
+import ankka.javasdk.secret.SecretStore
 import ankka.javasdk.testkit.{ConsumerResult, Published, StepResult}
 import ankka.sdk
 import ankka.sdk.{CommandHandle, ConsumerDescriptor, NoArgHandle}
@@ -161,6 +163,7 @@ object KindKits:
 
     def timeOut[S](): StepResult[S, Void] = JavaStepResult[S, Void](kit.timeOut())
     def state(): Any                      = kit.state
+    def secrets(): SecretStore            = Stores.secrets(kit.secrets)
     def lifecycle(): WorkflowLifecycle    = KindKits.lifecycle(kit.lifecycle)
     def deleted(): Boolean                = kit.isDeleted
     def failedStep(): Optional[String]    = kit.failedStep.toJava
@@ -276,6 +279,7 @@ object KindKits:
       )
     def onDelete[O](subject: String, sequenceNumber: Long): ConsumerResult[O] =
       JavaConsumerResult(kit.onDelete(subject, sequenceNumber))
+    def secrets(): SecretStore = Stores.secrets(kit.secrets)
 
   private final case class JavaConsumerResult[O](scala: stk.ConsumerTestKit.Result[Any])
       extends ConsumerResult[O]:

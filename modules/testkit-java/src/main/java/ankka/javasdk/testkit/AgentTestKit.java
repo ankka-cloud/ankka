@@ -3,6 +3,7 @@ package ankka.javasdk.testkit;
 import ankka.agent.javasdk.Agent;
 import ankka.agent.javasdk.AgentCommandRef;
 import ankka.agent.javasdk.AgentNoArgRef;
+import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.testkit.bridge.AgentKits;
 
 /**
@@ -49,5 +50,13 @@ public final class AgentTestKit<A extends Agent> {
   /** A turn of a handler that takes nothing. */
   public <O> AgentResult<O> call(AgentNoArgRef<A, O> handler) {
     return kit.call(handler);
+  }
+
+  /**
+   * The agent's secret store, in memory and this kit's alone: a test keeps a secret here first, or
+   * reads back what was kept. A name or a value a running service would refuse is refused.
+   */
+  public SecretStore secrets() {
+    return kit.secrets();
   }
 }

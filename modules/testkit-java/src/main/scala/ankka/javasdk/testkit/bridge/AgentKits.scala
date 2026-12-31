@@ -4,9 +4,10 @@ import ankka.agent
 import ankka.agent.javasdk.bridge.{AgentBridge, AgentsPlan}
 import ankka.agent.javasdk.{Agents, ApprovalRequest}
 import ankka.agent.{AgentOutcome, Json, ModelResponse}
-import ankka.javasdk.bridge.{Effects, JavaServiceBuilder, Modules}
+import ankka.javasdk.bridge.{Effects, JavaServiceBuilder, Modules, Stores}
 import ankka.javasdk.client.CallerError
 import ankka.javasdk.http.Problem
+import ankka.javasdk.secret.SecretStore
 import ankka.javasdk.testkit.AgentResult
 import ankka.sdk.{CommandHandle, NoArgHandle}
 import ankka.testkit as stk
@@ -72,13 +73,17 @@ object AgentKits:
       .getOrElse(throw IllegalArgumentException(s"${cls.getName} is not an agent"))
     private val companion =
       plan.companionOf(cls).asInstanceOf[agent.Agent.Companion[agent.Agent]]
-    private val kit =
+    private val store = stk.InMemorySecretStore()
+    private val kit   =
       stk.AgentTestKit.of(
         companion,
         model.asInstanceOf[agent.ModelProvider],
         sessionId,
-        others = stubs.scalaClient.transportRef
+        others = stubs.scalaClient.transportRef,
+        secrets = store
       )
+
+    def secrets(): SecretStore = Stores.secrets(store)
 
     def call[O](ref: AnyRef, input: Any): AgentResult[O] = handleOf(ref) match
       case h: CommandHandle[agent.Agent, Any, Any] @unchecked => JavaAgentResult(kit.call(h)(input))

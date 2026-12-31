@@ -4,6 +4,7 @@ import ankka.javasdk.client.CommandRef;
 import ankka.javasdk.client.NoArgRef;
 import ankka.javasdk.client.WorkflowLifecycle;
 import ankka.javasdk.component.Workflow;
+import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.testkit.bridge.KindKits;
 import java.util.Optional;
 
@@ -79,5 +80,14 @@ public final class WorkflowTestKit<S> {
   /** The step the workflow failed at, when it failed at one. */
   public Optional<String> failedStep() {
     return kit.failedStep();
+  }
+
+  /**
+   * The workflow's secret store, in memory and this kit's alone: a test keeps a secret here first, or
+   * reads back what was kept. A name or a value a running service would refuse is refused. Its steps
+   * read it; a command handler is refused it, as in a service.
+   */
+  public SecretStore secrets() {
+    return kit.secrets();
   }
 }
