@@ -152,12 +152,20 @@ export class Response {
   readonly status: number
   readonly contentType: string
   readonly body: Uint8Array
+  /** The headers the route set, in order. */
+  readonly headers: readonly (readonly [string, string])[]
 
-  constructor(status: number, contentType: string, body: Uint8Array) {
+  constructor(status: number, contentType: string, body: Uint8Array, headers: readonly (readonly [string, string])[] = []) {
     this.status = status
     this.contentType = contentType
     this.body = body
+    this.headers = headers
     Object.freeze(this)
+  }
+
+  /** The first header of that name the route set, whatever its case. */
+  header(name: string): string | undefined {
+    return this.headers.find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1]
   }
 
   text(): string {
@@ -294,7 +302,7 @@ export class EndpointTestKit<C extends Endpoint> {
     const reply = await this.#dispatcher.handle(prepared.req)
     if (reply.message.case === "response") {
       const r = reply.message.value
-      return new Response(r.status, r.contentType, r.body)
+      return new Response(r.status, r.contentType, r.body, r.headers.map((h) => [h.name, h.value] as const))
     }
     return new Response(500, "text/plain", new TextEncoder().encode(reply.message.case === "failure" ? reply.message.value.error?.message ?? "failure" : "no reply"))
   }

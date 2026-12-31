@@ -288,6 +288,11 @@ class Response:
     status: int
     content_type: str
     body: bytes
+    headers: tuple[tuple[str, str], ...] = ()
+
+    def header(self, name: str) -> str | None:
+        """The first header of that name the route set, whatever its case."""
+        return next((v for n, v in self.headers if n.lower() == name.lower()), None)
 
     def text(self) -> str:
         return self.body.decode("utf-8")
@@ -359,8 +364,8 @@ class EndpointTestKit:
             if spec.streaming:
                 frames = _run(self._collect(spec, args, body_bytes, ctx))
                 return Response(200, "text/event-stream", "\n".join(frames).encode("utf-8"))
-            status, content_type, out = _run(self.endpoint._handle(spec, args, body_bytes, ctx))
-            return Response(status, content_type, out)
+            status, content_type, out, sent = _run(self.endpoint._handle(spec, args, body_bytes, ctx))
+            return Response(status, content_type, out, sent)
         except HttpProblem as p:
             return Response(p.status, "text/plain", p.message.encode("utf-8"))
 

@@ -737,6 +737,40 @@ post("/logout") { Response.redirect("/") } // 303 See Other, Location: /
 get("/style.css") { Response.bytes(stylesheet, "text/css") }
 ```
 
+**Python**
+
+```python
+class SiteEndpoint(Endpoint):
+    prefix = "/site"
+    acl = Acl.ALLOW_ALL
+
+    @get("/account")
+    def account(self) -> Respond:
+        return Respond.html(PAGE).header("Set-Cookie", "session=s-1; HttpOnly")
+
+    @post("/logout")
+    def logout(self) -> Respond:
+        return Respond.redirect("/")  # 303 See Other, Location: /
+
+    @get("/style.css")
+    def stylesheet(self) -> Respond:
+        return Respond.data(STYLESHEET, "text/css")
+```
+
+**TypeScript**
+
+```typescript
+export class SiteEndpoint extends Endpoint {
+  static readonly prefix = "/site"
+  static readonly acl = Acl.allowAll
+  static readonly routes = {
+    account: get("/account", Done, () => Respond.html(PAGE).header("Set-Cookie", "session=s-1; HttpOnly")),
+    logout: post("/logout", Done, () => Respond.redirect("/")), // 303 See Other, Location: /
+    stylesheet: get("/style.css", Done, () => Respond.bytes("text/css", STYLESHEET)),
+  }
+}
+```
+
 **Rust**
 
 ```rust

@@ -750,7 +750,6 @@ languages goes through a signed URL, straight between the browser and the bucket
 An endpoint that serves a website rather than an API returns HTML, sends the browser elsewhere, and
 keeps a session. `Respond` wraps any body the endpoint can already answer with a status and headers:
 
-<!-- languages: scala, java, kotlin, rust, go; a Python or TypeScript route answers a value or a problem and cannot set a response's status or headers itself, so pages, redirects and cookies are the other SDKs' -->
 /// tab | Scala
 
 <!-- include: modules/http/src/test/scala/ankka/http/ResponseSuite.scala#pages -->
@@ -791,6 +790,46 @@ public Response stylesheet() {
 get("/account") { Response.html(page).header("Set-Cookie", cookie) }
 post("/logout") { Response.redirect("/") } // 303 See Other, Location: /
 get("/style.css") { Response.bytes(stylesheet, "text/css") }
+```
+
+///
+
+/// tab | Python
+
+<!-- include: sdks/python/tests/query_endpoint.py#pages -->
+```python
+class SiteEndpoint(Endpoint):
+    prefix = "/site"
+    acl = Acl.ALLOW_ALL
+
+    @get("/account")
+    def account(self) -> Respond:
+        return Respond.html(PAGE).header("Set-Cookie", "session=s-1; HttpOnly")
+
+    @post("/logout")
+    def logout(self) -> Respond:
+        return Respond.redirect("/")  # 303 See Other, Location: /
+
+    @get("/style.css")
+    def stylesheet(self) -> Respond:
+        return Respond.data(STYLESHEET, "text/css")
+```
+
+///
+
+/// tab | TypeScript
+
+<!-- include: sdks/typescript/examples/shopping-cart/pages.ts#pages -->
+```typescript
+export class SiteEndpoint extends Endpoint {
+  static readonly prefix = "/site"
+  static readonly acl = Acl.allowAll
+  static readonly routes = {
+    account: get("/account", Done, () => Respond.html(PAGE).header("Set-Cookie", "session=s-1; HttpOnly")),
+    logout: post("/logout", Done, () => Respond.redirect("/")), // 303 See Other, Location: /
+    stylesheet: get("/style.css", Done, () => Respond.bytes("text/css", STYLESHEET)),
+  }
+}
 ```
 
 ///

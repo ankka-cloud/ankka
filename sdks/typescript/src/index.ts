@@ -75,7 +75,7 @@ export {
 } from "./client-keys.ts"
 export { Erasures, ERASURES_SINCE, type AskErasure, type ErasureAsked } from "./erasures.ts"
 export { type Socket, SocketClosed } from "./socket.ts"
-export { Acl, Callers, type CallerMatcher, type CallersAcl, type AnyOfAcl, HttpProblem, get, post, put, patch, del, sse, sseEvent, sseEvents, type SseEvent, socket, type RouteRef, type RouteOptions, type RouteTable, type Params, type ParamNames, type HttpMethod } from "./routes.ts"
+export { Acl, Callers, type CallerMatcher, type CallersAcl, type AnyOfAcl, HttpProblem, Respond, get, post, put, patch, del, sse, sseEvent, sseEvents, type SseEvent, socket, type RouteRef, type RouteOptions, type RouteTable, type Params, type ParamNames, type HttpMethod } from "./routes.ts"
 export { type CommandContext, type EventContext, type RequestContext, type Principal, type Acting, type ServiceRef, type Caller, Query, Headers } from "./context.ts"
 export { ComponentClient, Calls, TypedCalls, Invocation, AwaitingInvocation, AWAIT_SINCE, READS_SINCE, awaitPartJson, Views, Timers, Secrets, InMemorySecrets, noSecrets, noClient, WatchEnded, VIEW_STREAMS_SINCE, type AwaitPart, type Lifecycle, type ReplicationStatus, type WorkflowStatus, type WatchEvent, type WatchOptions, type Overflow, type TimerTarget, type TimedActionTarget, type ComponentRef } from "./client.ts"
 export {

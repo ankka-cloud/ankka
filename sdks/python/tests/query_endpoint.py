@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
-from ankka import Acl, Endpoint, HttpProblem, delete, get, sse
+from ankka import Acl, Endpoint, HttpProblem, Respond, delete, get, post, sse
 
 
 @dataclass(frozen=True)
@@ -94,3 +94,26 @@ class MixedAclEndpoint(Endpoint):
         principal = self.request.principal
         return f"purged:{cartId} by {principal.subject if principal else '?'}"
 # docs:end route-acl
+
+
+PAGE = "<!doctype html><title>Account</title>"
+STYLESHEET = b"body { margin: 0 }"
+
+
+# docs:start pages
+class SiteEndpoint(Endpoint):
+    prefix = "/site"
+    acl = Acl.ALLOW_ALL
+
+    @get("/account")
+    def account(self) -> Respond:
+        return Respond.html(PAGE).header("Set-Cookie", "session=s-1; HttpOnly")
+
+    @post("/logout")
+    def logout(self) -> Respond:
+        return Respond.redirect("/")  # 303 See Other, Location: /
+
+    @get("/style.css")
+    def stylesheet(self) -> Respond:
+        return Respond.data(STYLESHEET, "text/css")
+# docs:end pages
