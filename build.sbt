@@ -1373,7 +1373,15 @@ lazy val testkitJava = project
   )
   .settings(commonSettings)
   .settings(javaSdkSettings)
-  .settings(name := "ankka-java-testkit")
+  .settings(
+    name := "ankka-java-testkit",
+    // `LogCapturing` is a JUnit extension; a service whose tests use another runner needs no JUnit.
+    libraryDependencies ++= Seq(
+      junitJupiterApi % Provided,
+      junitJupiter    % Test,
+      junitLauncher   % Test
+    )
+  )
 
 /** The shopping cart written in Java, held to the sample's own features (feature 058). */
 lazy val shoppingCartJava = project

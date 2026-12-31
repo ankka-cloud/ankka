@@ -36,6 +36,7 @@ object Dependencies {
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
     val gherkin             = "43.1.2"
     val cucumberExpressions = "20.3.0"
+    val junit               = "6.1.3"
     val testcontainers      = "2.0.5"
     val r2dbcPostgres       = "1.1.4.RELEASE"
     val fabric8             = "7.9.1"
@@ -179,9 +180,13 @@ object Dependencies {
   val logback = "ch.qos.logback" % "logback-classic" % V.logback
   val munit   = "org.scalameta" %% "munit"           % V.munit
   // Nullness annotations on the Java SDK's surface (feature 058), so Kotlin sees non-null types.
-  val jspecify            = "org.jspecify" % "jspecify"             % "1.0.1"
-  val gherkin             = "io.cucumber"  % "gherkin"              % V.gherkin
-  val cucumberExpressions = "io.cucumber"  % "cucumber-expressions" % V.cucumberExpressions
+  val jspecify = "org.jspecify" % "jspecify" % "1.0.1"
+  // The Java kit's JUnit extension: compiled against, never brought to a service (Provided).
+  val junitJupiterApi     = "org.junit.jupiter"  % "junit-jupiter-api"       % V.junit
+  val junitJupiter        = "org.junit.jupiter"  % "junit-jupiter"           % V.junit
+  val junitLauncher       = "org.junit.platform" % "junit-platform-launcher" % V.junit
+  val gherkin             = "io.cucumber"        % "gherkin"                 % V.gherkin
+  val cucumberExpressions = "io.cucumber"        % "cucumber-expressions"    % V.cucumberExpressions
   val testcontainersPg    = "org.testcontainers" % "testcontainers-postgresql" % V.testcontainers
   val testcontainersKafka = "org.testcontainers" % "testcontainers-kafka"      % V.testcontainers
   val testcontainersK3s   = "org.testcontainers" % "testcontainers-k3s"        % V.testcontainers
