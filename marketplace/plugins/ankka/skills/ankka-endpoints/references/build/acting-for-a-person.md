@@ -766,7 +766,8 @@ MCP tool, marked or not, and `@OnlyReads` or `@ChangesForPerson` on an MCP endpo
 
 A stream answered to a service acting for a person ends when the token it was opened with does. A request that the handler
 reads as a stream is read no further than a minute past the token's life either: the next read fails, `401` over HTTP and
-`UNAUTHENTICATED` over gRPC, and what the handler had already done stays done. Apply an upload whole at its end, or make
+`UNAUTHENTICATED` over gRPC, and what the handler had already done stays done. Over gRPC that
+holds for the end of the stream too: an upload whose end comes late is refused. Apply an upload whole at its end, or make
 each part safe to send again.
 
 A refusal is `403`, says which rule it was, and is recorded as refused, never as failed:

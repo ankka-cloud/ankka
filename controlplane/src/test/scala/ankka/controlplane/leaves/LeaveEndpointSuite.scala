@@ -274,6 +274,39 @@ class LeaveEndpointSuite extends munit.FunSuite with LogCapturing:
     assertEquals(counts(leave), Vector(("core", 2L, 0L)))
   }
 
+  test("one service's reports are written one at a time, and hold up no other's") {
+    import ankka.runtime.{AnkkaExecutors, Database, SqlFragment}
+    import scala.concurrent.{Await, ExecutionContext, Future, Promise}
+    given ExecutionContext = AnkkaExecutors.virtual
+    val leave              = changeLeave(coreOf, ServiceName("meetings", "orders"))
+    assertEquals(tells("core", "a", total(leave.id, 1))._1, 204)
+    val locked  = Promise[Unit]()
+    val release = Promise[Unit]()
+    // Whatever writes this service's row waits until it is let go.
+    val holding = Database()(using cp.system).inTransaction { tx =>
+      val taken = tx.execute(
+        SqlFragment.raw(s"SELECT 1 FROM leave_changes WHERE leave_id = '${leave.id}' FOR UPDATE")
+      )
+      locked.completeWith(taken.map(_ => ()))
+      taken.flatMap(_ => release.future)
+    }
+    try
+      Await.result(locked.future, 10.seconds)
+      val both = Vector.fill(2)(Future(tells("core", "a", total(leave.id, 2))))
+      assertEquals(tells("orders", "a", total(leave.id, 4))._1, 204)
+      val refused = Await.result(Future.firstCompletedOf(both), 20.seconds)
+      assertEquals(refused._1, 503)
+      assert(refused._2.contains("is still being written"), refused._2)
+      release.success(())
+      Await.result(Future.sequence(both), 20.seconds): Unit
+    finally
+      release.trySuccess(()): Unit
+      Await.result(holding, 10.seconds)
+    // The one told to come back sends its totals again, and they count once.
+    assertEquals(tells("core", "a", total(leave.id, 2))._1, 204)
+    assertEquals(counts(leave), Vector(("core", 2L, 0L), ("orders", 4L, 0L)))
+  }
+
   test("only a service reports, within the bounds of a report") {
     val leave = changeLeave(coreOf)
     val body  = Some("""{"instance":"a","counts":[]}""")

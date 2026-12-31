@@ -44,7 +44,12 @@ class TurnsSuite extends munit.FunSuite with LogCapturing:
     done.countDown()
     Await.result(first, 10.seconds)
     assertEquals(turns.taking("shop/core")("written"), "written")
-    // A failure gives the turn back.
+  }
+
+  test("a failure gives the turn back") {
+    val turns = Turns(Duration.ofMillis(50))
     intercept[IllegalStateException](turns.taking("shop/core")(throw IllegalStateException("no")))
-    assertEquals(turns.taking("shop/core")("written"), "written")
+    // Taken from another thread: the one that failed could take a turn it still held.
+    val next = Future(turns.taking("shop/core")("written"))
+    assertEquals(Await.result(next, 10.seconds), "written")
   }

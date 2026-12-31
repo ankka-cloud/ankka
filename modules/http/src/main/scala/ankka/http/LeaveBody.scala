@@ -15,7 +15,8 @@ private[http] final class LeaveBody(
 ) extends InputStream:
 
   // Asked after the read, which is where the time goes: one that waited past the end hands on
-  // nothing. The end of the body is always told, since a body that arrived whole did so in time.
+  // nothing. The end of the body is always told, since a slow reader cannot be told from a slow
+  // sender here: an end held back is bounded by the time a body may take to arrive.
   private def standing(read: Int): Int =
     if read >= 0 && leave.over(now()) then
       throw HttpProblem.unauthorized(LeaveTokens.EndedWhileSent)

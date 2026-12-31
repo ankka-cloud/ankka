@@ -288,12 +288,31 @@ class ActingAdmissionSuite extends munit.FunSuite:
       }
     }
 
-  /** Sends `first`, waits until the token is over, then sends `late`; what the call ended as. */
+  /** Applies an upload whole, once its end is read; `slow` waits before it reads the end. */
+  private final class Whole(slow: Long = 0) extends GrpcEndpoint(CartStreamsGrpc.SERVICE):
+    import org.apache.pekko.stream.scaladsl.Source
+    val acl: Acl = people
+    changingForPerson {
+      clientStream(CartStreamsGrpc.METHOD_IMPORT_ITEMS) { requests =>
+        val first = requests.next()
+        Thread.sleep(slow)
+        (first +: requests.toVector).foreach(item => applied.add(item.quantity): Unit)
+        ImportSummary(applied.size)
+      }
+      serverStream(CartStreamsGrpc.METHOD_WATCH_CART)(_ => Source.empty[Cart])
+      bidiStream(CartStreamsGrpc.METHOD_CONVERSE)(_ => Source.empty[Line])
+    }
+
+  /**
+   * Sends `first`, waits until the token is over, then sends `late` and ends the stream, unless it
+   * was `whole` before the wait; what the call ended as.
+   */
   private def late[A, B](
       endpoint: => GrpcEndpoint,
       method: io.grpc.MethodDescriptor[A, B],
       first: Option[A],
-      late: A
+      late: Option[A],
+      whole: Boolean = false
   ): (Status.Code, String) =
     applied.clear()
     // Over, with the minute for clocks, four to five seconds from now.
@@ -326,9 +345,10 @@ class ActingAdmissionSuite extends munit.FunSuite:
       )
       call.request(2)
       first.foreach(call.sendMessage)
+      if whole then call.halfClose()
       Thread.sleep(6000)
-      call.sendMessage(late)
-      call.halfClose()
+      late.foreach(call.sendMessage)
+      if !whole then call.halfClose()
       scala.concurrent.Await.result(done.future, scala.concurrent.duration.Duration(10, "s"))
     }
 
@@ -340,14 +360,24 @@ class ActingAdmissionSuite extends munit.FunSuite:
   test("a part sent after the leave's token is over is not handed on, and the call is refused") {
     val method       = CartStreamsGrpc.METHOD_IMPORT_ITEMS
     def item(n: Int) = AddItemRequest(quantity = n)
-    assertEquals(late(new Imports, method, Some(item(1)), item(2)), ended)
+    assertEquals(late(new Imports, method, Some(item(1)), Some(item(2))), ended)
+    assertEquals(told, Vector[Any](1))
+  }
+
+  test("an upload whose end is held back until the token is over is not applied") {
+    val method = CartStreamsGrpc.METHOD_IMPORT_ITEMS
+    val item   = Some(AddItemRequest(quantity = 1))
+    assertEquals(late(new Whole, method, item, None), ended)
+    assertEquals(told, Vector.empty[Any])
+    // One that was whole in time is applied, however slowly its handler reads it.
+    assertEquals(late(new Whole(slow = 5500), method, item, None, whole = true)._1, Status.Code.OK)
     assertEquals(told, Vector[Any](1))
   }
 
   test("a two-way call's late part is not handed on either") {
     val method = CartStreamsGrpc.METHOD_CONVERSE
     assertEquals(
-      late(new Imports, method, Some(Line(sequence = 1)), Line(sequence = 2)),
+      late(new Imports, method, Some(Line(sequence = 1)), Some(Line(sequence = 2))),
       ended
     )
     assertEquals(told, Vector[Any](1))
@@ -355,11 +385,11 @@ class ActingAdmissionSuite extends munit.FunSuite:
 
   test("a method that takes one request does not run on one held back until the token is over") {
     assertEquals(
-      late(new Applying, CartServiceGrpc.METHOD_ADD_ITEM, None, AddItemRequest(quantity = 7)),
+      late(new Applying, CartServiceGrpc.METHOD_ADD_ITEM, None, Some(AddItemRequest(quantity = 7))),
       ended
     )
     assertEquals(told, Vector.empty[Any])
     val watch = CartStreamsGrpc.METHOD_WATCH_CART
-    assertEquals(late(new Imports, watch, None, GetCartRequest()), ended)
+    assertEquals(late(new Imports, watch, None, Some(GetCartRequest())), ended)
     assertEquals(told, Vector.empty[Any])
   }

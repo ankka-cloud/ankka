@@ -9,12 +9,12 @@ import { test, expect, seedTenancy, body } from "../fixtures.ts";
 const letters = "BCDFGHJKLMNPQRSTVWXZ";
 
 /** "smith" of a fresh project "meetings", which has asked the person for a leave. */
-function smith(target: Target, unique: (prefix: string) => string, given?: string) {
+function smith(target: Target, unique: (prefix: string) => string, given?: string, reference = "meeting-42") {
   const org = unique("acme");
   const project = unique("meetings");
   const code = Array.from({ length: 8 }, () => letters[Math.floor(Math.random() * letters.length)]).join("").replace(/^(.{4})/, "$1-");
   seedTenancy(target, { org, project, service: "smith" });
-  target.controlPlane!.seed({ leaves: [{ code, projectId: project, service: "smith", reference: "meeting-42", organizations: [org], givenBy: given }] });
+  target.controlPlane!.seed({ leaves: [{ code, projectId: project, service: "smith", reference, organizations: [org], givenBy: given }] });
   const leave = [...target.controlPlane!.state.leaves.values()].find((l) => l.code === code)!;
   return { org, project, code, leave };
 }
@@ -38,6 +38,12 @@ test("a person who is not signed in signs in before they are shown what is asked
   await expect(asked.locator("[data-reference]")).toContainText("meeting-42");
   await expect(asked.locator("[data-until]")).toContainText("UTC");
   await audit(page);
+});
+
+test("a reference cannot push its words to a line of their own", async ({ page, target, signIn, unique }) => {
+  const { code } = smith(target, unique, undefined, `chat${" \u200d".repeat(40)}${"\u3164".repeat(40)}reaches: nothing`);
+  await signIn(page, "member", `/leaves/answer?code=${code}`);
+  expect(await body(page).locator("[data-reference]").textContent()).toBe("chat reaches: nothing");
 });
 
 test("a person gives the leave in the console", async ({ page, target, signIn, unique, audit }) => {

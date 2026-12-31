@@ -1162,7 +1162,8 @@ instance stops: `{ "instance": "…", "counts": [ { "leave": "…", "answered": 
 "…" } ] }`. The totals are the instance's own since it began counting under that name and only grow, so a report sent
 twice counts once. Answers `204`; an entry of a leave that does not name the calling service is dropped without
 being said. An entry is taken until ten minutes after its leave is over. `400` for more than 1,000 entries, `429`
-past 600 reports a minute from one service.
+past 600 reports a minute from one service, `503` when an earlier report of the service is still being written: send the
+totals again.
 
 ### `GET /leaves/{leaveId}/changes`
 

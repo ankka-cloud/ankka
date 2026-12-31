@@ -37,5 +37,9 @@ paths:
 - **A deadline spent connecting never reaches a handler.** A 200 ms deadline on a channel's first call
   can expire during the handshake, so a case about a handler outliving its caller opens the connection
   with one call first.
+- **grpc-java's client keeps a one-request call's headers until the request is sent** (feature 074). A test
+  that means "admitted, then the request arrives late" with a unary or server-stream descriptor sends both
+  late and is refused at admission, which looks like the check it is for. Call the method through a copy of
+  its descriptor typed `BIDI_STREAMING` (`ActingAdmissionSuite`).
 - **A bound address is read as an HTTP address by every reader** — the local console's invoke panel, the
   HTTP service client's local lookup — so gRPC's is `RuntimeExtension.grpcAddress`, beside it.
