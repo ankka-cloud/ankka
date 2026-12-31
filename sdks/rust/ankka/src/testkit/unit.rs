@@ -22,18 +22,20 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::TestResponse;
+use super::kinds::{ScriptedModel, answer_from};
 use crate::codec::time::Duration;
 use crate::codec::{Codec, decode_payload, encode_payload};
 use crate::components::endpoint::{EndpointRegistration, RegisteredEndpoint};
 use crate::components::{
-    Caller, ComponentOf, Endpoint, EventSourcedEntity, HeldState, Principal, Registered, kinds,
+    Agent, Caller, ComponentOf, Endpoint, EventSourcedEntity, HeldState, Principal, Registered,
+    kinds,
 };
 use crate::context::Metadata;
 use crate::effects::{CommandError, ErrorCode, ReplicationChange, Retention};
 use crate::host::block_on;
 use crate::host::{Import, NativeHost, with_native_host};
 use crate::proto::{self, Kind, Payload};
-use crate::reads::{Lifecycle, ReplicationStatus};
+use crate::reads::{Lifecycle, ReplicationStatus, WorkflowStatus};
 use crate::service::Service;
 
 // ── Event sourced entities ───────────────────────────────────────────────────
@@ -391,11 +393,49 @@ pub(crate) struct InMemory {
     commands: Cell<i64>,
     /// How many events each entity's history holds, as the kit ran its commands.
     positions: RefCell<HashMap<(String, String), i64>>,
+    /// Each workflow instance a call or a kit started, and where it has got to.
+    flows: RefCell<HashMap<(String, String), Flow>>,
+    /// What answers each agent, by component id: a test gave its model.
+    agents: RefCell<HashMap<String, Rc<AgentAnswer>>>,
     /// The standing of each workflow a kit sharing this one ran.
     standings: RefCell<HashMap<(String, String), Lifecycle>>,
     /// What a test said a read answers: kept apart from what the kit ran, and it wins.
     told_standings: RefCell<HashMap<(String, String), Lifecycle>>,
     told_copies: RefCell<HashMap<(String, String), ReplicationStatus>>,
+}
+
+/// What answers one call to an agent, given the service its tools call.
+pub(crate) type AgentAnswer = dyn Fn(&Rc<InMemory>, proto::InvokeRequest) -> proto::InvokeReply;
+
+/// One workflow instance: its state, the step it is on and the step a pause ends at.
+#[derive(Clone, Default)]
+pub(crate) struct Flow {
+    pub(crate) stored: Option<Payload>,
+    pub(crate) pending: Option<proto::StepRef>,
+    pub(crate) paused: Option<proto::StepRef>,
+}
+
+fn refused(code: ErrorCode, message: String) -> proto::InvokeReply {
+    proto::InvokeReply {
+        result: Some(proto::invoke_reply::Result::Error(
+            CommandError::new(code, message).to_proto(),
+        )),
+    }
+}
+
+/// A handler's outcome as its caller is answered; one that says nothing answers `Done`.
+fn answer_of(outcome: Option<proto::Outcome>) -> proto::InvokeReply {
+    let result = match outcome.and_then(|o| o.outcome) {
+        Some(proto::outcome::Outcome::Error(e)) => proto::invoke_reply::Result::Error(e),
+        Some(proto::outcome::Outcome::Reply(r)) => proto::invoke_reply::Result::Reply(r),
+        _ => proto::invoke_reply::Result::Reply(proto::outcome::Reply {
+            payload: encode_payload(&crate::Done).ok(),
+            metadata: None,
+        }),
+    };
+    proto::InvokeReply {
+        result: Some(result),
+    }
 }
 
 fn unstubbed(what: String, with: &str) -> proto::Error {
@@ -413,10 +453,76 @@ impl InMemory {
             states: RefCell::default(),
             commands: Cell::new(0),
             positions: RefCell::default(),
+            flows: RefCell::default(),
+            agents: RefCell::default(),
             standings: RefCell::default(),
             told_standings: RefCell::default(),
             told_copies: RefCell::default(),
         }
+    }
+
+    /// Where the workflow `id` has got to, if a call or a kit started it.
+    pub(crate) fn flow(&self, component_id: &str, id: &str) -> Option<Flow> {
+        let key = (component_id.to_string(), id.to_string());
+        self.flows.borrow().get(&key).cloned()
+    }
+
+    /// Records where the workflow `id` has got to.
+    pub(crate) fn record_flow(&self, component_id: &str, id: &str, flow: Flow) {
+        self.flows
+            .borrow_mut()
+            .insert((component_id.to_string(), id.to_string()), flow);
+    }
+
+    /// Calls to the agent `component_id` are answered by `answer`.
+    pub(crate) fn answer_agent(&self, component_id: &str, answer: Rc<AgentAnswer>) {
+        self.agents
+            .borrow_mut()
+            .insert(component_id.to_string(), answer);
+    }
+
+    /// Runs a workflow's command. A transition it makes is left pending, for the kit's `workflow`
+    /// to run: a running service would run its steps after it had answered.
+    fn command_workflow(&self, request: proto::InvokeRequest) -> proto::InvokeReply {
+        let (component, id) = (request.component_id, request.entity_id);
+        let mut flow = self.flow(&component, &id).unwrap_or_default();
+        self.commands.set(self.commands.get() + 1);
+        let reply = self.service.handle(proto::HandleRequest {
+            kind: request.kind,
+            component_id: component.clone(),
+            entity_id: id.clone(),
+            state: flow.stored.clone(),
+            command: Some(proto::handle_request::Command::Workflow(
+                proto::workflow_in::Command {
+                    id: self.commands.get(),
+                    name: request.name,
+                    payload: request.payload,
+                    metadata: request.metadata,
+                },
+            )),
+        });
+        if let Some(failure) = reply.failure {
+            return proto::InvokeReply {
+                result: Some(proto::invoke_reply::Result::Error(
+                    failure.error.unwrap_or_default(),
+                )),
+            };
+        }
+        let Some(proto::handle_reply::Reply::Workflow(out)) = reply.reply else {
+            return refused(ErrorCode::Internal, "no reply".to_string());
+        };
+        flow.stored = reply.state;
+        if let Some(step) = out.transition {
+            let standing = Lifecycle {
+                pending_step: Some(step.step.clone()),
+                ..Lifecycle::of(WorkflowStatus::Running)
+            };
+            self.record_standing(&component, &id, standing);
+            flow.pending = Some(step);
+            flow.paused = None;
+        }
+        self.record_flow(&component, &id, flow);
+        answer_of(out.outcome)
     }
 
     /// Records the standing of a workflow a kit ran.
@@ -490,17 +596,16 @@ impl InMemory {
     }
 
     fn invoke(&self, request: proto::InvokeRequest) -> proto::InvokeReply {
-        let refuse = |code: ErrorCode, message: String| proto::InvokeReply {
-            result: Some(proto::invoke_reply::Result::Error(
-                CommandError::new(code, message).to_proto(),
-            )),
-        };
+        if request.kind == Kind::Workflow as i32 {
+            return self.command_workflow(request);
+        }
         let event_sourced = request.kind == Kind::EventSourcedEntity as i32;
         if !event_sourced && request.kind != Kind::KeyValueEntity as i32 {
-            return refuse(
+            return refused(
                 ErrorCode::Unavailable,
                 format!(
-                    "the unit testkit answers event sourced and key value entities, not '{}'",
+                    "the unit testkit does not answer '{}'; an agent is answered from the model \
+                     `with_agent` gives it",
                     request.component_id
                 ),
             );
@@ -545,7 +650,7 @@ impl InMemory {
                 (out.retention, out.outcome, out.events.len() as i64)
             }
             Some(proto::handle_reply::Reply::KeyValue(out)) => (out.retention, out.outcome, 0),
-            _ => return refuse(ErrorCode::Internal, "no reply".to_string()),
+            _ => return refused(ErrorCode::Internal, "no reply".to_string()),
         };
         // A copy's position is how many events its history holds; a key value entity has none.
         *self.positions.borrow_mut().entry(key.clone()).or_default() += persisted;
@@ -561,26 +666,26 @@ impl InMemory {
                 self.states.borrow_mut().remove(&key);
             }
         }
-        match outcome.and_then(|o| o.outcome) {
-            Some(proto::outcome::Outcome::Error(e)) => proto::InvokeReply {
-                result: Some(proto::invoke_reply::Result::Error(e)),
-            },
-            Some(proto::outcome::Outcome::Reply(r)) => proto::InvokeReply {
-                result: Some(proto::invoke_reply::Result::Reply(r)),
-            },
-            _ => proto::InvokeReply {
-                result: Some(proto::invoke_reply::Result::Reply(proto::outcome::Reply {
-                    payload: encode_payload(&crate::Done).ok(),
-                    metadata: None,
-                })),
-            },
-        }
+        answer_of(outcome)
+    }
+}
+
+/// `request` answered by the agent it names, when a test gave that agent a model, else by the
+/// service's own components.
+fn answered(runtime: &Rc<InMemory>, request: proto::InvokeRequest) -> proto::InvokeReply {
+    let agent = match request.kind == Kind::Agent as i32 {
+        true => runtime.agents.borrow().get(&request.component_id).cloned(),
+        false => None,
+    };
+    match agent {
+        Some(agent) => agent(runtime, request),
+        None => runtime.invoke(request),
     }
 }
 
 struct Shared(Rc<InMemory>);
 
-/// A service's event sourced and key value entities in memory, for the kits whose components call them.
+/// A service's components in memory, for the kits whose components call them.
 pub(crate) fn in_memory(service: Service) -> Rc<InMemory> {
     Rc::new(InMemory::of(service))
 }
@@ -597,13 +702,13 @@ impl NativeHost for Shared {
     fn call(&self, import: Import, request: &[u8]) -> Vec<u8> {
         match import {
             Import::Invoke => match proto::InvokeRequest::decode(request) {
-                Ok(request) => self.0.invoke(request).encode_to_vec(),
+                Ok(request) => answered(&self.0, request).encode_to_vec(),
                 Err(e) => panic!("an invoke that does not decode: {e}"),
             },
             // Sent and not waited for: answered in memory, the answer dropped.
             Import::Send => match proto::InvokeRequest::decode(request) {
                 Ok(request) => {
-                    let _ = self.0.invoke(request);
+                    let _ = answered(&self.0, request);
                     Vec::new()
                 }
                 Err(e) => panic!("a send that does not decode: {e}"),
@@ -648,12 +753,21 @@ impl<E: Endpoint> EndpointTestKit<E> {
         }
     }
 
-    /// The endpoint in front of `service`'s entities, held in memory for the kit's life.
+    /// The endpoint in front of `service`'s entities and workflows, held in memory for the kit's
+    /// life. A workflow's command runs and its steps wait for [`workflow`](Self::workflow); an agent
+    /// answers once [`with_agent`](Self::with_agent) gives it a model.
     pub fn with_service(service: Service) -> EndpointTestKit<E> {
         EndpointTestKit {
             registration: EndpointRegistration::new(),
             runtime: Some(in_memory(service)),
         }
+    }
+
+    /// Calls to the agent `component` are answered from `model`, one script for all its sessions.
+    pub fn with_agent<C: Agent>(mut self, component: C, model: ScriptedModel) -> Self {
+        let _ = component;
+        answer_from::<C>(self.runtime_or_empty(), model);
+        self
     }
 
     /// The kit answers a read of the standing of `workflow_id` of `component` with `standing`, over
@@ -690,7 +804,8 @@ impl<E: Endpoint> EndpointTestKit<E> {
     }
 
     /// A kit for the workflow `workflow_id` of `C` that shares this kit's service: its steps' calls
-    /// reach the same entities, and the standing it reaches is what the endpoint reads.
+    /// reach the same entities, and the standing it reaches is what the endpoint reads. One a route
+    /// started goes on from the step the route left it on.
     pub fn workflow<C: crate::components::Workflow>(
         &mut self,
         workflow_id: &str,

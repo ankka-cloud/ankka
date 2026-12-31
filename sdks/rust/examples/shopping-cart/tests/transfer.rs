@@ -70,12 +70,11 @@ fn a_quote_runs_its_two_steps_to_the_end() {
 }
 
 #[test]
-fn a_start_the_kit_refuses_begins_no_wait() {
-    // The unit kit answers event sourced and key value entities only: the start is refused, the route answers
-    // that refusal, and no wait begins.
+#[should_panic(expected = "does not answer AwaitEnd")]
+fn a_start_the_kit_answers_goes_on_to_the_wait() {
+    // The kit runs the workflow's command, and stops at the wait that follows it.
     let kit = EndpointTestKit::<QuoteEndpoint>::with_service(shopping_cart::transfer::build());
-    let answered = kit.post("/quotes/q-1", &QuoteRequest { amount: 200 });
-    assert_eq!(answered.status, 503, "{}", answered.text());
+    kit.post("/quotes/q-1", &QuoteRequest { amount: 200 });
 }
 
 #[test]

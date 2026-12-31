@@ -529,6 +529,13 @@ impl ReadsApi {
         ))
     }
 
+    async fn start(request: &Request, goal: String) -> Result<Done, HttpProblem> {
+        Ok(request
+            .client()
+            .invoke(Plans, request.path("id"), "start", goal)
+            .await?)
+    }
+
     async fn copy(request: &Request) -> Result<String, HttpProblem> {
         let component = request.path("component");
         let read = request
@@ -562,6 +569,7 @@ impl Endpoint for ReadsApi {
     fn routes() -> Routes<ReadsApi> {
         Routes::new()
             .get("/plans/{id}", ReadsApi::standing)
+            .post("/plans/{id}", ReadsApi::start)
             .get("/copies/{component}/{id}", ReadsApi::copy)
             .post("/vehicles/{id}", ReadsApi::add)
     }
@@ -592,6 +600,25 @@ fn the_kit_answers_the_standing_of_a_workflow_it_runs() {
     p7.command("start", "lunch".to_string());
     assert!(matches!(p7.run_to_end(), StepNext::End));
     assert_eq!(kit.get("/reads/plans/p7").text(), "Completed  ");
+}
+
+#[test]
+fn a_workflow_a_route_started_goes_on_from_where_the_route_left_it() {
+    let mut kit = reads_kit();
+    let started = kit.request("POST", "/reads/plans/p8").text("lunch").send();
+    assert!(
+        started.status < 300,
+        "{} {}",
+        started.status,
+        started.text()
+    );
+    assert_eq!(kit.get("/reads/plans/p8").text(), "Running consult ");
+    let mut p8 = kit.workflow::<Plans>("p8");
+    // Taking the workflow up does not start it again.
+    assert_eq!(kit.get("/reads/plans/p8").text(), "Running consult ");
+    assert_eq!(p8.state().goal, "lunch");
+    assert!(matches!(p8.run_to_end(), StepNext::End));
+    assert_eq!(kit.get("/reads/plans/p8").text(), "Completed  ");
 }
 
 #[test]

@@ -727,8 +727,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   declares no bucket; the Go kit cannot name a caller, so an ACL that names callers is
   proved where a cluster issues certificates; the Go integration kit captures no consumer publications
   and reads no store, and the Go unit kits have no secret store. The Rust unit kit
-  answers a route's calls to its entities alone, so a workflow or an agent behind a route tests as
-  unavailable, and it does not drive a route that streams or a socket: its integration kit does. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
+  runs a workflow's steps only as the test drives them, answers an agent only on the kits for an endpoint and a
+  workflow, and does not wait for a workflow's end or drive a route that streams or a socket: its integration kit does. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
   server on loopback. No Rust kit captures what a running service publishes, or
   erases a data subject's key while a service runs.
 - **The Java SDK cannot script a judgment.** Its test kits script a model (`TestModelProvider`) but not a

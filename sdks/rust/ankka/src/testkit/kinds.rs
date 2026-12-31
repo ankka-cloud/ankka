@@ -2,9 +2,10 @@
 //! views, consumers, timed actions and agents. Like the event sourced kit, each drives its
 //! component through the dispatch a served service uses, so every value crosses its codec.
 //!
-//! A kit built `with_service(build())` answers its component's calls to the service's event
-//! sourced entities in memory — a workflow step that reads a cart, a tool that counts something —
-//! and without one those calls are refused as unavailable.
+//! A kit built `with_service(build())` answers its component's calls to the service's entities and
+//! workflows in memory — a workflow step that reads a cart, a tool that counts something — and
+//! without one those calls are refused as unavailable. A call to an agent is answered from the
+//! model `with_agent` gives it.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -16,7 +17,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::unit::{InMemory, hosted, in_memory};
+use super::unit::{Flow, InMemory, hosted, in_memory};
 use crate::codec::{decode_payload, encode_payload};
 use crate::components::agent::Stage;
 use crate::components::autonomous::Registration as AutonomousRegistration;
@@ -231,9 +232,35 @@ impl<C: Workflow> WorkflowTestKit<C> {
     /// Instance `entity_id` on a service another kit holds, recording its standing there.
     pub(crate) fn sharing(entity_id: &str, runtime: Rc<InMemory>) -> WorkflowTestKit<C> {
         let mut kit = WorkflowTestKit::new(entity_id);
+        let started = runtime.flow(C::COMPONENT_ID, entity_id).is_some();
         kit.runtime = Some(runtime);
-        kit.record(Lifecycle::of(WorkflowStatus::NotStarted));
+        if !started {
+            kit.record(Lifecycle::of(WorkflowStatus::NotStarted));
+        }
         kit
+    }
+
+    /// Takes up where the instance has got to on the service the kit holds: a route, or another
+    /// component, may have called it since.
+    fn load(&mut self) {
+        let held = self.runtime.as_ref();
+        if let Some(flow) = held.and_then(|r| r.flow(C::COMPONENT_ID, &self.entity_id)) {
+            self.stored = flow.stored;
+            self.pending = flow.pending;
+            self.paused = flow.paused;
+        }
+    }
+
+    /// Leaves where the instance has got to on the service the kit holds.
+    fn save(&self) {
+        if let Some(runtime) = &self.runtime {
+            let flow = Flow {
+                stored: self.stored.clone(),
+                pending: self.pending.clone(),
+                paused: self.paused.clone(),
+            };
+            runtime.record_flow(C::COMPONENT_ID, &self.entity_id, flow);
+        }
     }
 
     /// Records the standing the kit reached on the service it holds, which an endpoint reads.
@@ -251,14 +278,31 @@ impl<C: Workflow> WorkflowTestKit<C> {
         }
     }
 
-    /// Steps' calls to the service's event sourced entities are answered in memory.
+    /// Steps' calls to the service's entities and workflows are answered in memory, and those to an
+    /// agent once [`with_agent`](Self::with_agent) gives it a model.
     pub fn with_service(mut self, service: Service) -> WorkflowTestKit<C> {
         self.runtime = Some(in_memory(service));
         self
     }
 
+    /// Steps' calls to the agent `component` are answered from `model`, one script for all its
+    /// sessions. After [`with_service`](Self::with_service), which starts the service afresh.
+    pub fn with_agent<A: Agent>(
+        mut self,
+        component: A,
+        model: ScriptedModel,
+    ) -> WorkflowTestKit<C> {
+        let _ = component;
+        let runtime = self
+            .runtime
+            .get_or_insert_with(|| in_memory(Service::new("ankka-testkit")));
+        answer_from::<A>(runtime, model);
+        self
+    }
+
     /// Runs command `name`; a transition it starts is run by [`run_step`](Self::run_step).
     pub fn command<In: Serialize + 'static>(&mut self, name: &str, input: In) -> Answered {
+        self.load();
         self.commands += 1;
         let request = proto::HandleRequest {
             kind: Kind::Workflow as i32,
@@ -288,12 +332,14 @@ impl<C: Workflow> WorkflowTestKit<C> {
             let step = self.pending.as_ref().map(|s| s.step.clone());
             self.record(Self::at(WorkflowStatus::Running, step, None));
         }
+        self.save();
         Answered::of(out.outcome)
     }
 
     /// Runs the step the workflow is on, answering what comes next. A step that panics panics
     /// here: the kit applies no recovery.
     pub fn run_step(&mut self) -> StepNext {
+        self.load();
         let step = self
             .pending
             .take()
@@ -319,7 +365,7 @@ impl<C: Workflow> WorkflowTestKit<C> {
         let next = reply.reply.and_then(|r| r.next).and_then(|n| n.outcome);
         use proto::step_outcome::Outcome;
         let ran = Some(step.step.clone());
-        match next {
+        let reached = match next {
             Some(Outcome::TransitionTo(to)) => {
                 let name = to.step.clone();
                 self.pending = Some(to);
@@ -347,7 +393,9 @@ impl<C: Workflow> WorkflowTestKit<C> {
                 self.record(Self::at(WorkflowStatus::Completed, None, None));
                 StepNext::End
             }
-        }
+        };
+        self.save();
+        reached
     }
 
     /// Runs steps until the workflow ends, fails or pauses, answering which.
@@ -363,6 +411,7 @@ impl<C: Workflow> WorkflowTestKit<C> {
 
     /// Runs steps until the workflow ends or fails, going on past a pause as its timeout would.
     pub fn run_to_end(&mut self) -> StepNext {
+        self.load();
         if self.pending.is_none() {
             self.resume();
         }
@@ -377,12 +426,16 @@ impl<C: Workflow> WorkflowTestKit<C> {
 
     /// Ends a pause as its timeout would: the step it names is next.
     pub fn resume(&mut self) {
+        self.load();
         self.pending = self.paused.take();
+        self.save();
     }
 
     /// The current state.
     pub fn state(&self) -> C::State {
-        match &self.stored {
+        let held = self.runtime.as_ref();
+        let flow = held.and_then(|r| r.flow(C::COMPONENT_ID, &self.entity_id));
+        match flow.map_or_else(|| self.stored.clone(), |f| f.stored) {
             Some(p) => C::state_codec()
                 .decode_value(&p.data)
                 .expect("the stored state decodes"),
@@ -1131,7 +1184,7 @@ impl<C: Agent> AgentTestKit<C> {
         }
     }
 
-    /// Tools' calls to the service's event sourced entities are answered in memory.
+    /// Tools' calls to the service's entities and workflows are answered in memory.
     pub fn with_service(mut self, service: Service) -> AgentTestKit<C> {
         self.runtime = Some(in_memory(service));
         self
@@ -1160,12 +1213,21 @@ impl<C: Agent> AgentTestKit<C> {
 
     /// Runs handler `name` with `input`, and the loop after it.
     pub fn call<In: Serialize + 'static>(&mut self, name: &str, input: In) -> AgentReply {
+        self.answer(name, Some(encoded(&input, "the input")), None)
+    }
+
+    fn answer(
+        &mut self,
+        name: &str,
+        payload: Option<Payload>,
+        metadata: Option<proto::Metadata>,
+    ) -> AgentReply {
         let request = proto::PlanRequest {
             component_id: C::COMPONENT_ID.to_string(),
             session_id: self.session_id.clone(),
             name: name.to_string(),
-            payload: Some(encoded(&input, "the input")),
-            metadata: None,
+            payload,
+            metadata,
         };
         let registration = &self.registration;
         let planned = hosted(&self.runtime, || {
@@ -1249,6 +1311,28 @@ impl<C: Agent> AgentTestKit<C> {
             }
         }
     }
+}
+
+/// Has `runtime` answer calls to `C` from `model`, through the loop [`AgentTestKit`] runs.
+pub(crate) fn answer_from<C: Agent>(runtime: &Rc<InMemory>, model: ScriptedModel) {
+    let script = RefCell::new(model);
+    let answer = move |runtime: &Rc<InMemory>, request: proto::InvokeRequest| {
+        let mut kit = AgentTestKit::<C>::new(&request.entity_id, script.take());
+        kit.runtime = Some(runtime.clone());
+        let reply = kit.answer(&request.name, request.payload, request.metadata);
+        script.replace(kit.model);
+        let result = match (reply.error, reply.reply) {
+            (Some(error), _) => proto::invoke_reply::Result::Error(error.to_proto()),
+            (None, text) => proto::invoke_reply::Result::Reply(proto::outcome::Reply {
+                payload: Some(encoded(&text.unwrap_or_default(), "the reply")),
+                metadata: None,
+            }),
+        };
+        proto::InvokeReply {
+            result: Some(result),
+        }
+    };
+    runtime.answer_agent(C::COMPONENT_ID, Rc::new(answer));
 }
 
 // ── Autonomous agents ────────────────────────────────────────────────────────

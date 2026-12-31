@@ -1,5 +1,5 @@
 //! The planner with nothing running: each agent's plan is read from a scripted model, and the
-//! workflow's steps are run by the kit, which answers entities but has no agents to call.
+//! workflow's steps are run by the kit, whose agents answer from the models the test gives them.
 
 use ankka::prelude::*;
 use ankka::testkit::{
@@ -7,7 +7,7 @@ use ankka::testkit::{
 };
 use shopping_cart::planner::{
     ActivityAgent, ActivityRequest, PlanState, PlannerWorkflow, Preferences, PreferencesEntity,
-    SelectorAgent, Start, observe, plan_status,
+    SelectorAgent, Start, SummaryAgent, observe, plan_status,
 };
 
 // docs:start planner-test
@@ -62,12 +62,37 @@ fn a_plan_starts_at_the_selection_and_a_step_without_its_agent_fails() {
         kit.command("start", start).error().map(|e| e.code),
         Some(ErrorCode::Conflict)
     );
-    // The selector is an agent, which the unit kit does not answer: the step's call fails and the
-    // step fails with it, as it would with a model that could not be reached.
+    // No model was given for the selector: the step's call fails and the step fails with it, as it
+    // would with a model that could not be reached.
     match kit.run_step() {
         StepNext::Fail(e) => assert_eq!(e.code, ErrorCode::Unavailable),
         other => panic!("the step ran without its agent: {other:?}"),
     }
+}
+
+#[test]
+fn a_plan_runs_to_its_summary_with_each_agent_scripted() {
+    let selection = r#"{"specialists":["activity"],"reason":"one is enough"}"#;
+    let mut kit = WorkflowTestKit::<PlannerWorkflow>::new("plan-1")
+        .with_service(shopping_cart::planner::build())
+        .with_agent(SelectorAgent, ScriptedModel::new().expect_text(selection))
+        .with_agent(
+            ActivityAgent,
+            ScriptedModel::new().expect_text("The tiles."),
+        )
+        .with_agent(
+            SummaryAgent,
+            ScriptedModel::new().expect_text("Go and see."),
+        );
+    let start = Start {
+        user_id: "u-1".into(),
+        destination: "Lisbon".into(),
+    };
+    assert_eq!(kit.command("start", start).reply::<Done>(), Ok(Done));
+    assert_eq!(kit.run_to_end(), StepNext::End);
+    let plan = kit.state();
+    assert_eq!(plan.contributions[0].answer, "The tiles.");
+    assert_eq!(plan.summary.as_deref(), Some("Go and see."));
 }
 // docs:end planner-test
 
