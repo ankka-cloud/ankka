@@ -375,9 +375,9 @@ repository. `Ankka.service().spec()` returns what discovery will say without lis
 | `GraphConsumerTestKit.of(Cls, client?)` | `ankka/testkit` | A graph consumer's `onMessage(message, { subject, sequence })` and `onDelete({ subject, sequence })`, each returning the `Delta`s published, read back from their bytes. |
 | `TimedActionTestKit.of(Cls)` | `ankka/testkit` | A timed action's handlers. |
 | `AgentTestKit.of(Cls, sessionId, new ScriptedModel())` | `ankka/testkit` | An agent's plan, tools and guardrails, against a scripted model that fails when the script runs out. |
-| `EndpointTestKit.of(Cls)` | `ankka/testkit` | An endpoint's routes by path, with no sidecar. |
+| `EndpointTestKit.of(Cls[, client[, storage[, doubles]]])` | `ankka/testkit` | An endpoint's routes by path, with no sidecar. A request takes a `principal` and a `caller`; `doubles` are the `secrets`, `clientKeys`, `services` and `leaves` its handlers are given. |
 | `stubClient({ lifecycle: [[Cls, id, {…}]], replication: [[Cls, id, {…}]] })` | `ankka/testkit` | What a read of a workflow's standing or a copy's status answers, passed as a kit's `client`; a read it was not given throws, naming it. |
-| `AnkkaTestKit.start(service)` | `ankka/testkit` | The whole service through the real sidecar image and a throwaway Postgres. `restart()` starts a new sidecar on the same database. |
+| `AnkkaTestKit.start(service)` | `ankka/testkit` | The whole service through the real sidecar image and a throwaway Postgres. `restart()` starts a new sidecar on the same database. `callerHeaders(caller)`, `personHeaders(subject)` and `actingHeaders(...)` say who a request is from. |
 
 Unit testkits need nothing running and still round-trip every value through its codec. They depend on no
 test runner: `node --test` and vitest both work. See [Testing](../build/testing.md).

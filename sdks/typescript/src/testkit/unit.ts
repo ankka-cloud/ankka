@@ -4,13 +4,14 @@
 // reduction is the server's (`materialise.ts`), so a test cannot pass on something the sidecar would
 // not do.
 
-import { create } from "@bufbuild/protobuf"
-import { HttpRequestSchema, SocketInSchema, type SocketIn } from "../_proto/ankka/protocol/v1/endpoint_pb.ts"
-import { ComponentClient, noClient, type Lifecycle, type ReplicationStatus, type WorkflowStatus } from "../client.ts"
+import { create, type MessageInitShape } from "@bufbuild/protobuf"
+import { CallerSchema, HttpRequestSchema, SocketInSchema, type SocketIn } from "../_proto/ankka/protocol/v1/endpoint_pb.ts"
+import { ComponentClient, noClient, type Lifecycle, type ReplicationStatus, type Secrets, type WorkflowStatus } from "../client.ts"
 import { LifecycleReplySchema, ReplicationReplySchema, WorkflowStatus as ProtoWorkflowStatus } from "../_proto/ankka/protocol/v1/client_pb.ts"
 import { InMemoryBuckets, type Buckets } from "../storage.ts"
 import { binaryCodecs, codecFor, type Codec, type Shape } from "../codec.ts"
-import { commandContext, eventContext, type Acting, type Principal } from "../context.ts"
+import { commandContext, eventContext, type Acting, type Caller, type Principal } from "../context.ts"
+import type { ClientKeys } from "../client-keys.ts"
 import type { Leaves } from "../leaves.ts"
 import type { Services } from "../services.ts"
 import { ErrorCode, type ErrorDetail, type Metadata, type Retention } from "../effects/common.ts"
@@ -189,13 +190,38 @@ export interface RequestOptions {
    */
   readonly principal?: Omit<Principal, "claims" | "issuer" | "acting"> &
     Partial<Pick<Principal, "claims" | "issuer">> & { readonly acting?: (Omit<Acting, "allowsChanges" | "services"> & Partial<Pick<Acting, "allowsChanges" | "services">>) | null }
+  /**
+   * Who the request is from, as `request.caller` reads it; the local machine when absent. The runtime applies
+   * `Acl.allowCallers` before the process is asked, so here the handler runs whoever it names; the rule itself
+   * is tested through `kit.callerHeaders` of the integration kit.
+   */
+  readonly caller?: Caller
   readonly metadata?: Metadata
+}
+
+/** A caller as the runtime sends it. */
+function callerToProto(caller: Caller): MessageInitShape<typeof CallerSchema> {
+  switch (caller.kind) {
+    case "gateway":
+      return { kind: { case: "gateway", value: {} } }
+    case "service":
+      return { kind: { case: "service", value: { project: caller.project, name: caller.name } } }
+    case "machine":
+      return { kind: { case: "machine", value: { organization: caller.organization, name: caller.name } } }
+    case "local":
+      return { kind: { case: "local", value: {} } }
+  }
 }
 
 const PLACEHOLDER = /\{[A-Za-z_][A-Za-z0-9_]*\}/g
 
-/** What an endpoint under test is given in place of the runtime's: `ScriptedServices`, `ScriptedLeaves`. */
+/**
+ * What an endpoint under test is given in place of the runtime's: `ScriptedServices`, `ScriptedLeaves`,
+ * `InMemorySecrets`, `InMemoryClientKeys`.
+ */
 export interface EndpointDoubles {
+  readonly secrets?: Secrets
+  readonly clientKeys?: ClientKeys
   readonly services?: Services
   readonly leaves?: Leaves
 }
@@ -283,6 +309,7 @@ export class EndpointTestKit<C extends Endpoint> {
       contentType: matched.route.body ? codecFor(matched.route.body).contentType : "",
       body: bytes,
       principal,
+      caller: options.caller ? callerToProto(options.caller) : undefined,
       metadata: { entries: Object.entries(options.metadata ?? {}).map(([key, value]) => ({ key, value })) },
     })
     return { req, route: matched.route }

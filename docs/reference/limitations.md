@@ -728,7 +728,7 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   and what a consumer publishes is read from the unit kit or from a real broker. Every other integration
   kit starts one installation, so replication between installations is tested in Scala. The Java and
   Kotlin unit kits hold no secret store (`AnkkaTestKit.secrets()` reads one) and their integration kit
-  declares no bucket; the TypeScript and Go kits cannot name a caller, so an ACL that names callers is
+  declares no bucket; the Go kit cannot name a caller, so an ACL that names callers is
   proved where a cluster issues certificates; the Go integration kit captures no consumer publications
   and reads no store, and the Go unit kits have no secret store. The Rust unit kit
   answers a route's calls to its entities alone, so a workflow or an agent behind a route tests as

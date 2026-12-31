@@ -21,7 +21,7 @@ import type { StartedNetwork, StartedTestContainer } from "testcontainers"
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql"
 import type { ComponentClient } from "../client.ts"
 import type { SseFrame } from "./unit.ts"
-import { serviceRefs, type Acting, type ServiceRef } from "../context.ts"
+import { serviceRefs, type Acting, type Caller, type ServiceRef } from "../context.ts"
 import type { ServiceBuilder } from "../service.ts"
 import type { Server } from "../server/server.ts"
 import { chooseStorage, type Buckets } from "../storage.ts"
@@ -130,6 +130,18 @@ const KIT_ISSUER: Readonly<Record<string, string>> = {
 
 /** Which service the one under test is, unless the test's `env` says: the JVM kit's own. */
 const KIT_SERVICE: ServiceRef = { project: "local", name: "ankka-test" }
+
+/** A caller as the platform writes it: `gateway`, `service:<project>/<name>`, `machine:<organization>/<name>` or `local`. */
+function encodeCaller(caller: Caller): string {
+  switch (caller.kind) {
+    case "service":
+      return `service:${caller.project}/${caller.name}`
+    case "machine":
+      return `machine:${caller.organization}/${caller.name}`
+    default:
+      return caller.kind
+  }
+}
 
 /** What a person is signed in with, for `kit.personHeaders`; every part may be left out. */
 export interface PersonOptions {
@@ -439,6 +451,16 @@ export class AnkkaTestKit {
 
   /** Whoever answers for a person when the service asks to act as them (1.25). */
   readonly leaves: KitLeaves
+
+  /**
+   * The headers that make a request arrive from `caller`, as a certificate would name it in a cluster, so a
+   * route's `Acl.allowCallers` applies: `kit.http.get("/stock", kit.callerHeaders({ kind: "service", project:
+   * "local", name: "orders" }))`. A request without them arrives from the local machine, which every such rule
+   * admits. The service under test is itself `kit.serviceRef`.
+   */
+  callerHeaders(caller: Caller): Record<string, string> {
+    return { "X-Ankka-Local-Caller": `${this.#callerToken} ${encodeCaller(caller)}` }
+  }
 
   /**
    * The headers that make a request arrive signed in as a person, at a route whose access rule is
