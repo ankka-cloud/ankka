@@ -1842,9 +1842,27 @@ def test_the_handler_reads_the_caller_the_platform_established() -> None:
     assert kit.get("/callers/whoami").text() == "local"
 ```
 
+**TypeScript**
+
+```typescript
+test("the route's rule admits orders and refuses billing", { skip: slow, timeout: 300_000 }, async () => {
+  const kit = await AnkkaTestKit.start(Ankka.service().register(CallersEndpoint))
+  try {
+    const as = (caller: Caller) => kit.http.get("/callers/whoami", kit.callerHeaders(caller))
+    assert.equal((await as(orders)).text(), "service:local/orders")
+    assert.equal((await as(billing)).status, 403)
+    // Without the headers the caller is the local machine.
+    assert.equal((await kit.http.get("/callers/whoami")).text(), "local")
+  } finally {
+    await kit.stop()
+  }
+})
+```
+
 where the request carries the header `testKit.asCaller(caller)` returns. A service running locally is in
 project `local` and is itself `local/local`. In Python, the integration kit does the same through the real
 sidecar, which applies the route's caller rules: `kit.http.get(path, headers=kit.caller_headers(caller))`.
+In TypeScript, a handler alone is given a caller by the endpoint kit: `kit.get(path, { caller })`.
 
 ### A route with its own ACL
 

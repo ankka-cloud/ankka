@@ -8,7 +8,8 @@ import type { AddressInfo } from "node:net"
 import { connectNodeAdapter } from "@connectrpc/connect-node"
 import type { ConnectRouter } from "@connectrpc/connect"
 import { Registry, type RegisteredEndpoint } from "../service.ts"
-import type { ComponentClient } from "../client.ts"
+import type { ComponentClient, Secrets } from "../client.ts"
+import type { ClientKeys } from "../client-keys.ts"
 import type { Leaves } from "../leaves.ts"
 import type { Services } from "../services.ts"
 import { _setProcessStorage, chooseStorage, DirectoryBuckets, type Buckets } from "../storage.ts"
@@ -55,7 +56,9 @@ export interface ServerContext {
   readonly log: (message: string) => void
   /** The buckets every endpoint instance is given; the process's store when absent. */
   readonly storage?: Buckets
-  /** A unit test's other services and leaves, given to every endpoint instance; the runtime's when absent. */
+  /** A unit test's doubles, given to every endpoint instance; the runtime's when absent. */
+  readonly secrets?: Secrets
+  readonly clientKeys?: ClientKeys
   readonly services?: Services
   readonly leaves?: Leaves
 }

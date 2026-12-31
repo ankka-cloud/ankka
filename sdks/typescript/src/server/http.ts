@@ -144,6 +144,8 @@ export function createHttpDispatcher(ctx: ServerContext): HttpDispatcher {
       instance = new endpoint.cls() as Endpoint
       instance._bindClient(ctx.client)
       if (ctx.storage) instance.storage = ctx.storage
+      if (ctx.secrets) instance.secrets = ctx.secrets
+      if (ctx.clientKeys) instance.clientKeys = ctx.clientKeys
       if (ctx.services) instance.services = ctx.services
       if (ctx.leaves) instance.leaves = ctx.leaves
       instances.set(endpoint.id, instance)
