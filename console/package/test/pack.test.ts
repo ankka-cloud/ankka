@@ -2,6 +2,9 @@
  * The package as npm would receive it: built, packed, installed into an empty directory with only
  * its declared dependencies, and every entry point imported. Slow, so it runs with `CONSOLE_PACK=1`,
  * which the CI job sets.
+ *
+ * The build empties `dist` first, and `fixture-host.test.ts` builds and serves from the same `dist`, so
+ * `npm test` runs this file after the others and never beside them.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
