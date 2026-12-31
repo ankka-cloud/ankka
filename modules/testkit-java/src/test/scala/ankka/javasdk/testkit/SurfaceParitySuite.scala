@@ -523,7 +523,11 @@ class SurfaceParitySuite extends munit.FunSuite:
       "changingForPerson"      -> j(classOf[annotations.ChangesForPerson]),
       "changesForPerson"       -> j(classOf[annotations.ChangesForPerson])
     ) ++ rows("HTTP endpoint", "http.openapi.Description")(
-      "answersForCaller" -> j(classOf[annotations.AnswersForCaller])
+      "answersForCaller" -> j(classOf[annotations.AnswersForCaller]),
+      "header"           -> j(classOf[annotations.ReadsHeader]),
+      "headerRequired"   -> j(classOf[annotations.ReadsHeader]),
+      "streams"          -> j(classOf[annotations.EventShape]),
+      "needsToken"       -> j(classOf[annotations.NeedsToken])
     ) ++ rows("HTTP endpoint", "grpc.GrpcEndpoint")(
       "onlyReading"            -> j(classOf[jgrpc.GrpcEndpoint], "onlyReading"),
       "refusingActingServices" -> j(classOf[jgrpc.GrpcEndpoint], "refusingActingServices"),

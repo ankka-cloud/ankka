@@ -23,7 +23,7 @@ Nothing has to be added to a service for most of its document:
 | a path parameter's type | its type: `string`, `integer`, `number`, `boolean` or a `uuid` string |
 | the body's type | the request body's shape |
 | the reply's type | the `200` answer's shape; `Done` and no reply are an answer with no body |
-| a query parameter the route binds | its name and type, optional unless it is required |
+| a query parameter or a header the route binds | its name and type, optional unless it is required |
 | the endpoint's ACL | open, a bearer token, or `x-ankka-admission: not-open` for any other rule |
 
 A type the route cannot see is a gap. A route that answers bytes it builds itself, or reads its body
@@ -84,6 +84,108 @@ described({
 }
 ```
 
+Three more say what a type cannot:
+
+| Scala | Java | Kotlin | Says |
+|---|---|---|---|
+| `header[A](name)`, `headerRequired[A](name)` | `@ReadsHeader` | `header<A>(name)` | a header the handler reads through the request |
+| `streams[A]` | `@EventShape(A.class)` | `@EventShape(A::class)` | the shape of each event's data on a server-sent events route; events of several shapes are one sealed type |
+| `needsToken` | `@NeedsToken` | `needsToken()` | the route needs a bearer token |
+
+`needsToken` is for an ACL that asks for a token in a function of its own, which the document otherwise
+writes as `x-ankka-admission: not-open`. It only says so: the ACL still decides who is let in, and on a
+route whose ACL allows all it is a problem the command reports. `Accept`, `Content-Type` and
+`Authorization` are not described as headers, because the document says them by its content types and its
+`security`.
+
+**Scala**
+
+```scala
+final class ParcelEndpoint(signedIn: RequestContext => AuthDecision)
+    extends HttpEndpoint("/parcels"):
+  import ParcelEndpoint.{ParcelMoved, given}
+
+  // A function of the service's own, which the document cannot read; the description says it.
+  val acl: Acl                                    = Acl.Authenticate(signedIn)
+  override protected def description: Description = Description.none.needsToken
+
+  described(_.streams[ParcelMoved]) {
+    sseEvents("/{parcelId}/events") { (parcelId: String) =>
+      Source.single(SseEvent.json("moved", ParcelMoved(parcelId, "depot")))
+    }
+  }
+
+  described(_.headerRequired[String]("Idempotency-Key")) {
+    post("/{parcelId}/return") { (parcelId: String) =>
+      val key = request
+        .header("Idempotency-Key")
+        .getOrElse(throw HttpProblem.badRequest("Idempotency-Key is required"))
+      s"$parcelId is on its way back ($key)"
+    }
+  }
+```
+
+**Java**
+
+```java
+// The ACL is a function of the service's own, which the document cannot read; @NeedsToken says it.
+@NeedsToken
+public static class Parcels extends HttpEndpoint {
+  @Override
+  protected Acl acl() {
+    return Acl.authenticate(request -> AuthDecision.unauthenticated("Bearer"));
+  }
+
+  @Sse("/parcels/{parcelId}/events")
+  @EventShape(ParcelMoved.class)
+  public Stream<SseEvent> events(String parcelId) {
+    var moved = RecordCodec.forType(ParcelMoved.class).toBytes(new ParcelMoved(parcelId, "depot"));
+    return Stream.of(SseEvent.named("moved", new String(moved, UTF_8)));
+  }
+
+  // A header bound to a parameter is in the document already.
+  @Post("/parcels/{parcelId}/return")
+  public String giveBack(String parcelId, @Header("Idempotency-Key") String key) {
+    return parcelId + " is on its way back (" + key + ")";
+  }
+
+  // One the handler reads from the request is named.
+  @Get("/parcels/{parcelId}")
+  @ReadsHeader(name = "X-Units")
+  public String weight(String parcelId) {
+    return request().header("X-Units").orElse("kg");
+  }
+}
+```
+
+**Kotlin**
+
+```kotlin
+// The ACL is a function of the service's own, which the document cannot read; @NeedsToken says it.
+@NeedsToken
+class ParcelsEndpoint : HttpEndpoint(), RouteRegistrar {
+    override fun acl(): Acl = Acl.authenticate { AuthDecision.unauthenticated("Bearer") }
+
+    @Sse("/parcels/{parcelId}/events")
+    @EventShape(ParcelMoved::class)
+    fun events(parcelId: String): Stream<SseEvent> {
+        val moved = RecordCodec.forType(ParcelMoved::class.java).toBytes(ParcelMoved(parcelId, "depot"))
+        return Stream.of(SseEvent.named("moved", String(moved)))
+    }
+
+    override fun routes() = routes {
+        described({ answers<String>(); header<String>("Idempotency-Key", required = true) }) {
+            post("/parcels/{parcelId}/return") {
+                val key = request.header("Idempotency-Key").orElseThrow {
+                    ProblemException(Problem.badRequest("Idempotency-Key is required"))
+                }
+                "${path("parcelId")} is on its way back ($key)"
+            }
+        }
+    }
+}
+```
+
 Three marks say how a route behaves, for a reader deciding what to call:
 
 | In the document | From | Says |
@@ -96,10 +198,11 @@ Neither key is written for a route without its mark, a plain `GET` included, and
 Unlike the rest of a description, the first two are also held to when a request arrives.
 
 In Java the same words are annotations on the handler method: `@Summary`, `@BodyShape`, `@Answers`,
-`@Refuses`, `@RefusalShape`, `@ReadsQuery` and `@Tag`. `@Refuses`, `@RefusalShape`, `@ReadsQuery`
-and `@Tag` on the endpoint class apply to every route in it. In Kotlin, `described({ … }) { … }` wraps
-the routes of a `routes { }` block, and a route written in that form has no answer type of its own, so it
-stays incomplete until its scope says `answers`.
+`@Refuses`, `@RefusalShape`, `@ReadsQuery`, `@ReadsHeader`, `@EventShape`, `@NeedsToken` and `@Tag`.
+`@Refuses`, `@RefusalShape`, `@ReadsQuery`, `@ReadsHeader`, `@NeedsToken` and `@Tag` on the endpoint
+class apply to every route in it. In Kotlin, `described({ … }) { … }` wraps the routes of a `routes { }`
+block, and a route written in that form has no answer type of its own, so it stays incomplete until its
+scope says `answers`.
 
 A described body or answer is documented as `application/json`, whatever type the handler reads or
 writes it as: the description states a JSON shape. A text body described as a string keeps

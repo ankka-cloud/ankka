@@ -8,6 +8,7 @@ import ankka.http.openapi.{
   BodyShape,
   DescribedScope,
   Description,
+  HeaderParameter,
   QueryParameter,
   RouteShape
 }
@@ -231,6 +232,7 @@ private[ankka] object Routes:
           val specials     = mutable.ArrayBuffer.empty[(Int, Class[?])]
           val pathKinds    = mutable.Map.empty[String, String]
           val queries      = mutable.ArrayBuffer.empty[QueryParameter]
+          val headers      = mutable.ArrayBuffer.empty[HeaderParameter]
           var bodyType     = Option.empty[Type]
           Invocable.problem(m).foreach(problem(member, _))
           val binders = Invocable.parameters(m).toVector.zipWithIndex.flatMap { (p, i) =>
@@ -248,6 +250,7 @@ private[ankka] object Routes:
                     bodies += 1
                     bodyType = Some(p.getParameterizedType)
                   queryOf(p).foreach(queries += _)
+                  headerOf(p).foreach(headers += _)
                   Some(b)
                 case Left(why) =>
                   problem(member, why)
@@ -315,8 +318,19 @@ private[ankka] object Routes:
                   "is known already; take one away"
               )
             )
-          val described = queries.foldLeft(methodDescription)(_.querying(_))
-          val scopes    = Vector(DescribedScope(classDescription), DescribedScope(described))
+          val headed = headers.map(_.name.toLowerCase(java.util.Locale.ROOT)).toSet
+          (classDescription.headers ++ methodDescription.headers)
+            .filter(h => headed(h.name.toLowerCase(java.util.Locale.ROOT)))
+            .foreach(h =>
+              problem(
+                member,
+                s"@ReadsHeader(\"${h.name}\") names the parameter its @Header binds, which " +
+                  "is known already; take one away"
+              )
+            )
+          val described =
+            headers.foldLeft(queries.foldLeft(methodDescription)(_.querying(_)))(_.reading(_))
+          val scopes = Vector(DescribedScope(classDescription), DescribedScope(described))
           scopes.foreach(_.recorded())
           val shape =
             if kind == RouteKind.Socket then RouteShape.unknown
@@ -354,13 +368,31 @@ private[ankka] object Routes:
   /** The query parameter a `@QueryParam` binds: optional when it is an `Optional`. */
   private def queryOf(p: Parameter): Option[QueryParameter] =
     Option(p.getAnnotation(classOf[annotations.QueryParam])).map { q =>
-      p.getParameterizedType match
-        case pt: ParameterizedType if pt.getRawType == classOf[Optional[?]] =>
-          val inner = Planner.rawClass(pt.getActualTypeArguments()(0)).getOrElse(classOf[Object])
-          QueryParameter(q.value, Described.kindOf(inner).getOrElse("string"), required = false)
-        case _ =>
-          QueryParameter(q.value, Described.kindOf(p.getType).getOrElse("string"), required = true)
+      val (kind, required) = kindBound(p)
+      QueryParameter(q.value, kind, required)
     }
+
+  /**
+   * The header a `@Header` binds, as `queryOf`; `None` for one a document says by its content types
+   * and its security.
+   */
+  private def headerOf(p: Parameter): Option[HeaderParameter] =
+    Option(p.getAnnotation(classOf[annotations.Header]))
+      .filterNot(h => HeaderParameter.saidElsewhere(h.value))
+      .map { h =>
+        val (kind, required) = kindBound(p)
+        HeaderParameter(h.value, kind, required)
+      }
+
+  /**
+   * A bound parameter's kind, and whether it must be sent: it need not when it is an `Optional`.
+   */
+  private def kindBound(p: Parameter): (String, Boolean) =
+    p.getParameterizedType match
+      case pt: ParameterizedType if pt.getRawType == classOf[Optional[?]] =>
+        val inner = Planner.rawClass(pt.getActualTypeArguments()(0)).getOrElse(classOf[Object])
+        (Described.kindOf(inner).getOrElse("string"), false)
+      case _ => (Described.kindOf(p.getType).getOrElse("string"), true)
 
   /**
    * The shape of what the record codec writes for `t`, when `s` is that codec: a record's JSON, or

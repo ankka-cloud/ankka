@@ -284,7 +284,7 @@ See [Autonomous agents](../build/autonomous-agents.md).
 | Testing a caller | `testKit.asCaller(caller)` gives the header that makes a request arrive as that caller |
 | Errors | throw `HttpProblem(status, message)` or `HttpProblem.badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict` |
 | Serving | `HttpServer.of(clients => Endpoint(clients.componentClient))`, `HttpServer.at(interface, port)(…)` |
-| OpenAPI | `described(_.summary(…).answers[A].refuses(status, reason).query[A](name).tag(…)) { routes }` around routes, an endpoint's `description` for all of its routes; `server.withOpenApi(acl)` serves the document at `/_ankka/openapi.json` |
+| OpenAPI | `described(_.summary(…).answers[A].refuses(status, reason).query[A](name).header[A](name).headerRequired[A](name).streams[A].needsToken.tag(…)) { routes }` around routes, an endpoint's `description` for all of its routes; `server.withOpenApi(acl)` serves the document at `/_ankka/openapi.json` |
 
 Handler parameters must be annotated with their type, `{ (cartId: String) => … }`, because the annotation
 selects the route's arity and how each path segment is parsed. See [HTTP endpoints](../build/http-endpoints.md).

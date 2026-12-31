@@ -3,6 +3,8 @@ package ankka.http.openapi
 import ankka.core.shape.{Named, Shape, ShapeOf, TypeName}
 import ankka.http.{Acl, HttpEndpoint, ServesRoutes, TokenAuthenticator}
 
+import java.util.Locale
+
 /**
  * Which of a service's operations a document holds: those carrying any of `tags` when tags are
  * given, and under any of `prefixes` when prefixes are given. `strict` refuses a document while any
@@ -198,10 +200,13 @@ private[ankka] object OpenApi:
     // What only one route may say, said by an endpoint or by a scope around several routes.
     if endpoint.endpointDescription.namesOneRoute then
       refuse(
-        "the endpoint's description gives a summary, a body or an answer, which only a route may"
+        "the endpoint's description gives a summary, a body, an answer or a stream's events, which " +
+          "only a route may"
       )
     shape.scopes.filter(s => s.held > 1 && s.description.namesOneRoute).foreach { s =>
-      refuse(s"a summary, a body or an answer is described for ${s.held} routes at once")
+      refuse(
+        s"a summary, a body, an answer or a stream's events is described for ${s.held} routes at once"
+      )
     }
     if described.summaries.size > 1 then refuse("two summaries are described")
 
@@ -226,7 +231,10 @@ private[ankka] object OpenApi:
       refuse("a body is described for a route that takes none")
 
     val answer = shape.answer
-    val fixed  = answer.status.map(_.toString)
+    if described.streamed.size > 1 then refuse("a stream's events are described twice")
+    if described.streamed.nonEmpty && answer.kind != AnswerKind.Events then
+      refuse("a stream's events are described for a route that answers no stream of events")
+    val fixed = answer.status.map(_.toString)
     described.answered
       .groupBy(_._1)
       .collect { case (s, more) if more.size > 1 => s }
@@ -246,7 +254,11 @@ private[ankka] object OpenApi:
           case AnswerKind.Stream  =>
             Answer(status, "", Some(Content(answer.contentType, None))) -> None
           case AnswerKind.Events =>
-            Answer(status, "", Some(Content("text/event-stream", None))) -> None
+            Answer(
+              status,
+              "",
+              Some(Content("text/event-stream", described.streamed.lastOption.map(_.shape)))
+            ) -> None
           case AnswerKind.Body =>
             (answer.shape, byStatus.get(status).flatten) match
               case (Some(typed), Some(other)) if typed.shape != other.shape =>
@@ -302,19 +314,39 @@ private[ankka] object OpenApi:
     described.queries.map(_.name).distinct.filter(pathNames).foreach { n =>
       refuse(s"the parameter \"$n\" is described as a query parameter and is one of the path's")
     }
+    // A header's name is one name whatever its case.
+    described.headers
+      .groupBy(_.name.toLowerCase(Locale.ROOT))
+      .values
+      .collect { case more if more.size > 1 => more.head.name }
+      .toVector
+      .sorted
+      .foreach(n => refuse(s"the header \"$n\" is described twice"))
+    described.headers.map(_.name).distinct.filter(HeaderParameter.saidElsewhere).foreach { n =>
+      refuse(
+        s"the header \"$n\" is described, which the document says by its content types and its security"
+      )
+    }
     val parameters =
       shape.pathParameters.map((n, kind) => Parameter(n, "path", required = true, kind)) ++
         described.queries
           .distinctBy(_.name)
           .filterNot(q => pathNames(q.name))
-          .map(q => Parameter(q.name, "query", q.required, q.kind))
+          .map(q => Parameter(q.name, "query", q.required, q.kind)) ++
+        described.headers
+          .distinctBy(_.name.toLowerCase(Locale.ROOT))
+          .map(h => Parameter(h.name, "header", h.required, h.kind))
 
     val shapes = shape.body.flatMap(_.shape).toVector ++ answer.shape.toVector ++
       described.bodies ++ described.answered.flatMap(_._2) ++ described.refusals.flatMap(_._3) ++
-      described.refusalShapes
+      described.refusalShapes ++ described.streamed
     val definitions = shapes.flatMap(_.definitions)
     val raw         = (shapes.map(_.shape) ++ definitions.map(_.shape)).flatMap(Shape.problems)
     raw.foreach(refuse)
+
+    val admits = access(acl)
+    if described.token && admits == Access.Open then
+      refuse("a token is described as needed, and the route's ACL allows all")
 
     Built(
       Operation(
@@ -325,7 +357,7 @@ private[ankka] object OpenApi:
         parameters,
         body.map(_._1),
         derived.map(_._1) ++ describedAnswers ++ refusals ++ refused.toVector,
-        access(acl),
+        if described.token then Access.Token else admits,
         body.flatMap(_._2).toVector ++ derived.flatMap(_._2),
         onlyReads,
         described.answersCaller,

@@ -2,7 +2,7 @@ package ankka.javasdk.bridge
 
 import ankka.core.graph.GraphJson
 import ankka.javasdk.problems.ServiceProblems
-import ankka.javasdk.routes.{MarkedRoutes, Players}
+import ankka.javasdk.routes.{MarkedRoutes, Players, TokenRoutes}
 import ankka.javasdk.routes.broken.{ReadsBound, SharedSummary}
 
 import scala.jdk.CollectionConverters.*
@@ -55,6 +55,33 @@ class DescribedRoutesSuite extends munit.FunSuite:
     assertEquals(at(n("n"), "schema", "format"), GraphJson.Str("int64"))
   }
 
+  test("a @Header and a @ReadsHeader are parameters, and Authorization is not one") {
+    val o = params(op("/players/{playerId}/ticket", "get"))
+    assertEquals(o.keySet, Set("playerId", "X-Ticket", "X-Copies"))
+    assertEquals(at(o("X-Ticket"), "in"), GraphJson.Str("header"))
+    assertEquals(at(o("X-Ticket"), "required"), GraphJson.Bool(true))
+    assertEquals(at(o("X-Copies"), "schema", "type"), GraphJson.Str("integer"))
+    assertEquals(at(o("X-Copies"), "required"), GraphJson.Bool(false))
+  }
+
+  test("an @EventShape is the shape of a stream's events") {
+    val content = at(op("/players/{playerId}/events", "get"), "responses", "200", "content")
+    assertEquals(
+      Shape(content),
+      """{"text/event-stream":{"schema":{"$ref":"#/components/schemas/Profile"}}}"""
+    )
+  }
+
+  test("@NeedsToken says a token is needed where the ACL is a function") {
+    val written = JavaServiceBuilder
+      .read(Vector.empty, Map.empty, Vector(classOf[TokenRoutes]))
+      .httpServer(None)
+      .openApi(Map.empty)
+      .fold(p => fail(p.mkString("\n")), _.render)
+    val json = GraphJson.parse(written.getBytes("UTF-8")).fold(fail(_), identity)
+    assertEquals(Shape(at(json, "paths", "/own", "get", "security")), """[{"bearer":[]}]""")
+  }
+
   test("the method's annotations and the class's are folded together") {
     val o = op("/players/{playerId}/messages", "get")
     assertEquals(at(o, "summary"), GraphJson.Str("A player's messages"))
@@ -104,6 +131,7 @@ class DescribedRoutesSuite extends munit.FunSuite:
       JavaServiceBuilder.read(Vector.empty, Map.empty, Vector(classOf[ReadsBound]))
     ).problems.asScala.toVector.map(_.toString)
     assert(found.exists(_.contains("""@ReadsQuery("page") names the parameter""")), found)
+    assert(found.exists(_.contains("""@ReadsHeader("x-ticket") names the parameter""")), found)
     assert(found.exists(_.contains("@BodyShape names both a type and a schema")), found)
   }
 

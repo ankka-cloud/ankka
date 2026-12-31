@@ -53,6 +53,8 @@ class RouteDescription @PublishedApi internal constructor() {
     private val queries = mutableListOf<RouteRegistrar.Query>()
     private val tags = mutableListOf<String>()
     private var forCaller = false
+    private val headers = mutableListOf<RouteRegistrar.RequestHeader>()
+    private var token = false
 
     /** One line saying what the route is for. */
     fun summary(text: String) {
@@ -93,6 +95,18 @@ class RouteDescription @PublishedApi internal constructor() {
     inline fun <reified T : Any> query(name: String, required: Boolean = false) =
         querying(name, T::class.javaObjectType, required)
 
+    /** A header the handler reads, as a [T]: `String`, `Int`, `Long`, `Double`, `Boolean`, `UUID`. */
+    inline fun <reified T : Any> header(name: String, required: Boolean = false) =
+        reading(name, T::class.javaObjectType, required)
+
+    /**
+     * The routes need a bearer token, for an ACL that asks for one in a function of its own, which
+     * the document cannot read. The ACL still decides who is let in.
+     */
+    fun needsToken() {
+        token = true
+    }
+
     /** Route tags, by which a document is written for some of a service's routes. */
     fun tag(vararg names: String) {
         tags += names
@@ -119,6 +133,11 @@ class RouteDescription @PublishedApi internal constructor() {
     }
 
     @PublishedApi
+    internal fun reading(name: String, type: Class<*>, required: Boolean) {
+        headers += RouteRegistrar.RequestHeader(name, type, required)
+    }
+
+    @PublishedApi
     internal fun querying(name: String, type: Class<*>, required: Boolean) {
         queries += RouteRegistrar.Query(name, type, required)
     }
@@ -130,7 +149,9 @@ class RouteDescription @PublishedApi internal constructor() {
 
     @PublishedApi
     internal fun build(): RouteRegistrar.Description =
-        RouteRegistrar.Description(summaries, bodies, answers, refusals, refusalShapes, queries, tags, forCaller)
+        RouteRegistrar.Description(
+            summaries, bodies, answers, refusals, refusalShapes, queries, tags, forCaller, headers, token,
+        )
 }
 
 class RouteScope internal constructor() {

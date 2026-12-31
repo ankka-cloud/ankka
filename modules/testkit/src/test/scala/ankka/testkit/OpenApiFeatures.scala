@@ -44,7 +44,7 @@ object OpenApiFeatureFixtures:
   /** What a players route of `describing.feature` is: how it takes its body and answers. */
   enum Kind:
     case TextBody, AnswersBytes, AnswersProfile, TakesEmail, AnswersStream, AnswersMessages,
-      AnswersOwn, SearchesReading, ChangesForPerson, CreatesUnmarked
+      AnswersOwn, SearchesReading, ChangesForPerson, CreatesUnmarked, AnswersEvents
 
   /**
    * The players endpoint of `describing.feature`: each route of the kind its scenario gave, inside
@@ -52,9 +52,10 @@ object OpenApiFeatureFixtures:
    */
   final class Players(
       routes: Vector[(String, Kind, Description => Description)],
-      stated: Description
+      stated: Description,
+      admits: Acl = Acl.AllowAll
   ) extends HttpEndpoint("/players"):
-    val acl: Acl = Acl.AllowAll
+    val acl: Acl = admits
 
     override protected def description: Description = stated
 
@@ -86,6 +87,7 @@ object OpenApiFeatureFixtures:
             onlyReading(post(template)(() => Profile("p")))
           case Kind.ChangesForPerson =>
             changingForPerson(post(template)((_: String) => Profile("p")))
+          case Kind.AnswersEvents   => sse(template)((id: String) => Source.single(id))
           case Kind.CreatesUnmarked => post(template)(() => Profile("p"))
           case Kind.TakesEmail      =>
             postBody(template)((_: String, email: AddEmail) => email.address)
@@ -226,7 +228,7 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
     val main: EndpointClients => HttpEndpoint = players match
       case Some(declared) =>
         val stated = endpointDescription
-        _ => Players(declared, stated)
+        _ => Players(declared, stated, a)
       case None => _ => Carts(r, a, s)
     main +: others
 
@@ -718,6 +720,59 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
     )
   }
 
+  Given("the route description of {string} names the header {string}, an optional whole number") {
+    (route: String, name: String) => player(route, Kind.AnswersProfile, _.header[Int](name))
+  }
+
+  Given("its route description names the header {string}, a required text") { (name: String) =>
+    describing(_.headerRequired[String](name))
+  }
+
+  private def header(name: String): (Boolean, String) =
+    operation(only)
+      .path("parameters")
+      .elements
+      .asScala
+      .find(p => p.path("in").asText == "header" && p.path("name").asText == name)
+      .map(p => (p.path("required").asBoolean, json(p.path("schema"))))
+      .getOrElse(fail(s"no header $name"))
+
+  Then("the route has the header {string}, an optional whole number") { (name: String) =>
+    assertEquals(header(name), (false, """{"type":"integer"}"""))
+  }
+
+  Then("the route has the header {string}, a required text") { (name: String) =>
+    assertEquals(header(name), (true, """{"type":"string"}"""))
+  }
+
+  Given("the route {string} answers a stream of events") { (route: String) =>
+    player(route, Kind.AnswersEvents)
+  }
+
+  Given("its route description gives its events the shape of {string}") { (name: String) =>
+    assertEquals(name, "Profile"); describing(_.streams[Profile])
+  }
+
+  Given("the endpoint's ACL is a function that asks for a token") { () =>
+    acl = Acl.Authenticate(_ => AuthDecision.Unauthenticated("Bearer"))
+  }
+
+  Given("the route description of {string} says that it needs a token") { (route: String) =>
+    player(route, Kind.AnswersProfile, _.needsToken)
+  }
+
+  Then("the document says that the route needs a token") { () =>
+    assertEquals(json(operation(only).path("security")), """[{"bearer":[]}]""")
+  }
+
+  Given("its route description names the header {string} twice") { (name: String) =>
+    describing(_.header[Int](name).header[Int](name))
+  }
+
+  Given("its route description gives its events a shape")(() => describing(_.streams[Profile]))
+
+  Given("its route description says that it needs a token")(() => describing(_.needsToken))
+
   Given("the route description of {string} gives its answer the shape of the type {string}") {
     (route: String, name: String) =>
       assertEquals(name, "Profile")
@@ -778,6 +833,18 @@ class OpenApiFeatures extends GherkinSuite("../../features/openapi-documents") w
 
   Then("the writing fails, naming the route and the query parameter {string}") { (name: String) =>
     failedNaming(s"the query parameter \"$name\"")
+  }
+
+  Then("the writing fails, naming the route and the header {string}") { (name: String) =>
+    failedNaming(s"the header \"$name\" is described twice")
+  }
+
+  Then("the writing fails, naming the route and a stream's events") { () =>
+    failedNaming("a stream's events are described for a route that answers no stream of events")
+  }
+
+  Then("the writing fails, naming the route and the route's ACL") { () =>
+    failedNaming("a token is described as needed, and the route's ACL allows all")
   }
 
   Given("the endpoint states the route tag {string} and the refusal {string} for all its routes") {

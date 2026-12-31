@@ -728,7 +728,7 @@ Or in code, by implementing `RouteRegistrar` and answering `routes { }`: `get`, 
 `B`. Each block is suspending, runs on the request's thread, and reads `path(name)` and `request`.
 `described({ … }) { routes }` says what the routes' OpenAPI document cannot read from them: `summary`,
 `body<T>()`, `answers<T>(status)`, `answers(status)`, `refuses(status, reason)`, `refusalShape<T>()`,
-`query<T>(name)` and `tag(…)`; an annotated function is described as a Java handler is, by `@Refuses`
+`query<T>(name)`, `header<T>(name)`, `needsToken()` and `tag(…)`; an annotated function is described as a Java handler is, by `@Refuses`
 and the rest:
 
 <!-- include: sdks/kotlin/samples/shopping-cart/src/main/kotlin/shoppingcart/kotlin/CartEndpoint.kt#endpoint -->
