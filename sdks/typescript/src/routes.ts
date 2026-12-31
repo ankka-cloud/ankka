@@ -99,6 +99,63 @@ export class HttpProblem extends Error {
 }
 
 /**
+ * What a route returns to choose its response's status and headers: `Respond.html(page)`,
+ * `Respond.redirect("/account")`, or `Respond.of(cart, { status: 201 })` around a value the route could
+ * answer alone, encoded by its reply shape. Any route but a stream or a socket may return one, whatever
+ * reply shape it declares; a route that returns nothing else declares `Done`.
+ *
+ * `Content-Type` is the body's and never a header here.
+ */
+export class Respond {
+  readonly status: number
+  readonly headers: readonly (readonly [string, string])[]
+  /** @internal */
+  readonly body: { readonly kind: "none" } | { readonly kind: "value"; readonly value: unknown } | { readonly kind: "bytes"; readonly contentType: string; readonly data: Uint8Array }
+
+  private constructor(body: Respond["body"], status: number, headers: readonly (readonly [string, string])[]) {
+    if (!Number.isInteger(status) || status < 200 || status > 599) throw new RangeError(`${status} is not a response's status`)
+    for (const [name, value] of headers) {
+      if (name.toLowerCase() === "content-type") throw new TypeError("Content-Type is the body's: use Respond.bytes")
+      // A line break would end the header and begin another of the value's own writing.
+      if (/[\r\n\0]/.test(name + value)) throw new TypeError(`the header ${JSON.stringify(name)} holds a line break`)
+    }
+    this.body = body
+    this.status = status
+    this.headers = Object.freeze([...headers])
+    Object.freeze(this)
+  }
+
+  /** A value encoded by the route's reply shape, under a status of the handler's choosing. */
+  static of(value: unknown, options: { readonly status?: number } = {}): Respond {
+    return new Respond({ kind: "value", value }, options.status ?? 200, [])
+  }
+
+  static html(page: string): Respond {
+    return Respond.bytes("text/html; charset=utf-8", new TextEncoder().encode(page))
+  }
+
+  /** Bytes under a content type: a stylesheet, an image. */
+  static bytes(contentType: string, data: Uint8Array): Respond {
+    return new Respond({ kind: "bytes", contentType, data }, 200, [])
+  }
+
+  /** `303 See Other` by default: the right answer to a form post, and safe after a `POST`. */
+  static redirect(location: string, status = 303): Respond {
+    return new Respond({ kind: "none" }, status, [["Location", location]])
+  }
+
+  /** This response under another status. */
+  withStatus(status: number): Respond {
+    return new Respond(this.body, status, this.headers)
+  }
+
+  /** This response with one more header; the same name may be given twice, as `Set-Cookie` is. */
+  header(name: string, value: string): Respond {
+    return new Respond(this.body, this.status, [...this.headers, [name, value]])
+  }
+}
+
+/**
  * @internal An answer whose status and content type the handler chooses, its body as given: the
  * directory store's objects, served under the content type each was kept with.
  */
@@ -203,8 +260,8 @@ function isShape(x: unknown): x is Shape<unknown> {
   return typeof x === "object" && x !== null && (typeof (x as { kind?: unknown }).kind === "string" || isCodec(x as Shape<unknown>))
 }
 
-type NoBodyRun<Ep, T extends string, PS, R> = (self: Ep, request: RequestContext<Params<T, PS>>) => MaybePromise<R>
-type BodyRun<Ep, T extends string, PS, B, R> = (self: Ep, request: RequestContext<Params<T, PS>>, body: B) => MaybePromise<R>
+type NoBodyRun<Ep, T extends string, PS, R> = (self: Ep, request: RequestContext<Params<T, PS>>) => MaybePromise<R | Respond>
+type BodyRun<Ep, T extends string, PS, B, R> = (self: Ep, request: RequestContext<Params<T, PS>>, body: B) => MaybePromise<R | Respond>
 
 /** A GET route: `get("/{cartId}", ShoppingCart, (ep: CartEndpoint, req) => ep.getCart(req.params.cartId))`. */
 export function get<Ep, T extends string, R, PS extends Readonly<Record<string, Schema>> = {}>(

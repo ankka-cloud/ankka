@@ -24,7 +24,7 @@ import { CommandError, ErrorCode, httpStatusOf } from "../effects/common.ts"
 import type { Endpoint } from "../endpoint.ts"
 import { DecodingError } from "../json.ts"
 import { errorCodeToProto } from "../kinds.ts"
-import { HttpProblem, RawReply, type RouteRef, type SseEvent } from "../routes.ts"
+import { HttpProblem, RawReply, Respond, type RouteRef, type SseEvent } from "../routes.ts"
 import { done, resolve, type Schema } from "../schema.ts"
 import { SocketClosed, socketOf } from "../socket.ts"
 import type { RegisteredEndpoint } from "../service.ts"
@@ -103,6 +103,15 @@ type Prep = { ok: true; prepared: Prepared } | { ok: false; reply: HttpReply }
 function encodeResult(route: RouteRef<any, any, any, any>, result: unknown): HttpReply {
   if (result instanceof RawReply) {
     return create(HttpReplySchema, { message: { case: "response", value: { status: result.status, contentType: result.contentType, body: result.body, headers: [] } } })
+  }
+  if (result instanceof Respond) {
+    const headers = result.headers.map(([name, value]) => ({ name, value }))
+    const { body, status } = result
+    if (body.kind === "bytes") return create(HttpReplySchema, { message: { case: "response", value: { status, contentType: body.contentType, body: body.data, headers } } })
+    // Encoded as the route would encode it alone, then given the handler's status and headers.
+    const alone = encodeResult(route, body.kind === "value" ? body.value : undefined).message
+    if (alone.case !== "response") return create(HttpReplySchema, { message: alone })
+    return create(HttpReplySchema, { message: { case: "response", value: { status, contentType: alone.value.contentType, body: alone.value.body, headers } } })
   }
   if (result === undefined || result === done) {
     return create(HttpReplySchema, { message: { case: "response", value: { status: 204, contentType: "", body: new Uint8Array(), headers: [] } } })

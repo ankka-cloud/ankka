@@ -14,7 +14,7 @@ import re
 import typing
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, get_type_hints
 
 from ankka._proto.ankka.protocol.v1 import discovery_pb2, payload_pb2
@@ -182,6 +182,61 @@ class HttpProblem(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
+
+
+@dataclass(frozen=True)
+class Respond:
+    """What a route returns to choose its response's status and headers: ``return Respond.html(page)``,
+    ``Respond.redirect("/account")``, or ``Respond(cart, status=201)`` around a value it could answer
+    alone. Any route but a stream or a socket may return one, whatever its annotation; a route that
+    returns nothing else is annotated ``-> Respond``.
+
+    ``content_type`` is the body's, and never a header here. Left out, a value is encoded as it would
+    be without this. With it, the body is text or bytes, sent as given."""
+
+    body: Any = None
+    status: int = 200
+    headers: tuple[tuple[str, str], ...] = ()
+    content_type: str | None = None
+
+    def __post_init__(self) -> None:
+        if not 200 <= self.status <= 599:
+            raise ValueError(f"{self.status} is not a response's status")
+        if self.content_type is not None and not isinstance(self.body, (str, bytes)):
+            raise ValueError("a body with a content type of its own is text or bytes")
+        for name, value in self.headers:
+            if name.lower() == "content-type":
+                raise ValueError("Content-Type is the body's: pass content_type")
+            # A line break would end the header and begin another of the value's own writing.
+            if any(c in "\r\n\0" for c in name + value):
+                raise ValueError(f"the header '{name!r}' holds a line break")
+
+    @staticmethod
+    def html(page: str) -> Respond:
+        return Respond(page, content_type="text/html; charset=utf-8")
+
+    @staticmethod
+    def data(body: bytes, content_type: str) -> Respond:
+        """Bytes under a content type: a stylesheet, an image."""
+        return Respond(body, content_type=content_type)
+
+    @staticmethod
+    def redirect(location: str, status: int = 303) -> Respond:
+        """``303 See Other`` by default: the right answer to a form post, and safe after a ``POST``."""
+        return Respond(status=status, headers=(("Location", location),))
+
+    def header(self, name: str, value: str) -> Respond:
+        """This response with one more header; the same name may be given twice, as ``Set-Cookie`` is."""
+        return replace(self, headers=(*self.headers, (name, value)))
+
+    def _encoded(self) -> tuple[str, bytes]:
+        if self.body is None or isinstance(self.body, Done):
+            return "", b""
+        if self.content_type is not None:
+            return self.content_type, self.body.encode("utf-8") if isinstance(self.body, str) else self.body
+        codec = default_codec_for(type(self.body))
+        with _at_edge():
+            return codec.content_type, codec.encode(self.body)
 
 
 class SocketClosed(Exception):
@@ -372,7 +427,7 @@ def collect_routes(cls: type) -> dict[str, RouteSpec]:
             path_params=tuple((n, hints.get(n, str)) for n in names),
             body_param=body_param,
             body_codec=default_codec_for(hints[body_param]) if body_param else None,
-            reply_codec=None if (streaming or is_socket) else default_codec_for(ret if ret is not None else Done),
+            reply_codec=None if (streaming or is_socket) else default_codec_for(Done if ret is None or ret is Respond else ret),
             acl=route_acl,
             socket=is_socket,
             socket_param=socket_param,
@@ -469,20 +524,23 @@ class Endpoint(HasSecrets, HasStorage, HasServices, HasErasures, HasClientKeys):
             changes_for_person=cls.changes_for_person,
         )
 
-    async def _handle(self, spec: RouteSpec, path_args: list[str], body: bytes, ctx: RequestContext) -> tuple[int, str, bytes]:
-        """Runs a plain route: (status, content type, body)."""
+    async def _handle(self, spec: RouteSpec, path_args: list[str], body: bytes, ctx: RequestContext) -> tuple[int, str, bytes, tuple[tuple[str, str], ...]]:
+        """Runs a plain route: (status, content type, body, headers)."""
         token = _current.set(ctx)
         try:
             kwargs = self._bind(spec, path_args, body)
             result = getattr(self, spec.method_name)(**kwargs)
             if isinstance(result, Awaitable):
                 result = await result
+            if isinstance(result, Respond):
+                content_type, encoded = result._encoded()
+                return result.status, content_type, encoded, result.headers
             codec = spec.reply_codec
             assert codec is not None
             if result is None or isinstance(result, Done):
-                return 204, codec.content_type, b""  # as a Scala endpoint answers Done: no content
+                return 204, codec.content_type, b"", ()  # as a Scala endpoint answers Done: no content
             with _at_edge():  # a reply is the edge: a personal field is its value beside its subject
-                return 200, codec.content_type, codec.encode(result)
+                return 200, codec.content_type, codec.encode(result), ()
         finally:
             _current.reset(token)
 

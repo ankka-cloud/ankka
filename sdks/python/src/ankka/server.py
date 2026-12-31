@@ -1194,7 +1194,7 @@ class HttpServicer(endpoint_pb2_grpc.HttpServicer):
         instance = self._instance(request.endpoint_id)
         ctx = self._context(request)
         try:
-            status, content_type, body = await instance._handle(spec, list(request.path_args), request.body, ctx)
+            status, content_type, body, sent = await instance._handle(spec, list(request.path_args), request.body, ctx)
         except HttpProblem as p:
             return endpoint_pb2.HttpReply(
                 response=endpoint_pb2.HttpResponse(status=p.status, content_type="text/plain", body=p.message.encode("utf-8"))
@@ -1211,7 +1211,14 @@ class HttpServicer(endpoint_pb2_grpc.HttpServicer):
             log.warning("%s/%s raised: %s", request.endpoint_id, request.route_id, e)
             log.debug("%s", traceback.format_exc())
             return endpoint_pb2.HttpReply(failure=_failure(0, str(e) or type(e).__name__))
-        return endpoint_pb2.HttpReply(response=endpoint_pb2.HttpResponse(status=status, content_type=content_type, body=body))
+        return endpoint_pb2.HttpReply(
+            response=endpoint_pb2.HttpResponse(
+                status=status,
+                content_type=content_type,
+                body=body,
+                headers=[endpoint_pb2.HttpRequest.Pair(name=name, value=value) for name, value in sent],
+            )
+        )
 
     async def HandleStream(self, request: endpoint_pb2.HttpRequest, context: Any) -> AsyncIterator[endpoint_pb2.StreamFrame]:
         cls = self.registry.endpoints.get(request.endpoint_id)

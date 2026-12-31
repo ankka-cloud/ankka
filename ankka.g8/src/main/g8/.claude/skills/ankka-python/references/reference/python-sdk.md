@@ -236,6 +236,7 @@ result against its task type and rules. See [Autonomous agents](../build/autonom
 | Handlers | `async` methods; path parameters bind by name, one further typed parameter is the body, the return value is encoded by its type |
 | Callers | `Callers.internet`, `Callers.service(name, project=None)`, `Callers.any_in_project`, `Callers.self_`, `Callers.granted`; a request's `caller` is `Gateway`, `ServiceCaller`, `MachineCaller` or `LocalCaller` |
 | In a handler | `self.request`: `query_param`, `query_params`, `header`, `principal` (`subject`, `name`, `email`, `email_verified`, `roles`, `claims`, `issuer`), `metadata`, `caller` — a `Gateway`, `ServiceCaller(project, name)` or `LocalCaller` |
+| Status and headers | return `Respond.html(page)`, `Respond.data(bytes, content_type)`, `Respond.redirect(location)`, or `Respond(value, status=201)`; `.header(name, value)` adds one. A route that returns nothing else is annotated `-> Respond` |
 | Errors | raise `HttpProblem(status, message)`; a `CommandError` from a call answers with its code's status |
 
 The constructor receives the component client when it takes one. The process never binds an HTTP port: the

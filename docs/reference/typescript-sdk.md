@@ -278,6 +278,7 @@ test an autonomous agent's behaviour end to end, through a sidecar with `ANKKA_M
 | Handlers | `(self, req, body) => reply`, sync or `async`; `req.params` is typed from the template; the return value is encoded with the reply shape, `done` or `undefined` answers 204 |
 | Callers | `Callers.internet`, `Callers.service(name, { project })`, `Callers.anyInProject`, `Callers.self`, `Callers.granted`; a request's `caller.kind` is `gateway`, `service`, `machine` or `local` |
 | In a handler | `this.request`: `params`, `query.get`/`getAll`, `headers.get`, `principal` (`subject`, `name`, `email`, `emailVerified`, `roles`, `claims`, `issuer`), `metadata`, `caller` (`{ kind: "gateway" }`, `{ kind: "service", project, name }` or `{ kind: "local" }`); `this.client`, scoped to the request |
+| Status and headers | return `Respond.html(page)`, `Respond.bytes(contentType, bytes)`, `Respond.redirect(location)`, or `Respond.of(value, { status: 201 })`; `.header(name, value)` adds one. A route that returns nothing else declares `Done` as its reply |
 | Errors | `throw new HttpProblem(status, message)`; a `CommandError` from a call answers with its code's status |
 
 The process never binds an HTTP port: the sidecar serves the routes and forwards each request. `acl` is

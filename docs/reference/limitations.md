@@ -529,9 +529,7 @@ feature also says what that feature does not do.
 - **Conditions, orderings and counts written at the call are the Scala view client's.** The `sql"…"`
   fragments are Scala's; a Java, Kotlin, Python, TypeScript, Rust or Go client reads a view by key, whole,
   or through a query declared on the view.
-- **A Python or TypeScript route answers a value or a problem.** It cannot set a response's status or
-  headers itself, so pages, redirects and cookies are served by the Scala, Java, Kotlin, Rust and Go
-  SDKs; a Java or Kotlin route answers a body whole and cannot stream one. An ACL that inspects the
+- **A route outside the Scala SDK answers a body whole** and cannot stream one. An ACL that inspects the
   request (`AllowIf`) is the Scala, Java and Kotlin SDKs'; every other SDK's rule is one of the declared
   kinds. A Java or Kotlin endpoint holds one ACL, with none per route.
 - **A Java or Kotlin agent streams text only.** `AgentRef.stream` has no streamed approval event, so a
