@@ -2,6 +2,7 @@ package ankka.javasdk.testkit.docs;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import ankka.javasdk.storage.BucketExposure;
 import ankka.javasdk.storage.ObjectInfo;
 import ankka.javasdk.testkit.AnkkaTestKit;
 import java.util.Optional;
@@ -14,10 +15,9 @@ public final class StorageChecks {
   // docs:start kit
   /** Seeds the store the service reads through the kit, and reads back what it holds. */
   static Optional<String> seeded(AnkkaTestKit kit) {
-    // The Java kit declares no bucket of its own: a test seeds and reads the unnamed bucket the
-    // service has (a named one comes from a descriptor the kit's settings point at).
-    kit.storage().defaultBucket().putBytes("a/b.png", "png".getBytes(UTF_8), "image/png");
-    return kit.storage().defaultBucket().stat("a/b.png").map(ObjectInfo::contentType);
+    kit.declareBucket("photos", BucketExposure.PUBLIC);
+    kit.storage().bucket("photos").putBytes("a/b.png", "png".getBytes(UTF_8), "image/png");
+    return kit.storage().bucket("photos").stat("a/b.png").map(ObjectInfo::contentType);
   }
   // docs:end kit
 }

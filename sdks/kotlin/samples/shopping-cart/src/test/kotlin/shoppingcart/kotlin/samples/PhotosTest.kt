@@ -1,6 +1,7 @@
 package shoppingcart.kotlin.samples
 
 import ankka.javasdk.Ankka
+import ankka.javasdk.storage.BucketExposure
 import ankka.kotlin.testkit.ankkaTestKit
 import java.net.URI
 import java.net.http.HttpRequest
@@ -17,8 +18,9 @@ class PhotosTest {
     fun `the kit's store is the service's, so what one keeps the other reads`() =
         ankkaTestKit(photos()) {
             // docs:start kit-storage
-            storage().defaultBucket().putBytes("a/b.png", "png".toByteArray(), "image/png")
-            val described = get("/storage/stat?name=a/b.png")
+            declareBucket("photos", BucketExposure.PUBLIC)
+            storage().bucket("photos").putBytes("a/b.png", "png".toByteArray(), "image/png")
+            val described = get("/storage/stat?bucket=photos&name=a/b.png")
             assertEquals(200, described.status, described.body)
             assertContains(described.body, "\"contentType\":\"image/png\"")
             // docs:end kit-storage

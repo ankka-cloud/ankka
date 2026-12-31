@@ -93,6 +93,8 @@ class DocsStorageSuite extends munit.FunSuite with LogCapturing:
 
   test("the kit seeds the store the service reads") {
     assertEquals(StorageChecks.seeded(kit).toScala, Some("image/png"))
-    val stat = send("GET", "/storage/stat?name=a/b.png").body
+    val stat = send("GET", "/storage/stat?bucket=photos&name=a/b.png").body
     assert(stat.contains(""""contentType":"image/png""""), stat)
+    val url = send("GET", "/storage/url?bucket=photos&name=a/b.png")
+    assertEquals(url.statusCode, 200, url.body)
   }

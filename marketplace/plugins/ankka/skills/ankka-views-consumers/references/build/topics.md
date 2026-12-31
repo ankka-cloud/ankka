@@ -2204,6 +2204,8 @@ time, and `broker.positions(topic)` says how far each group has read.
 `broker.publishedTo(topic)` returns what components published, for assertions; each entry's
 `message.key` is the record key a broker would have been given. `broker.failNext(topic)` makes the next
 publication to a topic fail, to test what a consumer does when the broker refuses one of its messages.
+In Java and Kotlin the broker is the kit's: `kit.publish(topic, subject, bytes)` puts a message on a topic as
+another service would, and `kit.published(topic)` lists what the topic holds, both kinds together.
 `InMemoryPublisher` is the publishing half alone, for a service that only publishes; its entries have
 `recordKey`.
 

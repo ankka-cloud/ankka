@@ -1160,10 +1160,9 @@ assert(kit.storage.bucket("photos").url("a/b.png").toString.endsWith("/a/b.png")
 ```java
 /** Seeds the store the service reads through the kit, and reads back what it holds. */
 static Optional<String> seeded(AnkkaTestKit kit) {
-  // The Java kit declares no bucket of its own: a test seeds and reads the unnamed bucket the
-  // service has (a named one comes from a descriptor the kit's settings point at).
-  kit.storage().defaultBucket().putBytes("a/b.png", "png".getBytes(UTF_8), "image/png");
-  return kit.storage().defaultBucket().stat("a/b.png").map(ObjectInfo::contentType);
+  kit.declareBucket("photos", BucketExposure.PUBLIC);
+  kit.storage().bucket("photos").putBytes("a/b.png", "png".getBytes(UTF_8), "image/png");
+  return kit.storage().bucket("photos").stat("a/b.png").map(ObjectInfo::contentType);
 }
 ```
 
@@ -1173,8 +1172,9 @@ static Optional<String> seeded(AnkkaTestKit kit) {
 
 <!-- include: sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/PhotosTest.kt#kit-storage -->
 ```kotlin
-storage().defaultBucket().putBytes("a/b.png", "png".toByteArray(), "image/png")
-val described = get("/storage/stat?name=a/b.png")
+declareBucket("photos", BucketExposure.PUBLIC)
+storage().bucket("photos").putBytes("a/b.png", "png".toByteArray(), "image/png")
+val described = get("/storage/stat?bucket=photos&name=a/b.png")
 assertEquals(200, described.status, described.body)
 assertContains(described.body, "\"contentType\":\"image/png\"")
 ```
