@@ -1391,6 +1391,9 @@ lazy val shoppingCartJava = project
   .settings(
     name           := "sample-shopping-cart-java",
     publish / skip := true,
+    // Scala tests here sit in the kit's own package, where the name `LogCapturing` makes scalac read the
+    // kit's JUnit extension as well as the Scala trait they import.
+    libraryDependencies += junitJupiterApi % Test,
     Compile / compile / javacOptions += "-parameters",
     Compile / mainClass := Some("shoppingcart.javasdk.Main")
   )
