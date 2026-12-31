@@ -283,6 +283,22 @@ func TestTheConsumerKitShowsWhatWasPublishedAndItsKeys(t *testing.T) {
 	}
 }
 
+func TestAConsumerReadsTheIdOfATopicsMessage(t *testing.T) {
+	var ids []string
+	k := testkit.Consumer(ankka.Consumer("k-ids", ankka.Changes(kEntity), func(ctx context.Context, _ kEvent) (ankka.ConsumerEffect, error) {
+		c, _ := ankka.ChangeFrom(ctx)
+		ids = append(ids, c.Metadata["ce-id"])
+		return ankka.ConsumerIgnore(), nil
+	}))
+	defer k.Close()
+	if _, err := k.OnMessage(context.Background(), "c1", kCleared{}, testkit.WithMetadata(ankka.Metadata{"ce-id": "id-1"})); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != "id-1" {
+		t.Errorf("the consumer read %v", ids)
+	}
+}
+
 var kGraph = ankka.GraphConsumer("k-graph", ankka.Changes(kEntity), "cart-graph", func(ctx context.Context, e kEvent) (ankka.GraphEffect, error) {
 	c, _ := ankka.ChangeFrom(ctx)
 	a, ok := e.(kAdded)

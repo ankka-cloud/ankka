@@ -708,8 +708,13 @@ impl Published {
 
 /// What a change's request says beside its message: its subject, its sequence number, and the
 /// protocol version the runtime speaks.
-fn change_metadata(subject: &str, sequence: Option<i64>, protocol: Option<&str>) -> Metadata {
-    let mut metadata = Metadata::new().set("ce-subject", subject);
+fn change_metadata(
+    attributes: Metadata,
+    subject: &str,
+    sequence: Option<i64>,
+    protocol: Option<&str>,
+) -> Metadata {
+    let mut metadata = attributes.set("ce-subject", subject);
     if let Some(sequence) = sequence {
         metadata = metadata.set("ankka.sequence", sequence.to_string());
     }
@@ -752,6 +757,7 @@ pub struct ConsumerTestKit<C: Consumer> {
     sequence: Option<i64>,
     protocol: Option<String>,
     standing: Option<crate::standing::Standing>,
+    attributes: Metadata,
     marker: std::marker::PhantomData<C>,
 }
 
@@ -770,8 +776,16 @@ impl<C: Consumer> ConsumerTestKit<C> {
             sequence: None,
             protocol: Some(PROTOCOL_VERSION.to_string()),
             standing: None,
+            attributes: Metadata::new(),
             marker: std::marker::PhantomData,
         }
+    }
+
+    /// The messages it is handed were read from a topic with these CloudEvents attributes
+    /// (`ce-id`, `ce-type`, `ce-time`), read from the context's `metadata()`.
+    pub fn attributes(mut self, attributes: Metadata) -> ConsumerTestKit<C> {
+        self.attributes = attributes;
+        self
     }
 
     /// Its calls to the service's event sourced entities are answered in memory.
@@ -802,7 +816,12 @@ impl<C: Consumer> ConsumerTestKit<C> {
     }
 
     fn feed(&self, subject: &str, message: Option<Payload>) -> ConsumerEffect {
-        let metadata = change_metadata(subject, self.sequence, self.protocol.as_deref());
+        let metadata = change_metadata(
+            self.attributes.clone(),
+            subject,
+            self.sequence,
+            self.protocol.as_deref(),
+        );
         let request = proto::ConsumerRequest {
             component_id: C::COMPONENT_ID.to_string(),
             deleted: message.is_none(),
@@ -893,7 +912,12 @@ impl<G: GraphConsumer> GraphConsumerTestKit<G> {
     }
 
     fn feed(&self, subject: &str, sequence: i64, message: Option<Payload>) -> Vec<Published> {
-        let metadata = change_metadata(subject, Some(sequence), Some(PROTOCOL_VERSION));
+        let metadata = change_metadata(
+            Metadata::new(),
+            subject,
+            Some(sequence),
+            Some(PROTOCOL_VERSION),
+        );
         let request = proto::ConsumerRequest {
             component_id: G::COMPONENT_ID.to_string(),
             deleted: message.is_none(),

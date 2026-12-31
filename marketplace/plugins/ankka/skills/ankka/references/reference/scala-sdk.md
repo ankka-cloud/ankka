@@ -110,7 +110,7 @@ See [Key value entities](../build/key-value-entities.md).
 | Source | `ChangeSource.eventsOf(EntityCompanion)`, `ChangeSource.stateOf(KeyValueCompanion)`, `ChangeSource.fromTopic(name, serializer)`, or `fromTopic(name, serializer, startFrom, TopicOptions(contract, broker, parallel))` |
 | Must define | `onChange(change: Src): Effect`, `create(ctx: ViewComponentContext)` |
 | May override | `onDelete: Effect` (default: delete the row), `parallelism` (default 4) |
-| In a handler | `rowState: Option[Row]`, `updateContext` (`subject`, `sequenceNumber`, `localOrigin`) |
+| In a handler | `rowState: Option[Row]`, `updateContext` (`subject`, `sequenceNumber`, `localOrigin`, `metadata`) |
 | Effects | `effects.updateRow(row)`, `effects.deleteRow()`, `effects.ignore()` |
 | Querying | `viewClient.forView(Companion)` then `get(key)`, `all()`, `where(sql)`, `ordered(sql, order)`, `count(sql)`, each with an `…Async` form |
 
@@ -126,7 +126,7 @@ fragments over the row's JSON, built with `jsonText("field") ++ sql" = $value"` 
 | Companion | `Consumer.Companion[C, Src, Out](componentId, source)` |
 | Must define | `onMessage(message: Src): Effect`, `create(ctx: ConsumerContext)` |
 | May override | `onDelete: Effect` (default: ignore), `produceTo: Option[String]` or `produces: Option[Publication]` (a topic with its contract and broker), `outputSerializer: Option[Serializer[Out]]`, `parallelism` (default 4) |
-| In a handler | `messageContext` (`subject`, `sequenceNumber`, `localOrigin`, `installation`); the context's `componentClient` |
+| In a handler | `messageContext` (`subject`, `sequenceNumber`, `localOrigin`, `installation`, `metadata`: a topic message's CloudEvents attributes); the context's `componentClient` |
 | Replicated sources | `mirroredChanges: Boolean`, `false` by default: a consumer that publishes is given only changes written at this installation unless it is `true` |
 | Effects | `effects.produce(out)`, `effects.produce(out, metadata)`, `effects.produceAll(messages)`, `effects.done()`, `effects.ignore()` |
 | One of several messages | `effects.message(out)`, then `.withKey(key)` to publish it under a record key other than its subject and `.withMetadata(metadata)` for its headers |

@@ -51,7 +51,7 @@ final class ConsumerTestKit[Src, Out] private (
    * applied. `installation` and `localOrigin` are a replicated entity's (feature 051): the
    * installation that wrote the change, and whether that is this one — `false` for a change
    * mirrored from another installation, which a consumer is handed only when it declares
-   * `mirroredChanges`.
+   * `mirroredChanges`. `metadata` is a topic message's CloudEvents attributes, `ce-id` among them.
    */
   def onMessage(
       message: Src,
@@ -59,11 +59,14 @@ final class ConsumerTestKit[Src, Out] private (
       sequenceNumber: Long = 1,
       standing: Option[WorkflowLifecycle] = None,
       installation: Option[String] = None,
-      localOrigin: Boolean = true
+      localOrigin: Boolean = true,
+      metadata: Metadata = Metadata.empty
   ): Result[Out] =
     // Through its bytes, so a message the source's serializer cannot carry fails here.
     val decoded = descriptor.source.decoder.fromBytes(descriptor.source.decoder.toBytes(message))
-    run(SimpleChangeContext(subject, sequenceNumber, localOrigin, standing, installation))(
+    run(
+      SimpleChangeContext(subject, sequenceNumber, localOrigin, standing, installation, metadata)
+    )(
       consumer.onMessage(decoded)
     )
 

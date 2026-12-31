@@ -260,8 +260,20 @@ object KindKits:
       stubs.scalaClient
     )
 
-    def onMessage[O](message: Any, subject: String, sequenceNumber: Long): ConsumerResult[O] =
-      JavaConsumerResult(kit.onMessage(message, subject, sequenceNumber))
+    def onMessage[O](
+        message: Any,
+        subject: String,
+        sequenceNumber: Long,
+        metadata: java.util.Map[String, String]
+    ): ConsumerResult[O] =
+      JavaConsumerResult(
+        kit.onMessage(
+          message,
+          subject,
+          sequenceNumber,
+          metadata = ankka.core.Metadata(metadata.asScala.toVector)
+        )
+      )
     def onDelete[O](subject: String, sequenceNumber: Long): ConsumerResult[O] =
       JavaConsumerResult(kit.onDelete(subject, sequenceNumber))
 

@@ -153,6 +153,13 @@ class KindKitsSuite extends munit.FunSuite with LogCapturing:
     assertEquals(refused.problem().status(), 409)
   }
 
+  test("a consumer reads its message's CloudEvents attributes, whatever their case") {
+    val kit = ConsumerTestKit.of(classOf[MessageIds])
+    val ids = kit.onMessage("p", "p1", java.util.Map.of("Ce-Id", "id-1", "ce-type", "paid"))
+    assertEquals(ids.payloads().asScala.toVector, Vector("id-1"))
+    assertEquals(kit.onMessage("p").payloads().asScala.toVector, Vector.empty)
+  }
+
   test("a graph consumer's deltas are read as the merge sink reads them") {
     val kit    = ConsumerTestKit.graph(classOf[TreeGraph])
     val deltas = kit.onMessage(TreeNode.Placed("leaf", "n1"), "n2", 1).asScala.toVector

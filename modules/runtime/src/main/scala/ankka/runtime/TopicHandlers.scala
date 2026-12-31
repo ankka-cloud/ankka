@@ -54,7 +54,9 @@ private[ankka] final class ViewTopicHandler(
           .flatMap { existing =>
             view._setRow(existing.headOption)
             view._setContext(
-              Some(SimpleChangeContext(subject, 0L, localOrigin = true))
+              Some(
+                SimpleChangeContext(subject, 0L, localOrigin = true, metadata = message.attributes)
+              )
             )
 
             val effect =
@@ -106,7 +108,9 @@ private[ankka] final class ConsumerTopicHandler(
   def process(message: IncomingMessage): Future[Done] =
     val subject = message.subject.getOrElse("")
 
-    consumer._setContext(Some(SimpleChangeContext(subject, 0L, localOrigin = true)))
+    consumer._setContext(
+      Some(SimpleChangeContext(subject, 0L, localOrigin = true, metadata = message.attributes))
+    )
     val (effect, context) =
       try
         ProjectionSupport.traced(

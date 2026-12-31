@@ -23,6 +23,18 @@ final case class IncomingMessage(
   /** CloudEvents subject, which ankka uses as the entity id a message concerns. */
   def subject: Option[String] = metadata.subject.orElse(key)
 
+  /**
+   * The message's CloudEvents attributes, which are what a handler is told of its metadata. The
+   * rest is not passed on: a publisher could otherwise send an `ankka.` entry, and a process would
+   * read it as the platform's own word.
+   */
+  def attributes: Metadata =
+    Metadata(
+      metadata.toSeq
+        .filter((k, _) => k.toLowerCase(java.util.Locale.ROOT).startsWith("ce-"))
+        .toVector
+    )
+
 /**
  * What a topic source asks a broker for: a topic, read under a consumer group, starting at
  * `startFrom` wherever the group has never read.

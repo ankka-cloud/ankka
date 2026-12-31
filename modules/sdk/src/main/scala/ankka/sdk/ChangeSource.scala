@@ -1,6 +1,6 @@
 package ankka.sdk
 
-import ankka.core.{ComponentId, Contract, Serializer}
+import ankka.core.{ComponentId, Contract, Metadata, Serializer}
 
 import java.time.Instant
 
@@ -222,10 +222,19 @@ trait ChangeContext:
    */
   def standing: Option[WorkflowLifecycle] = None
 
+  /**
+   * Of a message read from a topic: its CloudEvents attributes as they arrived, `ce-id`, `ce-type`
+   * and `ce-time` among them, each only when the publisher sent it. Empty for a change from an
+   * entity or a workflow. A message handed over again carries the same ones, so `metadata.eventId`
+   * is what tells a repeat from a new message. The publisher's other headers are not here.
+   */
+  def metadata: Metadata = Metadata.empty
+
 private[ankka] final case class SimpleChangeContext(
     subject: String,
     sequenceNumber: Long,
     localOrigin: Boolean,
     override val standing: Option[WorkflowLifecycle] = None,
-    override val installation: Option[String] = None
+    override val installation: Option[String] = None,
+    override val metadata: Metadata = Metadata.empty
 ) extends ChangeContext

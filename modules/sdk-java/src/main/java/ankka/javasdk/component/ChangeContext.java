@@ -1,6 +1,7 @@
 package ankka.javasdk.component;
 
 import ankka.javasdk.client.WorkflowLifecycle;
+import java.util.Map;
 import java.util.Optional;
 
 /** The change a view or consumer is handling. */
@@ -23,4 +24,14 @@ public interface ChangeContext {
    * read from a workflow; empty for any other source.
    */
   Optional<WorkflowLifecycle> standing();
+
+  /**
+   * Of a message read from a topic, its CloudEvents attributes by lower-case name: {@code ce-id},
+   * {@code ce-type} and {@code ce-time} among them, each only when the publisher sent it. Empty for
+   * a change from an entity or a workflow. A message handed over again carries the same ones, so
+   * {@code ce-id} is what tells a repeat from a new message.
+   */
+  default Map<String, String> metadata() {
+    return Map.of();
+  }
 }

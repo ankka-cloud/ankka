@@ -50,7 +50,8 @@ import scala.util.control.NonFatal
  * stored as text like every other view's, so `ViewQueries` reads them unchanged.
  *
  * A remote view or consumer has no `ChangeContext` object; the subject and sequence number travel
- * as metadata under `ce-subject` and `ankka.sequence`.
+ * as metadata under `ce-subject` and `ankka.sequence`, beside a topic message's other CloudEvents
+ * attributes.
  */
 private[ankka] object RemoteProjection:
 
@@ -78,8 +79,12 @@ private[ankka] object RemoteProjection:
 
   val SequenceKey: String = "ankka.sequence"
 
-  def changeMetadata(subject: String, sequence: Long): Metadata =
-    Metadata.empty.withSubject(subject).set(SequenceKey, sequence.toString)
+  def changeMetadata(
+      subject: String,
+      sequence: Long,
+      attributes: Metadata = Metadata.empty
+  ): Metadata =
+    attributes.withSubject(subject).set(SequenceKey, sequence.toString)
 
   /**
    * What a consumer is told about a change: a view's, and what this runtime speaks, so the process
@@ -91,8 +96,15 @@ private[ankka] object RemoteProjection:
   /** Whether a replicated entity's change was written at this installation: `true` or `false`. */
   val LocalKey: String = "ankka.local"
 
-  def consumerMetadata(subject: String, sequence: Long): Metadata =
-    changeMetadata(subject, sequence).set(WireProtocol.MetadataKey, WireProtocol.Version)
+  def consumerMetadata(
+      subject: String,
+      sequence: Long,
+      attributes: Metadata = Metadata.empty
+  ): Metadata =
+    changeMetadata(subject, sequence, attributes).set(
+      WireProtocol.MetadataKey,
+      WireProtocol.Version
+    )
 
   def payloadOf(record: JournalRecord): Payload =
     Payload(Payload.contentTypeFor(record.manifest), record.manifest, record.payload)
@@ -133,7 +145,8 @@ private[ankka] final class RemoteView(
       change: Option[Payload],
       row: Option[Array[Byte]],
       parent: Option[TraceContext] = None,
-      standing: Option[WorkflowLifecycle] = None
+      standing: Option[WorkflowLifecycle] = None,
+      attributes: Metadata = Metadata.empty
   ): Future[ViewOutcome] =
     // A change from a journal is a trace's root, as for a Scala view; a message from a topic
     // continues the trace it carries.
@@ -144,7 +157,7 @@ private[ankka] final class RemoteView(
           descriptor.componentId,
           change,
           CallOrigin.into(
-            Trace.into(changeMetadata(subject, sequence), span.context),
+            Trace.into(changeMetadata(subject, sequence, attributes), span.context),
             CallOrigin(descriptor.componentId.toString, "on-change")
           ),
           row.map(bytes => Payload(Payload.Json, descriptor.rowManifest, bytes)),
@@ -341,7 +354,14 @@ private[ankka] final class RemoteViewTopicHandler(
         )
         view.loadRow(database, subject).flatMap { row =>
           view
-            .decide(subject, 0L, Some(payload), row, ProjectionSupport.carried(message))
+            .decide(
+              subject,
+              0L,
+              Some(payload),
+              row,
+              ProjectionSupport.carried(message),
+              attributes = message.attributes
+            )
             .flatMap(view.apply(database, subject, _, Some(guard.write)))
         }
 
@@ -372,13 +392,16 @@ private[ankka] final class RemoteConsumer(
        * Of a replicated entity's change (feature 051): the installation that wrote it, and whether
        * that was this one. Sent as `ankka.installation` and `ankka.local`.
        */
-      origin: Option[(Option[String], Boolean)] = None
+      origin: Option[(Option[String], Boolean)] = None,
+      /** Of a message read from a topic: its CloudEvents attributes. */
+      attributes: Metadata = Metadata.empty
   ): Future[Done] =
     val span    = RemoteProjection.begin(observability, componentRef, handlerRef, parent)
     val context = Some(span.context)
-    val located = origin.fold(consumerMetadata(subject, sequence)) { (installation, local) =>
-      val base = consumerMetadata(subject, sequence).set(LocalKey, local.toString)
-      installation.fold(base)(base.set(InstallationKey, _))
+    val located = origin.fold(consumerMetadata(subject, sequence, attributes)) {
+      (installation, local) =>
+        val base = consumerMetadata(subject, sequence).set(LocalKey, local.toString)
+        installation.fold(base)(base.set(InstallationKey, _))
     }
     conversation
       .handleConsumer(
@@ -545,5 +568,6 @@ private[ankka] final class RemoteConsumerTopicHandler(consumer: RemoteConsumer):
       message.subject.getOrElse(""),
       0L,
       Some(payload),
-      ProjectionSupport.carried(message)
+      ProjectionSupport.carried(message),
+      attributes = message.attributes
     )

@@ -146,7 +146,9 @@ loopback at `ANKKA_SIDECAR_PORT` (9011). Neither ever binds another interface.
 - **A view or consumer learns of its source's deletion** by `deleted = true` with no event or
   message; the default answer is to drop the row (a view) or ignore (a consumer). The source's id
   travels as `ce-subject` in the metadata and the change's sequence number as `ankka.sequence`:
-  an event's sequence number, a key value state's revision, `0` for a topic's message.
+  an event's sequence number, a key value state's revision, `0` for a topic's message. A topic's
+  message brings its other `ce-` attributes as well, each when its publisher sent it, and none of
+  the publisher's other headers; an earlier runtime sends `ce-subject` alone.
 - **A consumer may answer with several messages**, `produce_all`, each with an optional record
   `key`; a message without one is keyed by its subject, as `produce`'s is. They are published in
   order and the change is handled when all are accepted; if one is refused the change comes again

@@ -3,6 +3,7 @@ package ankka.javasdk.testkit;
 import ankka.javasdk.component.Consumer;
 import ankka.javasdk.component.GraphConsumer;
 import ankka.javasdk.testkit.bridge.KindKits;
+import java.util.Map;
 
 /**
  * One consumer driven in memory: hand it a change, read back what it would publish. Nothing is
@@ -48,7 +49,15 @@ public final class ConsumerTestKit<Src, Out> {
 
   /** Hands the consumer {@code message}, a change of {@code subject} at {@code sequenceNumber}. */
   public ConsumerResult<Out> onMessage(Src message, String subject, long sequenceNumber) {
-    return kit.onMessage(message, subject, sequenceNumber);
+    return kit.onMessage(message, subject, sequenceNumber, Map.of());
+  }
+
+  /**
+   * Hands the consumer {@code message}, read from a topic with these CloudEvents attributes ({@code
+   * ce-id}, {@code ce-type}, {@code ce-time}). A topic's message has no sequence number: zero.
+   */
+  public ConsumerResult<Out> onMessage(Src message, String subject, Map<String, String> metadata) {
+    return kit.onMessage(message, subject, 0, metadata);
   }
 
   /** Tells the consumer that {@code subject}, its source entity, was deleted at sequence one. */

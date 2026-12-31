@@ -652,3 +652,35 @@ class RemoteProjectionSuite extends munit.FunSuite with LogCapturing:
     )
     assertEquals(span.kind, ankka.runtime.SpanKind.Consumer)
   }
+
+  test("P10d a process is told a message's CloudEvents attributes, and no other of its headers") {
+    // The consumer never handles what it reads, so its group is still on the case before's message.
+    broker.skipFailed("never-fed")
+    val _ = Try(
+      Await.result(
+        broker.publish(
+          "never-fed",
+          "{}".getBytes,
+          Metadata
+            .of("ce-id" -> "id-4", "ce-type" -> "moved", "x-internal" -> "secret")
+            .withSubject("t4")
+            .set(RemoteProjection.SequenceKey, "9")
+            .set(RemoteProjection.LocalKey, "false")
+        ),
+        10.seconds
+      )
+    )
+    val told = eventually() {
+      double
+        .messagesOf { case r: PbConsumerRequest if r.componentId == "oversize" => r }
+        .map(_.metadata.toList.flatMap(_.entries).map(e => e.key -> e.value))
+        .find(_.contains(Metadata.CeSubject -> "t4"))
+    }
+    val by = told.toMap
+    assertEquals(by.get("ce-id"), Some("id-4"))
+    assertEquals(by.get("ce-type"), Some("moved"))
+    // The platform's own entries are the platform's, whatever the publisher sent under their names.
+    assertEquals(told.filter(_._1 == RemoteProjection.SequenceKey).map(_._2), List("0"))
+    assertEquals(by.get(RemoteProjection.LocalKey), None)
+    assertEquals(by.get("x-internal"), None)
+  }

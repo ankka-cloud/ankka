@@ -102,6 +102,17 @@ def test_consumer_produces_and_acknowledges() -> None:
     assert BigIncrements.to_component().consumer.produces_to == "alerts"
 
 
+def test_a_consumer_reads_the_id_and_the_type_of_a_topics_message() -> None:
+    class Ids(BigIncrements):
+        def on_message(self, message: Any) -> Any:
+            return self.effects.produce(Alert(f"{self.metadata.event_id} {self.metadata.get('ce-type')}"))
+
+    kit = ConsumerTestKit.of(Ids)
+    kit.on_message(Incremented(1), metadata=Metadata().set("ce-id", "id-1").set("ce-type", "paid"))
+    kit.on_message(Incremented(1))
+    assert kit.produced == [Alert("id-1 paid"), Alert("None None")]
+
+
 # ── Several messages for one change ─────────────────────────────────────────────────────────────
 
 

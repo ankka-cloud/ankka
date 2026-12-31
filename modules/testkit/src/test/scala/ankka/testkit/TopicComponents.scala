@@ -127,3 +127,44 @@ def stockView(
     Codecs.serializer[StockRow]("stock-row")
   ):
     def create(ctx: ViewComponentContext) = new StockLevelsView
+
+/** A view and a consumer that keep what each message's metadata was. */
+final case class Attributes(seen: List[List[String]])
+
+object Attributes:
+  def of(metadata: Metadata): List[String] = metadata.toSeq.map((k, v) => s"$k=$v").sorted.toList
+
+final class AttributeRows extends View[StockEvent, Attributes]:
+  def onChange(event: StockEvent): Effect =
+    val before = rowState.getOrElse(Attributes(Nil))
+    effects.updateRow(Attributes(before.seen :+ Attributes.of(updateContext.metadata)))
+
+object AttributeRows
+    extends View.Companion[AttributeRows, StockEvent, Attributes](
+      componentId = ComponentId("attribute-rows"),
+      source =
+        ChangeSource.fromTopic("attribute-events", Codecs.serializer[StockEvent]("stock-event")),
+      rowSerializer = Codecs.serializer[Attributes]("attributes")
+    ):
+  def create(ctx: ViewComponentContext) = new AttributeRows
+
+final class AttributeReader extends Consumer[StockEvent, Nothing]:
+  def onMessage(event: StockEvent): Effect =
+    val again = AttributeReader.seen.stream.anyMatch(_._1 == event.sku)
+    AttributeReader.seen.add(event.sku -> messageContext.metadata): Unit
+    // A movement of nothing is one it cannot handle the first time, so that it is delivered again.
+    if event.delta == 0 && !again then throw IllegalStateException("not yet")
+    effects.done()
+
+object AttributeReader
+    extends Consumer.Companion[AttributeReader, StockEvent, Nothing](
+      componentId = ComponentId("attribute-reader"),
+      source = ChangeSource.fromTopic(
+        "attribute-events",
+        Codecs.serializer[StockEvent]("stock-event"),
+        StartFrom.Earliest
+      )
+    ):
+  val seen = java.util.concurrent.ConcurrentLinkedQueue[(String, Metadata)]()
+
+  def create(ctx: ConsumerContext) = new AttributeReader

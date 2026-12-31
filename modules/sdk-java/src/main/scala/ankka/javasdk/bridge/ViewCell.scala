@@ -7,6 +7,7 @@ import ankka.javasdk.storage.ObjectStorage
 import ankka.sdk.ChangeContext
 
 import java.util.Optional
+import scala.jdk.CollectionConverters.*
 
 /**
  * What a Java view or consumer reads while it handles a change: the row (a view's) and the change's
@@ -67,3 +68,9 @@ private final case class JavaChangeContext(ctx: ChangeContext) extends JavaChang
     ctx.installation.fold(Optional.empty[String]())(Optional.of(_))
   def standing(): Optional[ankka.javasdk.client.WorkflowLifecycle] =
     ctx.standing.fold(Optional.empty())(l => Optional.of(Clients.javaLifecycle(l)))
+  // A name sent twice keeps its first value, as `Metadata.get` answers.
+  override def metadata(): java.util.Map[String, String] =
+    ctx.metadata.toSeq.reverseIterator
+      .map((k, v) => k.toLowerCase(java.util.Locale.ROOT) -> v)
+      .toMap
+      .asJava
