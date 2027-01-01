@@ -12,8 +12,12 @@ import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, J
 import java.lang.reflect.{Method, Parameter, Type}
 import java.time.Duration
 import java.util.Optional
+import org.apache.pekko.NotUsed
+import org.apache.pekko.stream.scaladsl.Source
+
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.{Function as JFunction, Supplier}
+import scala.concurrent.Future
 import scala.jdk.OptionConverters.*
 
 /** A Java model provider over the Scala one it stands for. */
@@ -35,6 +39,45 @@ object ScalaModels:
 private[ankka] final case class JavaModelProvider(scala: agent.ModelProvider)
     extends javasdk.ModelProvider:
   def name(): String = scala.name
+
+/**
+ * A provider whose every request carries the service's settings, where the request names none of
+ * its own. The provider below still decides what its endpoint takes.
+ */
+private[bridge] final class SettledModel(
+    under: agent.ModelProvider,
+    settings: javasdk.ModelSettings
+) extends agent.ModelProvider:
+
+  private val maxTokens   = settings.maxTokens.toScala
+  private val temperature = settings.temperature.toScala
+  private val effort      = settings.effort.toScala.map {
+    case javasdk.Effort.LOW    => agent.Effort.Low
+    case javasdk.Effort.MEDIUM => agent.Effort.Medium
+    case javasdk.Effort.HIGH   => agent.Effort.High
+    case javasdk.Effort.XHIGH  => agent.Effort.XHigh
+    case javasdk.Effort.MAX    => agent.Effort.Max
+  }
+
+  def name: String      = under.name
+  def modelName: String = under.modelName
+
+  private def settled(request: agent.ModelRequest): agent.ModelRequest =
+    val asked = request.settings
+    request.copy(settings =
+      asked.copy(
+        maxTokens = asked.maxTokens.orElse(maxTokens),
+        temperature = asked.temperature.orElse(temperature),
+        effort = asked.effort.orElse(effort),
+        thinking = asked.thinking && settings.thinking
+      )
+    )
+
+  def complete(request: agent.ModelRequest): Future[agent.ModelResponse] =
+    under.complete(settled(request))
+
+  override def stream(request: agent.ModelRequest): Source[agent.ModelChunk, NotUsed] =
+    under.stream(settled(request))
 
 /** A Java memory over the Scala one. */
 private[bridge] final case class JavaMemory(scala: MemoryProvider) extends javasdk.Memory:

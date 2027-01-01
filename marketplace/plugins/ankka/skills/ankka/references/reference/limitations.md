@@ -529,9 +529,7 @@ feature also says what that feature does not do.
   request (`AllowIf`) is the Scala, Java and Kotlin SDKs'; every other SDK's rule is one of the declared
   kinds. A Java or Kotlin endpoint holds one ACL, with none per route.
 - **A Java or Kotlin agent streams text only.** `AgentRef.stream` has no streamed approval event, so a
-  turn that waits for a decision fails rather than ending with a part that says so. `ModelProviders`
-  runs each provider with its defaults: there is no setting for `maxTokens`, `thinking`, `effort` or
-  `temperature`.
+  turn that waits for a decision fails rather than ending with a part that says so.
 - **A Java or Kotlin service names no broker in code.** It reads `ANKKA_KAFKA_BOOTSTRAP_SERVERS` from its
   environment, as a process's runtime does, and its test kit holds a broker in memory.
 - **A wait needs both halves at the same release.** An instance from before waiting answers a wait for a

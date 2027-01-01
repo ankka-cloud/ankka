@@ -2,6 +2,7 @@ package ankka.agent.javasdk;
 
 import ankka.javasdk.spi.ServiceModule;
 import java.time.Duration;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -36,6 +37,13 @@ public interface AgentModule extends ServiceModule {
 
   /** As {@link #withJudgments(JudgmentProvider)}, waited for {@code timeout} at most. */
   AgentModule withJudgments(JudgmentProvider provider, Duration timeout);
+
+  /**
+   * The variables the agents' MCP servers name, their addresses and credentials, read from {@code
+   * variables} and no longer from the process's environment: how a test gives an agent a server
+   * without touching the environment of the JVM it runs in.
+   */
+  AgentModule withVariables(Map<String, String> variables);
 
   /**
    * What this service's blueprints may name: tools, models, guardrails, questions and handlers,

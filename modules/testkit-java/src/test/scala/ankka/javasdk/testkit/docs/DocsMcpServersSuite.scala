@@ -19,12 +19,17 @@ class DocsMcpServersSuite extends munit.FunSuite with LogCapturing:
 
   override def beforeAll(): Unit =
     tickets = TestMcpServer().tool("search", "Finds tickets")(_ => "2 tickets found")
-    TicketAgent.ticketsUrl = tickets.url
     kit = AnkkaTestKit.start(
       Ankka
         .service("support")
         .register(classOf[TicketAgent])
-        .withModule(Agents.module().withModelProvider(model))
+        .withModule(
+          // The variable replaces the address the agent declares, which nothing answers.
+          Agents
+            .module()
+            .withModelProvider(model)
+            .withVariables(java.util.Map.of("ANKKA_MCP_TICKETS_URL", tickets.url))
+        )
     )
 
   override def afterAll(): Unit =

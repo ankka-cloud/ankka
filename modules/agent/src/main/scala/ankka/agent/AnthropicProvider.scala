@@ -129,7 +129,7 @@ final class AnthropicProvider private (
     // Adaptive thinking, never a token budget: `budget_tokens` is rejected outright on
     // the current Opus and Fable models. Both are Anthropic's own fields, sent only where the
     // endpoint is known to take them: a compatible server may refuse what it does not know.
-    val thinking = quirks.sendsThinking && (request.settings.thinking || defaults.thinking)
+    val thinking = quirks.sendsThinking && request.settings.thinking && defaults.thinking
     if thinking then
       builder.thinking(
         ThinkingConfigParam.ofAdaptive(ThinkingConfigAdaptive.builder().build())

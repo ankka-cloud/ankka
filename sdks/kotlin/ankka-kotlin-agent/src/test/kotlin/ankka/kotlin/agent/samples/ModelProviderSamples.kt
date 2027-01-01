@@ -7,7 +7,9 @@ import ankka.agent.javasdk.ModelProviders // every provider
 import ankka.agent.javasdk.Agent
 import ankka.agent.javasdk.AgentEffect
 import ankka.agent.javasdk.AgentModule
+import ankka.agent.javasdk.Effort
 import ankka.agent.javasdk.ModelProvider
+import ankka.agent.javasdk.ModelSettings
 import ankka.javasdk.Ankka
 import ankka.javasdk.ServiceBuilder
 import ankka.javasdk.annotations.Command
@@ -28,6 +30,12 @@ object ModelProviderSamples {
     // One is the module's default; a handler names another with `model(...)` in its effects block.
     val agents: AgentModule = Agents.module().withModelProvider(claude)
     // docs:end two-providers
+
+    // docs:start defaults
+    val careful: ModelProvider =
+        ModelProviders.anthropic("claude-opus-5")
+            .withSettings(ModelSettings.defaults().maxTokens(16_000).thinking(true).effort(Effort.HIGH))
+    // docs:end defaults
 
     // docs:start installation-model
     /** The installation's own model server, by the model's tag; its address and credential are the platform's. */
