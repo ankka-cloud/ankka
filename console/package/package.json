@@ -46,7 +46,7 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --conditions=ankka-source --test 'test/**/*.test.ts'",
+    "test": "node --conditions=ankka-source --test 'test/**/!(pack).test.ts' && node --conditions=ankka-source --test test/pack.test.ts",
     "watch": "node scripts/watch.ts"
   },
   "dependencies": {
