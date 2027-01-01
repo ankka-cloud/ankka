@@ -99,6 +99,16 @@ class AnthropicCompatibleSuite extends munit.FunSuite:
     assertEquals(at.lastRequest.header("x-api-key"), Some("k"))
   }
 
+  standIn.test("thinking turned off where the provider is made is not asked for") { at =>
+    at.answer(ModelResponse("a"))
+    val off = AnthropicProvider.Defaults(thinking = false)
+    complete(
+      AnthropicProvider.at("claude", at.address, "claude-opus-5", Some("k"), off, Quirks.anthropic),
+      ask("hi")
+    )
+    assertEquals(at.lastRequest.body("thinking"), None, at.lastRequest.body.render)
+  }
+
   standIn.test("a failure is the provider's, under its name, and nothing is retried") { at =>
     at.failNext(
       529,

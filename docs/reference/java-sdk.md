@@ -1069,6 +1069,7 @@ See [Blueprints](../build/blueprints.md).
 | `ModelProviders.preset(name, preset, model, key)` | any preset, with its key given |
 | `ModelProviders.at(name, protocol, url, model, key)` | `anthropic` or `openai` protocol at any address, the key an `Optional` |
 | `ModelProviders.installation(model)` | a model the installation's model server serves, reached with the service's certificate |
+| `provider.withSettings(ModelSettings.defaults().maxTokens(n).thinking(on).effort(Effort.HIGH).temperature(t))` | the same provider, asking its model with these; what is not set is the provider's own |
 
 A provider built from the environment whose key is not set still exists, under its name, and every call
 to it fails naming the variable. Each refuses what it was given with an `IllegalArgumentException` naming

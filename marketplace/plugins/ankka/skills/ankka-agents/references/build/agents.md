@@ -2040,8 +2040,10 @@ import ankka.agent.providers.ModelProviders
 ```java
 import ankka.agent.javasdk.AgentModule;
 import ankka.agent.javasdk.Agents; // the module every agent is hosted by
+import ankka.agent.javasdk.Effort;
 import ankka.agent.javasdk.ModelProvider;
 import ankka.agent.javasdk.ModelProviders;
+import ankka.agent.javasdk.ModelSettings;
 ```
 
 **Kotlin**
@@ -2229,12 +2231,32 @@ val model = AnthropicProvider.fromEnv(
 )
 ```
 
+**Java**
+
+```java
+public static final ModelProvider CAREFUL =
+    ModelProviders.anthropic("claude-opus-5")
+        .withSettings(
+            ModelSettings.defaults().maxTokens(16_000).thinking(true).effort(Effort.HIGH));
+```
+
+**Kotlin**
+
+```kotlin
+val careful: ModelProvider =
+    ModelProviders.anthropic("claude-opus-5")
+        .withSettings(ModelSettings.defaults().maxTokens(16_000).thinking(true).effort(Effort.HIGH))
+```
+
+In Java and Kotlin `withSettings` answers a new provider over the same connection, so two agents can use
+one model with different settings.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `maxTokens` | 16000 | The most the model may produce in one turn. |
 | `thinking` | on | Whether the model may reason before answering. Off is the lowest effort the endpoint offers. |
 | `effort` | the provider's | `Low`, `Medium`, `High`, `XHigh` or `Max`: how hard the model works, trading cost against quality. An effort above what a model offers is the highest it offers. |
-| `temperature` | none | `OpenAiProvider.Defaults` only: sent where the endpoint takes one, withheld from OpenAI's own reasoning models and from Claude, which reject it. |
+| `temperature` | none | In Scala, on `OpenAiProvider.Defaults` only. Sent where the endpoint takes one, withheld from OpenAI's own reasoning models and from Claude, which reject it. |
 
 A setting an endpoint does not accept is withheld, never a failed call; [Model providers](../reference/model-providers.md)
 says what each setting does on each protocol and each preset. `withApiKey(key)` takes the key directly,

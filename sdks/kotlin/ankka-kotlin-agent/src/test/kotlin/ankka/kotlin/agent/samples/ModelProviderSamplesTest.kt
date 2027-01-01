@@ -14,6 +14,7 @@ class ModelProviderSamplesTest {
     fun `each provider is named as the page says`() {
         assertEquals("anthropic", ModelProviderSamples.claude.name())
         assertEquals("openai", ModelProviderSamples.gpt.name())
+        assertEquals("anthropic", ModelProviderSamples.careful.name())
         assertEquals("local", ModelProviderSamples.local.name())
     }
 

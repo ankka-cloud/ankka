@@ -375,7 +375,8 @@ error, which the model is told. Each call waits at most `ankka.agent.mcp.call-ti
 `TestMcpServer` is an MCP server on loopback that a test scripts: tools that answer with text or a whole
 result, an error result or a protocol error on the next call, a credential it requires, a lost session.
 It records every request, so a test asserts what the server was sent. Give the agent runtime the
-server's address with `withVariables`, which reads variables from a map instead of the environment:
+server's address with `withVariables`, which reads variables from a map instead of the environment, in Java and
+Kotlin as `Agents.module().withVariables(Map.of("ANKKA_MCP_TICKETS_URL", url))`:
 
 **Scala**
 

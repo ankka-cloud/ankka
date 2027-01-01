@@ -59,6 +59,7 @@ A Java or Kotlin service builds its providers with `ModelProviders`, in
 | `ModelProviders.preset(name, preset, model, key)` | any preset, with its key given |
 | `ModelProviders.at(name, protocol, url, model, key)` | either protocol at any address, the key an `Optional` |
 | `ModelProviders.installation(model)` | a model the installation's model server serves |
+| `provider.withSettings(ModelSettings.defaults().maxTokens(n).thinking(on).effort(Effort.HIGH).temperature(t))` | the same provider, asking its model with these; what is not set is the provider's own |
 
 The rules and the refusals are the Scala service's: a provider built from the environment whose key is not
 set exists and fails every call naming the variable, and a configuration that cannot work is refused with

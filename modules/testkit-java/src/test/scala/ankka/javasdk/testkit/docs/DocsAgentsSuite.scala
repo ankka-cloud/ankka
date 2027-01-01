@@ -171,6 +171,7 @@ class DocsAgentsSuite extends munit.FunSuite with LogCapturing:
   test("the providers are named as the page says") {
     assertEquals(Providers.CLAUDE.name(), "anthropic")
     assertEquals(Providers.GPT.name(), "openai")
+    assertEquals(Providers.CAREFUL.name(), "anthropic")
     assertEquals(Providers.LOCAL.name(), "local")
     assertEquals(Providers.module().getClass.getSimpleName.isEmpty, false)
   }

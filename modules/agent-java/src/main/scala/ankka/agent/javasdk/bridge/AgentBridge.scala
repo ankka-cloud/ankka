@@ -103,6 +103,12 @@ private[ankka] object AgentBridge:
       )
     )
 
+  /** `provider`, asking its model with `settings`. */
+  def withSettings(
+      provider: javasdk.ModelProvider,
+      settings: javasdk.ModelSettings
+  ): javasdk.ModelProvider = JavaModelProvider(SettledModel(Values.scalaModel(provider), settings))
+
   def mcpNamed(name: String): javasdk.McpServer = JavaMcpServer(agent.mcp.McpServer.named(name))
 
   def mcpAt(name: String, url: String): javasdk.McpServer =
@@ -284,7 +290,8 @@ private[bridge] final case class JavaAgentModule(
     model: Option[(agent.ModelProvider, FiniteDuration)] = None,
     compaction: Option[(Int, Int, Option[agent.ModelProvider])] = None,
     judgments: Option[(judgment.JudgmentProvider, Option[FiniteDuration])] = None,
-    blueprints: Option[JFunction[javasdk.BlueprintContext, javasdk.BlueprintRegistry]] = None
+    blueprints: Option[JFunction[javasdk.BlueprintContext, javasdk.BlueprintRegistry]] = None,
+    variables: Option[Map[String, String]] = None
 ) extends javasdk.AgentModule
     with JavaModule:
 
@@ -311,6 +318,9 @@ private[bridge] final case class JavaAgentModule(
 
   def withJudgments(provider: javasdk.JudgmentProvider, timeout: Duration): javasdk.AgentModule =
     copy(judgments = Some(Judgments.scalaProvider(provider) -> Some(Effects.finite(timeout))))
+
+  def withVariables(variables: java.util.Map[String, String]): javasdk.AgentModule =
+    copy(variables = Some(variables.asScala.toMap))
 
   def withBlueprints(
       registry: JFunction[javasdk.BlueprintContext, javasdk.BlueprintRegistry]
@@ -370,10 +380,11 @@ private[bridge] final case class JavaAgentModule(
     val modelled = model match
       case Some((provider, timeout)) => AgentRuntime.withDefaultModel(provider, timeout)
       case None                      => AgentRuntime()
-    val judged = judgments match
-      case Some((provider, Some(timeout))) => modelled.withJudgments(provider, timeout)
-      case Some((provider, None))          => modelled.withJudgments(provider)
-      case None                            => modelled
+    val reading = variables.fold(modelled)(values => modelled.withVariables(values.get))
+    val judged  = judgments match
+      case Some((provider, Some(timeout))) => reading.withJudgments(provider, timeout)
+      case Some((provider, None))          => reading.withJudgments(provider)
+      case None                            => reading
     val base = blueprints match
       case Some(build) => judged.withBlueprints(Blueprints.registry(build, refs, serializers))
       case None        => judged

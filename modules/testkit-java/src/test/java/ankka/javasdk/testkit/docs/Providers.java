@@ -3,8 +3,10 @@ package ankka.javasdk.testkit.docs;
 // docs:start provider-imports
 import ankka.agent.javasdk.AgentModule;
 import ankka.agent.javasdk.Agents; // the module every agent is hosted by
+import ankka.agent.javasdk.Effort;
 import ankka.agent.javasdk.ModelProvider;
 import ankka.agent.javasdk.ModelProviders;
+import ankka.agent.javasdk.ModelSettings;
 // docs:end provider-imports
 
 /** The models this service answers with, built once. */
@@ -26,6 +28,13 @@ public final class Providers {
     return Agents.module().withModelProvider(CLAUDE);
   }
   // docs:end two-providers
+
+  // docs:start defaults
+  public static final ModelProvider CAREFUL =
+      ModelProviders.anthropic("claude-opus-5")
+          .withSettings(
+              ModelSettings.defaults().maxTokens(16_000).thinking(true).effort(Effort.HIGH));
+  // docs:end defaults
 
   // docs:start installation-model
   /** The installation's own model server, by the model's tag; its address and credential are the platform's. */
