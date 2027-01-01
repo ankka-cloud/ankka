@@ -6,6 +6,8 @@ import ankka.javasdk.cart.CartState;
 import ankka.javasdk.cart.LineItem;
 import ankka.javasdk.cart.ShoppingCart;
 import ankka.javasdk.grpc.GrpcClients;
+import ankka.javasdk.http.Acl;
+import ankka.javasdk.http.Callers;
 import ankka.javasdk.testkit.AnkkaTestKit;
 import io.grpc.CallOptions;
 import io.grpc.ManagedChannelBuilder;
@@ -22,6 +24,13 @@ public final class GrpcChecks {
     return Ankka.service("cart").register(ShoppingCart.class).withGrpcEndpoint(CartGrpc.class);
   }
   // docs:end grpc-registration
+
+  // docs:start reflection
+  /** A tool such as grpcurl may ask what the cart serves, from this machine or the gateway. */
+  public static ServiceBuilder reflecting() {
+    return cartService().withGrpcReflection(Acl.allowCallers(Callers.internet()));
+  }
+  // docs:end reflection
 
   // docs:start grpc-test
   /** Starts the whole service, with gRPC on a port the system picks, and calls it as a client. */

@@ -485,9 +485,19 @@ val reflecting =
   else server.withReflection(Acl.allowCallers(Callers.internet))
 ```
 
+**Java**
+
+```java
+/** A tool such as grpcurl may ask what the cart serves, from this machine or the gateway. */
+public static ServiceBuilder reflecting() {
+  return cartService().withGrpcReflection(Acl.allowCallers(Callers.internet()));
+}
+```
+
 Opting in describes the whole service: every endpoint's methods are listed to whoever reflection's ACL
 admits, whatever that endpoint's own ACL. It changes nothing about who may call them. A service that has
-not opted in answers a reflection call `UNIMPLEMENTED`.
+not opted in answers a reflection call `UNIMPLEMENTED`. A definition built by hand, with no
+`.proto` file behind it, is not described.
 
 ```bash
 grpcurl -plaintext localhost:9090 list

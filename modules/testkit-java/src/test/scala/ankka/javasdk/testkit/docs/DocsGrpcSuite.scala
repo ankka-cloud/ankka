@@ -20,7 +20,7 @@ class DocsGrpcSuite extends munit.FunSuite with LogCapturing:
   private var channel: ManagedChannel = null
 
   override def beforeAll(): Unit =
-    kit = AnkkaTestKit.start(GrpcChecks.cartService())
+    kit = AnkkaTestKit.start(GrpcChecks.reflecting())
     channel = ManagedChannelBuilder.forTarget(kit.grpcAddress()).usePlaintext().build()
     orders = AnkkaTestKit.start(
       GrpcChecks.ordersService(),

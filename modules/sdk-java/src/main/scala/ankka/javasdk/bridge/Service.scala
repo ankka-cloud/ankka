@@ -41,7 +41,8 @@ final case class JavaServiceBuilder private (
     mcpEndpoints: Vector[Class[?]] = Vector.empty,
     modules: Vector[JavaModule] = Vector.empty,
     erasureHandler: Option[ankka.javasdk.erasure.ErasureHandler] = None,
-    openApi: Option[ankka.javasdk.http.Acl] = None
+    openApi: Option[ankka.javasdk.http.Acl] = None,
+    grpcReflection: Option[ankka.javasdk.http.Acl] = None
 ) extends ServiceBuilder:
 
   def this(name: String) = this(name, Vector.empty, Vector.empty, Map.empty, None)
@@ -61,6 +62,10 @@ final case class JavaServiceBuilder private (
     copy(grpcEndpoints = grpcEndpoints :+ endpoint)
 
   def withGrpc(host: String, port: Int): ServiceBuilder = copy(grpc = Some(host -> port))
+
+  def withGrpcReflection(acl: ankka.javasdk.http.Acl): ServiceBuilder =
+    java.util.Objects.requireNonNull(acl, "acl")
+    copy(grpcReflection = Some(acl))
 
   def withGrpcClients(): ServiceBuilder = copy(grpcClients = true)
 
@@ -101,11 +106,18 @@ final case class JavaServiceBuilder private (
     val service = JavaServiceBuilder.problemsAtStart {
       JavaServiceBuilder
         .scalaBuilder(read, http, served)
-        .pipe(b => read.grpcExtensions(grpc, grpcClients).foldLeft(b)(_.withExtension(_)))
+        .pipe(b => grpcExtensionsOf(read, grpc).foldLeft(b)(_.withExtension(_)))
         .pipe(b => withErasureHandlerOf(read)(b))
         .start()
     }
     JavaAnkkaService(name, service, read)
+
+  /** The gRPC extensions this service asked for, its server on `at` or as configured. */
+  private[ankka] def grpcExtensionsOf(
+      read: JavaServiceBuilder.Read,
+      at: Option[(String, Int)]
+  ): Vector[runtime.RuntimeExtension] =
+    read.grpcExtensions(at, grpcClients, grpcReflection)
 
   /** The Scala service given this service's erasure handler, when it has one. */
   private[ankka] def withErasureHandlerOf(read: JavaServiceBuilder.Read)(
@@ -185,7 +197,8 @@ private[ankka] object JavaServiceBuilder:
     /** The gRPC server of the read gRPC endpoints, and the clients, when asked for. */
     def grpcExtensions(
         at: Option[(String, Int)],
-        clients: Boolean
+        clients: Boolean,
+        reflection: Option[ankka.javasdk.http.Acl]
     ): Vector[runtime.RuntimeExtension] =
       val factories = grpcs.map { plan => (scala: EndpointClients) =>
         Grpc.scalaEndpoint(
@@ -202,9 +215,10 @@ private[ankka] object JavaServiceBuilder:
       val server =
         if factories.isEmpty then Vector.empty
         else
-          Vector(at match
+          val made = at match
             case Some((host, port)) => sgrpc.GrpcServer.at(host, port)(factories*)
-            case None               => sgrpc.GrpcServer.of(factories*))
+            case None               => sgrpc.GrpcServer.of(factories*)
+          Vector(reflection.fold(made)(acl => made.withReflection(Acls.scalaOf(acl))))
       server ++ (if clients then Vector(sgrpc.GrpcClients()) else Vector.empty)
 
     /** The Java timers over a running service's scheduler. */
