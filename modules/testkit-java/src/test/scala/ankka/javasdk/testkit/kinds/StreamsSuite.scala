@@ -88,6 +88,82 @@ class StreamsSuite extends munit.FunSuite with LogCapturing:
     assertEquals(kept.last, 'b'.toByte)
   }
 
+  private def until(what: String)(holds: => Boolean): Unit =
+    val deadline = 20.seconds.fromNow
+    while !holds && deadline.hasTimeLeft() do Thread.sleep(10)
+    assert(holds, what)
+
+  /** Opens the download, whose answer's head arrives with its first chunk. */
+  private def downloading(first: String): HttpResponse[InputStream] =
+    Streams.downloading = null
+    val answer = kit
+      .httpClient()
+      .sendAsync(
+        HttpRequest.newBuilder(kit.http().resolve("/streams/download")).GET().build(),
+        HttpResponse.BodyHandlers.ofInputStream()
+      )
+    until("the body was never subscribed to")(
+      Option(Streams.downloading).exists(_.getNumberOfSubscribers == 1)
+    )
+    Streams.downloading.submit(first.getBytes("UTF-8")): Unit
+    answer.get(20, TimeUnit.SECONDS)
+
+  test("a published body reaches the client chunk by chunk, before the whole of it exists") {
+    val response = downloading("a,b\n")
+    assertEquals(response.statusCode, 206)
+    assertEquals(response.headers.firstValue("content-type").get, "text/csv")
+    assertEquals(response.headers.firstValue("x-part").get, "one")
+    // The publisher is still open: a server that held the body whole would have answered nothing.
+    assertEquals(String(response.body.readNBytes(4), "UTF-8"), "a,b\n")
+    Streams.downloading.submit("1,2\n".getBytes("UTF-8")): Unit
+    Streams.downloading.close()
+    assertEquals(String(response.body.readAllBytes(), "UTF-8"), "1,2\n")
+  }
+
+  test("a published body that fails is cut off, never ended as if it were whole") {
+    val response = downloading("a,b\n")
+    Streams.downloading.closeExceptionally(RuntimeException("the query failed"))
+    intercept[IOException](response.body.readAllBytes())
+  }
+
+  test("a client that goes away cancels the publisher") {
+    val socket = java.net.Socket(kit.http().getHost, kit.http().getPort)
+    try
+      Streams.downloading = null
+      socket.getOutputStream.write(
+        "GET /streams/download HTTP/1.1\r\nHost: test\r\n\r\n".getBytes("UTF-8")
+      )
+      until("the body was never subscribed to")(
+        Option(Streams.downloading).exists(_.getNumberOfSubscribers == 1)
+      )
+    finally socket.close()
+    until("the publisher was not cancelled") {
+      Streams.downloading.offer("more".getBytes("UTF-8"), null): Unit
+      Streams.downloading.getNumberOfSubscribers == 0
+    }
+  }
+
+  test("a HEAD of a published body leaves nobody subscribed to it") {
+    Streams.downloading = null
+    val head = HttpRequest
+      .newBuilder(kit.http().resolve("/streams/download"))
+      .method("HEAD", HttpRequest.BodyPublishers.noBody())
+      .build()
+    assertEquals(
+      kit.httpClient().send(head, HttpResponse.BodyHandlers.discarding()).statusCode,
+      206
+    )
+    until("the publisher was not cancelled")(Streams.downloading.getNumberOfSubscribers == 0)
+  }
+
+  test("a body read from a stream says its length, and the server closes the stream") {
+    val request  = HttpRequest.newBuilder(kit.http().resolve("/streams/file")).GET().build()
+    val response = kit.httpClient().send(request, HttpResponse.BodyHandlers.ofString())
+    assertEquals(response.body, "a,b\n")
+    assertEquals(response.headers.firstValue("content-length").get, "4")
+    assert(Streams.closed.await(20, TimeUnit.SECONDS), "the stream was left open")
+  }
+
   test("a stream route declared wrongly stops the start, saying what is wrong") {
     val e = intercept[ServiceProblems](
       Ankka.service("broken").withEndpoint(classOf[BrokenStreams]).start()

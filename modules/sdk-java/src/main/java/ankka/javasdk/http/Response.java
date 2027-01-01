@@ -1,9 +1,13 @@
 package ankka.javasdk.http;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.Flow;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,16 +20,27 @@ public final class Response {
   private final @Nullable Object body;
   private final Optional<String> contentType;
   private final List<Map.Entry<String, String>> headers;
+  private final OptionalLong length;
 
   private Response(
       int status,
       @Nullable Object body,
       Optional<String> contentType,
       List<Map.Entry<String, String>> headers) {
+    this(status, body, contentType, headers, OptionalLong.empty());
+  }
+
+  private Response(
+      int status,
+      @Nullable Object body,
+      Optional<String> contentType,
+      List<Map.Entry<String, String>> headers,
+      OptionalLong length) {
     this.status = status;
     this.body = body;
     this.contentType = contentType;
     this.headers = List.copyOf(headers);
+    this.length = length;
   }
 
   /** 200 with {@code body}, written by its type's serializer. */
@@ -58,6 +73,31 @@ public final class Response {
     return new Response(200, bytes.clone(), Optional.of(contentType), List.of());
   }
 
+  /**
+   * 200 with a body sent in chunks as {@code body} publishes them, at the client's pace and never
+   * held whole. A client that goes away cancels the publisher. The status has been sent by then, so a
+   * publisher that fails cuts the body off.
+   */
+  public static Response stream(Flow.Publisher<byte[]> body, String contentType) {
+    return new Response(
+        200, Objects.requireNonNull(body, "body"), Optional.of(contentType), List.of());
+  }
+
+  /**
+   * 200 with {@code length} bytes read from {@code body} as they are sent, never held whole: an
+   * object read from a bucket, say. The server closes {@code body} when it is sent or the client
+   * goes away, so the handler does not.
+   */
+  public static Response stream(InputStream body, long length, String contentType) {
+    if (length < 0) throw new IllegalArgumentException("a body's length is not " + length);
+    return new Response(
+        200,
+        Objects.requireNonNull(body, "body"),
+        Optional.of(contentType),
+        List.of(),
+        OptionalLong.of(length));
+  }
+
   /** 303 to {@code location}. */
   public static Response redirect(String location) {
     return status(303).header("Location", location);
@@ -70,26 +110,32 @@ public final class Response {
 
   /** This response with another status. */
   public Response withStatus(int status) {
-    return new Response(status, body, contentType, headers);
+    return new Response(status, body, contentType, headers, length);
   }
 
   /** This response with one more header. */
   public Response header(String name, String value) {
     List<Map.Entry<String, String>> more = new ArrayList<>(headers);
     more.add(Map.entry(name, value));
-    return new Response(status, body, contentType, more);
+    return new Response(status, body, contentType, more, length);
   }
 
   public int statusCode() {
     return status;
   }
 
+  /** The body: a value, or the publisher or the stream it is read from. */
   public Optional<Object> body() {
     return Optional.ofNullable(body);
   }
 
   public Optional<String> contentType() {
     return contentType;
+  }
+
+  /** The length of a body read from a stream. */
+  public OptionalLong length() {
+    return length;
   }
 
   public List<Map.Entry<String, String>> headers() {

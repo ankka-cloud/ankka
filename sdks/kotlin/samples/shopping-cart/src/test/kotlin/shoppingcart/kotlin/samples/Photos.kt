@@ -84,12 +84,12 @@ class PhotosEndpoint : HttpEndpoint() {
         return Done.done()
     }
 
-    // A download: a Java or Kotlin route answers a body whole, so the object is read before it is sent.
+    // A download, written to the client as it is read from the bucket; the server closes the body.
     @Get("/storage/download")
     fun download(): Response {
         val name = name()
         val found = bucket().getOrNull(name) ?: throw ProblemException(Problem.notFound("no object '$name'"))
-        return found.use { Response.bytes(it.body().readAllBytes(), it.contentType()) }
+        return Response.stream(found.body(), found.length(), found.contentType())
     }
 
     @Get("/storage/stat")
