@@ -297,7 +297,7 @@ object ServiceKit:
              held
            )
          )) ++
-      read.grpcExtensions(Some("127.0.0.1" -> 0), builder.grpcClients)
+      builder.grpcExtensionsOf(read, Some("127.0.0.1" -> 0))
     Prepared(read, probe, broker, extensions, builder.withErasureHandlerOf(read))
 
   /** The service read and its extensions built, then started by `launch`. */

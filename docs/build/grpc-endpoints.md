@@ -525,7 +525,7 @@ gRPC only when its descriptor says `"grpc": true`; see
 A service can let a tool such as `grpcurl` ask what it serves — its service definitions, their methods and
 their messages — with no `.proto` file. It opts in, and states who may ask:
 
-<!-- languages: scala; the Java SDK has no way to opt a service into gRPC reflection, and a Kotlin service declares gRPC through the Java SDK -->
+<!-- languages: scala, java; a Kotlin service declares a gRPC endpoint through the Java SDK's `GrpcEndpoint`, with grpc-java's stubs, so the Java tab is its sample -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/main/scala/Main.scala#reflection -->
@@ -539,9 +539,22 @@ val reflecting =
 
 ///
 
+/// tab | Java
+
+<!-- include: modules/testkit-java/src/test/java/ankka/javasdk/testkit/docs/GrpcChecks.java#reflection -->
+```java
+/** A tool such as grpcurl may ask what the cart serves, from this machine or the gateway. */
+public static ServiceBuilder reflecting() {
+  return cartService().withGrpcReflection(Acl.allowCallers(Callers.internet()));
+}
+```
+
+///
+
 Opting in describes the whole service: every endpoint's methods are listed to whoever reflection's ACL
 admits, whatever that endpoint's own ACL. It changes nothing about who may call them. A service that has
-not opted in answers a reflection call `UNIMPLEMENTED`.
+not opted in answers a reflection call `UNIMPLEMENTED`. A definition built by hand, with no
+`.proto` file behind it, is not described.
 
 ```bash
 grpcurl -plaintext localhost:9090 list

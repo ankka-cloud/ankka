@@ -1142,7 +1142,8 @@ public class CartMcpEndpoint extends McpEndpoint {
 ```
 
 A gRPC endpoint, `GrpcEndpoint`, declares its methods in its constructor against the descriptors grpc-java's
-`protoc` plugin generates, and is registered with `withGrpcEndpoint`. See
+`protoc` plugin generates, and is registered with `withGrpcEndpoint`. `withGrpcReflection(acl)` lets the callers
+`acl` admits ask what the service's endpoints are. See
 [MCP endpoints](../build/mcp-endpoints.md) and [gRPC endpoints](../build/grpc-endpoints.md).
 
 A service acting for a person is `principal().get().acting()`, an `Optional<Acting>` of `project`, `service`, `leave`,
@@ -1277,7 +1278,7 @@ public static ServiceBuilder service() {
 ```
 
 `Ankka.service(name)` begins a definition; `register`, `withEndpoint`, `withMcpEndpoint`,
-`withGrpcEndpoint`, `withGrpcClients`, `withSerializer` and `withErasureHandler` add to it; nothing is read or started until
+`withGrpcEndpoint`, `withGrpcReflection`, `withGrpcClients`, `withSerializer` and `withErasureHandler` add to it; nothing is read or started until
 `start()`, which reads every class, throws `ServiceProblems` for any declaration problem, and answers an
 `AnkkaService`. That has `awaitReady()`, `whenTerminated()`, `terminate()`, `close()`, `httpAddress()` and
 the clients — `componentClient()`, `viewClient()`, `timers()`, `secrets()`, `storage()`. A `main` that

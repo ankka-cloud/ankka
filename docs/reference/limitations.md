@@ -702,8 +702,7 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
 
 - **gRPC endpoints are for Scala and Java services.** A Kotlin service declares one through the Java SDK's
   `GrpcEndpoint`, with grpc-java's generated stubs. A process cannot declare one,
-  and a descriptor that declares gRPC with process hosting is refused. The Java SDK has no way to
-  opt a service into gRPC reflection.
+  and a descriptor that declares gRPC with process hosting is refused.
 - **An OpenAPI document is written for Scala, Java and Kotlin services.** A description travels with a JVM
   route, and the sidecar's discovery does not carry one yet, so a process
   and a web-hosted service have no document: `ankka openapi` refuses each by its language.

@@ -34,6 +34,14 @@ public interface ServiceBuilder {
   /** Serves gRPC on {@code host} and {@code port} rather than where the configuration says. */
   ServiceBuilder withGrpc(String host, int port);
 
+  /**
+   * Answers a tool such as {@code grpcurl} that asks what the service's gRPC endpoints are, for the
+   * callers {@code acl} admits: every endpoint's methods and messages, whatever its own ACL. It
+   * changes nothing about who may call them. Not answered unless this is called, and a definition
+   * built by hand, with no {@code .proto} file behind it, is not described.
+   */
+  ServiceBuilder withGrpcReflection(ankka.javasdk.http.Acl acl);
+
   /** Lets the service call other services' gRPC, through {@link AnkkaService#grpcClients()}. */
   ServiceBuilder withGrpcClients();
 
