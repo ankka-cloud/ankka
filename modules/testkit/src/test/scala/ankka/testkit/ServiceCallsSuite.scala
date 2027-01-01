@@ -7,7 +7,6 @@ import ankka.runtime.{Observability, ProjectionRuntime, TimerRuntime}
 import ankka.sdk.*
 import com.typesafe.config.ConfigFactory
 
-import java.net.{InetAddress, ServerSocket}
 import scala.compiletime.testing.typeCheckErrors
 import scala.concurrent.duration.*
 
@@ -168,12 +167,10 @@ class ServiceCallsSuite extends munit.FunSuite with LogCapturing:
   test(
     "a service on a developer's machine calls a service that has stopped and the call is unanswered"
   ) {
-    val closed = ServerSocket(0, 1, InetAddress.getLoopbackAddress)
-    val port   = closed.getLocalPort
-    closed.close()
+    // Port 1: the system never hands it out, so no other server is given it while the kit starts.
     val stopped = AnkkaTestKit.start(
       Seq(PayoutWorkflow.descriptor),
-      localServices = Map("psp-gateway" -> s"http://127.0.0.1:$port")
+      localServices = Map("psp-gateway" -> "http://127.0.0.1:1")
     )
     try
       stopped.componentClient

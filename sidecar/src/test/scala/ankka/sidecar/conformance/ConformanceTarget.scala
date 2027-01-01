@@ -227,13 +227,12 @@ object ConformanceTarget:
 
   /**
    * Where the target's service finds other services: `scripted`, and `nobody-home` at a port
-   * nothing listens on, so a call to it gets no answer rather than no address.
+   * nothing listens on, so a call to it gets no answer rather than no address. Port 1, and not one
+   * bound and closed again: the system hands that one to any server started before the case runs,
+   * and that server answers.
    */
   private def localServices(scripted: ScriptedService): Map[String, String] =
-    val socket = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress)
-    val closed = socket.getLocalPort
-    socket.close()
-    Map("scripted" -> scripted.address, "nobody-home" -> s"http://127.0.0.1:$closed")
+    Map("scripted" -> scripted.address, "nobody-home" -> "http://127.0.0.1:1")
 
   /**
    * The service's client for other services, with the name `impostor` answering as a workload whose
