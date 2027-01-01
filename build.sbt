@@ -1373,7 +1373,15 @@ lazy val testkitJava = project
   )
   .settings(commonSettings)
   .settings(javaSdkSettings)
-  .settings(name := "ankka-java-testkit")
+  .settings(
+    name := "ankka-java-testkit",
+    // `LogCapturing` is a JUnit extension; a service whose tests use another runner needs no JUnit.
+    libraryDependencies ++= Seq(
+      junitJupiterApi % Provided,
+      junitJupiter    % Test,
+      junitLauncher   % Test
+    )
+  )
 
 /** The shopping cart written in Java, held to the sample's own features (feature 058). */
 lazy val shoppingCartJava = project
@@ -1383,6 +1391,9 @@ lazy val shoppingCartJava = project
   .settings(
     name           := "sample-shopping-cart-java",
     publish / skip := true,
+    // Scala tests here sit in the kit's own package, where the name `LogCapturing` makes scalac read the
+    // kit's JUnit extension as well as the Scala trait they import.
+    libraryDependencies += junitJupiterApi % Test,
     Compile / compile / javacOptions += "-parameters",
     Compile / mainClass := Some("shoppingcart.javasdk.Main")
   )

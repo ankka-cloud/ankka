@@ -1652,11 +1652,12 @@ skipped unless `ANKKA_SLOW=1` is set, as one that calls `testkit.Slow(t)` is.
 Mark such tests `@pytest.mark.slow` and run them with `uv run pytest -m slow`; `uv run pytest` runs the
 unit tests alone.
 
-### Quiet output from a Scala suite
+### Quiet output from a suite
 
 An integration test starts a whole service, and a service logs as it starts, forms its cluster, runs
 projections and stops. Across a suite that is hundreds of lines, none of which matter unless a test
-fails. Mix `LogCapturing` into a munit suite to hold that log back:
+fails. `LogCapturing` holds that log back: a trait to mix into a munit suite, or an extension for a JUnit test
+class in Java or Kotlin:
 
 **Scala**
 
@@ -1664,6 +1665,26 @@ fails. Mix `LogCapturing` into a munit suite to hold that log back:
 import ankka.testkit.LogCapturing
 
 class QuietCartSuite extends munit.FunSuite with LogCapturing:
+```
+
+**Java**
+
+```java
+import ankka.javasdk.testkit.LogCapturing;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+@ExtendWith(LogCapturing.class)
+class QuietCartTest {
+```
+
+**Kotlin**
+
+```kotlin
+import ankka.javasdk.testkit.LogCapturing
+import org.junit.jupiter.api.extension.ExtendWith
+
+@ExtendWith(LogCapturing::class)
+class QuietCartTest {
 ```
 
 While the suite runs, everything logged through logback's root logger is held in memory. A test that
@@ -1676,6 +1697,10 @@ fails, so that no test runs, prints what its setup logged, and so does a test wh
 - **It ends when the suite does.** A suite without `LogCapturing` that runs after one with it, in the
   same test JVM, logs as it always did. The suite's own `afterAll` runs after capture has ended, so what
   a teardown logs is printed.
+- **In Java and Kotlin** a suite is a test class, its `beforeAll` and `beforeEach` are `@BeforeAll` and
+  `@BeforeEach`, and a test an assumption skips prints nothing. Capture is one per JVM, so classes that
+  JUnit runs at the same time in one JVM must not use it. The extension needs JUnit Jupiter among your
+  own test dependencies, as `ankka init` puts it.
 - **Output printed directly** to standard output or standard error, not through a logger, is not
   captured.
 - **To see everything**, as when a test passes and you want to know why, set `ANKKA_TEST_LOGS=all`, or

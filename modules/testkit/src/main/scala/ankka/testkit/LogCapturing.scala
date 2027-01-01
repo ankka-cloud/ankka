@@ -99,7 +99,7 @@ trait LogCapturing extends FunSuite:
  * The capture itself: one per JVM, because logback's root logger is. `start` moves the root
  * logger's appenders aside and puts a buffer in their place; `stop` puts them back.
  */
-private[testkit] object LogCapture:
+private[ankka] object LogCapture:
 
   /** Beyond this many events the oldest are dropped, so a chatty test cannot exhaust the heap. */
   private val Limit = 20000
