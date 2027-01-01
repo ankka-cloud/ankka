@@ -2217,9 +2217,10 @@ broke. A scenario that cannot be written this way, because nothing observable di
 
 ### Scenarios written in Gherkin
 
-Scenarios can live in Gherkin `.feature` files, in the domain's own words, and run as a Scala suite.
-`GherkinSuite` makes each scenario a munit test, and each row of a `Scenario Outline`'s `Examples`
-its own test, named with its file and line:
+Scenarios can live in Gherkin `.feature` files, in the domain's own words, and run as tests. In Scala the
+test kit's `GherkinSuite` makes each scenario a munit test, and each row of a `Scenario Outline`'s
+`Examples` its own test, named with its file and line. In Java and Kotlin,
+[Cucumber's JUnit engine](https://cucumber.io/docs/installation/java/) does the same with JUnit:
 
 <!-- include: samples/shopping-cart/features/cart/items.feature#merge -->
 ```gherkin
@@ -2234,7 +2235,7 @@ Steps are defined with Cucumber Expressions, `{int}`, `{string}` and the rest, a
 matches whatever keyword a step was written with. These drive the shopping cart through its HTTP routes,
 so a scenario checks the routes, the entity's rules and the journal together:
 
-<!-- languages: scala, kotlin; `GherkinSuite` is the Scala test kit's; a Java service's features run through it from a Scala test or not at all, and a Python, TypeScript, Rust or Go scenario is written as a test of its own runner -->
+<!-- languages: scala, java, kotlin; a Python, TypeScript, Rust or Go scenario is written as a test of its own runner -->
 /// tab | Scala
 
 <!-- include: samples/shopping-cart/src/test/scala/shoppingcart/CartFeatures.scala#steps -->
@@ -2249,6 +2250,28 @@ When("the customer adds {int} of {string}") { (quantity: Int, product: String) =
 
 Then("the cart holds {int} of {string}") { (quantity: Int, product: String) =>
   assertEquals(quantityOf(product), quantity)
+}
+```
+
+///
+
+/// tab | Java
+
+<!-- include: samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/features/CartItemsSteps.java#steps -->
+```java
+@Given("a cart holding {int} of {string}")
+public void aCartHolding(int quantity, String product) throws Exception {
+  assertEquals(204, add(quantity, product).statusCode());
+}
+
+@When("the customer adds {int} of {string}")
+public void adds(int quantity, String product) throws Exception {
+  last = add(quantity, product);
+}
+
+@Then("the cart holds {int} of {string}")
+public void holds(int quantity, String product) throws Exception {
+  assertEquals(quantity, quantityOf(product));
 }
 ```
 
@@ -2298,6 +2321,45 @@ fun holds(quantity: Int, product: String) = assertEquals(quantity, quantityOf(pr
 ```
 
 ///
+
+In Java and Kotlin the scenarios belong to a JUnit suite, which names the features and the package the
+steps are in. Kotlin's is the same class with the same annotations:
+
+<!-- languages: java; the Kotlin class carries the same annotations, and a Scala suite extends `GherkinSuite` instead -->
+<!-- include: samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/features/CartItemsTest.java#suite -->
+```java
+/** The cart's `items.feature`, each scenario a JUnit test, run by Cucumber. */
+@Suite
+@IncludeEngines("cucumber")
+@SelectFile("../shopping-cart/features/cart/items.feature")
+@ConfigurationParameter(key = "cucumber.glue", value = "shoppingcart.javasdk.features")
+@ConfigurationParameter(key = "cucumber.publish.quiet", value = "true")
+public class CartItemsTest {}
+```
+
+Start the service once, in Cucumber's `@BeforeAll` and `@AfterAll`: Cucumber makes a new instance of the
+steps class for each scenario, so the test kit is held in a static field, and a cart's id in an ordinary one.
+In Kotlin those two hooks are top-level functions, because Cucumber refuses a companion object's.
+
+<!-- languages: java; the Kotlin hooks are top-level functions with the same annotations, and a Scala suite starts its service in `beforeAll` -->
+<!-- include: samples/shopping-cart-java/src/test/java/shoppingcart/javasdk/features/CartItemsSteps.java#service -->
+```java
+private static AnkkaTestKit kit;
+
+@BeforeAll
+public static void startService() {
+  kit = AnkkaTestKit.start(Main.service());
+}
+
+@AfterAll
+public static void stopService() {
+  if (kit != null) kit.close();
+}
+```
+
+It needs `io.cucumber:cucumber-java`, `io.cucumber:cucumber-junit-platform-engine` and
+`org.junit.platform:junit-platform-suite` on the test classpath, beside JUnit itself. The rest of this
+section is about `GherkinSuite`.
 
 The suite takes the directory of its features, relative to the working directory; a forked sbt test runs
 in its project's directory, so `GherkinSuite("features")` reads the project's own `features/`. It also
