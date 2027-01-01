@@ -8,8 +8,8 @@ import ankka.javasdk.bridge.{Clients, Grpc, Mcp, JavaServiceBuilder, JavaTimers,
 import ankka.javasdk.grpc.GrpcClients
 import ankka.javasdk.client.{ComponentClient, ServiceResponse, ViewClient}
 import ankka.javasdk.secret.SecretStore
-import ankka.javasdk.storage.ObjectStorage
-import ankka.core.ComponentDescriptor
+import ankka.javasdk.storage.{BucketExposure, ObjectStorage}
+import ankka.core.{ComponentDescriptor, Metadata}
 import ankka.javasdk.bridge.Acls
 import ankka.javasdk.http.{Caller, Principal}
 import ankka.javasdk.testkit.{Published, ScriptedService, Settings, TestLeaves, TestSocket}
@@ -66,6 +66,15 @@ final class ServiceKit private (
         Published(d.message.key.toJava, d.text, java.util.Collections.unmodifiableMap(headers))
       }
       .asJava
+
+  def publish(
+      topic: String,
+      subject: String,
+      payload: Array[Byte],
+      metadata: java.util.Map[String, String]
+  ): Unit =
+    val headers = metadata.asScala.foldLeft(Metadata.empty)((m, kv) => m.set(kv._1, kv._2))
+    broker.publish(topic, payload.clone(), headers.withSubject(subject)): Unit
 
   private lazy val client = HttpClient.newHttpClient()
 
@@ -158,6 +167,14 @@ final class ServiceKit private (
       case Left(refused) => throw TestSocket.Refused(refused.status, refused.headers.asJava)
 
   def storage(): ObjectStorage = Stores.storage(kit.service.storage)
+
+  def declareBucket(name: String, exposure: BucketExposure): Unit =
+    val scalaExposure = exposure match
+      case BucketExposure.PRIVATE  => sdk.BucketExposure.Private
+      case BucketExposure.SIGNED   => sdk.BucketExposure.Signed
+      case BucketExposure.PUBLIC   => sdk.BucketExposure.Public
+      case BucketExposure.SUPPLIED => sdk.BucketExposure.Supplied
+    kit.declareBucket(name, scalaExposure)
 
   def eventually(within: Duration, assertion: Runnable): Unit =
     val deadline = System.nanoTime() + within.toNanos

@@ -723,8 +723,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   clock, a scenario is a test of the language's own runner,
   and what a consumer publishes is read from the unit kit or from a real broker. Every other integration
   kit starts one installation, so replication between installations is tested in Scala. The Java and
-  Kotlin unit kits hold no secret store (`AnkkaTestKit.secrets()` reads one) and their integration kit
-  declares no bucket; the Go kit cannot name a caller, so an ACL that names callers is
+  Kotlin unit kits hold no secret store (`AnkkaTestKit.secrets()` reads one); the Go kit cannot name a
+  caller, so an ACL that names callers is
   proved where a cluster issues certificates; the Go integration kit captures no consumer publications
   and reads no store, and the Go unit kits have no secret store. The Rust unit kit
   runs a workflow's steps only as the test drives them, answers an agent only on the kits for an endpoint and a

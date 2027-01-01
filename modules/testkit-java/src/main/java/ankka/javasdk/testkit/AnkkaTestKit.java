@@ -3,6 +3,7 @@ package ankka.javasdk.testkit;
 import ankka.javasdk.mcp.ClientKeys;
 import ankka.javasdk.grpc.GrpcClients;
 import ankka.javasdk.secret.SecretStore;
+import ankka.javasdk.storage.BucketExposure;
 import ankka.javasdk.storage.ObjectStorage;
 import ankka.javasdk.timer.Timers;
 import ankka.javasdk.ServiceBuilder;
@@ -227,6 +228,21 @@ public final class AnkkaTestKit implements AutoCloseable {
     return kit.published(topic);
   }
 
+  /**
+   * Puts a message about {@code subject} on {@code topic}, as another service would: the payload's
+   * bytes as they are, valid or not. The components that read the topic are handed it, and {@link
+   * #published(String)} lists it beside what the service published. The kit's broker is new after
+   * {@link #restartService()}, and holds nothing from before.
+   */
+  public void publish(String topic, String subject, byte[] payload) {
+    publish(topic, subject, payload, Map.of());
+  }
+
+  /** The same, with the message's other headers: {@code ce-type}, say. */
+  public void publish(String topic, String subject, byte[] payload, Map<String, String> metadata) {
+    kit.publish(topic, subject, payload, metadata);
+  }
+
   /** What the service's timers did: each run of a timer, and a timer as the database holds it. */
   public TimerRuns timerRuns() {
     return new TimerRuns(kit.timerRuns());
@@ -245,6 +261,15 @@ public final class AnkkaTestKit implements AutoCloseable {
   /** The service's buckets, kept in memory by the kit. */
   public ObjectStorage storage() {
     return kit.storage();
+  }
+
+  /**
+   * Declares a named bucket in the kit's store, as a descriptor's {@code buckets} would, once the
+   * service has started; it is kept across {@link #restartService()}. Refused with {@link
+   * Settings#withStorageFromEnvironment()}, where the store is not the kit's.
+   */
+  public void declareBucket(String name, BucketExposure exposure) {
+    kit.declareBucket(name, exposure);
   }
 
   /**
