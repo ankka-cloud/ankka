@@ -315,6 +315,7 @@ class SurfaceParitySuite extends munit.FunSuite:
       // HTTP endpoint
       rows("HTTP endpoint", "http.HttpEndpoint")(
         "acl"       -> j(classOf[jhttp.HttpEndpoint], "acl"),
+        "withAcl"   -> j(classOf[annotations.RouteAcl]),
         "get"       -> j(classOf[annotations.Get]),
         "post"      -> j(classOf[annotations.Post]),
         "put"       -> j(classOf[annotations.Put]),

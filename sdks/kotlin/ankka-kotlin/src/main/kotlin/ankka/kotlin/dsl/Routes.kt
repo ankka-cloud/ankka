@@ -1,5 +1,6 @@
 package ankka.kotlin.dsl
 
+import ankka.javasdk.http.Acl
 import ankka.javasdk.http.HttpEndpoint
 import ankka.javasdk.http.Request
 import ankka.javasdk.spi.RouteRegistrar
@@ -166,6 +167,9 @@ class RouteScope internal constructor() {
     private var refusesActing = false
     private var changesForPerson = false
 
+    // The innermost `withAcl` around the routes being declared; none is the endpoint's own.
+    private var acl: Acl? = null
+
     /**
      * Routes that carry [describe]'s description into the service's OpenAPI document; scopes nest,
      * outermost first. A summary, a body or an answer is for one route, and is refused when the
@@ -183,6 +187,23 @@ class RouteScope internal constructor() {
             routes()
         } finally {
             scopes.removeLast()
+        }
+    }
+
+    /**
+     * Routes that [acl] judges in place of the endpoint's own; scopes nest, and the innermost wins.
+     *
+     * ```kotlin
+     * withAcl(Acl.allowCallers(Callers.self())) { get("/internal/state") { ... } }
+     * ```
+     */
+    fun withAcl(acl: Acl, routes: RouteScope.() -> Unit) {
+        val outer = this.acl
+        this.acl = acl
+        try {
+            routes()
+        } finally {
+            this.acl = outer
         }
     }
 
@@ -262,7 +283,7 @@ class RouteScope internal constructor() {
         declarations +=
             RouteRegistrar.Declaration(verb, template, null, { request, path, _ ->
                 onHandlerThread { RouteCall(request, path).handler() }
-            }, scopes.toList(), onlyReads, refusesActing, changesForPerson)
+            }, scopes.toList(), onlyReads, refusesActing, changesForPerson, acl)
     }
 
     @PublishedApi
@@ -276,6 +297,6 @@ class RouteScope internal constructor() {
             RouteRegistrar.Declaration(verb, template, body, { request, path, read ->
                 @Suppress("UNCHECKED_CAST")
                 onHandlerThread { RouteCall(request, path).handler(read as B) }
-            }, scopes.toList(), onlyReads, refusesActing, changesForPerson)
+            }, scopes.toList(), onlyReads, refusesActing, changesForPerson, acl)
     }
 }

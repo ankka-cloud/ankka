@@ -30,7 +30,7 @@ class DocsEndpointsSuite extends munit.FunSuite with LogCapturing:
         .withEndpoint(classOf[GatedRoutes])
         .withEndpoint(classOf[AccountRoutes])
         .withEndpoint(classOf[CallerRoutes])
-        .withEndpoint(classOf[SelfRoutes])
+        .withEndpoint(classOf[MixedRoutes])
         .withEndpoint(classOf[WalletRoutes])
     )
 
@@ -101,6 +101,20 @@ class DocsEndpointsSuite extends munit.FunSuite with LogCapturing:
     assertEquals(me.statusCode, 200, me.body)
     assertEquals(me.body, "ada from customers roles=buyer tier=gold")
     assertEquals(send("GET", "/account/me").statusCode, 401)
+  }
+
+  test(
+    "a route's own ACL replaces its endpoint's, and the endpoint's judges a method the path lacks"
+  ) {
+    assertEquals(send("GET", "/mixed/c1").body, "cart:c1")
+    val anonymous = send("DELETE", "/mixed/c1")
+    assertEquals(anonymous.statusCode, 401)
+    assertEquals(header(anonymous, "www-authenticate"), Some("Bearer realm=\"support\""))
+    assertEquals(
+      send("DELETE", "/mixed/c1", "", "X-Support-Id" -> "dana").body,
+      "purged:c1 by dana"
+    )
+    assertEquals(send("PUT", "/mixed/c1").statusCode, 405)
   }
 
   test("the orders service is admitted and the payments service is not") {

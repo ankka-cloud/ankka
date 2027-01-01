@@ -66,7 +66,9 @@ private[ankka] final case class RoutePlan(
     /** What the route's declaration says of itself, for the OpenAPI document (feature 067). */
     shape: RouteShape = RouteShape.unknown,
     /** The route's marks and its class's (feature 073). */
-    marks: Marks = Marks.none
+    marks: Marks = Marks.none,
+    /** The method a `@RouteAcl` names, whose rule replaces the endpoint's. */
+    acl: Option[Method] = None
 )
 
 /** What a route answers with: one response, a stream of events, or a socket. */
@@ -77,10 +79,17 @@ private[ankka] enum RouteKind:
 private[ankka] final case class Served(
     routes: Vector[Route] = Vector.empty,
     streams: Vector[http.StreamRoute] = Vector.empty,
-    sockets: Vector[http.SocketRoute] = Vector.empty
+    sockets: Vector[http.SocketRoute] = Vector.empty,
+    /** Each route's path and its endpoint's own ACL, which judges a method the path has not. */
+    paths: Vector[(PathTemplate, http.Acl)] = Vector.empty
 ):
   def ++(other: Served): Served =
-    Served(routes ++ other.routes, streams ++ other.streams, sockets ++ other.sockets)
+    Served(
+      routes ++ other.routes,
+      streams ++ other.streams,
+      sockets ++ other.sockets,
+      paths ++ other.paths
+    )
 
 /** An endpoint class, read once: its routes, and how to build it. */
 private[ankka] final case class EndpointPlan(
@@ -205,6 +214,14 @@ private[ankka] object Routes:
     cls.getDeclaredMethods.sortBy(_.getName).foreach { m =>
       val declared = verbs.filter((a, _, _, _) => m.isAnnotationPresent(a))
       if declared.sizeIs > 1 then problem(m.getName, "has more than one verb annotation")
+      val ownAcl = Option(m.getAnnotation(classOf[annotations.RouteAcl])).flatMap { named =>
+        if declared.isEmpty then problem(m.getName, "has a @RouteAcl and is not a route")
+        RouteAcls.find(cls, named.value) match
+          case Right(found) => Some(found)
+          case Left(why)    =>
+            problem(m.getName, why)
+            None
+      }
       declared.headOption.foreach { (_, verb, raw, kind) =>
         val member = m.getName
         val parsed =
@@ -354,7 +371,8 @@ private[ankka] object Routes:
             kind,
             specials.headOption.map(_._1),
             shape,
-            classMarks.and(Described.marks(m))
+            classMarks.and(Described.marks(m)),
+            ownAcl
           )
         }
       }
@@ -559,8 +577,11 @@ private[ankka] object Routes:
       instance: HttpEndpoint,
       serializers: Declarations.Serializers
   ): Served =
-    val acl                          = Some(Acls.scalaOf(EndpointAcl(instance)))
-    def context: http.RequestContext =
+    val endpointAcl = Acls.scalaOf(EndpointAcl(instance))
+    // Each named method is asked once, however many routes name it.
+    val named = plan.routes.flatMap(_.acl).distinct.map(m => m -> RouteAcls(m, instance)).toMap
+    def aclOf(r: RoutePlan): Option[http.Acl] = Some(r.acl.fold(endpointAcl)(named))
+    def context: http.RequestContext          =
       http.RequestScope.currentContext.getOrElse(throw IllegalStateException("no request"))
     def params(r: RoutePlan, args: Vector[String], body: Array[Byte]): Vector[AnyRef] =
       val named = r.template.parameterNames.zip(args).toMap
@@ -569,103 +590,111 @@ private[ankka] object Routes:
       r.binders.map(_(named, body, ctx))
     def handing(r: RoutePlan, values: Vector[AnyRef], handed: AnyRef): Vector[AnyRef] =
       r.special.fold(values)(i => values.updated(i, handed))
-    val annotated = plan.routes.foldLeft(Served()) { (served, r) =>
-      r.kind match
-        case RouteKind.Plain =>
-          served.copy(routes =
-            served.routes :+ Route(
-              r.verb,
-              r.template,
-              r.needsBody,
-              (args, body) =>
-                respond(invoke(r.method, instance, params(r, args, body)), r.reply, serializers),
-              acl,
-              shape = r.shape,
-              onlyReads = Some(r.marks.onlyReads),
-              refusesActing = Some(r.marks.refusesActing),
-              changesForPerson = Some(r.marks.changes)
-            )
-          )
-        case RouteKind.Streamed =>
-          served.copy(routes =
-            served.routes :+ Route(
-              r.verb,
-              r.template,
-              needsBody = false,
-              (_, _) =>
-                throw IllegalStateException("a streamed route is handed its body as a stream"),
-              acl,
-              streamedBody = Some((args, streamed) =>
-                val body = StreamedBody(
-                  streamed.contentType,
-                  streamed.length.fold(OptionalLong.empty())(OptionalLong.of),
-                  streamed.body
+    val annotated =
+      plan.routes.foldLeft(Served(paths = plan.routes.map(_.template -> endpointAcl))) {
+        (served, r) =>
+          r.kind match
+            case RouteKind.Plain =>
+              served.copy(routes =
+                served.routes :+ Route(
+                  r.verb,
+                  r.template,
+                  r.needsBody,
+                  (args, body) =>
+                    respond(
+                      invoke(r.method, instance, params(r, args, body)),
+                      r.reply,
+                      serializers
+                    ),
+                  aclOf(r),
+                  shape = r.shape,
+                  onlyReads = Some(r.marks.onlyReads),
+                  refusesActing = Some(r.marks.refusesActing),
+                  changesForPerson = Some(r.marks.changes)
                 )
-                respond(
-                  invoke(
-                    r.method,
-                    instance,
-                    handing(r, params(r, args, Array.emptyByteArray), body)
+              )
+            case RouteKind.Streamed =>
+              served.copy(routes =
+                served.routes :+ Route(
+                  r.verb,
+                  r.template,
+                  needsBody = false,
+                  (_, _) =>
+                    throw IllegalStateException("a streamed route is handed its body as a stream"),
+                  aclOf(r),
+                  streamedBody = Some((args, streamed) =>
+                    val body = StreamedBody(
+                      streamed.contentType,
+                      streamed.length.fold(OptionalLong.empty())(OptionalLong.of),
+                      streamed.body
+                    )
+                    respond(
+                      invoke(
+                        r.method,
+                        instance,
+                        handing(r, params(r, args, Array.emptyByteArray), body)
+                      ),
+                      r.reply,
+                      serializers
+                    )
                   ),
-                  r.reply,
-                  serializers
+                  shape = r.shape,
+                  onlyReads = Some(r.marks.onlyReads),
+                  refusesActing = Some(r.marks.refusesActing),
+                  changesForPerson = Some(r.marks.changes)
                 )
-              ),
-              shape = r.shape,
-              onlyReads = Some(r.marks.onlyReads),
-              refusesActing = Some(r.marks.refusesActing),
-              changesForPerson = Some(r.marks.changes)
-            )
-          )
-        case RouteKind.Sse =>
-          served.copy(streams =
-            served.streams :+ http.StreamRoute(
-              "GET",
-              r.template,
-              needsBody = false,
-              (args, body) =>
-                invoke(r.method, instance, params(r, args, body)) match
-                  // A wait for a workflow's end: already the Scala events, made where it was asked.
-                  case held: HeldEvents     => held.scala
-                  case p: Flow.Publisher[?] =>
-                    JavaFlowSupport.Source
-                      .fromPublisher(p.asInstanceOf[Flow.Publisher[SseEvent]])
-                      .map(scalaEvent)
-                  // Pulled as the client reads, and closed when the stream ends or is cancelled.
-                  case s: java.util.stream.Stream[?] =>
-                    val stream = s.asInstanceOf[java.util.stream.Stream[SseEvent]]
-                    Source
-                      .fromIterator(() => stream.iterator().asScala)
-                      .watchTermination()((_, done) =>
-                        done.onComplete(_ => stream.close())(using parasitic)
-                      )
-                      .map(scalaEvent)
-                  case _ =>
-                    throw IllegalStateException(s"${r.method.getName} returned no events")
-              ,
-              acl,
-              r.shape,
-              onlyReads = Some(r.marks.onlyReads),
-              refusesActing = Some(r.marks.refusesActing),
-              changesForPerson = Some(r.marks.changes)
-            )
-          )
-        case RouteKind.Socket =>
-          served.copy(sockets =
-            served.sockets :+ http.SocketRoute(
-              r.template,
-              args =>
-                // The path is read on the opening request, so a bad argument is a 400 before any socket.
-                val values = params(r, args, Array.emptyByteArray)
-                socket => invoke(r.method, instance, handing(r, values, JavaSocket(socket))): Unit
-              ,
-              acl
-            )
-          )
-    }
+              )
+            case RouteKind.Sse =>
+              served.copy(streams =
+                served.streams :+ http.StreamRoute(
+                  "GET",
+                  r.template,
+                  needsBody = false,
+                  (args, body) =>
+                    invoke(r.method, instance, params(r, args, body)) match
+                      // A wait for a workflow's end: already the Scala events, made where it was asked.
+                      case held: HeldEvents     => held.scala
+                      case p: Flow.Publisher[?] =>
+                        JavaFlowSupport.Source
+                          .fromPublisher(p.asInstanceOf[Flow.Publisher[SseEvent]])
+                          .map(scalaEvent)
+                      // Pulled as the client reads, and closed when the stream ends or is cancelled.
+                      case s: java.util.stream.Stream[?] =>
+                        val stream = s.asInstanceOf[java.util.stream.Stream[SseEvent]]
+                        Source
+                          .fromIterator(() => stream.iterator().asScala)
+                          .watchTermination()((_, done) =>
+                            done.onComplete(_ => stream.close())(using parasitic)
+                          )
+                          .map(scalaEvent)
+                      case _ =>
+                        throw IllegalStateException(s"${r.method.getName} returned no events")
+                  ,
+                  aclOf(r),
+                  r.shape,
+                  onlyReads = Some(r.marks.onlyReads),
+                  refusesActing = Some(r.marks.refusesActing),
+                  changesForPerson = Some(r.marks.changes)
+                )
+              )
+            case RouteKind.Socket =>
+              served.copy(sockets =
+                served.sockets :+ http.SocketRoute(
+                  r.template,
+                  args =>
+                    // The path is read on the opening request, so a bad argument is a 400 before any socket.
+                    val values = params(r, args, Array.emptyByteArray)
+                    socket =>
+                      invoke(r.method, instance, handing(r, values, JavaSocket(socket))): Unit
+                  ,
+                  aclOf(r)
+                )
+              )
+      }
     instance match
-      case registrar: RouteRegistrar => annotated ++ declared(plan, registrar, acl, serializers)
-      case _                         => annotated
+      case registrar: RouteRegistrar =>
+        annotated ++ declared(plan, registrar, endpointAcl, serializers)
+      case _ => annotated
 
   private val DeclaredVerbs = Set("GET", "POST", "PUT", "DELETE", "PATCH")
 
@@ -673,7 +702,7 @@ private[ankka] object Routes:
   private def declared(
       plan: EndpointPlan,
       registrar: RouteRegistrar,
-      acl: Option[http.Acl],
+      endpointAcl: http.Acl,
       serializers: Declarations.Serializers
   ): Served =
     val name     = plan.cls.getSimpleName
@@ -750,7 +779,7 @@ private[ankka] object Routes:
                         case c: CommandException => throw problem(c.problem)
                     respond(answer, None, serializers)
                   ,
-                  acl,
+                  Some(Option(d.acl).fold(endpointAcl)(Acls.scalaOf)),
                   shape = RouteShape(
                     t.parameterNames.map(_ -> "string"),
                     Option(d.body).map(b =>
@@ -770,7 +799,7 @@ private[ankka] object Routes:
               )
     }
     if problems.nonEmpty then throw ServiceProblems(problems.asJava)
-    Served(routes = routes)
+    Served(routes = routes, paths = routes.map(_.template -> endpointAcl))
 
   private def scalaEvent(e: SseEvent): http.SseEvent =
     if e.name.isPresent then http.SseEvent.named(e.name.get, e.json.get)
@@ -828,13 +857,11 @@ private[ankka] final class JavaHttpEndpoint(served: Served) extends http.HttpEnd
   override private[ankka] def streamRoutes: Vector[http.StreamRoute] = served.streams
   override private[ankka] def socketRoutes: Vector[http.SocketRoute] = served.sockets
 
-  // A path no route has stays denied; one another method has is told apart by who that admits.
+  // A path no route has stays denied; one another method has is judged by its endpoint's own ACL,
+  // never by a route's, as a Scala endpoint's is.
   override private[ankka] def unmatchedAcl(remaining: Vector[String]): http.Acl =
-    val here = served.routes.iterator.map(r => r.template -> r.acl) ++
-      served.streams.iterator.map(r => r.template -> r.acl) ++
-      served.sockets.iterator.map(r => r.template -> r.acl)
-    here
-      .collectFirst { case (template, Some(own)) if template.matches(remaining).isDefined => own }
+    served.paths
+      .collectFirst { case (template, own) if template.matches(remaining).isDefined => own }
       .getOrElse(acl)
 
 /** The Scala socket, as a Java route is handed it. */
@@ -854,3 +881,32 @@ private object EndpointAcl:
   def apply(instance: HttpEndpoint): ankka.javasdk.http.Acl =
     try method.invoke(instance).asInstanceOf[ankka.javasdk.http.Acl]
     catch case e: InvocationTargetException => throw e.getCause
+
+/** The methods `@RouteAcl` names. */
+private object RouteAcls:
+
+  /** The method `name` names on `cls` or a class it extends, or why it is none. */
+  def find(cls: Class[?], name: String): Either[String, Method] =
+    val found = Iterator
+      .iterate[Class[?]](cls)(_.getSuperclass)
+      .takeWhile(_ != null)
+      .flatMap(_.getDeclaredMethods)
+      .find(m => m.getName == name && m.getParameterCount == 0 && !m.isBridge)
+    found match
+      case None =>
+        Left(s"has @RouteAcl(\"$name\"), and the endpoint has no method $name() taking nothing")
+      case Some(m) if !classOf[ankka.javasdk.http.Acl].isAssignableFrom(m.getReturnType) =>
+        Left(s"has @RouteAcl(\"$name\"), and $name() does not return an Acl")
+      case Some(m) =>
+        m.setAccessible(true)
+        Right(m)
+
+  def apply(method: Method, instance: HttpEndpoint): http.Acl =
+    val answered =
+      try method.invoke(instance).asInstanceOf[ankka.javasdk.http.Acl]
+      catch case e: InvocationTargetException => throw e.getCause
+    if answered == null then
+      throw IllegalStateException(
+        s"${method.getName}() returned null; return Acl.denyAll() to admit no one"
+      )
+    Acls.scalaOf(answered)

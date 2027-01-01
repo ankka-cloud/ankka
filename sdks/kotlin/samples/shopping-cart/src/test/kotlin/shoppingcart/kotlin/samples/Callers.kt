@@ -76,22 +76,18 @@ class CallersEndpoint : HttpEndpoint(), RouteRegistrar {
 }
 
 // docs:start allow-callers
-// An ACL belongs to an endpoint class, so a route admitting other callers is a class of its own.
-
 /** Only the internet and the orders service in this project; any other caller is refused 403. */
 class OnlyOrdersEndpoint : HttpEndpoint(), RouteRegistrar {
     override fun acl(): Acl = Acl.allowCallers(Callers.internet(), Callers.service("orders"))
 
     override fun routes() = routes {
         get("/callers/only-orders") { "admitted: ${describe(request.caller())}" }
+
+        // Another instance of this very service, and nothing else: replaces the endpoint's ACL.
+        withAcl(Acl.allowCallers(Callers.self())) {
+            get("/callers/only-self") { "admitted: myself" }
+        }
     }
-}
-
-/** Another instance of this very service, and nothing else. */
-class OnlySelfEndpoint : HttpEndpoint(), RouteRegistrar {
-    override fun acl(): Acl = Acl.allowCallers(Callers.self())
-
-    override fun routes() = routes { get("/callers/only-self") { "admitted: myself" } }
 }
 // docs:end allow-callers
 
