@@ -1394,6 +1394,13 @@ lazy val shoppingCartJava = project
     // Scala tests here sit in the kit's own package, where the name `LogCapturing` makes scalac read the
     // kit's JUnit extension as well as the Scala trait they import.
     libraryDependencies += junitJupiterApi % Test,
+    // `features/CartItemsTest`, the documented Cucumber suite, which `CucumberJavaSuite` launches.
+    libraryDependencies ++= Seq(
+      cucumberJava  % Test,
+      cucumberJunit % Test,
+      junitSuite    % Test,
+      junitLauncher % Test
+    ),
     Compile / compile / javacOptions += "-parameters",
     Compile / mainClass := Some("shoppingcart.javasdk.Main")
   )

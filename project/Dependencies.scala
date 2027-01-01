@@ -36,12 +36,14 @@ object Dependencies {
     // GherkinSuite: Cucumber's own parser and step-expression matcher, not Cucumber-JVM's runner.
     val gherkin             = "43.1.2"
     val cucumberExpressions = "20.3.0"
-    val junit               = "6.1.3"
-    val testcontainers      = "2.0.5"
-    val r2dbcPostgres       = "1.1.4.RELEASE"
-    val fabric8             = "7.9.1"
-    val decline             = "2.6.2"
-    val nimbusJoseJwt       = "10.11.1"
+    // Cucumber-JVM's JUnit engine, for the Java cart's sample of it: the Kotlin build names the same.
+    val cucumberJvm    = "8.1.0"
+    val junit          = "6.1.3"
+    val testcontainers = "2.0.5"
+    val r2dbcPostgres  = "1.1.4.RELEASE"
+    val fabric8        = "7.9.1"
+    val decline        = "2.6.2"
+    val nimbusJoseJwt  = "10.11.1"
 
     /**
      * Reads a view's declared statements, so the runtime can refuse one that writes or reads
@@ -182,11 +184,14 @@ object Dependencies {
   // Nullness annotations on the Java SDK's surface (feature 058), so Kotlin sees non-null types.
   val jspecify = "org.jspecify" % "jspecify" % "1.0.1"
   // The Java kit's JUnit extension: compiled against, never brought to a service (Provided).
-  val junitJupiterApi     = "org.junit.jupiter"  % "junit-jupiter-api"       % V.junit
-  val junitJupiter        = "org.junit.jupiter"  % "junit-jupiter"           % V.junit
-  val junitLauncher       = "org.junit.platform" % "junit-platform-launcher" % V.junit
-  val gherkin             = "io.cucumber"        % "gherkin"                 % V.gherkin
-  val cucumberExpressions = "io.cucumber"        % "cucumber-expressions"    % V.cucumberExpressions
+  val junitJupiterApi = "org.junit.jupiter"  % "junit-jupiter-api"              % V.junit
+  val junitJupiter    = "org.junit.jupiter"  % "junit-jupiter"                  % V.junit
+  val junitLauncher   = "org.junit.platform" % "junit-platform-launcher"        % V.junit
+  val junitSuite      = "org.junit.platform" % "junit-platform-suite"           % V.junit
+  val cucumberJava    = "io.cucumber"        % "cucumber-java"                  % V.cucumberJvm
+  val cucumberJunit   = "io.cucumber"        % "cucumber-junit-platform-engine" % V.cucumberJvm
+  val gherkin         = "io.cucumber"        % "gherkin"                        % V.gherkin
+  val cucumberExpressions = "io.cucumber" % "cucumber-expressions" % V.cucumberExpressions
   val testcontainersPg    = "org.testcontainers" % "testcontainers-postgresql" % V.testcontainers
   val testcontainersKafka = "org.testcontainers" % "testcontainers-kafka"      % V.testcontainers
   val testcontainersK3s   = "org.testcontainers" % "testcontainers-k3s"        % V.testcontainers

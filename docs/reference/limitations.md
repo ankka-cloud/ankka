@@ -724,7 +724,8 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
 - **The Scala test kit has the most.** `GherkinSuite`,
   `FakeSecretManager`, `InMemoryBroker` and `InMemoryPublisher` are its alone, and `MovableClock` is its
   and the Java and Kotlin kit's: in every other kit a timer fires when its due time arrives on the wall
-  clock, a scenario is a test of the language's own runner,
+  clock, a Gherkin scenario runs through Cucumber in Java and Kotlin and is a test of the language's own
+  runner elsewhere,
   and what a consumer publishes is read from the unit kit or from a real broker. Every other integration
   kit starts one installation, so replication between installations is tested in Scala. The Go kit
   cannot name a caller, so an ACL that names callers is
