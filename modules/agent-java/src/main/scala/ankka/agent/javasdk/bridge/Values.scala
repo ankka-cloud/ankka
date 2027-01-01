@@ -18,6 +18,7 @@ import org.apache.pekko.stream.scaladsl.Source
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.{Function as JFunction, Supplier}
 import scala.concurrent.Future
+import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
 
 /** A Java model provider over the Scala one it stands for. */
@@ -81,9 +82,15 @@ private[bridge] final class SettledModel(
 
 /** A Java memory over the Scala one. */
 private[bridge] final case class JavaMemory(scala: MemoryProvider) extends javasdk.Memory:
-  def readLast(count: Int): javasdk.Memory = JavaMemory(scala.readLast(count))
-  def readOnly(): javasdk.Memory           = JavaMemory(scala.readOnly)
-  def writeOnly(): javasdk.Memory          = JavaMemory(scala.writeOnly)
+  def readLast(count: Int): javasdk.Memory                   = JavaMemory(scala.readLast(count))
+  def readOnly(): javasdk.Memory                             = JavaMemory(scala.readOnly)
+  def writeOnly(): javasdk.Memory                            = JavaMemory(scala.writeOnly)
+  def filtered(filter: javasdk.MemoryFilter): javasdk.Memory =
+    JavaMemory(
+      scala.filtered(
+        agent.MemoryFilter(filter.agentIds.asScala.toSet, excludeToolResults = !filter.toolResults)
+      )
+    )
 
 /** A Java MCP server over the Scala declaration. */
 private[bridge] final case class JavaMcpServer(scala: agent.mcp.McpServer)

@@ -2,14 +2,19 @@ package ankka.javasdk.testkit.docs;
 
 import ankka.agent.javasdk.AgentClients;
 import ankka.agent.javasdk.AgentOutcome;
+import ankka.agent.javasdk.AgentPart;
 import ankka.agent.javasdk.AgentRef;
 import ankka.agent.javasdk.Decision;
 import ankka.javasdk.annotations.Body;
 import ankka.javasdk.annotations.Post;
+import ankka.javasdk.annotations.Sse;
+import ankka.javasdk.client.Publishers;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.HttpEndpoint;
+import ankka.javasdk.http.SseEvent;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Flow;
 
 /** Routes over a session whose tools may wait for a person. */
 public class ApprovalRoutes extends HttpEndpoint {
@@ -60,4 +65,18 @@ public class ApprovalRoutes extends HttpEndpoint {
     return render(session(session).decide(ApprovalAgent::ask, decision));
   }
   // docs:end approver-routes
+
+  // docs:start sse-approval
+  @Sse("/support/{session}")
+  public Flow.Publisher<SseEvent> support(String session) {
+    var parts = session(session).streamParts(ApprovalAgent::chat, "refund order o-7");
+    return Publishers.map(
+        parts,
+        part ->
+            switch (part) {
+              case AgentPart.Text text -> SseEvent.text(text.text());
+              case AgentPart.AwaitingApproval waiting -> SseEvent.json("approval", waiting);
+            });
+  }
+  // docs:end sse-approval
 }

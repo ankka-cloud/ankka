@@ -1,8 +1,8 @@
 package ankka.javasdk.testkit.docs;
 
 import ankka.agent.javasdk.AgentClients;
-import ankka.agent.javasdk.Notification;
 import ankka.javasdk.annotations.Sse;
+import ankka.javasdk.client.Publishers;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.HttpEndpoint;
 import ankka.javasdk.http.SseEvent;
@@ -28,29 +28,7 @@ public class AnswererRoutes extends HttpEndpoint {
     var notifications =
         AgentClients.forAutonomousAgent(componentClient(), CartAnswerer.class, instanceId)
             .notifications();
-    return subscriber ->
-        notifications.subscribe(
-            new Flow.Subscriber<Notification>() {
-              @Override
-              public void onSubscribe(Flow.Subscription subscription) {
-                subscriber.onSubscribe(subscription);
-              }
-
-              @Override
-              public void onNext(Notification notification) {
-                subscriber.onNext(SseEvent.text(notification.json()));
-              }
-
-              @Override
-              public void onError(Throwable error) {
-                subscriber.onError(error);
-              }
-
-              @Override
-              public void onComplete() {
-                subscriber.onComplete();
-              }
-            });
+    return Publishers.map(notifications, notification -> SseEvent.text(notification.json()));
   }
   // docs:end notifications
 }

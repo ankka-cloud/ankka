@@ -2,6 +2,7 @@ package ankka.javasdk.testkit.docs;
 
 import ankka.agent.javasdk.AgentClients;
 import ankka.javasdk.annotations.Sse;
+import ankka.javasdk.client.Publishers;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.HttpEndpoint;
 import ankka.javasdk.http.SseEvent;
@@ -22,35 +23,7 @@ public class ChatRoutes extends HttpEndpoint {
     var tokens =
         AgentClients.forAgent(componentClient(), session)
             .stream(WeatherAgent::chat, "What is the weather?");
-    return asEvents(tokens);
-  }
-
-  // The SDK has no mapper over a Flow.Publisher; this one passes each token on, at the
-  // subscriber's pace.
-  private static Flow.Publisher<SseEvent> asEvents(Flow.Publisher<String> tokens) {
-    return subscriber ->
-        tokens.subscribe(
-            new Flow.Subscriber<String>() {
-              @Override
-              public void onSubscribe(Flow.Subscription subscription) {
-                subscriber.onSubscribe(subscription);
-              }
-
-              @Override
-              public void onNext(String token) {
-                subscriber.onNext(SseEvent.text(token));
-              }
-
-              @Override
-              public void onError(Throwable failure) {
-                subscriber.onError(failure);
-              }
-
-              @Override
-              public void onComplete() {
-                subscriber.onComplete();
-              }
-            });
+    return Publishers.map(tokens, SseEvent::text);
   }
   // docs:end sse
 }

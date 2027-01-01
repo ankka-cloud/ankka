@@ -168,6 +168,15 @@ class DocsAgentsSuite extends munit.FunSuite with LogCapturing:
     assertEquals(model.callCount, 0)
   }
 
+  test("a stream that waits for a person ends with an event of its own name") {
+    model.expectToolCall("issue_refund", """{"order":"o-7","amount":20}""")
+    val request = HttpRequest.newBuilder(kit.http.resolve("/support/sse-1")).GET().build()
+    val body    = kit.httpClient.send(request, HttpResponse.BodyHandlers.ofString()).body
+    assert(body.contains("event:approval") || body.contains("event: approval"), body)
+    assert(body.contains(""""tool":"issue_refund""""), body)
+    assert(ApprovalAgent.RUNS.isEmpty, ApprovalAgent.RUNS.toString)
+  }
+
   test("the providers are named as the page says") {
     assertEquals(Providers.CLAUDE.name(), "anthropic")
     assertEquals(Providers.GPT.name(), "openai")

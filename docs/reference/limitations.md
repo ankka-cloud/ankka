@@ -519,8 +519,8 @@ feature also says what that feature does not do.
   on the time or on another row changes on the row's next write. An instance holds at most 1,000 watches
   open at once, every view together; one more is refused, naming the bound.
 - **A process's agent remembers the whole session or none.** The window, read-only,
-  write-only, filtered and rewriting memory providers are the Scala SDK's, and the Java and Kotlin SDKs'
-  `Memory` has no filter. The memory of an agent in a process is on or off, and compaction of
+  write-only and filtered memory providers are the Scala, Java and Kotlin SDKs', and the rewriting one, an
+  interceptor, is the Scala SDK's. The memory of an agent in a process is on or off, and compaction of
   its sessions is not yet configurable.
 - **A Scala, Java or Kotlin unit test kit has no stub for another workflow's standing or a copy's
   status.** A test of a component that reads one runs the service in the integration test kit, where the
@@ -532,8 +532,6 @@ feature also says what that feature does not do.
 - **A route outside the Scala SDK answers a body whole** and cannot stream one. An ACL that inspects the
   request (`AllowIf`) is the Scala, Java and Kotlin SDKs'; every other SDK's rule is one of the declared
   kinds.
-- **A Java or Kotlin agent streams text only.** `AgentRef.stream` has no streamed approval event, so a
-  turn that waits for a decision fails rather than ending with a part that says so.
 - **A Java or Kotlin service names no broker in code.** It reads `ANKKA_KAFKA_BOOTSTRAP_SERVERS` from its
   environment, as a process's runtime does, and its test kit holds a broker in memory.
 - **A wait needs both halves at the same release.** An instance from before waiting answers a wait for a

@@ -1021,7 +1021,7 @@ func session(ctx context.Context) string {
 So the specialists accumulate one conversation, and a summariser reads it back, filtered to the
 specialists' contributions:
 
-<!-- languages: scala, java, typescript, rust, go; a Kotlin or Python agent's memory is the whole session or none: the Java SDK's `Memory` has no filter and the Python SDK no memory providers, so neither narrows a session to the specialists' roles -->
+<!-- languages: scala, java, kotlin, typescript, rust, go; a Python agent's memory is the whole session or none: its SDK has no memory providers, so it cannot narrow a session to the specialists' roles -->
 /// tab | Scala
 
 <!-- include: samples/multi-agent-planner/src/main/scala/planner/application/Specialists.scala#summary -->
@@ -1058,12 +1058,37 @@ public class SummaryAgent extends Agent {
         .systemMessage(
             "You write short trip briefs. Combine what the specialists said into two sentences.")
         .userMessage("Write a brief for a trip to " + destination + ".")
-        // The whole shared session: the specialists' contributions are in it, and the selector's
-        // routing is not, because the selector kept itself out with Memory.none(). The Java
-        // Memory has no filter by the agent that wrote a message.
-        .memory(Memory.session())
+        // Each by its role, which is its component id unless its settings name another.
+        .memory(
+            Memory.session()
+                .filtered(
+                    MemoryFilter.all()
+                        .includeFromAgentId("weather-agent")
+                        .includeFromAgentId("activity-agent")
+                        .includeFromAgentId("budget")))
         .thenReply();
   }
+}
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/ankka-kotlin-agent/src/test/kotlin/ankka/kotlin/agent/samples/planner/Specialists.kt#summary -->
+```kotlin
+@ComponentId("summary-agent")
+class SummaryAgent : Agent() {
+
+    override fun settings(): AgentSettings = AgentSettings.defaults().role("summary")
+
+    @Command("summarise")
+    fun summarise(destination: String): AgentEffect<String> = effects {
+        systemMessage("You write short trip briefs. Combine what the specialists said into two sentences.")
+            .userMessage("Write a brief for a trip to $destination.")
+            .memory(Memory.session().filtered(Specialist.ALL.fold(MemoryFilter.all(), MemoryFilter::includeFromAgentId)))
+            .thenReply()
+    }
 }
 ```
 
@@ -1512,8 +1537,8 @@ whole assembled prompt, so later turns' history is not filled with data the user
 
 The worked example above is the Scala multi-agent planner, because that is the sample this repository
 carries; the tabs show the same planner in each other language. Every pattern on this page holds in
-Python, TypeScript, Rust and Go unchanged, except the summariser's filtered memory, which is the Scala
-SDK's: none of the rest lives in the agent's own code, since the loop, the session memory and the model
+Python, TypeScript, Rust and Go unchanged, except the summariser's filtered memory, which is the JVM
+SDKs': none of the rest lives in the agent's own code, since the loop, the session memory and the model
 are the runtime's. A step calls an agent with the workflow's id as the session, and the agents
 accumulate one conversation exactly as the Scala ones do:
 

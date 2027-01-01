@@ -3,23 +3,33 @@ package ankka.kotlin.agent.samples
 import ankka.agent.javasdk.Agent
 import ankka.agent.javasdk.AgentEffect
 import ankka.agent.javasdk.AgentOutcome
+import ankka.agent.javasdk.AgentPart
 import ankka.agent.javasdk.Decision
+import ankka.agent.javasdk.StreamEffect
 import ankka.agent.javasdk.Tool
 import ankka.javasdk.annotations.Command
 import ankka.javasdk.annotations.ComponentId
 import ankka.javasdk.annotations.Describe
+import ankka.javasdk.annotations.Sse
+import ankka.javasdk.annotations.Stream
 import ankka.javasdk.http.Acl
 import ankka.javasdk.http.HttpEndpoint
+import ankka.javasdk.http.SseEvent
 import ankka.javasdk.spi.RouteRegistrar
 import ankka.kotlin.agent.agentRef
 import ankka.kotlin.agent.ask
 import ankka.kotlin.agent.effects
 import ankka.kotlin.agent.forAgent
+import ankka.kotlin.agent.streamPartsFlow
+import ankka.kotlin.agent.streamRef
 import ankka.kotlin.agent.tools
 import ankka.kotlin.dsl.routes
+import ankka.kotlin.suspend.asPublisher
 import ankka.kotlin.suspend.invokeSuspending
 import java.util.Queue
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Flow
+import kotlinx.coroutines.flow.map
 
 /**
  * A support agent's tools, one of which waits for a person. Each records what it was run with, so
@@ -71,6 +81,10 @@ class ApprovalAgent : Agent() {
         systemMessage(SYSTEM_MESSAGE).userMessage(question).tools<SupportTools>().thenReply()
     }
 
+    @Stream("chat")
+    fun chat(question: String): StreamEffect =
+        effects().systemMessage(SYSTEM_MESSAGE).userMessage(question).tools(SupportTools::class.java).thenStream()
+
     companion object {
         const val SYSTEM_MESSAGE = "You are a support agent. Refunds need a supervisor's approval."
     }
@@ -105,4 +119,24 @@ class SupportEndpoint : HttpEndpoint(), RouteRegistrar {
         }
         // docs:end approver-routes
     }
+}
+
+/** A reply streamed to a browser, which is told when the turn waits for a person. */
+class SupportStream : HttpEndpoint() {
+    override fun acl(): Acl = Acl.allowAll()
+
+    // docs:start sse-approval
+    @Sse("/support/{session}")
+    fun support(session: String): Flow.Publisher<SseEvent> =
+        componentClient()
+            .forAgent(session)
+            .streamPartsFlow(streamRef(ApprovalAgent::chat), "refund order o-7")
+            .map { part ->
+                when (part) {
+                    is AgentPart.Text -> SseEvent.text(part.text())
+                    is AgentPart.AwaitingApproval -> SseEvent.json("approval", part)
+                }
+            }
+            .asPublisher()
+    // docs:end sse-approval
 }

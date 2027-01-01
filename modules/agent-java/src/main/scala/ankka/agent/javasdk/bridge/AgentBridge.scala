@@ -37,7 +37,7 @@ import ankka.runtime
 import ankka.sdk.{CallTransport, CommandHandle, NoArgHandle}
 import ankka.sdk.ComponentClient as ScalaClient
 import org.apache.pekko.stream.SystemMaterializer
-import org.apache.pekko.stream.scaladsl.JavaFlowSupport
+import org.apache.pekko.stream.scaladsl.{JavaFlowSupport, Source}
 
 import java.lang.reflect.{Method, Modifier, ParameterizedType}
 import java.time.{Duration, Instant}
@@ -783,16 +783,26 @@ private[bridge] final class JavaAgentRef(
   def stream[A <: javasdk.Agent, I](
       handler: javasdk.AgentStreamRef[A, I],
       input: I
-  ): Flow.Publisher[String] =
-    val h      = streamOf(handler)
+  ): Flow.Publisher[String] = published(calls.stream(streamOf(handler))(input))
+
+  def streamParts[A <: javasdk.Agent, I](
+      handler: javasdk.AgentStreamRef[A, I],
+      input: I
+  ): Flow.Publisher[javasdk.AgentPart] =
+    published(calls.streamParts(streamOf(handler))(input).map {
+      case agent.AgentPart.Text(text)                 => javasdk.AgentPart.Text(text)
+      case agent.AgentPart.AwaitingApproval(requests) =>
+        javasdk.AgentPart.AwaitingApproval(requests.map(Outcomes.request).asJava)
+    })
+
+  private def published[P](source: Source[P, ?]): Flow.Publisher[P] =
     val system = transport match
       case sharded: runtime.ShardingTransport => sharded.actorSystem
       case other                              =>
         throw IllegalStateException(s"a stream is read through a running service, not $other")
-    calls
-      .stream(h)(input)
+    source
       .mapError { case failure => Outcomes.failure(failure) }
-      .runWith(JavaFlowSupport.Sink.asPublisher[String](fanout = false))(using
+      .runWith(JavaFlowSupport.Sink.asPublisher[P](fanout = false))(using
         SystemMaterializer(system).materializer
       )
 

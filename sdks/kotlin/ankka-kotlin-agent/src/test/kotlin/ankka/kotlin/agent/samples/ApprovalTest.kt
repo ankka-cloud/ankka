@@ -31,6 +31,7 @@ class ApprovalTest {
             .withModule(Agents.module().withModelProvider(model))
             .register(ApprovalAgent::class.java)
             .withEndpoint(SupportEndpoint::class.java)
+            .withEndpoint(SupportStream::class.java)
 
     @BeforeTest
     fun start() {
@@ -93,6 +94,16 @@ class ApprovalTest {
         val decided = post("/approver/s-http/decide/$id", """{"approved":true,"by":"dana"}""", "application/json")
         assertEquals("""{"answered":"Refunded."}""", decided)
         assertEquals(listOf("issue_refund(o-9,12)"), SupportTools.runsOf("issue_refund"))
+    }
+
+    @Test
+    fun `a stream that waits for a person ends with an event of its own name`() {
+        model.expectToolCall("issue_refund", """{"order":"o-7","amount":20}""")
+        val request = HttpRequest.newBuilder(kit.http().resolve("/support/s-sse")).GET().build()
+        val body = kit.httpClient().send(request, HttpResponse.BodyHandlers.ofString()).body()
+        assertContains(body, Regex("event: ?approval"))
+        assertContains(body, """"tool":"issue_refund"""")
+        assertTrue(SupportTools.runsOf("issue_refund").isEmpty(), "the tool ran before it was approved")
     }
 
     private fun post(path: String, body: String, contentType: String): String {

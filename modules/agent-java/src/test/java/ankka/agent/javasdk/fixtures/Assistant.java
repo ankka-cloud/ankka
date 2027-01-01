@@ -3,6 +3,8 @@ package ankka.agent.javasdk.fixtures;
 import ankka.agent.javasdk.Agent;
 import ankka.agent.javasdk.AgentEffect;
 import ankka.agent.javasdk.Guardrail;
+import ankka.agent.javasdk.Memory;
+import ankka.agent.javasdk.MemoryFilter;
 import ankka.agent.javasdk.StreamEffect;
 import ankka.agent.javasdk.Tool;
 import ankka.javasdk.annotations.Command;
@@ -71,6 +73,23 @@ public class Assistant extends Agent {
   @Command("refuse")
   public AgentEffect<String> refuse(String why) {
     return effects().error(Problem.notFound(why));
+  }
+
+  /** Answers from what the agent {@code agentId} said in the session, and not from its tools. */
+  @Command("recall")
+  public AgentEffect<String> recall(String agentId) {
+    return effects()
+        .userMessage("What was said?")
+        .memory(
+            Memory.session()
+                .readOnly()
+                .filtered(MemoryFilter.all().includeFromAgentId(agentId).withoutToolResults()))
+        .thenReply();
+  }
+
+  @Stream("book-aloud")
+  public StreamEffect bookAloud(String request) {
+    return effects().userMessage(request).tools(new BookingTools()).thenStream();
   }
 
   @Stream("chat")
