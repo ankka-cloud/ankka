@@ -2,6 +2,7 @@ package ankka.javasdk.testkit;
 
 import ankka.javasdk.component.Consumer;
 import ankka.javasdk.component.GraphConsumer;
+import ankka.javasdk.secret.SecretStore;
 import ankka.javasdk.testkit.bridge.KindKits;
 import java.util.Map;
 
@@ -68,5 +69,13 @@ public final class ConsumerTestKit<Src, Out> {
   /** Tells the consumer that {@code subject}, its source entity, was deleted at {@code sequenceNumber}. */
   public ConsumerResult<Out> onDelete(String subject, long sequenceNumber) {
     return kit.onDelete(subject, sequenceNumber);
+  }
+
+  /**
+   * The consumer's secret store, in memory and this kit's alone: a test keeps a secret here first, or
+   * reads back what was kept. A name or a value a running service would refuse is refused.
+   */
+  public SecretStore secrets() {
+    return kit.secrets();
   }
 }

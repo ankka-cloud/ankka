@@ -659,6 +659,26 @@ kit.onMessage(StockEvent("sku-1", 1, "w9"), "sku-1"): Unit
 assertEquals(kit.secrets.get("warehouse/w9"), Some("token-w9"))
 ```
 
+**Java**
+
+```java
+var kit = WorkflowTestKit.of(ChargeWorkflow.class);
+kit.secrets().put("provider/acme", "sk-live-1234");
+var result = kit.call(ChargeWorkflow::start, new ChargeWorkflow.Charge("acme", 10));
+// The step read the credential, and recorded only that it charged.
+assertEquals(new ChargeWorkflow.ChargeState("acme", 12, "charged"), result.state());
+```
+
+**Kotlin**
+
+```kotlin
+val kit = workflowTestKit(ChargeWorkflow::class)
+kit.secrets().put("provider/acme", "sk-live-1234")
+val result = kit.call(ChargeWorkflow::start, Charge("acme", 10))
+// The step read the credential, and recorded only that it charged.
+assertEquals(ChargeState("acme", 12, "charged"), result.state())
+```
+
 **Python**
 
 ```python
@@ -708,7 +728,8 @@ fn the_keeper_keeps_a_warehouses_credential_the_first_time_it_sees_it() {
 }
 ```
 
-The Python, TypeScript and Rust SDKs have the same double (`InMemorySecrets`, and in Rust the native host
+In Java and Kotlin `ConsumerTestKit`, `WorkflowTestKit` and `AgentTestKit` each hold one, which `secrets()`
+answers. The Python, TypeScript and Rust SDKs have the same double (`InMemorySecrets`, and in Rust the native host
 a unit test runs against), and their integration test kits put a generated key on the runtime they start. The Go SDK
 has no such double, so a Go component that keeps a secret is tested with its integration test kit, which
 also puts a generated key on the runtime it starts.

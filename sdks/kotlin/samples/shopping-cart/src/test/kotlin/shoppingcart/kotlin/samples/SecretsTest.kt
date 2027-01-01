@@ -3,6 +3,7 @@ package shoppingcart.kotlin.samples
 import ankka.javasdk.Ankka
 import ankka.kotlin.getOrNull
 import ankka.kotlin.testkit.ankkaTestKit
+import ankka.kotlin.testkit.workflowTestKit
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,17 @@ import kotlin.test.assertNull
 class SecretsTest {
     private fun charging() =
         Ankka.service("charging").register(ChargeWorkflow::class.java).withEndpoint(ProviderCredentialsEndpoint::class.java)
+
+    @Test
+    fun `the step reads the credential the unit kit holds`() {
+        // docs:start unit-test
+        val kit = workflowTestKit(ChargeWorkflow::class)
+        kit.secrets().put("provider/acme", "sk-live-1234")
+        val result = kit.call(ChargeWorkflow::start, Charge("acme", 10))
+        // The step read the credential, and recorded only that it charged.
+        assertEquals(ChargeState("acme", 12, "charged"), result.state())
+        // docs:end unit-test
+    }
 
     @Test
     fun `a credential kept through the endpoint is read by the step, and never recorded`() =

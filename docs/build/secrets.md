@@ -706,7 +706,7 @@ and that no value was. Nothing reaches a network or needs a credential.
 For a unit test, `InMemorySecretStore` is a store in memory that applies the runtime's rules, so a name or
 a value a running service would refuse is refused there too. `ConsumerTestKit` gives the consumer one:
 
-<!-- languages: scala, python, typescript, rust; the Java and Kotlin unit kits (`ConsumerTestKit`, `WorkflowTestKit`) hold no secret store, so a component that keeps or reads a secret is tested in `AnkkaTestKit`, whose `secrets()` reads it; the Go unit kits have no secret store either -->
+<!-- languages: scala, java, kotlin, python, typescript, rust; the Go unit kits have no secret store, so a component that keeps or reads a secret is tested with the integration test kit -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/ConsumerTestKitSuite.scala#unit-test -->
@@ -714,6 +714,32 @@ a value a running service would refuse is refused there too. `ConsumerTestKit` g
 val kit = ConsumerTestKit.of(WarehouseCredentialKeeper)
 kit.onMessage(StockEvent("sku-1", 1, "w9"), "sku-1"): Unit
 assertEquals(kit.secrets.get("warehouse/w9"), Some("token-w9"))
+```
+
+///
+
+/// tab | Java
+
+<!-- include: modules/testkit-java/src/test/java/ankka/javasdk/testkit/docs/SecretChecks.java#unit-test -->
+```java
+var kit = WorkflowTestKit.of(ChargeWorkflow.class);
+kit.secrets().put("provider/acme", "sk-live-1234");
+var result = kit.call(ChargeWorkflow::start, new ChargeWorkflow.Charge("acme", 10));
+// The step read the credential, and recorded only that it charged.
+assertEquals(new ChargeWorkflow.ChargeState("acme", 12, "charged"), result.state());
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/samples/shopping-cart/src/test/kotlin/shoppingcart/kotlin/samples/SecretsTest.kt#unit-test -->
+```kotlin
+val kit = workflowTestKit(ChargeWorkflow::class)
+kit.secrets().put("provider/acme", "sk-live-1234")
+val result = kit.call(ChargeWorkflow::start, Charge("acme", 10))
+// The step read the credential, and recorded only that it charged.
+assertEquals(ChargeState("acme", 12, "charged"), result.state())
 ```
 
 ///
@@ -776,7 +802,8 @@ fn the_keeper_keeps_a_warehouses_credential_the_first_time_it_sees_it() {
 
 ///
 
-The Python, TypeScript and Rust SDKs have the same double (`InMemorySecrets`, and in Rust the native host
+In Java and Kotlin `ConsumerTestKit`, `WorkflowTestKit` and `AgentTestKit` each hold one, which `secrets()`
+answers. The Python, TypeScript and Rust SDKs have the same double (`InMemorySecrets`, and in Rust the native host
 a unit test runs against), and their integration test kits put a generated key on the runtime they start. The Go SDK
 has no such double, so a Go component that keeps a secret is tested with its integration test kit, which
 also puts a generated key on the runtime it starts.
