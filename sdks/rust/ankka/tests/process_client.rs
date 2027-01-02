@@ -112,11 +112,27 @@ fn a_call_is_made_and_answered_and_one_made_while_the_program_is_away_waits_for_
         let channel = channel(serving.address()).await;
         let answered = get(channel.clone(), "/{id}", "c1").await;
         assert_eq!(response(answered), (200, "cart/c1 get".into()));
-        program.shutdown_background();
-        // Nobody listens now. The call waits rather than failing, and is answered by the next.
-        let away = tokio::spawn(get(channel, "/{id}", "c2"));
-        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        assert!(!away.is_finished(), "it waits");
+        tokio::task::spawn_blocking(move || {
+            program.shutdown_timeout(std::time::Duration::from_secs(5))
+        })
+        .await
+        .unwrap();
+        // Nobody listens now. The call waits rather than failing, and is answered by the next. One
+        // sent before the client has seen its connection close may have reached the program, so it
+        // is answered 503 and never sent twice: such a call is made again here.
+        let mut answered_early = 0;
+        let away = loop {
+            let mut away = tokio::spawn(get(channel.clone(), "/{id}", "c2"));
+            match tokio::time::timeout(std::time::Duration::from_millis(400), &mut away).await {
+                Err(_) => break away,
+                Ok(answered) => {
+                    let (status, said) = response(answered.unwrap());
+                    assert_eq!(status, 503, "{said}");
+                    answered_early += 1;
+                    assert!(answered_early < 5, "it waits, and was answered: {said}");
+                }
+            }
+        };
         let again = std::net::TcpListener::bind(address).unwrap();
         run(StandIn::default(), again);
         let answered = tokio::time::timeout(std::time::Duration::from_secs(5), away)
