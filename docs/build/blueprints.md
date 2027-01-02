@@ -954,7 +954,6 @@ a schedule is refused in a service without timers.
 
 A tool called during a run can read which run it serves, so what it writes can say so:
 
-<!-- languages: scala; a Java or Kotlin tool cannot read which run called it: the Java SDK has no `RunContext` -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/blueprint/FollowingFeatures.scala#run-context -->
@@ -968,6 +967,41 @@ object Told:
     .handle { () =>
       seen.add(RunContext.current): Unit
       "told"
+    }
+```
+
+///
+
+/// tab | Java
+
+<!-- include: modules/testkit-java/src/test/java/ankka/javasdk/testkit/docs/RunTools.java#run-context -->
+```java
+/** Which run the tool was told it serves, each time it was called: empty outside any run. */
+public static final List<Optional<RunRef>> SEEN = new CopyOnWriteArrayList<>();
+
+public static final FunctionTool TELL =
+    FunctionTool.of(
+        "tell",
+        "Tells the test which run called it.",
+        () -> {
+          SEEN.add(RunContext.current());
+          return "told";
+        });
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/ankka-kotlin-agent/src/test/kotlin/ankka/kotlin/agent/samples/blueprint/GuideSamples.kt#run-context -->
+```kotlin
+/** Which run the tool was told it serves, each time it was called: empty outside any run. */
+val seen = ConcurrentLinkedQueue<Optional<RunRef>>()
+
+val tell: FunctionTool =
+    FunctionTool.of("tell", "Tells the test which run called it.") {
+        seen.add(RunContext.current())
+        "told"
     }
 ```
 

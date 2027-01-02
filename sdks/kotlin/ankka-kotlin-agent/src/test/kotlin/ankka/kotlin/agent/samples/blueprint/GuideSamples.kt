@@ -6,6 +6,8 @@ import ankka.agent.javasdk.BlueprintHandler
 import ankka.agent.javasdk.BlueprintRegistry
 import ankka.agent.javasdk.FunctionTool
 import ankka.agent.javasdk.Question
+import ankka.agent.javasdk.RunContext
+import ankka.agent.javasdk.RunRef
 import ankka.agent.javasdk.Schedule
 import ankka.agent.javasdk.Shape
 import ankka.agent.javasdk.Step
@@ -17,6 +19,7 @@ import ankka.kotlin.agent.samples.planner.PreferencesEntity
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Optional
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
@@ -44,6 +47,17 @@ object GuideSamples {
     /** A judgment question a judge step asks, and a verdict a critique step may draft until. */
     val onTopic: YesNoQuestion = Question.yesNo("on-topic", "Is the draft about the topic asked for?")
     // docs:end tools
+
+    // docs:start run-context
+    /** Which run the tool was told it serves, each time it was called: empty outside any run. */
+    val seen = ConcurrentLinkedQueue<Optional<RunRef>>()
+
+    val tell: FunctionTool =
+        FunctionTool.of("tell", "Tells the test which run called it.") {
+            seen.add(RunContext.current())
+            "told"
+        }
+    // docs:end run-context
 
     // docs:start blueprint
     val text: Shape = Shape.obj(mapOf("text" to Shape.string()))

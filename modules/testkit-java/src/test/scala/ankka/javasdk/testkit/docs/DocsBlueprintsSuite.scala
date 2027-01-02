@@ -1,6 +1,6 @@
 package ankka.javasdk.testkit.docs
 
-import ankka.agent.javasdk.AgentClients
+import ankka.agent.javasdk.{AgentClients, RunContext, RunRef}
 import ankka.agent.javasdk.bridge.AgentBridge
 import ankka.agent.judgment.{Answers, TestJudgmentProvider, YesNoQuestion}
 import ankka.javasdk.client.CommandException
@@ -8,6 +8,7 @@ import ankka.javasdk.testkit.{AnkkaTestKit, TestModelProvider}
 import ankka.testkit.LogCapturing
 
 import scala.concurrent.duration.DurationInt
+import scala.jdk.CollectionConverters.*
 
 /** The Java samples of `docs/build/blueprints.md`: the guide's blueprint, run once. */
 class DocsBlueprintsSuite extends munit.FunSuite with LogCapturing:
@@ -65,6 +66,26 @@ class DocsBlueprintsSuite extends munit.FunSuite with LogCapturing:
     val registered = AgentClients.blueprints(client).register(DigestBlueprint.DIGEST)
     assertEquals(registered.name, "digest")
     assert(registered.isNew, registered.toString)
+  }
+
+  test("a tool is told the run and the step that called it, and none outside a run") {
+    val scripted = TestModelProvider()
+      .expectToolCall("tell", "{}")
+      .expectText("""{"text":"asked"}""")
+      .expectToolCall("tell", "{}")
+      .expectCompleteTask("""{"text":"worked"}""")
+    val told = AnkkaTestKit.start(RunTools.service(scripted))
+    try
+      val runs = AgentClients.runs(told.componentClient)
+      runs.start("told", """{"text":"go"}""", "told-1"): Unit
+      val run = runs.await("told-1", java.time.Duration.ofSeconds(60))
+      assertEquals(run.status, "completed", run.toString)
+      assertEquals(
+        RunTools.SEEN.asScala.toList.map(_.get),
+        List(RunRef("told-1", "asked", "told", 1), RunRef("told-1", "worked", "told", 1))
+      )
+      assert(RunContext.current.isEmpty)
+    finally told.close()
   }
 
   test("the repeating steps are built from the step, not a new pattern") {

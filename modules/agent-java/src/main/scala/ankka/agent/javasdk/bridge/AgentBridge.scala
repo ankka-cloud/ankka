@@ -277,6 +277,8 @@ private[ankka] object AgentBridge:
       run: java.util.function.BiFunction[javasdk.RunRef, String, String]
   ): javasdk.BlueprintHandler = Blueprints.handler(name, run)
 
+  def currentRun(): Optional[javasdk.RunRef] = Blueprints.currentRun
+
   def blueprints(client: ComponentClient): javasdk.BlueprintsRef =
     JavaBlueprintsRef(Outcomes.answering(planOf(client)._2.hostRuntime.blueprints))
 

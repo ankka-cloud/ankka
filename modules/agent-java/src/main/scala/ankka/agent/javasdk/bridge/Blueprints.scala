@@ -10,6 +10,7 @@ import ankka.javasdk.storage.ObjectStorage
 
 import java.nio.charset.StandardCharsets
 import java.time.{Duration, Instant}
+import java.util.Optional
 import java.util.function.{BiFunction, Function as JFunction}
 import scala.jdk.CollectionConverters.*
 import scala.jdk.OptionConverters.*
@@ -147,13 +148,19 @@ private[bridge] object Blueprints:
     case JavaHandler(scala) => scala
     case other => throw IllegalArgumentException(s"$other is not a handler BlueprintHandler made")
 
+  def currentRun: Optional[javasdk.RunRef] =
+    blueprint.RunContext.current.map(runRef).toJava
+
+  def runRef(ref: blueprint.RunRef): javasdk.RunRef =
+    javasdk.RunRef(ref.runId, ref.step, ref.blueprint, ref.version)
+
   def handler(
       name: String,
       run: BiFunction[javasdk.RunRef, String, String]
   ): javasdk.BlueprintHandler =
     JavaHandler(blueprint.BlueprintHandler(name) { (ref, input) =>
       val answer =
-        run.apply(javasdk.RunRef(ref.runId, ref.step, ref.blueprint, ref.version), input.render)
+        run.apply(runRef(ref), input.render)
       Json
         .parse(answer)
         .fold(e => throw IllegalStateException(s"handler '$name' answered $e"), identity)
