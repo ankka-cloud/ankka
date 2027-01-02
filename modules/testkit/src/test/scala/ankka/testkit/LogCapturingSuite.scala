@@ -52,7 +52,8 @@ class LogCapturingSuite extends munit.FunSuite:
     root.addAppender(console)
     try
       MUnitRunner(cls, suite).run(RunNotifier())
-      console.list.asScala.toList.map(_.getFormattedMessage)
+      // Another suite's service may still be stopping, and log here from threads of its own.
+      console.list.asScala.toList.filter(_.getLoggerName == log.getName).map(_.getFormattedMessage)
     finally
       val _ = root.detachAppender(console)
 
