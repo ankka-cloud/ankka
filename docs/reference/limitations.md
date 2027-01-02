@@ -531,7 +531,7 @@ feature also says what that feature does not do.
   or through a query declared on the view.
 - **A route outside the Scala SDK answers a body whole** and cannot stream one. An ACL that inspects the
   request (`AllowIf`) is the Scala, Java and Kotlin SDKs'; every other SDK's rule is one of the declared
-  kinds. A Java or Kotlin endpoint holds one ACL, with none per route.
+  kinds.
 - **A Java or Kotlin agent streams text only.** `AgentRef.stream` has no streamed approval event, so a
   turn that waits for a decision fails rather than ending with a part that says so.
 - **A Java or Kotlin service names no broker in code.** It reads `ANKKA_KAFKA_BOOTSTRAP_SERVERS` from its

@@ -23,7 +23,6 @@ class ServiceCallsTest {
             .register(PayoutWorkflow::class.java)
             .withEndpoint(CallersEndpoint::class.java)
             .withEndpoint(OnlyOrdersEndpoint::class.java)
-            .withEndpoint(OnlySelfEndpoint::class.java)
             .withEndpoint(WalletEndpoint::class.java)
 
     @BeforeTest

@@ -2,6 +2,7 @@ package shoppingcart.kotlin.samples
 
 import ankka.javasdk.annotations.Delete
 import ankka.javasdk.annotations.Get
+import ankka.javasdk.annotations.RouteAcl
 import ankka.javasdk.annotations.Socket
 import ankka.javasdk.annotations.Sse
 import ankka.javasdk.codec.Serializer
@@ -75,27 +76,24 @@ class GatedEndpoint : HttpEndpoint() {
 
 // docs:start route-acl
 /**
- * One path, two audiences: reading a cart is public, purging one is not.
- *
- * An ACL belongs to an endpoint class, so the routes under one path that admit different callers
- * are two classes, each with its own ACL.
+ * One endpoint, two audiences: reading a cart is public, purging one is not. `@RouteAcl` names the
+ * function whose ACL replaces the endpoint's for that route.
  */
-class CartReadEndpoint : HttpEndpoint() {
+class MixedAclEndpoint : HttpEndpoint() {
     override fun acl(): Acl = Acl.allowAll()
 
     @Get("/mixed/{cartId}")
     fun read(cartId: String): String = "cart:$cartId"
-}
 
-class CartPurgeEndpoint : HttpEndpoint() {
-    override fun acl(): Acl =
+    @Delete("/mixed/{cartId}")
+    @RouteAcl("support")
+    fun purge(cartId: String): String = "purged:$cartId by ${principal().orElseThrow().subject()}"
+
+    fun support(): Acl =
         Acl.authenticate { request ->
             request.headerOrNull("X-Support-Id")?.let { AuthDecision.allow(Principal.of(it)) }
                 ?: AuthDecision.unauthenticated("realm=\"support\"")
         }
-
-    @Delete("/mixed/{cartId}")
-    fun purge(cartId: String): String = "purged:$cartId by ${principal().orElseThrow().subject()}"
 }
 // docs:end route-acl
 

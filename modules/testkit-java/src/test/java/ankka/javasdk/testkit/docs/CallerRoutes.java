@@ -1,18 +1,14 @@
 package ankka.javasdk.testkit.docs;
 
 import ankka.javasdk.annotations.Get;
+import ankka.javasdk.annotations.RouteAcl;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.Caller;
 import ankka.javasdk.http.Callers;
 import ankka.javasdk.http.HttpEndpoint;
 
 // docs:start allow-callers
-/**
- * Only the internet and the orders service in this project; any other caller is refused 403. An
- * endpoint has one ACL for all its routes, so routes for another audience, such as another
- * instance of this very service and nothing else ({@code Callers.self()}), are an endpoint of
- * their own.
- */
+/** Only the internet and the orders service in this project; any other caller is refused 403. */
 public class CallerRoutes extends HttpEndpoint {
 
   @Override
@@ -23,6 +19,17 @@ public class CallerRoutes extends HttpEndpoint {
   @Get("/callers/only-orders")
   public String onlyOrders() {
     return "admitted: " + describe(caller());
+  }
+
+  /** Another instance of this very service, and nothing else. */
+  @Get("/callers/only-self")
+  @RouteAcl("thisService")
+  public String onlySelf() {
+    return "admitted: myself";
+  }
+
+  private Acl thisService() {
+    return Acl.allowCallers(Callers.self());
   }
   // docs:end allow-callers
 

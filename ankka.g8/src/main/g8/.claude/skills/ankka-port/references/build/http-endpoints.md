@@ -1315,12 +1315,7 @@ withAcl(Acl.allowCallers(Callers.self)) {
 **Java**
 
 ```java
-/**
- * Only the internet and the orders service in this project; any other caller is refused 403. An
- * endpoint has one ACL for all its routes, so routes for another audience, such as another
- * instance of this very service and nothing else ({@code Callers.self()}), are an endpoint of
- * their own.
- */
+/** Only the internet and the orders service in this project; any other caller is refused 403. */
 public class CallerRoutes extends HttpEndpoint {
 
   @Override
@@ -1332,27 +1327,34 @@ public class CallerRoutes extends HttpEndpoint {
   public String onlyOrders() {
     return "admitted: " + describe(caller());
   }
+
+  /** Another instance of this very service, and nothing else. */
+  @Get("/callers/only-self")
+  @RouteAcl("thisService")
+  public String onlySelf() {
+    return "admitted: myself";
+  }
+
+  private Acl thisService() {
+    return Acl.allowCallers(Callers.self());
+  }
 ```
 
 **Kotlin**
 
 ```kotlin
-// An ACL belongs to an endpoint class, so a route admitting other callers is a class of its own.
-
 /** Only the internet and the orders service in this project; any other caller is refused 403. */
 class OnlyOrdersEndpoint : HttpEndpoint(), RouteRegistrar {
     override fun acl(): Acl = Acl.allowCallers(Callers.internet(), Callers.service("orders"))
 
     override fun routes() = routes {
         get("/callers/only-orders") { "admitted: \${describe(request.caller())}" }
+
+        // Another instance of this very service, and nothing else: replaces the endpoint's ACL.
+        withAcl(Acl.allowCallers(Callers.self())) {
+            get("/callers/only-self") { "admitted: myself" }
+        }
     }
-}
-
-/** Another instance of this very service, and nothing else. */
-class OnlySelfEndpoint : HttpEndpoint(), RouteRegistrar {
-    override fun acl(): Acl = Acl.allowCallers(Callers.self())
-
-    override fun routes() = routes { get("/callers/only-self") { "admitted: myself" } }
 }
 ```
 
@@ -1868,7 +1870,10 @@ In TypeScript, a handler alone is given a caller by the endpoint kit: `kit.get(p
 
 `withAcl` gives the routes declared inside it a different ACL from the endpoint's. It *replaces* the
 endpoint's for those routes rather than adding to it, so an open endpoint can hold one protected route,
-and a closed one can open a single route, without either being split in two at a second prefix:
+and a closed one can open a single route, without either being split in two at a second prefix. In Java and
+Kotlin `@RouteAcl("support")` on a route names a method of the endpoint that returns its ACL, asked once when
+the service starts; a name that is no such method stops the start. Routes a Kotlin endpoint declares in code
+take `withAcl(acl) { }`:
 
 **Scala**
 
@@ -1896,31 +1901,64 @@ final class MixedAclEndpoint extends HttpEndpoint("/mixed"):
   }
 ```
 
+**Java**
+
+```java
+/**
+ * One endpoint, two audiences: reading a cart is public, purging one is not. {@code @RouteAcl}
+ * names the method whose ACL replaces the endpoint's for that route.
+ */
+public class MixedRoutes extends HttpEndpoint {
+
+  @Override
+  protected Acl acl() {
+    return Acl.allowAll();
+  }
+
+  @Get("/mixed/{cartId}")
+  public String read(String cartId) {
+    return "cart:" + cartId;
+  }
+
+  @Delete("/mixed/{cartId}")
+  @RouteAcl("support")
+  public String purge(String cartId) {
+    return "purged:" + cartId + " by " + principal().orElseThrow().subject();
+  }
+
+  private Acl support() {
+    return Acl.authenticate(
+        request ->
+            request
+                .header("X-Support-Id")
+                .map(id -> AuthDecision.allow(Principal.of(id)))
+                .orElseGet(() -> AuthDecision.unauthenticated("realm=\"support\"")));
+  }
+}
+```
+
 **Kotlin**
 
 ```kotlin
 /**
- * One path, two audiences: reading a cart is public, purging one is not.
- *
- * An ACL belongs to an endpoint class, so the routes under one path that admit different callers
- * are two classes, each with its own ACL.
+ * One endpoint, two audiences: reading a cart is public, purging one is not. `@RouteAcl` names the
+ * function whose ACL replaces the endpoint's for that route.
  */
-class CartReadEndpoint : HttpEndpoint() {
+class MixedAclEndpoint : HttpEndpoint() {
     override fun acl(): Acl = Acl.allowAll()
 
     @Get("/mixed/{cartId}")
     fun read(cartId: String): String = "cart:\$cartId"
-}
 
-class CartPurgeEndpoint : HttpEndpoint() {
-    override fun acl(): Acl =
+    @Delete("/mixed/{cartId}")
+    @RouteAcl("support")
+    fun purge(cartId: String): String = "purged:\$cartId by \${principal().orElseThrow().subject()}"
+
+    fun support(): Acl =
         Acl.authenticate { request ->
             request.headerOrNull("X-Support-Id")?.let { AuthDecision.allow(Principal.of(it)) }
                 ?: AuthDecision.unauthenticated("realm=\"support\"")
         }
-
-    @Delete("/mixed/{cartId}")
-    fun purge(cartId: String): String = "purged:\$cartId by \${principal().orElseThrow().subject()}"
 }
 ```
 
@@ -2352,6 +2390,67 @@ final class MixedAclEndpoint extends HttpEndpoint("/mixed"):
   }
 ```
 
+**Java**
+
+```java
+/**
+ * One endpoint, two audiences: reading a cart is public, purging one is not. {@code @RouteAcl}
+ * names the method whose ACL replaces the endpoint's for that route.
+ */
+public class MixedRoutes extends HttpEndpoint {
+
+  @Override
+  protected Acl acl() {
+    return Acl.allowAll();
+  }
+
+  @Get("/mixed/{cartId}")
+  public String read(String cartId) {
+    return "cart:" + cartId;
+  }
+
+  @Delete("/mixed/{cartId}")
+  @RouteAcl("support")
+  public String purge(String cartId) {
+    return "purged:" + cartId + " by " + principal().orElseThrow().subject();
+  }
+
+  private Acl support() {
+    return Acl.authenticate(
+        request ->
+            request
+                .header("X-Support-Id")
+                .map(id -> AuthDecision.allow(Principal.of(id)))
+                .orElseGet(() -> AuthDecision.unauthenticated("realm=\"support\"")));
+  }
+}
+```
+
+**Kotlin**
+
+```kotlin
+/**
+ * One endpoint, two audiences: reading a cart is public, purging one is not. `@RouteAcl` names the
+ * function whose ACL replaces the endpoint's for that route.
+ */
+class MixedAclEndpoint : HttpEndpoint() {
+    override fun acl(): Acl = Acl.allowAll()
+
+    @Get("/mixed/{cartId}")
+    fun read(cartId: String): String = "cart:\$cartId"
+
+    @Delete("/mixed/{cartId}")
+    @RouteAcl("support")
+    fun purge(cartId: String): String = "purged:\$cartId by \${principal().orElseThrow().subject()}"
+
+    fun support(): Acl =
+        Acl.authenticate { request ->
+            request.headerOrNull("X-Support-Id")?.let { AuthDecision.allow(Principal.of(it)) }
+                ?: AuthDecision.unauthenticated("realm=\"support\"")
+        }
+}
+```
+
 **Python**
 
 ```python
@@ -2472,12 +2571,7 @@ final class CallersEndpoint extends HttpEndpoint("/callers"):
 **Java**
 
 ```java
-/**
- * Only the internet and the orders service in this project; any other caller is refused 403. An
- * endpoint has one ACL for all its routes, so routes for another audience, such as another
- * instance of this very service and nothing else ({@code Callers.self()}), are an endpoint of
- * their own.
- */
+/** Only the internet and the orders service in this project; any other caller is refused 403. */
 public class CallerRoutes extends HttpEndpoint {
 
   @Override
@@ -2489,27 +2583,34 @@ public class CallerRoutes extends HttpEndpoint {
   public String onlyOrders() {
     return "admitted: " + describe(caller());
   }
+
+  /** Another instance of this very service, and nothing else. */
+  @Get("/callers/only-self")
+  @RouteAcl("thisService")
+  public String onlySelf() {
+    return "admitted: myself";
+  }
+
+  private Acl thisService() {
+    return Acl.allowCallers(Callers.self());
+  }
 ```
 
 **Kotlin**
 
 ```kotlin
-// An ACL belongs to an endpoint class, so a route admitting other callers is a class of its own.
-
 /** Only the internet and the orders service in this project; any other caller is refused 403. */
 class OnlyOrdersEndpoint : HttpEndpoint(), RouteRegistrar {
     override fun acl(): Acl = Acl.allowCallers(Callers.internet(), Callers.service("orders"))
 
     override fun routes() = routes {
         get("/callers/only-orders") { "admitted: \${describe(request.caller())}" }
+
+        // Another instance of this very service, and nothing else: replaces the endpoint's ACL.
+        withAcl(Acl.allowCallers(Callers.self())) {
+            get("/callers/only-self") { "admitted: myself" }
+        }
     }
-}
-
-/** Another instance of this very service, and nothing else. */
-class OnlySelfEndpoint : HttpEndpoint(), RouteRegistrar {
-    override fun acl(): Acl = Acl.allowCallers(Callers.self())
-
-    override fun routes() = routes { get("/callers/only-self") { "admitted: myself" } }
 }
 ```
 

@@ -702,6 +702,8 @@ class CheckoutsSeenEndpoint : HttpEndpoint() {
 Or in code, by implementing `RouteRegistrar` and answering `routes { }`: `get`, `delete` and
 `post(template) { … }`, and `post<B>`, `put<B>` and `patch<B>(template) { body -> … }` for a body read as
 `B`. Each block is suspending, runs on the request's thread, and reads `path(name)` and `request`.
+`withAcl(acl) { routes }` gives the routes inside it an ACL of their own, as `@RouteAcl("function")` does for an
+annotated one.
 `described({ … }) { routes }` says what the routes' OpenAPI document cannot read from them: `summary`,
 `body<T>()`, `answers<T>(status)`, `answers(status)`, `refuses(status, reason)`, `refusalShape<T>()`,
 `query<T>(name)`, `header<T>(name)`, `needsToken()` and `tag(…)`; an annotated function is described as a Java handler is, by `@Refuses`
