@@ -2,7 +2,7 @@ package ankka.javasdk.testkit.bridge
 
 import ankka.agent
 import ankka.agent.javasdk.bridge.{AgentBridge, AgentsPlan}
-import ankka.agent.javasdk.{Agents, ApprovalRequest}
+import ankka.agent.javasdk.{Agents, ApprovalRequest, Judgment, JudgmentAnswer, JudgmentRequest}
 import ankka.agent.{AgentOutcome, Json, ModelResponse}
 import ankka.javasdk.bridge.{Effects, JavaServiceBuilder, Modules, Stores}
 import ankka.javasdk.client.CallerError
@@ -44,6 +44,26 @@ object AgentKits:
         .fold(e => throw IllegalArgumentException(s"the arguments are not JSON: $e"), identity)
 
   def script(): Script = Script()
+
+  /** The Scala scripted judge, in the forms a Java test calls it with. */
+  final class JudgeScript private[bridge] (model: String):
+    private val scala  = agent.judgment.TestJudgmentProvider(model)
+    private val asJava = AgentBridge.judgmentProvider(scala)
+
+    private def of(answers: java.util.List[JudgmentAnswer]) =
+      answers.asScala.map(AgentBridge.scalaAnswer).toSeq
+
+    def expect(answers: java.util.List[JudgmentAnswer]): Unit = scala.expect(of(answers)*): Unit
+    def always(answers: java.util.List[JudgmentAnswer]): Unit = scala.always(of(answers)*): Unit
+    def failNext(message: String, timedOut: Boolean): Unit = scala.failNext(message, timedOut): Unit
+    def judge(request: JudgmentRequest): Judgment          = asJava.judge(request)
+    def callCount(): Int                                   = scala.callCount
+    def requests(): java.util.List[JudgmentRequest]        =
+      scala.requests.map(AgentBridge.judgmentRequest).asJava
+    def lastRequest(): JudgmentRequest = AgentBridge.judgmentRequest(scala.lastRequest)
+    def reset(): Unit                  = scala.reset()
+
+  def judgeScript(model: String): JudgeScript = JudgeScript(model)
 
   def agentKit(
       cls: Class[?],

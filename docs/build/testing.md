@@ -2627,14 +2627,15 @@ Two rules keep scripted-model tests honest:
 
 `TestJudgmentProvider` does for [judgments](judgments.md) what `TestModelProvider` does for text, and it
 is a separate script, so neither consumes the other's. Give it to the runtime with
-`AgentRuntime.withDefaultModel(model).withJudgments(judge)`.
+`AgentRuntime.withDefaultModel(model).withJudgments(judge)`, or in Java and Kotlin
+`Agents.module().withModelProvider(model).withJudgments(judge)`.
 
 | Method | Scripts |
 |---|---|
 | `expect(answers*)` | One judgment's answers, taken in order. |
 | `always(answers*)` | Standing answers by question, used whenever the question is asked without consuming the queue — for a guardrail asked on every request. |
-| `failNext(message, timedOut)` | One judgment that fails as a provider's outage would; each call queues one. |
-| `reporting(usage)` | The tokens every judgment reports; zero unless set. |
+| `failNext(message, timedOut)` | One judgment that fails as a provider's outage would; each call queues one. In Java and Kotlin, `failNext(message)` and `timeOutNext(message)`. |
+| `reporting(usage)` | The tokens every judgment reports; zero unless set. Scala only. |
 
 `Answers.choice(question, value, confidence)`, `Answers.score(question, score)` and
 `Answers.yesNo(question, probability)` script an answer by its value, with probabilities and a confidence

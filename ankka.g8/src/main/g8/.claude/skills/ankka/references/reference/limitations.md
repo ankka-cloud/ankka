@@ -726,17 +726,18 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   workflow, and does not wait for a workflow's end or drive a route that streams or a socket: its integration kit does. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
   server on loopback. No Rust kit captures what a running service publishes, or
   erases a data subject's key while a service runs.
-- **The Java SDK cannot script a judgment.** Its test kits script a model (`TestModelProvider`) but not a
-  judgment provider, and a `JudgmentProvider` is only one `JudgmentProviders` builds, so a Java test of a
-  judgment or a judged guardrail needs Jev itself; nor do they hold an MCP server of their own, so a test of
-  an agent's MCP tools runs a server on loopback. Its codec reads records, sealed interfaces and enums by
+- **The Java SDK scripts a judgment only in a whole service.** `TestJudgmentProvider` is given to the
+  agent module, under `AnkkaTestKit`; the Java `AgentTestKit` takes a scripted model and no judge, so a
+  judgment in it fails unless its handler names a provider. A judgment's tokens cannot be read in Java or
+  Kotlin. The kits hold no MCP server of their own, so a test of
+  an agent's MCP tools runs a server on loopback. The Java SDK's codec reads records, sealed interfaces and enums by
   reflection when the service starts; there is no annotation processor and no compile-time derivation,
   and a codec is customised by handing `withSerializer` a serializer of your own, not by a given. A record
   field of type `float`, `short`, `byte` or `char` is refused at start, naming the field, because the
   encoding has no form for it; use `int`, `long` or `double`. A gRPC endpoint is written against
   grpc-java's generated descriptors.
 - **The Kotlin SDK has no agent test kit of its own.** A Kotlin agent is tested with the Java SDK's
-  `AgentTestKit` and `TestModelProvider`, so a judgment cannot be scripted in Kotlin either. It runs on the JVM only, with no Kotlin multiplatform or Kotlin/Native build. Data
+  `AgentTestKit`, `TestModelProvider` and `TestJudgmentProvider`. It runs on the JVM only, with no Kotlin multiplatform or Kotlin/Native build. Data
   classes are read by the Java SDK's codec through Kotlin reflection, not by `kotlinx.serialization`. A
   declared query's `Flow` (`askFlow`) is cold and ends with the query's last row; a watch is the Java
   SDK's `ViewWatch`, not a `Flow`. gRPC uses grpc-java's stubs; there are no Kotlin coroutine stubs.

@@ -692,6 +692,16 @@ public static RunsRef.RunSnapshot brief(ComponentClient client, String topic) {
 }
 ```
 
+**Kotlin**
+
+```kotlin
+val runs = AgentClients.runs(kit.componentClient())
+runs.start("brief", """{"topic":"ducks"}""", "brief-7")
+val run = runs.await("brief-7", Duration.ofSeconds(60))
+assertEquals("completed", run.status())
+assertEquals("""{"text":"ducks, polished"}""", run.stepNamed("polish").orElseThrow().result().orElseThrow())
+```
+
 `start` checks the input against the blueprint's input shape and refuses one that does not fit. It is
 idempotent: a run already held under the id with the same blueprint and input is answered as it stands,
 and one with another input is a conflict. `get` reads a run; `await` waits for it to end; `cancel` asks it

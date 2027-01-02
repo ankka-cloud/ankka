@@ -348,6 +348,119 @@ The adapter retries what the provider's own clients treat as transient — rate 
 server error, a request timeout, a connection that could not be made — waiting as long as the provider
 asks, and never past the judgment's timeout. A refused key and an invalid request fail at once.
 
+### A provider of your own
+
+A service can answer judgments with a model of its own by implementing `JudgmentProvider`. It is given the
+state, the questions and the time it has, and answers every question and no other:
+
+**Scala**
+
+```scala
+/**
+ * Yes/no questions answered by a classifier of the team's own, which replies with a probability.
+ */
+final class ClassifierJudge(address: URI)(using ExecutionContext) extends JudgmentProvider:
+  private val http = HttpClient.newHttpClient()
+
+  def name      = "classifier"
+  def modelName = "tickets-3"
+
+  def judge(request: JudgmentRequest): Future[Judgment] = Future {
+    val text = request.state match
+      case JudgmentState.Text(text)        => text
+      case JudgmentState.Structured(value) => value.render
+    val answers = request.questions.map {
+      case question: YesNoQuestion =>
+        val asked = HttpRequest
+          .newBuilder(address.resolve(s"/${question.id}"))
+          .timeout(request.timeout.toJava)
+          .POST(HttpRequest.BodyPublishers.ofString(text))
+          .build()
+        val reply = http.send(asked, BodyHandlers.ofString())
+        if reply.statusCode != 200 then throw JudgmentFailed(name, s"answered ${reply.statusCode}")
+        question.id -> Judgment.Stored.YesNo(reply.body.toDouble)
+      case other => throw JudgmentFailed(name, s"only a yes/no can be asked, not ${other.id}")
+    }
+    Judgment(modelName, answers.toMap, TokenUsage.zero)
+  }
+```
+
+**Java**
+
+```java
+/** Yes/no questions answered by a classifier of the team's own, which replies with a probability. */
+public final class ClassifierJudge implements JudgmentProvider {
+  private final HttpClient http = HttpClient.newHttpClient();
+  private final URI address;
+
+  public ClassifierJudge(URI address) {
+    this.address = address;
+  }
+
+  @Override
+  public String name() {
+    return "classifier";
+  }
+
+  @Override
+  public String modelName() {
+    return "tickets-3";
+  }
+
+  @Override
+  public Judgment judge(JudgmentRequest request) throws IOException, InterruptedException {
+    var answers = new ArrayList<JudgmentAnswer>();
+    for (var question : request.questions()) {
+      if (!(question instanceof YesNoQuestion yesNo))
+        throw new IllegalArgumentException("only a yes/no can be asked, not " + question.id());
+      var asked =
+          HttpRequest.newBuilder(address.resolve("/" + question.id()))
+              .timeout(request.timeout())
+              .POST(HttpRequest.BodyPublishers.ofString(request.state()))
+              .build();
+      var reply = http.send(asked, BodyHandlers.ofString()); // blocks a virtual thread
+      if (reply.statusCode() != 200) throw new IOException("answered " + reply.statusCode());
+      answers.add(Answers.yesNo(yesNo, Double.parseDouble(reply.body())));
+    }
+    return Judgment.of(modelName(), answers);
+  }
+}
+```
+
+**Kotlin**
+
+```kotlin
+/** Yes/no questions answered by a classifier of the team's own, which replies with a probability. */
+class ClassifierJudge(private val address: URI) : JudgmentProvider {
+    private val http = HttpClient.newHttpClient()
+
+    override fun name() = "classifier"
+
+    override fun modelName() = "tickets-3"
+
+    override fun judge(request: JudgmentRequest): Judgment {
+        val answers =
+            request.questions().map { question ->
+                require(question is YesNoQuestion) { "only a yes/no can be asked, not ${question.id()}" }
+                val asked =
+                    HttpRequest.newBuilder(address.resolve("/${question.id()}"))
+                        .timeout(request.timeout())
+                        .POST(HttpRequest.BodyPublishers.ofString(request.state()))
+                        .build()
+                val reply = http.send(asked, BodyHandlers.ofString()) // blocks a virtual thread
+                if (reply.statusCode() != 200) throw IOException("answered ${reply.statusCode()}")
+                Answers.yesNo(question, reply.body().toDouble())
+            }
+        return Judgment.of(modelName(), answers)
+    }
+}
+```
+
+The platform checks every answer against its question and stops waiting at the timeout, whether the
+provider has given up or not. What a provider throws fails the judgment as an outage does. In Java and
+Kotlin `judge` blocks, on a virtual thread, and each answer is built by `Answers`, which refuses one its
+question could not receive; a `state()` that is a value's JSON is marked `structured()`.
+
 ### What a judgment costs
 
 Every judgment reports the tokens its provider counted, in `judgment.usage`, and the platform records them
@@ -517,6 +630,31 @@ override def beforeAll(): Unit =
   )
 ```
 
+**Java**
+
+```java
+public static final TestModelProvider model = new TestModelProvider();
+public static final TestJudgmentProvider judge = new TestJudgmentProvider();
+
+public static AnkkaTestKit start() {
+  return AnkkaTestKit.start(TriageCalls.service(model, judge));
+}
+```
+
+**Kotlin**
+
+```kotlin
+private val model = TestModelProvider()
+private val judge = TestJudgmentProvider()
+
+private fun start(provider: JudgmentProvider = judge): AnkkaTestKit =
+    AnkkaTestKit.start(
+        Ankka.service("support")
+            .withModule(Agents.module().withModelProvider(model).withJudgments(provider))
+            .register(TriageAgent::class.java),
+    )
+```
+
 `expect(answers*)` queues one judgment's answers, taken in order. `always(answers*)` gives standing
 answers by question, used every time the question is asked without consuming the queue — which is what a
 guardrail asked on every request needs:
@@ -542,10 +680,55 @@ assertEquals(judge.callCount, 4) // an input and an output check per call
 assertEquals(model.callCount, 2)
 ```
 
+**Java**
+
+```java
+// Standing answers for the guardrail, asked on every request.
+judge.always(
+    Answers.yesNo(TriageAgent.Safety.OVERRIDES_INSTRUCTIONS, 0.02),
+    Answers.yesNo(TriageAgent.Safety.GIVES_MEDICAL_ADVICE, 0.01),
+    Answers.score(TriageAgent.Safety.HOSTILITY, 0),
+    Answers.choice(TriageAgent.Safety.TOPIC, "general"));
+// One scripted reply per turn, for the text model.
+model.expectText("Your order ships tomorrow.").expectText("It left the warehouse today.");
+
+var agent = AgentClients.forAgent(client, "s-both");
+var first = agent.call(TriageAgent::guarded).invoke("Where is my order?");
+var second = agent.call(TriageAgent::guarded).invoke("And now?");
+
+assertEquals("Your order ships tomorrow.", first);
+assertEquals("It left the warehouse today.", second);
+assertEquals(4, judge.callCount()); // an input and an output check per call
+assertEquals(2, model.callCount());
+```
+
+**Kotlin**
+
+```kotlin
+// Standing answers for the guardrail, asked on every request.
+judge.always(
+    Answers.yesNo(Safety.OVERRIDES_INSTRUCTIONS, 0.02),
+    Answers.yesNo(Safety.GIVES_MEDICAL_ADVICE, 0.01),
+    Answers.score(Safety.HOSTILITY, 0.0),
+    Answers.choice(Safety.TOPIC, "general"),
+)
+// One scripted reply per turn, for the text model.
+model.expectText("Your order ships tomorrow.").expectText("It left the warehouse today.")
+
+val agent = kit.componentClient().forAgent("s-both")
+val first = agent.call(agentRef(TriageAgent::guarded)).invoke("Where is my order?")
+val second = agent.call(agentRef(TriageAgent::guarded)).invoke("And now?")
+
+assertEquals("Your order ships tomorrow." to "It left the warehouse today.", first to second)
+assertEquals(4, judge.callCount()) // an input and an output check per call
+assertEquals(2, model.callCount())
+```
+
 `Answers.choice`, `Answers.score` and `Answers.yesNo` script an answer by its value and give it
 probabilities and a confidence consistent with it; `Answers.choiceWith` and `Answers.scoreWith` take the
 full probabilities. Each is checked against its question as it is written. `failNext(message, timedOut)`
-makes the next judgment fail as a provider's outage would, to test that path on purpose. `requests`,
+makes the next judgment fail as a provider's outage would, to test that path on purpose; in Java and
+Kotlin that is `failNext(message)`, and `timeOutNext(message)` for a provider that did not answer in time. `requests`,
 `lastRequest` and `callCount` show what was asked.
 
 The script fails loudly: a question it has no answer for, or an answer for a question that was not asked,
