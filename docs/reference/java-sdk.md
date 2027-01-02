@@ -1084,7 +1084,7 @@ the problem, under the same rules a Scala service and the sidecar apply. See
 | Must define | `acl()` |
 | Routes | `@Get(template)`, `@Post`, `@Put`, `@Delete`, `@Patch`; `@Sse(template)` returning a `Flow.Publisher<SseEvent>` or a `Stream<SseEvent>`; `@Socket(template)` taking a `WebSocket`; `@StreamBody(template)`, whose body is read as a stream |
 | Parameters | a parameter named as a template segment, or `@Path(name)`; `@QueryParam(name)`, `@Header(name)`, `@Body` (at most one) |
-| Answers | a value, `200` with it; `Done`, `204`; a `Response` (`ok`, `created`, `noContent`, `status`, `html`, `bytes`, `redirect`, `problem`, then `.withStatus(n)`, `.header(name, value)`) |
+| Answers | a value, `200` with it; `Done`, `204`; a `Response` (`ok`, `created`, `noContent`, `status`, `html`, `bytes`, `redirect`, `problem`, `stream(publisher, contentType)`, `stream(inputStream, length, contentType)`, then `.withStatus(n)`, `.header(name, value)`) |
 | Errors | `throw new ProblemException(Problem.notFound(...))`; a `CommandException` from a call answers its problem's status |
 | ACL | `Acl.allowAll()`, `denyAll()`, `allowIf(request -> …)`, `authenticate(request -> AuthDecision.allow(principal))`, `allowCallers("orders")`, `allowCallers(Callers.internet(), Callers.service("orders"), …)`, `anyOf(...)`, `clientKeys()`, `oidc()`; `@RouteAcl("method")` on a route names the endpoint's method whose ACL replaces `acl()` for it |
 | In a handler | `request()` (`method()`, `path()`, `query(name)`, `queryAll(name)`, `requiredQuery(name)`, `flag(name)`, `header(name)`, `headers()`), `caller()`, `principal()`, `componentClient()`, `viewClient()`, `services()`, `secrets()`, `storage()`, `erasures()`, `timers()`, `clientKeys()` |

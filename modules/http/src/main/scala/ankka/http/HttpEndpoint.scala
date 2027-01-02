@@ -237,7 +237,11 @@ private[ankka] final case class EncodedResponse(
     body: Array[Byte],
     headers: Vector[(String, String)] = Vector.empty,
     /** A body written as it is read (feature 055), in place of `body`. */
-    streamed: Option[Streamed] = None
+    streamed: Option[Streamed] = None,
+    /** A body sent in chunks as it is published, in place of `body`: it holds no thread between. */
+    published: Option[
+      org.apache.pekko.stream.scaladsl.Source[org.apache.pekko.util.ByteString, ?]
+    ] = None
 )
 
 private[ankka] final case class Route(

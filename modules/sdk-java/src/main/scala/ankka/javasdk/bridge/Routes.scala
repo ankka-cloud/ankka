@@ -31,6 +31,7 @@ import ankka.javasdk.http.{
 import ankka.javasdk.problems.{DeclarationProblem, ServiceProblems}
 import ankka.javasdk.spi.RouteRegistrar
 
+import java.io.InputStream
 import java.lang.reflect.{
   InvocationTargetException,
   Method,
@@ -43,6 +44,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.util.{Optional, OptionalLong, UUID}
 import java.util.concurrent.Flow
 import org.apache.pekko.stream.scaladsl.{JavaFlowSupport, Source}
+import org.apache.pekko.util.ByteString
 import scala.concurrent.ExecutionContext.parasitic
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
@@ -832,6 +834,27 @@ private[ankka] object Routes:
               r.contentType.orElse("application/octet-stream"),
               bytes,
               headers
+            )
+          case Some(body: Flow.Publisher[?]) if r.contentType.isPresent =>
+            EncodedResponse(
+              r.statusCode,
+              r.contentType.get,
+              Array.emptyByteArray,
+              headers,
+              published = Some(
+                JavaFlowSupport.Source
+                  .fromPublisher(body.asInstanceOf[Flow.Publisher[Array[Byte]]])
+                  .map(ByteString(_))
+              )
+            )
+          case Some(body: InputStream) if r.contentType.isPresent =>
+            val length = Option.when(r.length.isPresent)(r.length.getAsLong)
+            EncodedResponse(
+              r.statusCode,
+              r.contentType.get,
+              Array.emptyByteArray,
+              headers,
+              streamed = Some(http.Streamed(r.contentType.get, length, body))
             )
           case Some(text: String) if r.contentType.isPresent =>
             EncodedResponse(r.statusCode, r.contentType.get, text.getBytes(UTF_8), headers)

@@ -732,6 +732,11 @@ instead:
 - **`Streamed(contentType, length, body)`** as a handler's return value writes `body` to the client as it
   is read, and closes it when the response is written or the client goes away. With a length the response
   says it; without, it is sent in chunks.
+- **In Java and Kotlin** a `@StreamBody` route is handed the `StreamedBody`, and a route of any kind answers
+  `Response.stream(body, length, contentType)` from an `InputStream`, which the server closes, or
+  `Response.stream(publisher, contentType)` from a `Flow.Publisher<byte[]>`, sent in chunks at the client's
+  pace. A client that goes away cancels the publisher. The status has gone by the time a publisher fails, so
+  the client sees a body cut off rather than an error. A Kotlin `Flow<ByteArray>` is one by `asPublisher()`.
 
 A stream route reads at most `ankka.http.max-stream-bytes`, five gigabytes unless
 `ANKKA_HTTP_MAX_STREAM_BYTES` says otherwise. A request declaring a larger body is answered `413` and the

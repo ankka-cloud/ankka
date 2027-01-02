@@ -1,13 +1,16 @@
 package ankka.javasdk.testkit.kinds;
 
+import ankka.javasdk.annotations.Get;
 import ankka.javasdk.annotations.Socket;
 import ankka.javasdk.annotations.Sse;
 import ankka.javasdk.annotations.StreamBody;
 import ankka.javasdk.http.Acl;
 import ankka.javasdk.http.HttpEndpoint;
+import ankka.javasdk.http.Response;
 import ankka.javasdk.http.SseEvent;
 import ankka.javasdk.http.StreamedBody;
 import ankka.javasdk.http.WebSocket;
+import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.util.Optional;
@@ -46,6 +49,33 @@ public class Streams extends HttpEndpoint {
               publisher.close();
             });
     return publisher;
+  }
+
+  /** What the last download's publisher was asked to do, and whether its file was closed. */
+  public static volatile SubmissionPublisher<byte[]> downloading;
+
+  public static volatile CountDownLatch closed = new CountDownLatch(1);
+
+  /** A body the test publishes, chunk by chunk. */
+  @Get("/streams/download")
+  public Response download() {
+    var publisher = new SubmissionPublisher<byte[]>();
+    downloading = publisher;
+    return Response.stream(publisher, "text/csv").withStatus(206).header("X-Part", "one");
+  }
+
+  /** A body read from a stream the server closes. */
+  @Get("/streams/file")
+  public Response file() {
+    closed = new CountDownLatch(1);
+    var body =
+        new ByteArrayInputStream("a,b\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+          @Override
+          public void close() {
+            closed.countDown();
+          }
+        };
+    return Response.stream(body, 4, "text/csv");
   }
 
   @Socket("/streams/echo")

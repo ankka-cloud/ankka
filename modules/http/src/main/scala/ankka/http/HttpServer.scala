@@ -1358,9 +1358,11 @@ private final class Router(
           // headers, so `Content-Type` and `Content-Length` — Pekko models those on the
           // entity — are not the handler's to set here.
           headers = encoded.headers.map((name, value) => headers.RawHeader(name, value)),
-          entity = encoded.streamed match
-            case Some(streamed) => Router.streamedEntity(streamed, remaining(context))
-            case None           =>
+          entity = (encoded.streamed, encoded.published) match
+            case (Some(streamed), _)     => Router.streamedEntity(streamed, remaining(context))
+            case (None, Some(published)) =>
+              Router.publishedEntity(encoded.contentType, published, remaining(context))
+            case (None, None) =>
               if encoded.body.isEmpty then HttpEntity.Empty
               else
                 ContentType.parse(encoded.contentType) match
@@ -1666,6 +1668,17 @@ private object Router:
         HttpEntity.empty(contentType)
       case Some(length) => HttpEntity.Default(contentType, length, source)
       case None         => HttpEntity.Chunked.fromData(contentType, source)
+
+  /** A body sent as it is published, cancelled when the client goes away; `lasting` as above. */
+  def publishedEntity(
+      contentType: String,
+      published: org.apache.pekko.stream.scaladsl.Source[org.apache.pekko.util.ByteString, ?],
+      lasting: Option[FiniteDuration]
+  ): ResponseEntity =
+    HttpEntity.Chunked.fromData(
+      ContentType.parse(contentType).getOrElse(ContentTypes.`application/octet-stream`),
+      lasting.fold(published)(published.takeWithin(_))
+    )
 
 /**
  * A modelled rejection, thrown as itself or carried as the cause of a transport's exception — a
