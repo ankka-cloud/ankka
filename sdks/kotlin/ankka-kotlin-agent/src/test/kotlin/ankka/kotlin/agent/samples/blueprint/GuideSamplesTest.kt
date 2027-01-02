@@ -2,10 +2,16 @@ package ankka.kotlin.agent.samples.blueprint
 
 import ankka.agent.javasdk.AgentClients
 import ankka.agent.javasdk.Agents
+import ankka.agent.javasdk.Blueprint
+import ankka.agent.javasdk.BlueprintRegistry
+import ankka.agent.javasdk.RunRef
+import ankka.agent.javasdk.Step
+import ankka.agent.javasdk.Worker
 import ankka.javasdk.Ankka
 import ankka.javasdk.testkit.AnkkaTestKit
 import ankka.javasdk.testkit.TestModelProvider
 import ankka.kotlin.agent.samples.planner.PreferencesEntity
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -41,6 +47,25 @@ class GuideSamplesTest {
             assertFalse(registered.isNew(), "the blueprint carried at start was registered again as new")
             assertEquals(1, versions.size)
             assertEquals(GuideSamples.brief.digest(), current.orElseThrow().digest())
+        }
+    }
+
+    @Test
+    fun `a tool is told the run and the step that called it`() {
+        val text = GuideSamples.text
+        val told =
+            Blueprint.named("told")
+                .input(text)
+                .worker(Worker.named("teller").instructions("You tell.").tools("tell").budget(4))
+                .step(Step.named("asked").ask("teller").reads("input").result(text))
+        val registry = BlueprintRegistry.empty().tools(GuideSamples.tell).carrying(told)
+        model.expectToolCall("tell", "{}").expectText("""{"text":"asked"}""")
+        val service = Ankka.service("told").withModule(Agents.module().withModelProvider(model).withBlueprints { registry })
+        AnkkaTestKit.start(service).use { kit ->
+            val runs = AgentClients.runs(kit.componentClient())
+            runs.start("told", """{"text":"go"}""", "told-1")
+            assertEquals("completed", runs.await("told-1", Duration.ofSeconds(60)).status())
+            assertEquals(listOf(RunRef("told-1", "asked", "told", 1)), GuideSamples.seen.map { it.orElseThrow() })
         }
     }
 

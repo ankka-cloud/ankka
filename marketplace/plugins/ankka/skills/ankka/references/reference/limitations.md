@@ -565,7 +565,7 @@ feature also says what that feature does not do.
   branches or loops of its own, and no branching search (several drafts scored and the weaker pruned):
   every repetition is inside a step and bounded by it, and a choice is a step's shape or a gather chosen
   by an earlier step's result. In Java and Kotlin a gather step cannot be chosen by an earlier step's
-  result, a tool cannot read which run called it (there is no `RunContext`), and no consumer or view
+  result, and no consumer or view
   subscribes to the platform's runs or blueprint versions. No step waits for a person as a pattern of its own; a person is reached
   through a tool that requires approval, and the run waits. A blueprint does not start, wait on or read
   another's run; blueprints compose through a service's records. An ask turn cut off part way, by a

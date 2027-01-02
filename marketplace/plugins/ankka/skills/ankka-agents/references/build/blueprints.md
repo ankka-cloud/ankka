@@ -879,6 +879,35 @@ object Told:
     }
 ```
 
+**Java**
+
+```java
+/** Which run the tool was told it serves, each time it was called: empty outside any run. */
+public static final List<Optional<RunRef>> SEEN = new CopyOnWriteArrayList<>();
+
+public static final FunctionTool TELL =
+    FunctionTool.of(
+        "tell",
+        "Tells the test which run called it.",
+        () -> {
+          SEEN.add(RunContext.current());
+          return "told";
+        });
+```
+
+**Kotlin**
+
+```kotlin
+/** Which run the tool was told it serves, each time it was called: empty outside any run. */
+val seen = ConcurrentLinkedQueue<Optional<RunRef>>()
+
+val tell: FunctionTool =
+    FunctionTool.of("tell", "Tells the test which run called it.") {
+        seen.add(RunContext.current())
+        "told"
+    }
+```
+
 A service's consumers and views subscribe to the platform's runs and blueprint versions as to any entity's
 changes — `ChangeSource.eventsOf(RunEntity)` and `ChangeSource.eventsOf(BlueprintEntity)` — and see a run's
 `Started`, each step's `StepEnded` with its result, and `Ended`, in order; a blueprint's

@@ -994,6 +994,7 @@ See [Judgments](../build/judgments.md).
 | Registry | `BlueprintRegistry.empty().tools(...).mcpServers(...).model(name, p).guardrail(name, g).questions(q...).handlers(BlueprintHandler.of(name, (run, inputJson) -> resultJson)...).carrying(blueprints...)`, given as `Agents.module().withBlueprints(context -> registry)` |
 | Registering | `AgentClients.blueprints(client).register(blueprint)` or `.register(json)`, `.versions(name)`, `.current(name)` |
 | Runs | `AgentClients.runs(client).start(blueprint, inputJson, runId)`, `.get(runId)`, `.await(runId, timeout)`, `.cancel(runId)`; a `RunSnapshot` has `ended()` and `stepNamed(name)` |
+| The run a tool serves | `RunContext.current()`, an `Optional<RunRef>` of `runId()`, `step()`, `blueprint()` and `version()`; empty outside a run |
 
 A blueprint and the registry that carries it, a worker listing titles and a handler keeping them:
 
