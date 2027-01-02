@@ -2,6 +2,7 @@ package ankka.kotlin.agent.samples.blueprint
 
 import ankka.agent.javasdk.AgentClients
 import ankka.agent.javasdk.Agents
+import ankka.agent.javasdk.Answers
 import ankka.agent.javasdk.Blueprint
 import ankka.agent.javasdk.BlueprintRegistry
 import ankka.agent.javasdk.RunRef
@@ -9,6 +10,7 @@ import ankka.agent.javasdk.Step
 import ankka.agent.javasdk.Worker
 import ankka.javasdk.Ankka
 import ankka.javasdk.testkit.AnkkaTestKit
+import ankka.javasdk.testkit.TestJudgmentProvider
 import ankka.javasdk.testkit.TestModelProvider
 import ankka.kotlin.agent.samples.planner.PreferencesEntity
 import java.time.Duration
@@ -19,9 +21,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The guide's blueprint, registered and checked whole when the service starts. Its judge and
- * critique steps need a judgment, which the Java SDK cannot script, so the run itself is proved
- * by the Scala suite; here the platform's check of the blueprint is.
+ * The guide's blueprint, registered and checked whole when the service starts, and run once
+ * against a scripted model and a scripted judge.
  */
 class GuideSamplesTest {
     private val model = TestModelProvider()
@@ -47,6 +48,25 @@ class GuideSamplesTest {
             assertFalse(registered.isNew(), "the blueprint carried at start was registered again as new")
             assertEquals(1, versions.size)
             assertEquals(GuideSamples.brief.digest(), current.orElseThrow().digest())
+        }
+    }
+
+    @Test
+    fun `the guide's blueprint runs every pattern it shows`() {
+        model
+            .expectText("""{"points":["why","how"]}""")
+            .expectCompleteTask("""{"text":"a draft about ducks"}""")
+            .expectText("""{"text":"ducks, polished"}""")
+            .expectText("""{"passed":true,"reasons":[]}""")
+        val judge = TestJudgmentProvider().always(Answers.yesNo(GuideSamples.onTopic, 0.9))
+        AnkkaTestKit.start(Ankka.service("brief").withModule(agents.withJudgments(judge))).use { kit ->
+            // docs:start run
+            val runs = AgentClients.runs(kit.componentClient())
+            runs.start("brief", """{"topic":"ducks"}""", "brief-7")
+            val run = runs.await("brief-7", Duration.ofSeconds(60))
+            assertEquals("completed", run.status())
+            assertEquals("""{"text":"ducks, polished"}""", run.stepNamed("polish").orElseThrow().result().orElseThrow())
+            // docs:end run
         }
     }
 

@@ -935,7 +935,9 @@ See [Autonomous agents](../build/autonomous-agents.md).
 | Answers | `judgment.answer(question)`: a `ChoiceAnswer(choice, probabilities, confidence)`, a `ScoreAnswer(score, probabilities, confidence)` with `level()`, or a `YesNoAnswer(probability)`; `judgment.model()` |
 | Effect | `effects().judgment().state(text)` or `.state(value)`, `.question(q...)`, `.provider(p)`, then `.thenReply()` or `.thenReply(judgment -> value)` |
 | Module | `Agents.module().withJudgments(provider[, timeout])`, five seconds by default |
-| Providers | `JudgmentProviders.jev()`, `JudgmentProviders.jev(model)`, reading `TYPESAFE_API_KEY` and `TYPESAFE_BASE_URL` |
+| Providers | `JudgmentProviders.jev()`, `JudgmentProviders.jev(model)`, reading `TYPESAFE_API_KEY` and `TYPESAFE_BASE_URL`; or implement `JudgmentProvider`: `name()`, `modelName()` and `judge(JudgmentRequest)`, which may block, giving `Judgment.of(model, answers[, inputTokens, outputTokens])` |
+| Answers given | `Answers.choice(q, value[, confidence])`, `.choiceWith(q, probabilities)`, `.score(q, score)`, `.scoreWith(q, probabilities)`, `.yesNo(q, probability)`, each a `JudgmentAnswer` checked against its question |
+| Testing | `new TestJudgmentProvider().expect(answers...)`, `.always(answers...)`, `.failNext(message)`, `.timeOutNext(message)`, `.requests()`, `.lastRequest()`, `.callCount()`, `.reset()` |
 | Guardrails | `Guardrail.judged(name).onInput(rules...).onOutput(rules...).onResult(rules...).provider(p)`; rules `Refusal.ifYes(q, atLeast)`, `Refusal.ifChosen(q, minConfidence, options...)`, `Refusal.ifScore(q, atLeast)`, `Refusal.when(q, answer -> refuse)` |
 
 Questions are values with wire ids, declared once and asked from any handler:

@@ -735,7 +735,6 @@ A run is one carrying out of one blueprint version under a run id the caller cho
 and not a workflow instance: it is a record, with the version it ran, its input, each step's result, the
 sessions each step used, its usage and its status.
 
-<!-- languages: scala, java; the Java SDK cannot script a judgment -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/blueprint/GuideSamplesSuite.scala#run -->
@@ -765,6 +764,19 @@ public static RunsRef.RunSnapshot brief(ComponentClient client, String topic) {
   }
   return run;
 }
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/ankka-kotlin-agent/src/test/kotlin/ankka/kotlin/agent/samples/blueprint/GuideSamplesTest.kt#run -->
+```kotlin
+val runs = AgentClients.runs(kit.componentClient())
+runs.start("brief", """{"topic":"ducks"}""", "brief-7")
+val run = runs.await("brief-7", Duration.ofSeconds(60))
+assertEquals("completed", run.status())
+assertEquals("""{"text":"ducks, polished"}""", run.stepNamed("polish").orElseThrow().result().orElseThrow())
 ```
 
 ///

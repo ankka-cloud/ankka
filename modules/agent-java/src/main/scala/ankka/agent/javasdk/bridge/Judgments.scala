@@ -6,14 +6,51 @@ import ankka.agent.judgment
 import ankka.core
 import ankka.javasdk.bridge.Declarations
 import ankka.javasdk.codec.Serializer
+import ankka.runtime.AnkkaExecutors
 
+import java.net.http.HttpTimeoutException
+import java.util.Optional
+import java.util.concurrent.TimeoutException
 import java.util.function.{Function as JFunction, Predicate}
+import scala.concurrent.{Await, Future}
 import scala.jdk.CollectionConverters.*
+import scala.jdk.DurationConverters.*
+import scala.jdk.OptionConverters.*
 
 /** A Java judgment provider over the Scala one. */
 private[ankka] final case class JavaJudgmentProvider(scala: judgment.JudgmentProvider)
     extends javasdk.JudgmentProvider:
-  def name(): String = scala.name
+  def name(): String                                            = scala.name
+  def modelName(): String                                       = scala.modelName
+  def judge(request: javasdk.JudgmentRequest): javasdk.Judgment =
+    val asked = Judgments.scalaRequest(request)
+    JavaJudgment(Await.result(scala.judge(asked), asked.timeout))
+
+/** A service's own provider, written in Java, as the one the runtime asks. */
+private[bridge] final case class ServiceJudgmentProvider(java: javasdk.JudgmentProvider)
+    extends judgment.JudgmentProvider:
+  def name: String                                                        = java.name
+  def modelName: String                                                   = java.modelName
+  def judge(request: judgment.JudgmentRequest): Future[judgment.Judgment] =
+    Future {
+      try
+        java.judge(Judgments.javaRequest(request)) match
+          case JavaJudgment(answered) => answered
+          case null                   => throw judgment.JudgmentFailed(name, "gave no judgment")
+          case other => throw judgment.JudgmentFailed(name, s"$other is not Judgment.of's")
+      catch
+        case e: (HttpTimeoutException | TimeoutException) =>
+          throw judgment.JudgmentFailed(
+            name,
+            Option(e.getMessage).getOrElse("timed out"),
+            Some(e),
+            timedOut = true
+          )
+    }(using AnkkaExecutors.virtual)
+
+private[bridge] final case class JavaAnswer(scala: judgment.ScriptedAnswer)
+    extends javasdk.JudgmentAnswer:
+  def questionId(): String = scala.questionId
 
 private[bridge] final case class JavaChoice[T](scala: judgment.ChoiceQuestion[T])
     extends javasdk.ChoiceQuestion[T]:
@@ -34,6 +71,8 @@ private[bridge] final case class JavaYesNo(scala: judgment.YesNoQuestion)
   def instructions(): String                                     = scala.instructions
   def describing(yes: String, no: String): javasdk.YesNoQuestion =
     JavaYesNo(scala.describing(yes, no))
+  def yes(): Optional[String] = scala.yes.toJava
+  def no(): Optional[String]  = scala.no.toJava
 
 /** A Java judgment over the Scala one, its answers read through the Java questions. */
 private[ankka] final case class JavaJudgment(scala: judgment.Judgment) extends javasdk.Judgment:
@@ -133,10 +172,54 @@ private[bridge] object Judgments:
 
   def scalaProvider(p: javasdk.JudgmentProvider): judgment.JudgmentProvider = p match
     case JavaJudgmentProvider(scala) => scala
-    case other                       =>
-      throw IllegalArgumentException(
-        s"${other.name} is not a provider JudgmentProviders made: a judgment provider is the platform's"
-      )
+    case own                         => ServiceJudgmentProvider(own)
+
+  def javaQuestion(q: judgment.Question[?]): javasdk.Question[?] = q match
+    case c: judgment.ChoiceQuestion[?] => JavaChoice(c)
+    case s: judgment.ScoreQuestion     => JavaScore(s)
+    case y: judgment.YesNoQuestion     => JavaYesNo(y)
+
+  def javaRequest(r: judgment.JudgmentRequest): javasdk.JudgmentRequest =
+    val (state, structured) = r.state match
+      case judgment.JudgmentState.Text(text)        => (text, false)
+      case judgment.JudgmentState.Structured(value) => (value.render, true)
+    javasdk.JudgmentRequest(
+      state,
+      structured,
+      r.questions.map(javaQuestion).asJava,
+      r.timeout.toJava
+    )
+
+  def scalaRequest(r: javasdk.JudgmentRequest): judgment.JudgmentRequest =
+    val state =
+      if r.structured then
+        judgment.JudgmentState.Structured(
+          agent.Json
+            .parse(r.state)
+            .fold(e => throw IllegalArgumentException(s"the state is not JSON: $e"), identity)
+        )
+      else judgment.JudgmentState.Text(r.state)
+    judgment.JudgmentRequest(
+      state,
+      r.questions.asScala.map(scalaQuestion).toVector,
+      r.timeout.toScala
+    )
+
+  def scalaAnswer(a: javasdk.JudgmentAnswer): judgment.ScriptedAnswer = a match
+    case JavaAnswer(scala) => scala
+    case other => throw IllegalArgumentException(s"$other is not an answer Answers made")
+
+  def judgmentOf(
+      model: String,
+      answers: java.util.List[javasdk.JudgmentAnswer],
+      usage: agent.TokenUsage
+  ): javasdk.Judgment =
+    val all = answers.asScala.map(scalaAnswer).toVector
+    all.groupBy(_.questionId).collectFirst {
+      case (id, twice) if twice.sizeIs > 1 =>
+        throw IllegalArgumentException(s"question '$id' is answered twice in one judgment")
+    }: Unit
+    JavaJudgment(judgment.Judgment(model, all.map(a => a.questionId -> a.stored).toMap, usage))
 
   def scalaRefusal(r: javasdk.Refusal): judgment.Refusal[?] = r match
     case JavaRefusal(scala) => scala

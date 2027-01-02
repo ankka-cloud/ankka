@@ -1,10 +1,8 @@
 package ankka.javasdk.testkit.docs
 
-import ankka.agent.javasdk.{AgentClients, RunContext, RunRef}
-import ankka.agent.javasdk.bridge.AgentBridge
-import ankka.agent.judgment.{Answers, TestJudgmentProvider, YesNoQuestion}
+import ankka.agent.javasdk.{AgentClients, Answers, RunContext, RunRef}
 import ankka.javasdk.client.CommandException
-import ankka.javasdk.testkit.{AnkkaTestKit, TestModelProvider}
+import ankka.javasdk.testkit.{AnkkaTestKit, TestJudgmentProvider, TestModelProvider}
 import ankka.testkit.LogCapturing
 
 import scala.concurrent.duration.DurationInt
@@ -20,11 +18,8 @@ class DocsBlueprintsSuite extends munit.FunSuite with LogCapturing:
   private var kit: AnkkaTestKit = null
   private def client            = kit.componentClient
 
-  private val onTopic =
-    AgentBridge.scalaQuestion(GuideBlueprints.ON_TOPIC).asInstanceOf[YesNoQuestion]
-
   override def beforeAll(): Unit =
-    kit = AnkkaTestKit.start(BlueprintService.service(model, AgentBridge.judgmentProvider(judge)))
+    kit = AnkkaTestKit.start(BlueprintService.service(model, judge))
   override def afterAll(): Unit = if kit != null then kit.close()
 
   test("the guide's blueprint runs every pattern it shows") {
@@ -33,7 +28,7 @@ class DocsBlueprintsSuite extends munit.FunSuite with LogCapturing:
       .expectCompleteTask("""{"text":"a draft about ducks"}""")
       .expectText("""{"text":"ducks, polished"}""")
       .expectText("""{"passed":true,"reasons":[]}""")
-    judge.always(Answers.yesNo(onTopic, 0.9)): Unit
+    judge.always(Answers.yesNo(GuideBlueprints.ON_TOPIC, 0.9)): Unit
 
     val run = BlueprintCalls.brief(client, "ducks")
     assertEquals(run.status, "completed", run.toString)

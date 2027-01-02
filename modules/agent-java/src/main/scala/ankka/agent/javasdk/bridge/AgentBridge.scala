@@ -178,6 +178,63 @@ private[ankka] object AgentBridge:
   def judgmentProvider(scala: judgment.JudgmentProvider): javasdk.JudgmentProvider =
     JavaJudgmentProvider(scala)
 
+  def answerChoice[T](
+      question: javasdk.ChoiceQuestion[T],
+      choice: T,
+      confidence: Double
+  ): javasdk.JudgmentAnswer =
+    JavaAnswer(judgment.Answers.choice(choiceOf(question), choice, confidence))
+
+  def answerChoiceWith[T](
+      question: javasdk.ChoiceQuestion[T],
+      probabilities: java.util.Map[T, java.lang.Double]
+  ): javasdk.JudgmentAnswer =
+    JavaAnswer(
+      judgment.Answers.choiceWith(
+        choiceOf(question),
+        probabilities.asScala.view.mapValues(_.doubleValue).toMap
+      )
+    )
+
+  def answerScore(question: javasdk.ScoreQuestion, score: Double): javasdk.JudgmentAnswer =
+    JavaAnswer(judgment.Answers.score(scoreOf(question), score))
+
+  def answerScoreWith(
+      question: javasdk.ScoreQuestion,
+      probabilities: java.util.List[java.lang.Double]
+  ): javasdk.JudgmentAnswer =
+    JavaAnswer(
+      judgment.Answers
+        .scoreWith(scoreOf(question), probabilities.asScala.map(_.doubleValue).toVector)
+    )
+
+  def answerYesNo(question: javasdk.YesNoQuestion, probability: Double): javasdk.JudgmentAnswer =
+    JavaAnswer(
+      judgment.Answers
+        .yesNo(scalaQuestion(question).asInstanceOf[judgment.YesNoQuestion], probability)
+    )
+
+  private def choiceOf[T](question: javasdk.ChoiceQuestion[T]) =
+    scalaQuestion(question).asInstanceOf[judgment.ChoiceQuestion[T]]
+  private def scoreOf(question: javasdk.ScoreQuestion) =
+    scalaQuestion(question).asInstanceOf[judgment.ScoreQuestion]
+
+  def judgmentOf(
+      model: String,
+      answers: java.util.List[javasdk.JudgmentAnswer],
+      inputTokens: Int,
+      outputTokens: Int
+  ): javasdk.Judgment =
+    Judgments.judgmentOf(model, answers, agent.TokenUsage(inputTokens, outputTokens))
+
+  /** The Scala answer under a Java one: what the test kit's scripted judge queues. */
+  def scalaAnswer(answer: javasdk.JudgmentAnswer): judgment.ScriptedAnswer =
+    Judgments.scalaAnswer(answer)
+
+  /** A judgment request as a Java provider, or a Java test reading what was asked, sees it. */
+  def judgmentRequest(request: judgment.JudgmentRequest): javasdk.JudgmentRequest =
+    Judgments.javaRequest(request)
+
   /** The Scala question under a Java one: what a test scripts its answers against. */
   def scalaQuestion(question: javasdk.Question[?]): judgment.Question[?] =
     Judgments.scalaQuestion(question)
