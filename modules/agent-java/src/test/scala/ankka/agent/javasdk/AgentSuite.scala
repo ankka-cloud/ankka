@@ -117,6 +117,42 @@ class AgentSuite extends munit.FunSuite with LogCapturing:
     assertEquals(parts.mkString, "hello there")
   }
 
+  private def partsOf(publisher: java.util.concurrent.Flow.Publisher[AgentPart]) =
+    Await.result(
+      JavaFlowSupport.Source
+        .fromPublisher(publisher)
+        .runWith(Sink.seq)(using SystemMaterializer(kit.service.system).materializer),
+      30.seconds
+    )
+
+  test("a stream that waits for a person ends with its requests, and one that does not with text") {
+    model.expectToolCall("book", json("""{"restaurant":"Noma","people":2}"""))
+    partsOf(AgentCalls.bookAloud(client, "aloud", "Book Noma for two")).last match
+      case w: AgentPart.AwaitingApproval =>
+        assertEquals(w.requests.asScala.map(_.tool).toList, List("book"))
+      case other => fail(s"the last part is $other")
+    model.expectText("Nothing to book.")
+    val said = partsOf(AgentCalls.bookAloud(client, "aloud-2", "Hello")).collect {
+      case t: AgentPart.Text => t.text
+      case other             => fail(s"a part that is not text: $other")
+    }
+    assertEquals(said.mkString, "Nothing to book.")
+  }
+
+  test("a filtered memory reads only the agents it names, without what their tools answered") {
+    model.expectToolCall("forecast", json("""{"city":"Oslo"}""")).expectText("Oslo is fine.")
+    AgentCalls.ask(client, "filtered", "Oslo?"): Unit
+    def told(agentId: String) =
+      model.expectText("ok")
+      AgentCalls.recall(client, "filtered", agentId): Unit
+      model.lastRequest.messages.toString
+    val own = told("assistant")
+    assert(own.contains("Oslo is fine."), own)
+    assert(!own.contains("21"), s"the tool's answer was read: $own")
+    val other = told("somebody-else")
+    assert(!other.contains("Oslo"), other)
+  }
+
   test("a tool that waits for a person within ten minutes runs once approved") {
     Assistant.BOOKED.clear()
     model.expectToolCall("book", json("""{"restaurant":"Noma","people":2}"""))

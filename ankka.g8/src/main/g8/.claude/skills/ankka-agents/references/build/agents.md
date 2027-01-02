@@ -1401,6 +1401,39 @@ sseEvents("/support/{session}") { (session: String) =>
 }
 ```
 
+**Java**
+
+```java
+@Sse("/support/{session}")
+public Flow.Publisher<SseEvent> support(String session) {
+  var parts = session(session).streamParts(ApprovalAgent::chat, "refund order o-7");
+  return Publishers.map(
+      parts,
+      part ->
+          switch (part) {
+            case AgentPart.Text text -> SseEvent.text(text.text());
+            case AgentPart.AwaitingApproval waiting -> SseEvent.json("approval", waiting);
+          });
+}
+```
+
+**Kotlin**
+
+```kotlin
+@Sse("/support/{session}")
+fun support(session: String): Flow.Publisher<SseEvent> =
+    componentClient()
+        .forAgent(session)
+        .streamPartsFlow(streamRef(ApprovalAgent::chat), "refund order o-7")
+        .map { part ->
+            when (part) {
+                is AgentPart.Text -> SseEvent.text(part.text())
+                is AgentPart.AwaitingApproval -> SseEvent.json("approval", part)
+            }
+        }
+        .asPublisher()
+```
+
 **Python**
 
 ```python
@@ -1925,7 +1958,8 @@ fun askWithShortMemory(question: String): AgentEffect<String> = effects {
 
 Every stored message carries the `role` of the agent that wrote it, which is what a `MemoryFilter`
 selects on. `MemoryFilter.includeFromAgentId(role)` adds an agent; filters combine with OR;
-`withoutToolResults` drops tool traffic and keeps the conversation. The
+`withoutToolResults` drops tool traffic and keeps the conversation. In Java and Kotlin a filter begins with
+`MemoryFilter.all()`, and `Memory` has no interceptor. The
 [multi-agent orchestration](multi-agent-orchestration.md) guide shows a summariser that reads only its
 specialists' contributions.
 

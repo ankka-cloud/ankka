@@ -540,7 +540,7 @@ Agents are the Java SDK's (`Agent`, `AutonomousAgent`, the agents module, every 
 | Handlers | `@Command` and `@Stream` on a `suspend fun` or a plain one, answering `AgentEffect<R>` or `StreamEffect` |
 | Effects | `effects { systemMessage(t).userMessage(t)…thenReply() }`; `thenReply<R>()` reads the answer as `R`, a data class or any type the SDK encodes; `tools<T>()` offers the `@Tool` methods of `T`, built with its constructor that takes nothing |
 | Tools | a `@Tool` method may be a `suspend fun`; a lone data class parameter's properties are the arguments, each described by `@Describe` on its constructor parameter |
-| Calling | `componentClient().forAgent(sessionId).call(Agent::handler).invokeSuspending(input)`; `.ask(Agent::handler)` for the outcome; `.streamFlow(streamRef(Agent::handler), input)`, a `Flow<String>`; `agentRef(Agent::handler)` names a handler wherever the Java API takes a reference, a plain `fun` handler's included |
+| Calling | `componentClient().forAgent(sessionId).call(Agent::handler).invokeSuspending(input)`; `.ask(Agent::handler)` for the outcome; `.streamFlow(streamRef(Agent::handler), input)`, a `Flow<String>`; `.streamPartsFlow(…)`, a `Flow<AgentPart>` that ends with the requests when the turn waits; `agentRef(Agent::handler)` names a handler wherever the Java API takes a reference, a plain `fun` handler's included |
 | Autonomous agents | a task type's result is a data class; `AutonomousRef.notificationsFlow()`, a `Flow<Notification>` |
 
 An agent written with suspend handlers and a suspend tool taking a data class:

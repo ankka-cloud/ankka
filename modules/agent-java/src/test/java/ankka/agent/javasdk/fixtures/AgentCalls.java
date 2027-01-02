@@ -2,6 +2,7 @@ package ankka.agent.javasdk.fixtures;
 
 import ankka.agent.javasdk.AgentClients;
 import ankka.agent.javasdk.AgentOutcome;
+import ankka.agent.javasdk.AgentPart;
 import ankka.agent.javasdk.Decision;
 import ankka.javasdk.client.ComponentClient;
 import java.util.concurrent.Flow;
@@ -35,6 +36,15 @@ public final class AgentCalls {
 
   public static Flow.Publisher<String> chat(ComponentClient client, String session, String text) {
     return AgentClients.forAgent(client, session).stream(Assistant::chat, text);
+  }
+
+  public static Flow.Publisher<AgentPart> bookAloud(
+      ComponentClient client, String session, String request) {
+    return AgentClients.forAgent(client, session).streamParts(Assistant::bookAloud, request);
+  }
+
+  public static String recall(ComponentClient client, String session, String agentId) {
+    return AgentClients.forAgent(client, session).call(Assistant::recall).invoke(agentId);
   }
 
   public static String research(ComponentClient client, String session, String question) {

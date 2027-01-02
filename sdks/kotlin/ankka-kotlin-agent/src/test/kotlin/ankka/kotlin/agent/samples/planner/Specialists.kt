@@ -5,6 +5,7 @@ import ankka.agent.javasdk.AgentEffect
 import ankka.agent.javasdk.AgentSettings
 import ankka.agent.javasdk.FunctionTool
 import ankka.agent.javasdk.Memory
+import ankka.agent.javasdk.MemoryFilter
 import ankka.javasdk.annotations.Command
 import ankka.javasdk.annotations.ComponentId
 import ankka.javasdk.annotations.Describe
@@ -146,7 +147,7 @@ class SummaryAgent : Agent() {
     fun summarise(destination: String): AgentEffect<String> = effects {
         systemMessage("You write short trip briefs. Combine what the specialists said into two sentences.")
             .userMessage("Write a brief for a trip to $destination.")
-            .memory(Memory.session())
+            .memory(Memory.session().filtered(Specialist.ALL.fold(MemoryFilter.all(), MemoryFilter::includeFromAgentId)))
             .thenReply()
     }
 }

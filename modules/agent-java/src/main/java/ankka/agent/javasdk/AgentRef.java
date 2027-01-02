@@ -22,9 +22,13 @@ public interface AgentRef {
 
   /**
    * The reply as it is written. When the turn waits for a person, the stream fails with {@link
-   * ApprovalAwaited} once the text before it has arrived.
+   * ApprovalAwaited} once the text before it has arrived; {@link #streamParts} ends with the
+   * requests instead.
    */
   <A extends Agent, I> Flow.Publisher<String> stream(AgentStreamRef<A, I> handler, I input);
+
+  /** The reply as it is written, and, when the turn waits for a person, its requests last. */
+  <A extends Agent, I> Flow.Publisher<AgentPart> streamParts(AgentStreamRef<A, I> handler, I input);
 
   /**
    * Decides one of the session's approval requests, naming the handler that was called. When it was

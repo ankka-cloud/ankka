@@ -8,6 +8,7 @@ import ankka.agent.javasdk.AgentEffect
 import ankka.agent.javasdk.AgentEffects
 import ankka.agent.javasdk.AgentNoArgRef
 import ankka.agent.javasdk.AgentOutcome
+import ankka.agent.javasdk.AgentPart
 import ankka.agent.javasdk.AgentRef
 import ankka.agent.javasdk.AgentStreamRef
 import ankka.agent.javasdk.AutonomousRef
@@ -101,6 +102,10 @@ fun <A : Agent, I : Any, O : Any> AgentRef.ask(
 /** The reply of the streaming handler [handler] names, as it is written. */
 fun <A : Agent, I : Any> AgentRef.streamFlow(handler: AgentStreamRef<A, I>, input: I): Flow<String> =
     stream(handler, input).asFlow()
+
+/** The reply of the streaming handler [handler] names as parts: text, then, if the turn waits, its requests. */
+fun <A : Agent, I : Any> AgentRef.streamPartsFlow(handler: AgentStreamRef<A, I>, input: I): Flow<AgentPart> =
+    streamParts(handler, input).asFlow()
 
 /** What the instance does from now on, as it happens; nothing it did before is replayed. */
 fun AutonomousRef.notificationsFlow(): Flow<Notification> = notifications().asFlow()

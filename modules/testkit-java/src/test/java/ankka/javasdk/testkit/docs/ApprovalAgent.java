@@ -2,10 +2,12 @@ package ankka.javasdk.testkit.docs;
 
 import ankka.agent.javasdk.Agent;
 import ankka.agent.javasdk.AgentEffect;
+import ankka.agent.javasdk.StreamEffect;
 import ankka.agent.javasdk.Tool;
 import ankka.javasdk.annotations.Command;
 import ankka.javasdk.annotations.ComponentId;
 import ankka.javasdk.annotations.Describe;
+import ankka.javasdk.annotations.Stream;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -51,5 +53,14 @@ public class ApprovalAgent extends Agent {
         .userMessage(request)
         .tools(Tools.class)
         .thenReply();
+  }
+
+  @Stream("chat")
+  public StreamEffect chat(String request) {
+    return effects()
+        .systemMessage("You handle support requests with the tools you are given.")
+        .userMessage(request)
+        .tools(Tools.class)
+        .thenStream();
   }
 }

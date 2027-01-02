@@ -1,11 +1,14 @@
 package ankka.javasdk.http;
 
+import ankka.javasdk.codec.ContentType;
+import ankka.javasdk.codec.Serializer;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 /**
  * One server-sent event of an {@code @Sse} route. Its data is JSON on one line: {@link #text}
  * encodes a string as JSON, so a leading space or a newline in it survives the protocol; {@link
- * #named} carries JSON the caller wrote.
+ * #json} writes a value, and {@link #named} carries JSON the caller wrote.
  */
 public final class SseEvent {
 
@@ -31,6 +34,19 @@ public final class SseEvent {
     if (json.contains("\n") || json.contains("\r"))
       throw new IllegalArgumentException("event '" + name + "': its data must be JSON on one line");
     return new SseEvent(name, null, json);
+  }
+
+  /**
+   * A named event whose data is {@code value} as the SDK's own JSON of its class: a record, a sealed
+   * interface's case or an enum. A value written as text, such as a string, is refused.
+   */
+  public static SseEvent json(String name, Object value) {
+    @SuppressWarnings("unchecked")
+    Serializer<Object> serializer = (Serializer<Object>) Serializer.of(value.getClass());
+    if (serializer.contentType() != ContentType.JSON)
+      throw new IllegalArgumentException(
+          "event '" + name + "': " + value.getClass().getSimpleName() + " is not written as JSON");
+    return named(name, new String(serializer.toBytes(value), StandardCharsets.UTF_8));
   }
 
   public Optional<String> name() {

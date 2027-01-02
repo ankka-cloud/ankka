@@ -3,6 +3,7 @@ package ankka.javasdk.testkit.docs;
 import ankka.agent.javasdk.Agent;
 import ankka.agent.javasdk.AgentEffect;
 import ankka.agent.javasdk.Memory;
+import ankka.agent.javasdk.MemoryFilter;
 import ankka.javasdk.annotations.Command;
 import ankka.javasdk.annotations.ComponentId;
 
@@ -17,10 +18,14 @@ public class SummaryAgent extends Agent {
         .systemMessage(
             "You write short trip briefs. Combine what the specialists said into two sentences.")
         .userMessage("Write a brief for a trip to " + destination + ".")
-        // The whole shared session: the specialists' contributions are in it, and the selector's
-        // routing is not, because the selector kept itself out with Memory.none(). The Java
-        // Memory has no filter by the agent that wrote a message.
-        .memory(Memory.session())
+        // Each by its role, which is its component id unless its settings name another.
+        .memory(
+            Memory.session()
+                .filtered(
+                    MemoryFilter.all()
+                        .includeFromAgentId("weather-agent")
+                        .includeFromAgentId("activity-agent")
+                        .includeFromAgentId("budget")))
         .thenReply();
   }
 }

@@ -23,4 +23,7 @@ public interface Memory {
 
   /** Writes to the session and reads nothing from it. */
   Memory writeOnly();
+
+  /** Reads only the messages {@code filter} admits; what is written is unchanged. */
+  Memory filtered(MemoryFilter filter);
 }

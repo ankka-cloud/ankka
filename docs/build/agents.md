@@ -1562,7 +1562,6 @@ the turn waits. `streamParts` answers a stream's text, then one `AgentPart.Await
 endpoint can send that as a server-sent event of its own name, so a browser knows the stream ended
 waiting rather than finished:
 
-<!-- languages: scala, python, typescript, rust, go; the Java SDK's `AgentRef.stream` answers a stream's text only, so a Java or Kotlin turn that waits for a decision fails rather than ending with an approval part -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/ChatEndpoint.scala#sse-approval -->
@@ -1576,6 +1575,45 @@ sseEvents("/support/{session}") { (session: String) =>
       case AgentPart.AwaitingApproval(requests) => SseEvent.json("approval", requests)
     }
 }
+```
+
+///
+
+/// tab | Java
+
+<!-- include: modules/testkit-java/src/test/java/ankka/javasdk/testkit/docs/ApprovalRoutes.java#sse-approval -->
+```java
+@Sse("/support/{session}")
+public Flow.Publisher<SseEvent> support(String session) {
+  var parts = session(session).streamParts(ApprovalAgent::chat, "refund order o-7");
+  return Publishers.map(
+      parts,
+      part ->
+          switch (part) {
+            case AgentPart.Text text -> SseEvent.text(text.text());
+            case AgentPart.AwaitingApproval waiting -> SseEvent.json("approval", waiting);
+          });
+}
+```
+
+///
+
+/// tab | Kotlin
+
+<!-- include: sdks/kotlin/ankka-kotlin-agent/src/test/kotlin/ankka/kotlin/agent/samples/ApprovalAgent.kt#sse-approval -->
+```kotlin
+@Sse("/support/{session}")
+fun support(session: String): Flow.Publisher<SseEvent> =
+    componentClient()
+        .forAgent(session)
+        .streamPartsFlow(streamRef(ApprovalAgent::chat), "refund order o-7")
+        .map { part ->
+            when (part) {
+                is AgentPart.Text -> SseEvent.text(part.text())
+                is AgentPart.AwaitingApproval -> SseEvent.json("approval", part)
+            }
+        }
+        .asPublisher()
 ```
 
 ///
@@ -2141,7 +2179,7 @@ interaction reads and writes:
 | `….filtered(filter)` | Read only some agents' messages. |
 | `….withInterceptor(i)` | Rewrite messages on their way into memory — the place to redact. |
 
-<!-- languages: scala, java, kotlin; a Python, TypeScript, Rust or Go agent's memory is the whole session or none; the window, read-only, write-only, filtered and rewriting providers are the JVM SDKs' -->
+<!-- languages: scala, java, kotlin; a Python, TypeScript, Rust or Go agent's memory is the whole session or none; the window, read-only, write-only, and filtered providers are the JVM SDKs', and the rewriting one Scala's -->
 /// tab | Scala
 
 <!-- include: modules/testkit/src/test/scala/ankka/testkit/WeatherAgent.scala#short-memory -->
@@ -2189,7 +2227,8 @@ fun askWithShortMemory(question: String): AgentEffect<String> = effects {
 
 Every stored message carries the `role` of the agent that wrote it, which is what a `MemoryFilter`
 selects on. `MemoryFilter.includeFromAgentId(role)` adds an agent; filters combine with OR;
-`withoutToolResults` drops tool traffic and keeps the conversation. The
+`withoutToolResults` drops tool traffic and keeps the conversation. In Java and Kotlin a filter begins with
+`MemoryFilter.all()`, and `Memory` has no interceptor. The
 [multi-agent orchestration](multi-agent-orchestration.md) guide shows a summariser that reads only its
 specialists' contributions.
 
