@@ -726,7 +726,7 @@ See [Personal data and erasure](../build/personal-data.md) and [Erasure on the p
   workflow, and does not wait for a workflow's end or drive a route that streams or a socket: its integration kit does. No Rust kit holds an MCP server of its own, so a test of an agent's MCP tools runs a
   server on loopback. No Rust kit captures what a running service publishes, or
   erases a data subject's key while a service runs.
-- **The Java test kits script a judgment only in a whole service.** `TestJudgmentProvider` is given to the
+- **The Java SDK scripts a judgment only in a whole service.** `TestJudgmentProvider` is given to the
   agent module, under `AnkkaTestKit`; the Java `AgentTestKit` takes a scripted model and no judge, so a
   judgment in it fails unless its handler names a provider. A judgment's tokens cannot be read in Java or
   Kotlin. The kits hold no MCP server of their own, so a test of
